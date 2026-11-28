@@ -129,6 +129,7 @@ function SegmentDefaults({ seg }: { seg: OneTapSegmentInfo }) {
       </View>
       <Segments
         label="Product"
+        minHeight={44}
         items={seg.products.map((product) => ({
           id: `onetap-${key}-${product}`,
           label: product,

@@ -96,9 +96,19 @@ export type Segment = { id: string; label: string; on: boolean; side?: Side; onP
 
 /**
  * One choice of a few, the chosen one filled; a side fills in its own colour. A screen reader
- * hears a radio group named by `label`, each choice a radio, checked when chosen.
+ * hears a radio group named by `label`, each choice a radio, checked when chosen. Each choice is
+ * 40 px tall, or `minHeight` (a screen held to the ux-bar's 44 px targets, G4, passes 44: the
+ * group clips its children, so no hitSlop could reach past it).
  */
-export function Segments({ label, items }: { label: string; items: Segment[] }) {
+export function Segments({
+  label,
+  items,
+  minHeight,
+}: {
+  label: string
+  items: Segment[]
+  minHeight?: number
+}) {
   const { c, trade } = useTheme()
   return (
     <Field label={label}>
@@ -129,7 +139,11 @@ export function Segments({ label, items }: { label: string; items: Segment[] }) 
               accessibilityRole="radio"
               accessibilityState={{ selected: s.on, checked: s.on }}
               onPress={s.onPress}
-              style={[styles.segment, { backgroundColor: bg }]}
+              style={[
+                styles.segment,
+                { backgroundColor: bg },
+                minHeight === undefined ? null : { minHeight },
+              ]}
             >
               <Text style={{ color: fg, fontWeight: s.on ? '700' : '400' }}>{s.label}</Text>
             </Pressable>

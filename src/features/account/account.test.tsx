@@ -597,11 +597,17 @@ describe('account screen', () => {
     expect(d().equity.qty).toBe(251)
   })
 
-  test('ux-bar G4, G9: 44 px steppers, and the quantity rows hold at font scale 1.3', async () => {
+  test('ux-bar G4, G9: 44 px product chips and steppers, and the quantity rows hold at font scale 1.3', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
     await screen.findByTestId('onetap-screen')
     const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    // every segment's product chips: a 44 px target, not the ticket's 40 (G4)
+    const chips = screen.getAllByTestId(/^onetap-[A-Z]+-(CNC|MIS|NRML)$/)
+    expect(chips.length).toBeGreaterThanOrEqual(4)
+    for (const chip of chips) {
+      expect(StyleSheet.flatten(chip.props.style).minHeight).toBeGreaterThanOrEqual(44)
+    }
     expect(flat('onetap-FNO-inc')).toMatchObject({ width: 44, height: 44 })
     expect(flat('onetap-FNO-dec')).toMatchObject({ width: 44, height: 44 })
     expect(flat('onetap-FNO-qty').minHeight).toBeGreaterThanOrEqual(44)
