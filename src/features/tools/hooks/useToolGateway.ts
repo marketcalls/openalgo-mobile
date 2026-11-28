@@ -20,7 +20,8 @@
 //   page loads again) aborts it, so work a route keeps on after its reply stops there, and the next
 //   load gets a new one. Every /api/v1 read a route makes waits while the screen is hidden, so a
 //   route admitted in front reads nothing more once the screen goes behind another (design 7.5).
-// - A page's link to a path its entry does not host (an `open` intent) goes to the screen.
+// - A page's link to a path its entry does not host (an `open` intent) goes to the screen while
+//   the tool is in front; one from a tool behind another screen is dropped and logged.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { gate } from '~/core/capabilities/gates'
@@ -532,6 +533,12 @@ export function useToolGateway(o: {
           return
         }
         if (i.type === 'open') {
+          // a page behind another screen opens nothing: the router acts on the screen in front,
+          // which is the trader's, never this page's (design 7.7)
+          if (!shown.current.active) {
+            log.info('tool', `open-intent ${i.path} dropped: ${page} is not in front`)
+            return
+          }
           latest.current.onOpen(i.path, i.search)
           return
         }

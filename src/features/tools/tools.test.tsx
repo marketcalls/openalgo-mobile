@@ -1890,6 +1890,27 @@ describe('plan F tools', () => {
     expect(pushes('tool.refresh')).toEqual([])
   })
 
+  test('an open intent from a tool that is not in front is dropped and logged: it never acts on the screen above', async () => {
+    await setup()
+    await openReady('strategybuilder')
+    // the order book (or the portfolio) pushed over the builder
+    await setFocus(false)
+    const dropped = expectLog(
+      'info',
+      /\[tool\] open-intent \/(strategybuilder\/portfolio|optionchain) dropped: strategybuilder is not in front$/,
+    )
+    await openIntent('/strategybuilder/portfolio')
+    await openIntent('/optionchain')
+    expect(dropped).toHaveLength(2)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockRouter.replace).not.toHaveBeenCalled()
+    expect(mockRouter.back).not.toHaveBeenCalled()
+    // in front again, the page's link opens its screen
+    await setFocus(true)
+    await openIntent('/strategybuilder/portfolio')
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/tools/strategybuilder-portfolio')
+  })
+
   test('each F tool opens on a skeleton shaped like its page', async () => {
     await setup()
     const shapes: [string, string][] = [
