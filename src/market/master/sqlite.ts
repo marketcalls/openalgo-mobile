@@ -160,15 +160,6 @@ function sqliteMasterDb(db: SQLiteDatabase): MasterDb {
       )
     },
 
-    async lotSizeLike(pid, exchange, prefix) {
-      const r = await db.getFirstAsync<{ lotsize: number }>(
-        `SELECT lotsize FROM instruments WHERE pid = ? AND exchange = ? AND symbol LIKE ?
-         AND lotsize > 0 ORDER BY rowid LIMIT 1`,
-        [pid, exchange, `${prefix}%`],
-      )
-      return r ? r.lotsize : null
-    },
-
     clear(pid) {
       return exclusive(async (txn) => {
         for (const table of ['instruments', 'staging', 'loads']) {

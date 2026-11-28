@@ -8,7 +8,7 @@ import { extractUnderlying } from '~/market/master/underlying'
 import { toDdmmmyy } from '~/market/options/expiry'
 import type { RouteDeps } from './deps'
 
-/** NSE_INDEX_SYMBOLS. oi_profile_service.py:60-68 defines a shorter set but never uses it. */
+/** NSE_INDEX_SYMBOLS. */
 export const NSE_INDEX = [
   'NIFTY',
   'BANKNIFTY',

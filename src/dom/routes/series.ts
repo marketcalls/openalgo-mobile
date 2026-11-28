@@ -1,8 +1,8 @@
-// What plan F's series routes (Option Greeks, OI Profile, both straddles, the strategy charts)
-// share, as the server's services compute it: the history window and the last-N-dates cap
-// (strategy_chart_service.py:42-57 and 125-141, which the others import), candle times
-// (oi_profile_service.py:370-377), the ATM strike and the option symbol
-// (option_symbol_service.py:382-411 and 590-621).
+// What plan F's series routes (Option Greeks, Straddle Chart, the strategy charts) share, as the
+// server's services compute it: the history window and the last-N-dates cap
+// (strategy_chart_service.py:42-57 and 125-141, which the others import), candle times (epoch
+// seconds, or milliseconds, which _convert_timestamp_to_ist falls back to: :144-167), the ATM
+// strike and the option symbol (option_symbol_service.py:382-411 and 590-621).
 import { istDate } from '~/core/realtime/marketHours'
 import type { HistoryRow } from '~/market/chart/schemas'
 

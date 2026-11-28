@@ -50,11 +50,11 @@ const PORTFOLIO_ROUTES: readonly ToolRouteSpec[] = [
   route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM),
 ]
 /**
- * Strategy Builder's (the tool contract): its underlyings (oiProfileApi.getUnderlyings), FUTURE
- * legs' contracts, its two chart tabs and their intervals; the /api/v1 reads it makes itself
- * (apiClient: expiries, the reference's quote, the legs' multiquotes, the margin), its chain
- * through the Greeks adapter; and the saved list it loads and saves to. Its basket is the held
- * write, as every page's is.
+ * Strategy Builder's (the tool contract): its underlyings (the picker route, through the web's
+ * api/oi-profile module), FUTURE legs' contracts, its two chart tabs and their intervals; the
+ * /api/v1 reads it makes itself (apiClient: expiries, the reference's quote, the legs'
+ * multiquotes, the margin), its chain through the Greeks adapter; and the saved list it loads and
+ * saves to. Its basket is the held write, as every page's is.
  */
 const STRATEGY_ROUTES: readonly ToolRouteSpec[] = [
   route('GET', 'device', '/search/api/underlyings'),
@@ -103,21 +103,10 @@ export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[
     route('POST', 'device', '/ivchart/api/iv-data'),
     route('GET', 'device', '/ivchart/api/intervals'),
   ],
-  oiprofile: [
-    ...PICKERS,
-    route('POST', 'device', '/oiprofile/api/profile-data'),
-    route('GET', 'device', '/oiprofile/api/intervals'),
-  ],
   straddle: [
     ...PICKERS,
     route('POST', 'device', '/straddle/api/straddle-data'),
     route('GET', 'device', '/straddle/api/intervals'),
-  ],
-  straddlepnl: [
-    ...PICKERS,
-    route('POST', 'device', '/straddlepnl/api/simulate'),
-    route('GET', 'device', '/straddlepnl/api/lotsize'),
-    route('GET', 'device', '/straddlepnl/api/intervals'),
   ],
   // Two entries (plan F ruling 7), each with its own list: they link to each other through
   // native. The portfolio lists and deletes its entries (StrategyPortfolio.tsx:227-228, 380 at

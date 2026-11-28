@@ -25,29 +25,26 @@ const NEVER_ABORTED = new AbortController().signal
 /**
  * Reads every request, in its order: the candles that parse, or the request's ApiError (an
  * abort gives each one still out or queued a Network error at once). `onProgress` sees each
- * settle, and `onSettle` which one it was and what it came to. Any other error is a bug and
- * rejects the batch.
+ * settle. Any other error is a bug and rejects the batch.
  *
  * `gate` (preflight F conflict 22) is awaited before each read is sent: a batch with one hands
  * the lane only as many reads as it runs, so a read that waits never goes while the gate is shut
- * (OI Profile's daily reads while its screen is hidden, design 7.5). A gate that rejects, as on
- * an abort, settles that read unsent with the abort's Network error.
+ * (a tool's history reads while its screen is hidden, design 7.5). A gate that rejects, as on an
+ * abort, settles that read unsent with the abort's Network error.
  */
 export async function fetchHistoryBatch(
   api: Pick<Api, 'call'>,
   reqs: readonly HistoryRequest[],
   o: {
     onProgress?: (done: number, total: number) => void
-    onSettle?: (index: number, result: HistoryResult) => void
     signal?: AbortSignal
     gate?: (signal: AbortSignal) => Promise<void>
   } = {},
 ): Promise<HistoryResult[]> {
   let done = 0
-  const settled = (i: number, r: HistoryResult): HistoryResult => {
+  const settled = (r: HistoryResult): HistoryResult => {
     done++
     o.onProgress?.(done, reqs.length)
-    o.onSettle?.(i, r)
     return r
   }
   const read = async (i: number): Promise<HistoryResult> => {
@@ -57,10 +54,10 @@ export async function fetchHistoryBatch(
         signal: o.signal,
       })
       if (dropped > 0) log.warn('history', `${req.exchange}:${req.symbol} dropped ${dropped} rows`)
-      return settled(i, rows)
+      return settled(rows)
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return settled(i, e)
+      return settled(e)
     }
   }
   const { gate } = o
@@ -77,7 +74,7 @@ export async function fetchHistoryBatch(
       } catch {
         open = false
       }
-      out[i] = open ? await read(i) : settled(i, noReplyError('history'))
+      out[i] = open ? await read(i) : settled(noReplyError('history'))
     }
   }
   await Promise.all(Array.from({ length: Math.min(LANE, reqs.length) }, run))

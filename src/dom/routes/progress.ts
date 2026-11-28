@@ -1,8 +1,8 @@
 // A long load's progress line (ux-bar F12-01 should), for the routes that read one call after
-// another: Strike Profile and Vol Surface (a chain per expiry), Straddle and Straddle PnL (the
-// reference's history, then each ATM strike's CE and PE). A load that makes more than
-// QUIET_READS reads reports `{label}: {done} of {total}` as each read lands, in the header line
-// OI Profile uses, and lets go of the bar when it ends, however it ends.
+// another: Strike Profile and Vol Surface (a chain per expiry), Straddle Chart (the reference's
+// history, then each ATM strike's CE and PE). A load that makes more than QUIET_READS reads
+// reports `{label}: {done} of {total}` as each read lands, in the tool's header line, and lets go
+// of the bar when it ends, however it ends.
 // - The line follows the latest load of the screen's lifetime that reports: an older one still
 //   running goes quiet, so two loads at once (an auto-refresh and a tap) never fight over it.
 // - Nothing reports after the lifetime ends: the screen has gone, or its page loads again.

@@ -49,11 +49,6 @@ export interface MasterDb {
   ): Promise<number[]>
   /** Every row whose symbol ends FUT, in the CSV's order (rowid), expired ones included. */
   futures(pid: string, exchange: string): Promise<MasterRow[]>
-  /**
-   * The lot size of the first row in the CSV's order whose symbol is LIKE `prefix%` (SQL's LIKE:
-   * case-blind, `_` any one character) and whose lot size is above 0; null when none is.
-   */
-  lotSizeLike(pid: string, exchange: string, prefix: string): Promise<number | null>
   /** Forgets every master of the profile. */
   clear(pid: string): Promise<void>
 }

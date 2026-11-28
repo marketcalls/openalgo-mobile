@@ -55,11 +55,6 @@ export type SymbolMaster = {
    * (an earlier day's master still lists them); null while no master is stored.
    */
   futures(exchange: string): Promise<MasterRow[] | null>
-  /**
-   * custom_straddle.py get_lotsize: the lot size of the first row whose symbol is LIKE `prefix%`,
-   * above 0; null when none is; undefined while no master is stored.
-   */
-  lotSizeLike(exchange: string, prefix: string): Promise<number | null | undefined>
   /** Forgets this profile's masters (sign-out); a download in flight is dropped. */
   clear(): Promise<void>
 }
@@ -201,11 +196,6 @@ export function createSymbolMaster(d: {
       return (await store.futures(pid, exchange)).filter(
         (r) => (expiryInstantMs(r.expiry, exchange) ?? t) >= t,
       )
-    },
-
-    async lotSizeLike(exchange, prefix) {
-      const store = await withMaster(exchange)
-      return store ? store.lotSizeLike(pid, exchange, prefix) : undefined
     },
 
     clear() {

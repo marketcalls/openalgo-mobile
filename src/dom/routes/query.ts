@@ -63,7 +63,7 @@ const PRINTABLE = /^[\x21-\x7e]+$/
 
 /**
  * A tool query read for presence only, as the straddle and IV chart routes read it
- * (straddle_chart.py:42-51, custom_straddle.py:44-56, ivchart.py:41-51 at c8b2896): each field
+ * (straddle_chart.py:42-51, ivchart.py:41-51 at c8b2896): each field
  * trimmed, none cut, matched to the tool pattern or held to DDMMMYY, so a stock whose F&O symbols
  * keep & or - (M&M, BAJAJ-AUTO) is answered as the server answers it. Its refusal is
  * REQUIRED_COPY; a field that is not a string fails as a type. The page is less trusted than the

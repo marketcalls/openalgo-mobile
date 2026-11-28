@@ -1,6 +1,6 @@
 // The Straddle Chart route, answered on the phone: POST /straddle/api/straddle-data
 // (blueprints/straddle_chart.py:20-66 at c8b2896), a port of services/straddle_chart_service.py
-// get_straddle_chart_data (:104-357), and what it shares with Straddle PnL (straddlePnl.ts):
+// get_straddle_chart_data (:104-357):
 // - The reference is the underlying's spot on its quote exchange, a no-spot venue's near future
 //   or CRYPTO's perpetual (resolveReference); the strikes are the master's calls for the expiry,
 //   or, with no master stored, one 40-strike chain's.
@@ -45,12 +45,11 @@ const LADDER_STRIKES = 40
 const DAY_MS = 86_400_000
 
 /**
- * The series fields of both straddle bodies (straddle_chart.py:45-46, custom_straddle.py:47-48):
- * the interval trimmed, '1m' when none is sent, and days, int() of it, kept within 1..30. The
- * interval must be one the broker offers, which the services check against the screen's
- * /intervals read (offeredInterval).
+ * The chart body's series fields (straddle_chart.py:45-46): the interval trimmed, '1m' when none
+ * is sent, and days, int() of it, kept within 1..30. The interval must be one the broker offers,
+ * which the service checks against the screen's /intervals read (offeredInterval).
  */
-export const seriesFields = (defaultDays: number) => ({
+const seriesFields = (defaultDays: number) => ({
   interval: z
     .string()
     .default('1m')
@@ -66,17 +65,11 @@ export const StraddleQuery = PresentQuerySchema.and(z.object(seriesFields(5)))
 
 export type StraddleQueryOut = z.output<typeof StraddleQuery>
 
-/** What tells the two services' refusals apart: Straddle PnL words some its own way. */
-export type StraddleCopy = {
-  noPerpetual: (base: string, exchange: string) => string
+/** The service's refusals, word for word. */
+const CHART_COPY = {
+  noPerpetual: (base: string, exchange: string) =>
+    `No perpetual futures found for ${base} on ${exchange}`,
   /** `resp_u.get('message', …)`'s fallback. */
-  unknown: string
-  noHistory: string
-  noAtm: string
-}
-
-const CHART_COPY: StraddleCopy = {
-  noPerpetual: (base, exchange) => `No perpetual futures found for ${base} on ${exchange}`,
   unknown: 'Unknown error',
   noHistory: 'No underlying history data available',
   noAtm: 'Could not determine any ATM strikes',
@@ -138,14 +131,12 @@ export type StraddleSetup = {
 }
 
 /**
- * Both services' first steps, in their order (straddle_chart_service.py:137-186,
- * custom_straddle_service.py:71-113): the reference, then the strikes; a venue with no spot and
- * no future, or no strike listed, is the service's 404.
+ * The service's first steps, in its order (straddle_chart_service.py:137-186): the reference,
+ * then the strikes; a venue with no spot and no future, or no strike listed, is the service's 404.
  */
 export async function straddleSetup(
   q: ToolQuery & { interval: string },
   d: RouteDeps,
-  copy: StraddleCopy,
   o: RouteOptions = {},
 ): Promise<StraddleSetup> {
   await offeredInterval(q.interval, d)
@@ -159,7 +150,7 @@ export async function straddleSetup(
     throw routeError(
       404,
       venue === 'CRYPTO'
-        ? copy.noPerpetual(base, q.exchange)
+        ? CHART_COPY.noPerpetual(base, q.exchange)
         : `No unexpired futures found for ${base} on ${venue}`,
     )
   }
@@ -170,8 +161,8 @@ export async function straddleSetup(
   return { base, ddmmmyy, optionsExchange, ref, ladder }
 }
 
-/** What atmHistories reads: straddleSetup's answer, the page's interval and days, and the
- *  service's refusals; `signal` is the page's request. */
+/** What atmHistories reads: straddleSetup's answer and the page's interval and days; `signal` is
+ *  the page's request. */
 export type AtmAsk = {
   base: string
   ddmmmyy: string
@@ -180,7 +171,6 @@ export type AtmAsk = {
   interval: string
   days: number
   ladder: readonly number[]
-  copy: StraddleCopy
   signal?: AbortSignal
 }
 
@@ -200,7 +190,7 @@ const closesOf = (r: HistoryResult | undefined): Map<number, number> =>
  * so and older dates remain, the next older date joins, with a batch of its new strikes only.
  *
  * The reference's refusals are the service's: a failed read 400 (its message, else
- * `copy.unknown`), no candle 404, no candle with an ATM strike 400, checked over the whole window
+ * `CHART_COPY.unknown`), no candle 404, no candle with an ATM strike 400, checked over the whole window
  * as the server does. An aborted page request rejects with an AbortError.
  */
 export async function atmHistories(
@@ -239,16 +229,16 @@ export async function atmHistories(
   try {
     const [ref] = await read([ask(o.ref.symbol, o.ref.exchange)])
     if (!Array.isArray(ref)) {
-      const message = ref?.serverMessage ?? o.copy.unknown
+      const message = ref?.serverMessage ?? CHART_COPY.unknown
       throw routeError(400, `Failed to fetch underlying history: ${message}`)
     }
-    if (ref.length === 0) throw routeError(404, o.copy.noHistory)
+    if (ref.length === 0) throw routeError(404, CHART_COPY.noHistory)
     // the frame sorted by time (_convert_timestamp_to_ist), each candle's ATM (:215-222)
     const all = ref
       .map((r) => ({ sec: tsSeconds(r.timestamp), close: r.close }))
       .sort((a, b) => a.sec - b.sec)
       .map((c) => ({ ...c, atm: nearestStrike(c.close, o.ladder) }))
-    if (!all.some((c) => c.atm !== null)) throw routeError(400, o.copy.noAtm)
+    if (!all.some((c) => c.atm !== null)) throw routeError(400, CHART_COPY.noAtm)
 
     const newestFirst = [...new Set(all.map((c) => istDay(c.sec)))].sort().reverse()
     const data: AtmData = { candles: [], legs: new Map() }
@@ -342,10 +332,10 @@ export async function straddleData(
   d: RouteDeps,
   o: RouteOptions = {},
 ): Promise<StraddleChartResponse> {
-  const setup = await straddleSetup(q, d, CHART_COPY, o)
+  const setup = await straddleSetup(q, d, o)
   // the server's merge then trim: older dates join while the merge holds fewer than `days`
   const data = await atmHistories(
-    { ...setup, interval: q.interval, days: q.days, copy: CHART_COPY, signal: o.signal },
+    { ...setup, interval: q.interval, days: q.days, signal: o.signal },
     d,
     (a) => datesIn(straddleSeries(a)) < q.days,
   )

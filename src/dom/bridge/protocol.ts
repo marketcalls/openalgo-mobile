@@ -162,9 +162,7 @@ export const TOOL_PAGE_IDS = [
   'strikeprofile',
   'volsurface',
   'ivchart',
-  'oiprofile',
   'straddle',
-  'straddlepnl',
   'strategybuilder',
   'strategybuilder-portfolio',
 ] as const

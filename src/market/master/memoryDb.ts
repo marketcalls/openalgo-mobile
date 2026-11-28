@@ -6,18 +6,6 @@ import { byCharCode, isOptionRow, isTestUnderlying, type MasterDb, type MasterRo
 
 type Stored = { day: string; count: number; rows: readonly MasterRow[] }
 
-/** SQL's `LIKE prefix%` (SQLite's default): case-blind, `%` any run, `_` any one character. */
-function likePrefix(prefix: string): RegExp {
-  const body = [...prefix]
-    .map((c) => {
-      if (c === '%') return '[\\s\\S]*'
-      if (c === '_') return '[\\s\\S]'
-      return c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    })
-    .join('')
-  return new RegExp(`^${body}`, 'i')
-}
-
 export function createMemoryMasterDb(): MasterDb {
   /** pid → exchange → master. */
   const masters = new Map<string, Map<string, Stored>>()
@@ -69,13 +57,6 @@ export function createMemoryMasterDb(): MasterDb {
 
     async futures(pid, exchange) {
       return rowsOf(pid, exchange).filter((r) => r.symbol.toUpperCase().endsWith('FUT'))
-    },
-
-    async lotSizeLike(pid, exchange, prefix) {
-      const like = likePrefix(prefix)
-      return (
-        rowsOf(pid, exchange).find((r) => like.test(r.symbol) && r.lotsize > 0)?.lotsize ?? null
-      )
     },
 
     async clear(pid) {

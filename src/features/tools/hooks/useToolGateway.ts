@@ -238,7 +238,7 @@ export function useToolGateway(o: {
     latest.current.outbox.clear()
     held.cancelAll()
     clearLine()
-    status.setState({ updating: 0, longSince: null, progress: null, notice: null, capped: 0 })
+    status.setState({ updating: 0, longSince: null, progress: null, capped: 0 })
     net.setState(NO_NET)
   }, [controllers, lifetime, emulation, held, status, net, clearLine])
   // the screen goes: nothing it held stays

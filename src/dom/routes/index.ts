@@ -13,13 +13,11 @@ import { gexData } from './gex'
 import { intervalsReply } from './intervals'
 import { IvChartQuery, ivChart } from './ivChart'
 import { ivSmile } from './ivSmile'
-import { OiProfileQuery, oiProfile } from './oiProfile'
 import { maxPain, oiData } from './oiTracker'
 import { expiries, underlyings } from './pickers'
 import { parseBody, parseToolQuery, type ToolQuery } from './query'
 import { chartinkSearch, siteSearch } from './search'
 import { StraddleQuery, straddleData } from './straddle'
-import { lotSize, SimulateQuery, straddleSimulate } from './straddlePnl'
 import { multiStrikeOi, StrategyChartQuery, strategyChart } from './strategyChart'
 import { StrikeProfileQuery, strikeProfile } from './strikeProfile'
 import { VolSurfaceQuery, volSurface } from './volSurface'
@@ -30,14 +28,6 @@ export { gammaDensity } from './gammaDensity'
 export { gexData } from './gex'
 export { IvChartQuery, type IvChartQueryOut, ivChart } from './ivChart'
 export { ivSmile } from './ivSmile'
-export {
-  OI_BACKGROUND_MS,
-  OI_FIRST_ANSWER_MS,
-  OiProfileQuery,
-  type OiProfileQueryOut,
-  oiPartialNote,
-  oiProfile,
-} from './oiProfile'
 export { maxPain, oiData } from './oiTracker'
 export { expiries, underlyings } from './pickers'
 export { parseToolQuery, type ToolQuery, ToolQuerySchema } from './query'
@@ -51,12 +41,6 @@ export {
   straddleData,
   strikeLadder,
 } from './straddle'
-export {
-  lotSize,
-  SimulateQuery,
-  type SimulateQueryOut,
-  straddleSimulate,
-} from './straddlePnl'
 export {
   explicitWindow,
   type MultiStrikeLeg,
@@ -134,37 +118,12 @@ const TABLE: readonly { method: 'GET' | 'POST'; path: string; answer: Answer }[]
   },
   {
     method: 'POST',
-    path: '/oiprofile/api/profile-data',
-    answer: (r, d, o) => oiProfile(parseBody(OiProfileQuery, r.body), d, o),
-  },
-  {
-    method: 'GET',
-    path: '/oiprofile/api/intervals',
-    answer: (_r, d) => intervalsReply('oiprofile', d),
-  },
-  {
-    method: 'POST',
     path: '/straddle/api/straddle-data',
     answer: (r, d, o) => straddleData(parseBody(StraddleQuery, r.body), d, o),
   },
   {
     method: 'GET',
     path: '/straddle/api/intervals',
-    answer: (_r, d) => intervalsReply('raw', d),
-  },
-  {
-    method: 'POST',
-    path: '/straddlepnl/api/simulate',
-    answer: (r, d, o) => straddleSimulate(parseBody(SimulateQuery, r.body), d, o),
-  },
-  {
-    method: 'GET',
-    path: '/straddlepnl/api/lotsize',
-    answer: (r, d, o) => lotSize(arg(r, 'underlying'), arg(r, 'exchange'), d, o),
-  },
-  {
-    method: 'GET',
-    path: '/straddlepnl/api/intervals',
     answer: (_r, d) => intervalsReply('raw', d),
   },
   {
