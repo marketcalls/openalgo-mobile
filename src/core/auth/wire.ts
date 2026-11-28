@@ -192,9 +192,8 @@ export function createDeviceWire(d: { fetch: typeof fetch; now: () => number }):
     }
   }
 
-  /** A ban, a 429, a 5xx or no reply, as the ApiError the callers share; null for anything else. */
-  function commonFailure(r: Reply | null, endpoint: string): ApiError | null {
-    if (r === null) return failure('Network', 0, endpoint)
+  /** A ban, a 429 or a 5xx, as the ApiError the callers share; null for anything else. */
+  function commonFailure(r: Reply, endpoint: string): ApiError | null {
     const banForm = banFormOf(r)
     if (banForm) return failure('IpBanned', r.status, endpoint, { banForm })
     if (r.status === 429) return failure('RateLimited', 429, endpoint)
@@ -217,9 +216,10 @@ export function createDeviceWire(d: { fetch: typeof fetch; now: () => number }):
           retryAfterS: retryAfterS(r) ?? 60,
         }
       }
+      if (r === null)
+        return { kind: 'failed', error: failure('Network', 0, DEVICE_PATHS.authorization) }
       const common = commonFailure(r, DEVICE_PATHS.authorization)
-      if (common || r === null)
-        return { kind: 'failed', error: common ?? failure('Network', 0, 'x') }
+      if (common) return { kind: 'failed', error: common }
       if (isGone(r)) return { kind: 'gone' }
       const error = errorOf(r)
       if (r.status !== 200 || error !== null) {
@@ -267,9 +267,9 @@ export function createDeviceWire(d: { fetch: typeof fetch; now: () => number }):
         device_code: deviceCode,
         client_id: DEVICE_CLIENT_ID,
       })
+      if (r === null) return { kind: 'failed', error: failure('Network', 0, DEVICE_PATHS.token) }
       const common = commonFailure(r, DEVICE_PATHS.token)
-      if (common || r === null)
-        return { kind: 'failed', error: common ?? failure('Network', 0, 'x') }
+      if (common) return { kind: 'failed', error: common }
       if (isGone(r)) return { kind: 'gone' }
       const error = errorOf(r)
       if (r.status === 200 && error === null) {
