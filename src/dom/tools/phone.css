@@ -13,7 +13,7 @@
 
 /* No sideways page scroll (G1). clip, not hidden: hidden makes <html> a scroller and breaks every
    position: sticky below it. */
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
 html,
 body {
   max-width: 100vw;
@@ -21,7 +21,7 @@ body {
 }
 
 /* Chart heights from --oa-vh, which the shell sets once per width (T11-07). */
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
 :root {
   --oa-plot-h: clamp(300px, calc(var(--oa-vh, 7.8px) * 58), 480px);
   --oa-plot-h2: clamp(260px, calc(var(--oa-vh, 7.8px) * 46), 420px);
@@ -29,7 +29,7 @@ body {
 
 /* One column that fits the WebView: Expo's #root is a flex row (T11-01). Numbers are tabular (G5);
    a tap shows no grey flash (T11-18). */
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
 #oa-tool {
   flex: 1 1 auto;
   width: 100%;
@@ -40,7 +40,7 @@ body {
 
 /* The native header carries the tool's name: the page's own title and blurb go on its main route;
    a results route keeps its own (G2, T11-08). */
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface strategybuilder strategybuilder-portfolio */
 #oa-tool[data-oa-main] h1,
 #oa-tool[data-oa-main] h1 + p,
 #oa-tool[data-oa-main] :has(> h1) + p {
@@ -48,7 +48,7 @@ body {
 }
 
 /* A tap on a control selects nothing (T11-18). */
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
 #oa-tool :is(button, [data-slot="badge"], .js-plotly-plot) {
   -webkit-user-select: none;
   user-select: none;
@@ -100,13 +100,13 @@ html[data-oa-tool] [data-oa-tip] {
 
 @media (max-width: 767.98px) {
   /* One 16 px page gutter in place of the page's py-6, p-4 or px-4 (T11-01, G2). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
   #oa-tool > [data-oa-route] > * {
     padding: 8px 16px 32px;
   }
 
   /* What is too wide scrolls inside its own box; nothing is clipped (T11-02). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
   #oa-tool :is(.grid > *, [data-slot="card"], [data-slot="tabs-content"]) {
     min-width: 0;
   }
@@ -123,7 +123,7 @@ html[data-oa-tool] [data-oa-tip] {
 
   /* Control rows wrap into thumb-sized rows; :not([data-slot]) keeps a select trigger's chevron
      on its line (T11-09). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
   #oa-tool .flex:is(.items-center, .items-end):is(.gap-2, .gap-3, .gap-4):not([data-slot]) {
     flex-wrap: wrap;
     gap: 8px;
@@ -134,10 +134,9 @@ html[data-oa-tool] [data-oa-tip] {
     flex: 1 1 9em;
     min-width: 0;
   }
-  /* Plan F's pickers and fields name their widths with these too (F11-04). */
-  /* @pages strikeprofile volsurface ivchart straddle straddlepnl */
-  #oa-tool
-    :is([class~="w-[140px]"], [class~="w-[170px]"], [class~="w-[80px]"], [class~="w-[70px]"]) {
+  /* Plan F's pickers name their widths with these too (F11-04). */
+  /* @pages strikeprofile volsurface ivchart straddle */
+  #oa-tool :is([class~="w-[140px]"], [class~="w-[170px]"]) {
     width: auto;
     flex: 1 1 9em;
     min-width: 0;
@@ -146,7 +145,7 @@ html[data-oa-tool] [data-oa-tip] {
   /* A picker opens as a bottom sheet: the popper's geometry is inline, hence !important. dvh
      shrinks with the keyboard and --oa-vh does not, so a search field at the top stays on
      screen (T11-11). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface ivchart straddle */
   html[data-oa-tool] [data-radix-popper-content-wrapper]:has(> [data-slot="popover-content"]) {
     /* biome-ignore lint/complexity/noImportantStyles: the popper's inline position */
     position: fixed !important;
@@ -157,7 +156,7 @@ html[data-oa-tool] [data-oa-tip] {
     /* biome-ignore lint/complexity/noImportantStyles: the popper's inline max-content */
     min-width: 0 !important;
   }
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface ivchart straddle */
   html[data-oa-tool] [data-radix-popper-content-wrapper] > [data-slot="popover-content"] {
     width: 100%;
     max-height: min(calc(var(--oa-vh, 7.8px) * 70), calc(100dvh - 24px));
@@ -168,7 +167,7 @@ html[data-oa-tool] [data-oa-tip] {
   }
   /* The tap that closes the sheet never lands on a page control. Popovers only: a tooltip must
      never freeze the page. */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface ivchart straddle */
   body:has([data-radix-popper-content-wrapper] > [data-slot="popover-content"][data-state="open"])
     #oa-tool {
     pointer-events: none;
@@ -215,7 +214,7 @@ html[data-oa-tool] [data-oa-tip] {
   /* Every control a 44 px hit; its value ellipsizes rather than grows the row (G4, T11-09). A
      DialogTrigger with asChild carries its own slot, not the button's (Sector Rotation's
      Methodology was 32 px). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
   #oa-tool
     :is(
       [data-slot="select-trigger"],
@@ -227,7 +226,7 @@ html[data-oa-tool] [data-oa-tip] {
     min-height: 44px;
     height: auto;
   }
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder */
   #oa-tool [data-slot="select-trigger"] > [data-slot="select-value"] {
     min-width: 0;
     overflow: hidden;
@@ -235,12 +234,12 @@ html[data-oa-tool] [data-oa-tip] {
     white-space: nowrap;
   }
   /* Picker rows at 44 px and a readable 15 px; a 16 px search field (no zoom on focus) (T11-11). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle */
   html[data-oa-tool] :is([data-slot="select-item"], [data-slot="command-item"]) {
     min-height: 44px;
     font-size: 15px;
   }
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface ivchart straddle */
   html[data-oa-tool] [cmdk-input] {
     font-size: 16px;
   }
@@ -248,7 +247,7 @@ html[data-oa-tool] [data-oa-tip] {
 
 /* No animation, flash or smooth scroll when the phone asks for reduced motion (T11-18, G14). */
 @media (prefers-reduced-motion: reduce) {
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
   html[data-oa-tool] *,
   html[data-oa-tool] *::before,
   html[data-oa-tool] *::after {
@@ -258,7 +257,7 @@ html[data-oa-tool] [data-oa-tip] {
     scroll-behavior: auto;
   }
 }
-/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl strategybuilder strategybuilder-portfolio */
+/* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface ivchart straddle strategybuilder strategybuilder-portfolio */
 html[data-reduce-motion] *,
 html[data-reduce-motion] *::before,
 html[data-reduce-motion] *::after {

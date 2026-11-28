@@ -1,6 +1,6 @@
-/* The eight option tools on a phone (ux-bar T11-07, T11-08, T11-10 and OT, MP, OR, IV, GX, GD;
-   plan F's F11-04, F11-06, SK and O rules for Strike Profile and OI Profile), after phone.css.
-   Shared terms and conventions are in phone.css. */
+/* The seven option tools on a phone (ux-bar T11-07, T11-08, T11-10 and OT, MP, OR, IV, GX, GD;
+   plan F's F11-04, F11-06 and SK rules for Strike Profile), after phone.css. Shared terms and
+   conventions are in phone.css. */
 
 /* A backstop for adaptPlotly: no mode bar over a 2D chart, whatever its config (T11-04). A 3D
    scene (.gl-container, plan F's Vol Surface) may keep the buttons its page chose. */
@@ -280,20 +280,15 @@ html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"]::before {
 }
 
 @media (max-width: 767.98px) {
-  /* Plan F's two pages: the pickers as one two-column grid, every control full width (F11-04). */
-  /* @pages strikeprofile oiprofile */
-  html:is([data-oa-tool="strikeprofile"], [data-oa-tool="oiprofile"])
-    #oa-tool
-    div:has(> [data-slot="select-trigger"]) {
+  /* Strike Profile: the pickers as one two-column grid, every control full width (F11-04). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  /* @pages strikeprofile oiprofile */
-  html:is([data-oa-tool="strikeprofile"], [data-oa-tool="oiprofile"])
-    #oa-tool
-    div:has(> [data-slot="select-trigger"])
-    > * {
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) > * {
     width: 100%;
     min-width: 0;
   }
@@ -398,47 +393,6 @@ html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"]::before {
     > [data-slot="button"] {
     width: 100%;
     min-height: 44px;
-  }
-
-  /* OI Profile: the plot leaves the page room to scroll from outside it, against the Plot's
-     inline 700 px; its placeholders are shorter (O2, G11). */
-  /* @pages oiprofile */
-  html[data-oa-tool="oiprofile"] #oa-tool [data-slot="card-content"] > div[style*="height: 700px"] {
-    /* biome-ignore lint/complexity/noImportantStyles: the Plot's inline height */
-    height: clamp(400px, calc(var(--oa-vh, 7.8px) * 68), 640px) !important;
-  }
-  /* @pages oiprofile */
-  html[data-oa-tool="oiprofile"] #oa-tool [data-slot="card-content"] > [class~="h-[700px]"] {
-    height: calc(var(--oa-vh, 7.8px) * 40);
-  }
-  /* Its badges as one quiet 12 px line; Interval and Candles repeat the toolbar (O4). */
-  /* @pages oiprofile */
-  html[data-oa-tool="oiprofile"] #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 {
-    display: flex;
-    gap: 4px 12px;
-  }
-  /* @pages oiprofile */
-  html[data-oa-tool="oiprofile"]
-    #oa-tool
-    > [data-oa-route]
-    > *
-    > .flex.flex-wrap.gap-2
-    > [data-slot="badge"] {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 500;
-  }
-  /* @pages oiprofile */
-  html[data-oa-tool="oiprofile"]
-    #oa-tool
-    > [data-oa-route]
-    > *
-    > .flex.flex-wrap.gap-2
-    > [data-slot="badge"]:nth-last-child(-n + 2) {
-    display: none;
   }
 }
 

@@ -1,9 +1,9 @@
 'use dom'
-// The series tools (design 7.8): Option Greeks (the web's IV Chart), Straddle Chart and Straddle
-// PnL (the web's CustomStraddle). The web's own pages, unchanged, with their session routes
-// answered on the phone (dom/routes). They draw with openalgo-charts only, whose vertical swipe
-// series.phone.css gives to the page, so no Plotly is in this bundle (ux-bar F11-03); and none uses
-// a router or query hook, so they mount on the bare shell (ruling 12).
+// The series tools (design 7.8): Option Greeks (the web's IV Chart) and Straddle Chart. The web's
+// own pages, unchanged, with their session routes answered on the phone (dom/routes). They draw
+// with openalgo-charts only, whose vertical swipe series.phone.css gives to the page, so no Plotly
+// is in this bundle (ux-bar F11-03); and neither uses a router or query hook, so they mount on the
+// bare shell (ruling 12).
 //
 // A 'use dom' file exports only its default component; the lifecycle is ToolEntry's.
 import { PRELUDE } from '~/dom/web/prelude'
@@ -20,7 +20,6 @@ const ENTRY = 'oa-entry:src/dom/tools/SeriesToolsDom.tsx'
 const PAGES: PageSet = {
   ivchart: { '/ivchart': pageOf(require('@/pages/IVChart')) },
   straddle: { '/straddle': pageOf(require('@/pages/StraddleChart')) },
-  straddlepnl: { '/straddlepnl': pageOf(require('@/pages/CustomStraddle')) },
 }
 
 export default function SeriesToolsDom(p: ToolDomProps & DomEntryProps) {

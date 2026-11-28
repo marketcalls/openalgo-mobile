@@ -118,103 +118,6 @@ export function plotWidth(gd: unknown): number {
  *  3D scene are volSurfacePlot.ts's (ux-bar V4, G6), which knows the scene's axes and colorbar. */
 const OWN_LAYOUT = new Set(['volsurface'])
 
-/** OI Profile's three columns at 360 px (ux-bar F11-05): candles, OI and its day change. Each
- *  column is about 120 px (candles) or 65 px (OI) wide, so the candles get two short date labels
- *  and each OI column two short numbers: 0, where PE meets CE, and one CE-side mark ("1.5M"). */
-const OI_PROFILE = {
-  margin: { l: 48, r: 6, t: 12, b: 40 },
-  domains: { xaxis: [0, 0.46], xaxis2: [0.49, 0.735], xaxis3: [0.755, 1] },
-  titles: { xaxis2: 'OI', xaxis3: 'Day chg' },
-  nticks: 2,
-  tickformat: '~s',
-} as const
-/** The page's candle label (OIProfile.tsx formatCandleTime): "23-Nov 09:15". */
-const CANDLE_LABEL = /^(\S+) (\d{1,2}:\d{2})$/
-/** The round marks an OI column's CE side may carry, per power of ten. */
-const MARKS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8] as const
-
-/**
- * Two labels for the candles' time axis, short enough for its width: where the second and the last
- * day start ("24 Nov", "27 Nov"; two days: both starts), or, within one day, two times a quarter
- * from each end. Null when the categories are not the page's "date time" labels.
- */
-export function candleTicks(
-  times: readonly unknown[],
-): { tickvals: string[]; ticktext: string[] } | null {
-  const parts = times.map((t) => (typeof t === 'string' ? CANDLE_LABEL.exec(t) : null))
-  if (parts.length < 2 || parts.some((m) => m === null)) return null
-  const day = (i: number) => (parts[i] as RegExpExecArray)[1] as string
-  const starts = parts.flatMap((_, i) => (i === 0 || day(i) !== day(i - 1) ? [i] : []))
-  const last = times.length - 1
-  const picks =
-    starts.length > 2
-      ? [starts[1] as number, starts.at(-1) as number]
-      : starts.length === 2
-        ? starts
-        : [Math.round(last / 4), Math.round((3 * last) / 4)]
-  const label = (i: number) =>
-    starts.length > 1 ? day(i).replace('-', ' ') : ((parts[i] as RegExpExecArray)[2] as string)
-  return { tickvals: picks.map((i) => times[i] as string), ticktext: picks.map(label) }
-}
-
-/** The largest round mark at or under `max` (1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten). */
-export function roundMark(max: number): number | null {
-  if (!(max > 0) || !Number.isFinite(max)) return null
-  const pow = 10 ** Math.floor(Math.log10(max))
-  const m = [...MARKS].reverse().find((k) => k * pow <= max * (1 + 1e-9)) ?? 1
-  return m * pow
-}
-
-/** The largest value the traces on x axis `ref` ("x2") reach on their positive side. */
-function maxOn(data: unknown, ref: string): number {
-  if (!Array.isArray(data)) return 0
-  let max = 0
-  for (const t of data) {
-    if (!isObj(t) || t.xaxis !== ref || !Array.isArray(t.x)) continue
-    for (const v of t.x) if (typeof v === 'number' && v > max) max = v
-  }
-  return max
-}
-
-/** The OI Profile phone layout over the generic one: no title, tight margins, the candles' time
- *  axis cut to two short labels, each OI column marked at 0 and one round CE-side value in SI
- *  ("1.5M"), short column titles, no strike title. */
-function oiProfileLayout(layout: Obj, src: Obj, data: unknown): void {
-  layout.title = { text: '' }
-  layout.margin = { ...OI_PROFILE.margin }
-  const x = objOf(layout.xaxis)
-  const ticks = Array.isArray(x.tickvals) ? x.tickvals : null
-  const candles = Array.isArray(data)
-    ? data.find((t) => isObj(t) && t.type === 'candlestick' && Array.isArray(t.x))
-    : undefined
-  const short = isObj(candles) ? candleTicks(candles.x as unknown[]) : null
-  layout.xaxis = {
-    ...x,
-    domain: [...OI_PROFILE.domains.xaxis],
-    tickangle: 0,
-    ...(short
-      ? short
-      : ticks && ticks.length > 3
-        ? { tickvals: [ticks[0], ticks[Math.floor((ticks.length - 1) / 2)], ticks.at(-1)] }
-        : {}),
-  }
-  for (const key of ['xaxis2', 'xaxis3'] as const) {
-    const pageTitle = objOf(objOf(src[key]).title)
-    const mark = roundMark(maxOn(data, key.replace('axis', '')))
-    layout[key] = {
-      ...objOf(layout[key]),
-      domain: [...OI_PROFILE.domains[key]],
-      title: { text: OI_PROFILE.titles[key], font: atLeast(pageTitle.font, MIN_FONT) },
-      tickformat: OI_PROFILE.tickformat,
-      ...(mark === null
-        ? { nticks: OI_PROFILE.nticks }
-        : { tickmode: 'array', tickvals: [0, mark] }),
-    }
-  }
-  const { title: _strike, ...yaxis } = objOf(layout.yaxis)
-  layout.yaxis = yaxis
-}
-
 /** A payoff σ caption (PayoffChart.tsx: "-2σ" … "+2σ" on the spot label's row). */
 const SIGMA = /^[-+][12]σ$/
 /** The room a 12 px σ caption takes on its row, with a gap, in px. */
@@ -317,7 +220,6 @@ export function phoneFigure<F extends Figure>(fig: F, width: number, tool = ''):
   if (visible.length === 1) layout.showlegend = false
   if (src.hovermode === undefined && traces.some((t) => t.type === 'bar')) layout.hovermode = 'x'
 
-  if (tool === 'oiprofile') oiProfileLayout(layout, src, fig.data)
   if (tool === 'strategybuilder') payoffLayout(layout, fig.data, width)
 
   return { ...fig, layout } as F

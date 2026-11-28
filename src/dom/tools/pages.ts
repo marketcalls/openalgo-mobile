@@ -22,9 +22,7 @@ export const TOOL_ROUTES: Record<ToolPageId, { path: string; extra?: string[] }>
   strikeprofile: { path: '/strikeprofile' },
   volsurface: { path: '/volsurface' },
   ivchart: { path: '/ivchart' },
-  oiprofile: { path: '/oiprofile' },
   straddle: { path: '/straddle' },
-  straddlepnl: { path: '/straddlepnl' },
   strategybuilder: { path: '/strategybuilder' },
   'strategybuilder-portfolio': { path: '/strategybuilder/portfolio' },
 }
