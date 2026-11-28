@@ -5,7 +5,12 @@
 import { gate } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import type { DomReply, DomRequest, JSONValue, ToolPageId } from '~/dom/bridge/protocol'
-import { createHeldWriteRoutes, createHeldWrites } from '~/dom/gateway/heldWrites'
+import {
+  createHeldWriteRoutes,
+  createHeldWrites,
+  type HeldWrites,
+  type OrderWriteEndpoint,
+} from '~/dom/gateway/heldWrites'
 import { createRequestRouter, MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
 import { createStartupRoutes } from '~/dom/gateway/startupRoutes'
 import { createToolRoutes, type SavedFile } from '~/dom/gateway/toolRoutes'
@@ -24,6 +29,8 @@ export type ToolGateway = {
   /** What `createTrading` builds for these routes (trading.tsx imports react-native, not loadable here). */
   trading: { options: OptionsData; master: SymbolMaster }
   saved: SavedFile[]
+  /** The order writes held for review (nothing reviews them here: a test settles or cancels). */
+  held: HeldWrites
   /** One request as the page sends it, answered as the page would be. */
   send(
     method: DomRequest['method'],
@@ -34,7 +41,12 @@ export type ToolGateway = {
 
 let rid = 0
 
-export function toolGateway(app: App, page: ToolPageId): ToolGateway {
+export function toolGateway(
+  app: App,
+  page: ToolPageId,
+  // placeorder alone, as before plan F; a test of a basket holds it too
+  o: { reviewable?: ReadonlySet<OrderWriteEndpoint> } = {},
+): ToolGateway {
   const pid = app.profile.get().id
   const analyzer = createAnalyzerGate({ queryClient: app.queryClient, pid, api: app.api })
   const trading = {
@@ -82,12 +94,13 @@ export function toolGateway(app: App, page: ToolPageId): ToolGateway {
       // the phone's own Strategy Portfolio list, empty
       portfolio: createStrategyStore(profileStorage(memoryKV(), pid), () => app.clock.now()),
     }),
-    ...createHeldWriteRoutes(held, page, { reviewable: new Set(['placeorder']) }),
+    ...createHeldWriteRoutes(held, page, { reviewable: o.reviewable ?? new Set(['placeorder']) }),
   ]
   const router = createRequestRouter(routes, { maxInflight: MAX_TOOL_INFLIGHT })
   return {
     trading,
     saved,
+    held,
     send(method, path, x = {}) {
       const r: DomRequest = { v: 1, kind: 'request', rid: ++rid, method, path, ...x }
       return router(r, new AbortController().signal)

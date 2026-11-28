@@ -48,11 +48,11 @@ window.ResizeObserver ??= class {
 Element.prototype.scrollIntoView ??= () => {}
 
 type Entry = (p: ToolDomProps & { bridge: (m: JSONValue) => Promise<JSONValue> }) => ReactElement
-const ENTRIES: Record<EntryName, Entry> = {
+const ENTRIES = {
   OptionToolsDom: require('~/dom/tools/OptionToolsDom').default as Entry,
   PortfolioToolsDom: require('~/dom/tools/PortfolioToolsDom').default as Entry,
   SectorRotationDom: require('~/dom/tools/SectorRotationDom').default as Entry,
-}
+} satisfies Partial<Record<EntryName, Entry>>
 /** The ten plan E pages this suite holds to their contract; plan F's have their own suite. */
 type EPage = Exclude<
   ToolPageId,
@@ -65,7 +65,7 @@ type EPage = Exclude<
   | 'strategybuilder'
   | 'strategybuilder-portfolio'
 >
-const ENTRY_OF: Record<EPage, EntryName> = {
+const ENTRY_OF: Record<EPage, keyof typeof ENTRIES> = {
   oitracker: 'OptionToolsDom',
   oirange: 'OptionToolsDom',
   maxpain: 'OptionToolsDom',

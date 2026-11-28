@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { futureExpiries, optionExpiries } from './options.mjs'
 import { call, control, mock, post } from './test-helpers.mjs'
-import { FUTURES_UNIVERSE, legHistory } from './toolsF.mjs'
+import { FUTURES_UNIVERSE, legHistory, mcxOptionRows } from './toolsF.mjs'
 
 const IST = 19_800_000
 const ist = (y, mo, d, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - IST
@@ -234,4 +234,14 @@ test('the NFO and MCX instruments CSVs list 3 FUT for every universe name', asyn
     const found = await post(m, 'search', { query: symbol, exchange })
     assert.equal(found.json.data.length, 1)
   }
+})
+
+test('the MCX master has enough option rows to count as whole, each contract once', () => {
+  const rows = mcxOptionRows(NOW)
+  // the phone refuses a master with fewer than 50 option rows (src/market/master/master.ts)
+  assert.ok(rows.length >= 50, `${rows.length} option rows`)
+  assert.equal(new Set(rows.map((r) => r.symbol)).size, rows.length)
+  assert.equal(new Set(rows.map((r) => r.token)).size, rows.length)
+  assert.deepEqual(new Set(rows.map((r) => r.name)), new Set(FUTURES_UNIVERSE.MCX))
+  assert.ok(rows.every((r) => r.expiry === futureExpiries(NOW)[0]))
 })

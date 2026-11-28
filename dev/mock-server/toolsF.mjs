@@ -66,6 +66,43 @@ export function futuresRows(nowMs) {
   return rows
 }
 
+/**
+ * A ladder of options on each MCX name's nearest future, so the MCX master the phone stores has
+ * the option rows it needs to count as whole (the real one lists thousands). The mock prices no
+ * MCX option chain: these are contracts only.
+ */
+export function mcxOptionRows(nowMs) {
+  const rows = []
+  const [expiry] = futureExpiries(nowMs)
+  if (!expiry) return rows
+  const day = Math.round(expiryInstant(expiry) / DAY_MS)
+  FUTURES_UNIVERSE.MCX.forEach((name, n) => {
+    const base = name === 'GOLD' ? 130_000 : 6_000
+    const step = name === 'GOLD' ? 500 : 50
+    for (let i = 0; i < 16; i++) {
+      const strike = base + (i - 8) * step
+      for (const [k, type] of ['CE', 'PE'].entries()) {
+        rows.push({
+          symbol: `${name}${expiry.replaceAll('-', '')}${strike}${type}`,
+          brsymbol: `${name}${expiry.replaceAll('-', '')}${strike}${type}`,
+          name,
+          exchange: 'MCX',
+          brexchange: 'MCX',
+          // below the futures' tokens (…999), unique per name, expiry and leg
+          token: String((30 + n) * 1_000_000_000 + day * 1000 + 2 * i + k),
+          lotsize: lotOf(name),
+          tick_size: 0.05,
+          freeze_qty: 0,
+          instrumenttype: type,
+          expiry,
+          strike,
+        })
+      }
+    }
+  })
+  return rows
+}
+
 // --- Leg history -------------------------------------------------------------------------
 
 const unit = (key) => hash32(key) / 4294967296

@@ -32,6 +32,7 @@ import { createDeviceRoutes } from '~/dom/routes'
 import { createDomClient } from '~/dom/web/client'
 import { capabilityReport } from '~/features/account/diagnostics'
 import { feedStep, keyStep, serverStep } from '~/features/onboarding/flow'
+import { readUniverse } from '~/market/arbitrage/universe'
 import type { OrderRow } from '~/market/books/schemas'
 import { loadCalendars } from '~/market/chart/calendar'
 import { chartIntervals } from '~/market/chart/intervals'
@@ -48,6 +49,14 @@ import { createOptionsData } from '~/market/options/data'
 import { expiryInstantMs, optionsExchangeOf, serverYears } from '~/market/options/expiry'
 import { OptionChainSchema } from '~/market/options/schemas'
 import { createOrderApi } from '~/market/orders/api'
+import {
+  type BasketLeg,
+  BasketReplySchema,
+  type BasketSpec,
+  basketBody,
+  matchBasketResults,
+} from '~/market/orders/basket'
+import { reconcileBasket } from '~/market/orders/reconcile'
 import { memoryKV } from '../helpers/memoryKV'
 import { testRouteDeps } from '../helpers/routeDeps'
 import { loadTestEnv, type TestEnv } from './env'
@@ -723,6 +732,197 @@ function suite({ url, key, wsUrl }: TestEnv) {
       expect(source).toBe('today')
       expect(list).toEqual(expect.arrayContaining(['NIFTY', 'BANKNIFTY']))
     })
+
+    // Plan F (controller-run, market hours): the eight new routes, the arbitrage universes and
+    // an analyzer basket.
+    test('part F: each new route answers success for NIFTY at the nearest expiry', async () => {
+      safe()
+      const { options, deps } = toolDeps()
+      const routes = createDeviceRoutes(deps)
+      const expiry_date = await nearest(options)
+      const base = { underlying: 'NIFTY', exchange: 'NFO' }
+      const ask = async (method: 'GET' | 'POST', path: string, x: object = {}) => {
+        const r = routes.find((v) => v.method === method && v.path === path)
+        if (!r) throw new Error(`no route ${method} ${path}`)
+        const reply = await r.handle(
+          { v: 1, kind: 'request', rid: 1, method, path, ...x },
+          new AbortController().signal,
+        )
+        return { path, status: reply.status, ok: isSuccess(reply.body), body: reply.body }
+      }
+      // the legs the strategy charts take: the ATM call and put of the nearest expiry
+      const chain = await options.chain(
+        { ...base, expiry_date, strike_count: 10 },
+        { signal: undefined },
+      )
+      const atm = chain.chain.find((r) => r.strike === chain.atm_strike)
+      const leg = (side: 'ce' | 'pe') => ({
+        symbol: atm?.[side]?.symbol,
+        exchange: 'NFO',
+        side: 'BUY',
+        segment: 'OPTION',
+        active: true,
+        price: atm?.[side]?.ltp ?? 0,
+        strike: chain.atm_strike,
+        optionType: side === 'ce' ? 'CE' : 'PE',
+        expiry: expiry_date,
+      })
+      expect(atm?.ce?.symbol).toBeTruthy()
+      const chart = { ...base, interval: '5m', days: 1, legs: [leg('ce'), leg('pe')] }
+      const got = [
+        await ask('POST', '/strikeprofile/api/profile-data', {
+          body: { ...base, expiry_dates: [expiry_date], range_pct: 5 },
+        }),
+        await ask('POST', '/volsurface/api/surface-data', {
+          body: { ...base, expiry_dates: [expiry_date], strike_count: 10 },
+        }),
+        await ask('GET', '/ivchart/api/intervals'),
+        await ask('POST', '/ivchart/api/iv-data', {
+          body: { ...base, expiry_date, interval: '5m', days: 1 },
+        }),
+        await ask('GET', '/oiprofile/api/intervals'),
+        await ask('POST', '/oiprofile/api/profile-data', {
+          body: { ...base, expiry_date, interval: '5m', days: 1 },
+        }),
+        await ask('GET', '/straddle/api/intervals'),
+        await ask('POST', '/straddle/api/straddle-data', {
+          body: { ...base, expiry_date, interval: '5m', days: 1 },
+        }),
+        await ask('GET', '/straddlepnl/api/intervals'),
+        await ask('GET', '/straddlepnl/api/lotsize', { query: base }),
+        await ask('POST', '/straddlepnl/api/simulate', {
+          body: { ...base, expiry_date, interval: '5m', days: 1 },
+        }),
+        await ask('GET', '/strategybuilder/api/intervals'),
+        await ask('GET', '/scalping/api/futures', { query: { exchange: 'NFO' } }),
+        await ask('POST', '/strategybuilder/api/strategy-chart', { body: chart }),
+        await ask('POST', '/strategybuilder/api/multi-strike-oi', { body: chart }),
+      ]
+      expect(got.map(({ path, status, ok }) => ({ path, status, ok }))).toEqual(
+        got.map(({ path }) => ({ path, status: 200, ok: true })),
+      )
+    }, 300_000)
+
+    test('part F: the NFO and MCX universes have pairs', async () => {
+      safe()
+      const { master } = toolDeps()
+      const read = await readUniverse(master)
+      if (read.kind !== 'ready') throw new Error('no master could be read')
+      const of = (exchange: string) => read.universe.pairs.filter((p) => p.exchange === exchange)
+      console.info(
+        `arbitrage universe: ${read.universe.counts.pairs} pairs across ${read.universe.counts.symbols} futures (NFO ${of('NFO').length}, MCX ${of('MCX').length})`,
+      )
+      expect(of('NFO').map((p) => p.underlying)).toEqual(expect.arrayContaining(['NIFTY']))
+      expect(of('NFO').length).toBeGreaterThan(0)
+      expect(of('MCX').length).toBeGreaterThan(0)
+    }, 120_000)
+
+    // The two legs are opened with one basketorder and closed with the opposite basketorder of what
+    // the positionbook then shows (never placesmartorder, which would close the whole net position
+    // of the symbol across strategies), in analyzer mode only.
+    test('part F: a two-leg analyzer basket (NIFTY near and next FUT, 1 lot) is placed, matched and closed', async () => {
+      safe()
+      await stillAnalyzer()
+      const { master } = toolDeps()
+      expect(await master.ensure('NFO')).toBe('today')
+      const futures = ((await master.futures('NFO')) ?? [])
+        .filter((r) => r.name === 'NIFTY')
+        .sort((a, b) => (a.expiry < b.expiry ? -1 : 1))
+      const [near, next] = futures
+      if (!near || !next) throw new Error('no NIFTY near and next future')
+      const leg = (
+        r: (typeof futures)[number],
+        action: 'BUY' | 'SELL',
+        quantity: number,
+      ): BasketLeg => ({
+        symbol: r.symbol,
+        exchange: 'NFO',
+        action,
+        quantity,
+        pricetype: 'MARKET',
+        product: 'NRML',
+        price: 0,
+        trigger_price: 0,
+        disclosed_quantity: 0,
+      })
+      const spec: BasketSpec = {
+        endpoint: 'basketorder',
+        strategy: 'compat_check',
+        legs: [leg(near, 'BUY', near.lotsize), leg(next, 'BUY', next.lotsize)],
+      }
+      const book = orders()
+      const symbols = spec.legs.map((l) => l.symbol)
+      const netOf = async () => {
+        const pb = await book.positionbook()
+        return symbols.map(
+          (symbol) =>
+            pb.rows.find((r) => r.symbol === symbol && r.product === 'NRML')?.quantity ?? 0,
+        )
+      }
+      let sent = false
+      try {
+        const before = await book.orderbook({ fresh: true })
+        const knownIds = new Set(before.orders.map((o) => o.orderid))
+        const sentAt = Date.now()
+        await stillAnalyzer()
+        sent = true
+        const reply = await http.request('basketorder', basketBody(spec), BasketReplySchema)
+        if (reply.kind !== 'basket') throw new Error(`the basket answered ${reply.kind}`)
+        // a reply without the sandbox tag went to the broker (C4)
+        if (!reply.analyze) throw new Error(LIVE_REPLY)
+        expect(matchBasketResults(spec, reply.results).map((l) => l.state)).toEqual([
+          'placed',
+          'placed',
+        ])
+        const found = await reconcileBasket({
+          fetchOrders: () => book.orderbook({ fresh: true }),
+          legs: spec.legs,
+          sentAt,
+          knownIds,
+          sleep: wait,
+        })
+        expect(found.found.map((r) => r !== null)).toEqual([true, true])
+      } finally {
+        if (sent) {
+          // what the positionbook shows for the two symbols, closed by the opposite basket
+          const net = await netOf()
+          const closing = spec.legs.flatMap((l, i) => {
+            const q = net[i] ?? 0
+            return q === 0
+              ? []
+              : [
+                  {
+                    ...l,
+                    action: q > 0 ? ('SELL' as const) : ('BUY' as const),
+                    quantity: Math.abs(q),
+                  },
+                ]
+          })
+          if (
+            closing.length > 0 &&
+            (await stillAnalyzer().then(
+              () => true,
+              () => false,
+            ))
+          ) {
+            await http.request(
+              'basketorder',
+              basketBody({ ...spec, strategy: 'compat_check', legs: closing }),
+              BasketReplySchema,
+            )
+          }
+        }
+      }
+      // flat for these two symbols only
+      let flat: number[] = []
+      const end = Date.now() + 15_000
+      while (Date.now() < end) {
+        flat = await netOf()
+        if (flat.every((q) => q === 0)) break
+        await wait(1000)
+      }
+      expect(flat).toEqual([0, 0])
+    }, 120_000)
 
     // Plan B: the checks below arrive with the screens they cover.
     test.todo('tool: portfolio backtest')

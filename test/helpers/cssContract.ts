@@ -10,6 +10,10 @@ export const ENTRY_CSS = {
   OptionToolsDom: ['phone.css', 'options.phone.css'],
   PortfolioToolsDom: ['phone.css', 'portfolio.phone.css'],
   SectorRotationDom: ['phone.css', 'rotation.phone.css'],
+  SeriesToolsDom: ['phone.css', 'series.phone.css'],
+  VolSurfaceDom: ['phone.css', 'volsurface.phone.css'],
+  StrategyBuilderDom: ['phone.css', 'strategy.phone.css'],
+  StrategyPortfolioDom: ['phone.css', 'strategy-portfolio.phone.css'],
 } as const
 export type EntryName = keyof typeof ENTRY_CSS
 

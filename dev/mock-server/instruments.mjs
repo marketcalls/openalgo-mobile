@@ -6,7 +6,7 @@
 // follows the clock: a Tuesday expiry leaves the master after 15:30 IST; toolsF.mjs adds the
 // futures of the stock and commodity underlyings (NIFTY and BANKNIFTY futures are in the universe).
 import { futureExpiries, optionExpiries, universeRows } from './options.mjs'
-import { futuresRows } from './toolsF.mjs'
+import { futuresRows, mcxOptionRows } from './toolsF.mjs'
 
 const equity = (symbol, name, token) => ({
   symbol,
@@ -94,7 +94,12 @@ function master(nowMs) {
   const signature = [...optionExpiries(nowMs), ...futureExpiries(nowMs)].join()
   let m = masters.get(signature)
   if (!m) {
-    const list = [...FIXED, ...universeRows(nowMs), ...futuresRows(nowMs)].map((i, n) => ({
+    const list = [
+      ...FIXED,
+      ...universeRows(nowMs),
+      ...futuresRows(nowMs),
+      ...mcxOptionRows(nowMs),
+    ].map((i, n) => ({
       id: n + 1,
       ...i,
     }))
