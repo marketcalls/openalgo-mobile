@@ -19,6 +19,22 @@ function SectorRotationDom(p: ToolDomProps & DomEntryProps): JSX.Element {
   return <WebEntry entry="src/dom/tools/SectorRotationDom.tsx" {...p} />
 }
 
+function SeriesToolsDom(p: ToolDomProps & DomEntryProps): JSX.Element {
+  return <WebEntry entry="src/dom/tools/SeriesToolsDom.tsx" {...p} />
+}
+
+function VolSurfaceDom(p: ToolDomProps & DomEntryProps): JSX.Element {
+  return <WebEntry entry="src/dom/tools/VolSurfaceDom.tsx" {...p} />
+}
+
+function StrategyBuilderDom(p: ToolDomProps & DomEntryProps): JSX.Element {
+  return <WebEntry entry="src/dom/tools/StrategyBuilderDom.tsx" {...p} />
+}
+
+function StrategyPortfolioDom(p: ToolDomProps & DomEntryProps): JSX.Element {
+  return <WebEntry entry="src/dom/tools/StrategyPortfolioDom.tsx" {...p} />
+}
+
 export const TOOL_ENTRY: Readonly<Record<ToolPageId, ComponentType<ToolDomProps & DomEntryProps>>> =
   {
     oitracker: OptionToolsDom,
@@ -31,4 +47,12 @@ export const TOOL_ENTRY: Readonly<Record<ToolPageId, ComponentType<ToolDomProps 
     'sip-backtester': PortfolioToolsDom,
     'portfolio-analyzer': PortfolioToolsDom,
     'sector-rotation': SectorRotationDom,
+    strikeprofile: OptionToolsDom,
+    oiprofile: OptionToolsDom,
+    ivchart: SeriesToolsDom,
+    straddle: SeriesToolsDom,
+    straddlepnl: SeriesToolsDom,
+    volsurface: VolSurfaceDom,
+    strategybuilder: StrategyBuilderDom,
+    'strategybuilder-portfolio': StrategyPortfolioDom,
   }

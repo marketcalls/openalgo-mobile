@@ -106,9 +106,60 @@ function phoneAxis(key: string, axis: unknown): Obj {
   return out
 }
 
-/** The figure for a plot `width` px wide: the page's own at 768 px and up, else a phone copy. */
-export function phoneFigure<F extends Figure>(fig: F, width: number): F {
-  if (width >= PHONE_MAX_WIDTH) return fig
+/** A plot's width: its element's (`gd` or its id), or the window's before it is laid out. */
+export function plotWidth(gd: unknown): number {
+  const el = typeof gd === 'string' ? document.getElementById(gd) : gd
+  const w =
+    typeof el === 'object' && el !== null ? (el as { clientWidth?: unknown }).clientWidth : 0
+  return typeof w === 'number' && w > 0 ? w : window.innerWidth
+}
+
+/** Tools whose figures are laid out for the phone before they get here: Vol Surface's 3D scene
+ *  keeps the page's margins, and its heatmap is volSurfacePlot.ts's (ux-bar V4). */
+const OWN_LAYOUT = new Set(['volsurface'])
+
+/** OI Profile's three columns at 360 px (ux-bar F11-05): candles, OI and its day change. */
+const OI_PROFILE = {
+  margin: { l: 48, r: 6, t: 12, b: 40 },
+  domains: { xaxis: [0, 0.46], xaxis2: [0.49, 0.735], xaxis3: [0.755, 1] },
+  titles: { xaxis2: 'OI', xaxis3: 'Day chg' },
+  nticks: 3,
+} as const
+
+/** The OI Profile phone layout over the generic one: no title, tight margins, the candles' time
+ *  axis cut to its first, middle and last labels, short column titles, no strike title. */
+function oiProfileLayout(layout: Obj, src: Obj): void {
+  layout.title = { text: '' }
+  layout.margin = { ...OI_PROFILE.margin }
+  const x = objOf(layout.xaxis)
+  const ticks = Array.isArray(x.tickvals) ? x.tickvals : null
+  layout.xaxis = {
+    ...x,
+    domain: [...OI_PROFILE.domains.xaxis],
+    tickangle: 0,
+    ...(ticks && ticks.length > 3
+      ? { tickvals: [ticks[0], ticks[Math.floor((ticks.length - 1) / 2)], ticks.at(-1)] }
+      : {}),
+  }
+  for (const key of ['xaxis2', 'xaxis3'] as const) {
+    const pageTitle = objOf(objOf(src[key]).title)
+    layout[key] = {
+      ...objOf(layout[key]),
+      domain: [...OI_PROFILE.domains[key]],
+      title: { text: OI_PROFILE.titles[key], font: atLeast(pageTitle.font, MIN_FONT) },
+      nticks: OI_PROFILE.nticks,
+    }
+  }
+  const { title: _strike, ...yaxis } = objOf(layout.yaxis)
+  layout.yaxis = yaxis
+}
+
+/**
+ * The figure for a plot `width` px wide: the page's own at 768 px and up, else a phone copy.
+ * `tool` is the page's tool id (data-oa-tool), for the tools with a phone layout of their own.
+ */
+export function phoneFigure<F extends Figure>(fig: F, width: number, tool = ''): F {
+  if (width >= PHONE_MAX_WIDTH || OWN_LAYOUT.has(tool)) return fig
   const src = objOf(fig.layout)
   const layout: Obj = { ...src }
 
@@ -164,6 +215,8 @@ export function phoneFigure<F extends Figure>(fig: F, width: number): F {
   const visible = traces.filter((t) => t.visible !== false && t.visible !== 'legendonly')
   if (visible.length === 1) layout.showlegend = false
   if (src.hovermode === undefined && traces.some((t) => t.type === 'bar')) layout.hovermode = 'x'
+
+  if (tool === 'oiprofile') oiProfileLayout(layout, src)
 
   return { ...fig, layout } as F
 }

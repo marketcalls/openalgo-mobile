@@ -1,10 +1,11 @@
 // One request from a tool page, as the bridge carries it (design 7.7), by plan D's fetch rules
 // (fetch.ts, which the chart page keeps to itself): only the app's own paths are bridged, a
 // relative URL or one on DOM_ORIGIN, resolved against DOM_ORIGIN and never the page's file://
-// location. Only GET and POST, and a POST's body is JSON text. Anything else is an Error, and
-// nothing crosses the bridge.
+// location. Only GET, POST, PUT and DELETE (the Strategy Portfolio's update and delete), and a
+// body is JSON text, never on a GET. Anything else is an Error, and nothing crosses the bridge.
 import { DOM_ORIGIN, type DomRequest, type JSONValue } from '~/dom/bridge/protocol'
 import { nextRid } from './client'
+import { isBridgedMethod } from './fetch'
 
 export function toDomRequest(method: string, url: string, body: unknown): DomRequest | Error {
   let href: URL
@@ -16,8 +17,8 @@ export function toDomRequest(method: string, url: string, body: unknown): DomReq
   if (href.origin !== DOM_ORIGIN) return new TypeError('openalgo-mobile: only app paths are sent')
 
   const verb = method.toUpperCase()
-  if (verb !== 'GET' && verb !== 'POST') {
-    return new TypeError('openalgo-mobile: only GET and POST are sent')
+  if (!isBridgedMethod(verb)) {
+    return new TypeError('openalgo-mobile: only GET, POST, PUT and DELETE are sent')
   }
   let json: JSONValue | undefined
   if (body != null) {

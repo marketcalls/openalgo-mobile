@@ -14,15 +14,16 @@ export {
   type ToolShellProps,
 } from './shellCore'
 
-/** The router's location, as the shell's routes read it. */
+/** The router's location, as the shell's routes read it (the query without its `?`). */
 function RouterLocation({ children }: { children: (at: ShellLocation) => ReactNode }): ReactNode {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const navigate = useNavigate()
-  return children({ pathname, navigate })
+  return children({ pathname, search: search.replace(/^\?/, ''), navigate })
 }
 
-/** QueryClientProvider (retry 0, staleTime 60_000, refetchOnWindowFocus false) > MemoryRouter. */
-function RouterFrame({ path, children }: Parameters<ShellFrame>[0]): ReactNode {
+/** QueryClientProvider (retry 0, staleTime 60_000, refetchOnWindowFocus false) > MemoryRouter,
+ *  which opens at the tool's path with init's query (a page reads it with useSearchParams). */
+function RouterFrame({ path, search, children }: Parameters<ShellFrame>[0]): ReactNode {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -31,14 +32,15 @@ function RouterFrame({ path, children }: Parameters<ShellFrame>[0]): ReactNode {
   )
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[search ? `${path}?${search}` : path]}>
         <RouterLocation>{children}</RouterLocation>
       </MemoryRouter>
     </QueryClientProvider>
   )
 }
 
-/** The shell with the web's providers: QueryClientProvider > MemoryRouter initialEntries [path]. */
+/** The shell with the web's providers: QueryClientProvider > MemoryRouter, initialEntries
+ *  [path + (search ? '?' + search : '')]. */
 export function ToolShell(p: ToolShellProps): JSX.Element {
   return <ShellCore {...p} frame={RouterFrame} />
 }

@@ -10,14 +10,15 @@ import { NotYetAvailable } from '~/ui/NotYetAvailable'
 import { useTheme } from '~/ui/theme'
 
 /**
- * A tool by its web id. The ten tool pages open their DOM screen and Option Chain its native one,
- * on `u` (`NFO:NIFTY`) or NIFTY; the tools after this build say they are coming; anything else is
- * a broken link. The route has no header, so each of those offers its own way back.
+ * A tool by its web id. The tool pages this build hosts (TOOL_BUILD 'dom') open their DOM screen
+ * and Option Chain its native one, on `u` (`NFO:NIFTY`) or NIFTY; the tools after this build say
+ * they are coming, a page with its DOM entry but not yet its routes among them; anything else is a
+ * broken link. The route has no header, so each of those offers its own way back.
  */
 export default function ToolRoute() {
   const { toolId, u } = useLocalSearchParams<{ toolId: string; u?: string }>()
   const id = toolId ?? ''
-  if (isToolPage(id)) return <ToolScreen key={id} page={id} />
+  if (isToolPage(id) && TOOL_BUILD[id]?.build === 'dom') return <ToolScreen key={id} page={id} />
   if (id === 'optionchain') {
     const target = targetFromU(u || undefined)
     if (u && !target) return <ChainLinkIncomplete />

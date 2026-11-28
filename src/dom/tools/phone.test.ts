@@ -4,7 +4,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOOL_PAGE_IDS } from '~/dom/bridge/protocol'
 
-const FILES = ['phone.css', 'options.phone.css', 'portfolio.phone.css', 'rotation.phone.css']
+const FILES = [
+  'phone.css',
+  'options.phone.css',
+  'portfolio.phone.css',
+  'rotation.phone.css',
+  'series.phone.css',
+  'volsurface.phone.css',
+  'strategy.phone.css',
+  'strategy-portfolio.phone.css',
+]
 const read = (f: string) => readFileSync(join(__dirname, f), 'utf8')
 
 /** The style rules of a stylesheet, media rules opened, as the browser parses them. */

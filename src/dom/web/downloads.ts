@@ -3,12 +3,12 @@
 // is the one the page made the URL from: createObjectURL is wrapped to remember it, as long as
 // the URL lives. A blob of an unlisted MIME or over MAX_SAVE_BYTES is not saved, and neither is
 // the gateway's OPENED_IN_APP answer to a download native has saved itself (the tearsheet).
-import { MAX_SAVE_BASE64, OPENED_IN_APP, SAVE_MIMES, type ToolIntent } from '~/dom/bridge/protocol'
+import { MAX_SAVE_BASE64, OPENED_IN_APP, SAVE_MIMES, type SaveIntent } from '~/dom/bridge/protocol'
 
 /** The largest blob saved: the bytes whose base64 is MAX_SAVE_BASE64 characters (3,000,000). */
 export const MAX_SAVE_BYTES = (MAX_SAVE_BASE64 / 4) * 3
 
-type SaveMime = ToolIntent['mime']
+type SaveMime = SaveIntent['mime']
 const NAME_LENGTH = 128
 const FALLBACK_NAME = 'download'
 
@@ -27,7 +27,7 @@ function saveName(name: string): string {
 
 /** Saves the page's blob links through `onSave` until the returned function is called. Install it
  *  before the page's code runs, so every object URL the page makes is seen. */
-export function installDownloads(win: Window, onSave: (i: ToolIntent) => void): () => void {
+export function installDownloads(win: Window, onSave: (i: SaveIntent) => void): () => void {
   const page = win as Window & typeof globalThis
   const urls = page.URL
   const create = urls.createObjectURL

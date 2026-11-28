@@ -441,12 +441,14 @@ describe('intents', () => {
     expect(requests('placeorder')).toHaveLength(0)
   })
 
-  test("a tool page's save intent is not the chart's: it opens, asks and sends nothing", async () => {
+  test("a tool page's save and open intents are not the chart's: it opens, asks and sends nothing", async () => {
     await setup()
     await show(RELIANCE, chartMeta(RELIANCE_META))
     const calls = fetchFake.calls.length
     const save = { type: 'save', name: 'x.png', mime: 'image/png', base64: '' } as const
+    const open = { type: 'open', path: '/optionchain', search: '' } as const
     await act(async () => chart?.onIntent({ v: 1, kind: 'intent', intent: save }))
+    await act(async () => chart?.onIntent({ v: 1, kind: 'intent', intent: open }))
     await pass(10)
     expect(mockRouter.push).not.toHaveBeenCalled()
     expect(asked).toHaveLength(0)

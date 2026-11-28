@@ -1,5 +1,6 @@
-/* The six option tools on a phone (ux-bar T11-07, T11-08, T11-10 and OT, MP, OR, IV, GX, GD),
-   after phone.css. Shared terms and conventions are in phone.css. */
+/* The eight option tools on a phone (ux-bar T11-07, T11-08, T11-10 and OT, MP, OR, IV, GX, GD;
+   plan F's F11-04, F11-06, SK and O rules for Strike Profile and OI Profile), after phone.css.
+   Shared terms and conventions are in phone.css. */
 
 /* A backstop for adaptPlotly: no mode bar over a 2D chart, whatever its config (T11-04). A 3D
    scene (.gl-container, plan F's Vol Surface) may keep the buttons its page chose. */
@@ -276,4 +277,183 @@ html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"] {
 /* @pages gammadensity */
 html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"]::before {
   content: "Data: ";
+}
+
+@media (max-width: 767.98px) {
+  /* Plan F's two pages: the pickers as one two-column grid, every control full width (F11-04). */
+  /* @pages strikeprofile oiprofile */
+  html:is([data-oa-tool="strikeprofile"], [data-oa-tool="oiprofile"])
+    #oa-tool
+    div:has(> [data-slot="select-trigger"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages strikeprofile oiprofile */
+  html:is([data-oa-tool="strikeprofile"], [data-oa-tool="oiprofile"])
+    #oa-tool
+    div:has(> [data-slot="select-trigger"])
+    > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Strike Profile: one pane on a phone, so the second and the Panes switch go (SK-1). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool .grid > [data-slot="card"] + [data-slot="card"],
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) > fieldset {
+    display: none;
+  }
+  /* Its toolbar in three rows, Expiries on one of its own (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    div:has(> [data-slot="select-trigger"])
+    > [class~="w-[170px]"] {
+    grid-column: 1 / -1;
+  }
+  /* The pane's controls as one row that scrolls sideways (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-center:has(> fieldset):not(.justify-between) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-center:has(> fieldset):not(.justify-between)
+    > fieldset {
+    flex: none;
+  }
+  /* Net exposure, Flip and the two walls as a 2x2 block of 15 px values, GEX/DEX colours kept
+     (SK-4). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    .flex.flex-wrap.items-baseline.uppercase {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    flex: 1 1 100%;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    .flex.flex-wrap.items-baseline.uppercase
+    > span
+    > .text-sm {
+    font-size: 15px;
+  }
+  /* The copy button copies for a desktop clipboard (SK-5). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [aria-label="Copy table"] {
+    display: none;
+  }
+  /* The strike table: a box no taller than the chart, 12 px, the strike column and head pinned
+     inside it (G3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [class~="max-h-[70vh]"] {
+    max-height: var(--oa-plot-h);
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [class~="max-h-[70vh]"] table :is(th, td) {
+    padding: 6px;
+    font-size: 12px;
+  }
+
+  /* The expiry sheet: 44 px rows, 40 px quick picks, a full-width Apply (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]
+    label[for^="strike-profile-expiry-"] {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-b
+    > [data-slot="button"] {
+    min-height: 40px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-t {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-t
+    > [data-slot="button"] {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* OI Profile: the plot leaves the page room to scroll from outside it, against the Plot's
+     inline 700 px; its placeholders are shorter (O2, G11). */
+  /* @pages oiprofile */
+  html[data-oa-tool="oiprofile"] #oa-tool [data-slot="card-content"] > div[style*="height: 700px"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the Plot's inline height */
+    height: clamp(400px, calc(var(--oa-vh, 7.8px) * 68), 640px) !important;
+  }
+  /* @pages oiprofile */
+  html[data-oa-tool="oiprofile"] #oa-tool [data-slot="card-content"] > [class~="h-[700px]"] {
+    height: calc(var(--oa-vh, 7.8px) * 40);
+  }
+  /* Its badges as one quiet 12 px line; Interval and Candles repeat the toolbar (O4). */
+  /* @pages oiprofile */
+  html[data-oa-tool="oiprofile"] #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 {
+    display: flex;
+    gap: 4px 12px;
+  }
+  /* @pages oiprofile */
+  html[data-oa-tool="oiprofile"]
+    #oa-tool
+    > [data-oa-route]
+    > *
+    > .flex.flex-wrap.gap-2
+    > [data-slot="badge"] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  /* @pages oiprofile */
+  html[data-oa-tool="oiprofile"]
+    #oa-tool
+    > [data-oa-route]
+    > *
+    > .flex.flex-wrap.gap-2
+    > [data-slot="badge"]:nth-last-child(-n + 2) {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Strike Profile's small switches at 36 px, with a 44 px hit (F11-04). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool fieldset button {
+    position: relative;
+    min-height: 36px;
+    min-width: 36px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool fieldset button::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
 }

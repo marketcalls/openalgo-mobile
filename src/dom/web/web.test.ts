@@ -577,10 +577,12 @@ describe('fetch', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
-  test('only GET and POST with a JSON body are bridged', async () => {
+  test('only GET, POST, PUT and DELETE with a JSON body are bridged', async () => {
     const { call, client } = bridged(() => HISTORY)
     const f = createBridgedFetch(client)
-    await expect(f('/api/v1/x', { method: 'PUT', body: '{}' })).rejects.toThrow(TypeError)
+    await expect(f('/api/v1/x', { method: 'PATCH', body: '{}' })).rejects.toThrow(TypeError)
+    await expect(f('/api/v1/x', { method: 'HEAD' })).rejects.toThrow(TypeError)
+    await expect(f('/api/v1/x', { method: 'PUT', body: 'not json' })).rejects.toThrow(TypeError)
     await expect(f('/api/v1/x', { method: 'POST', body: 'not json' })).rejects.toThrow(TypeError)
     await expect(f('/api/v1/x', { method: 'POST', body: new Blob(['{}']) })).rejects.toThrow(
       TypeError,

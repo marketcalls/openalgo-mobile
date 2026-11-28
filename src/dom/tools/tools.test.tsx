@@ -1,7 +1,8 @@
-// The tool DOM pages (design 7.7, 7.8): three 'use dom' entries on one provider shell, the option
-// entry on its bare option (no router, no query client; ruling 12a). The "dom" project runs the
-// real web pages in jsdom over a fake bridge, as the WebView runs them over DomHost; only Plotly's
-// drawing (`@/lib/Plot2D`) and openalgo-charts' canvas are stubbed. The page is on jsdom's http
+// The tool DOM pages (design 7.7, 7.8): seven 'use dom' entries on one provider shell, those whose
+// pages use no router or query hook on its bare option (no router, no query client; ruling 12a).
+// The "dom" project runs the real web pages in jsdom over a fake bridge, as the WebView runs them
+// over DomHost; only Plotly's drawing (`@/lib/Plot2D`, and the core Vol Surface's Plot3D draws
+// with) and openalgo-charts' canvas are stubbed. The page is on jsdom's http
 // origin, not file://, only because jsdom gives a file:// page no localStorage; every request
 // resolves against DOM_ORIGIN either way (dom/web/request.ts).
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -19,19 +20,35 @@ import {
   TOOL_TOPICS,
   type ToolDomProps,
   type ToolInit,
+  type ToolIntent,
   type ToolPageId,
 } from '~/dom/bridge/protocol'
+import type { PageSet } from './pages'
 
 jest.mock('./tool.css', () => ({}))
 jest.mock('./options.phone.css', () => ({}))
 jest.mock('./portfolio.phone.css', () => ({}))
 jest.mock('./rotation.phone.css', () => ({}))
-// Plotly draws nothing in jsdom: the core is a recorder, the page's Plot a div with its style.
+jest.mock('./series.phone.css', () => ({}))
+jest.mock('./volsurface.phone.css', () => ({}))
+jest.mock('./strategy.phone.css', () => ({}))
+jest.mock('./strategy-portfolio.phone.css', () => ({}))
+// Plotly draws nothing in jsdom: the core is a recorder (what reaches it, under the entries'
+// wrappers, is mockPlotly's), the 2D page's Plot a div with its style. Vol Surface's Plot3D is the
+// real react-plotly component over this core; its surface and heatmap traces are not loaded.
+const mockPlotly = {
+  react: jest.fn(async (..._a: unknown[]) => undefined),
+  newPlot: jest.fn(async (..._a: unknown[]) => undefined),
+}
 jest.mock('plotly.js/lib/core', () => ({
-  react: jest.fn(async () => undefined),
-  newPlot: jest.fn(async () => undefined),
+  react: (...a: unknown[]) => mockPlotly.react(...a),
+  newPlot: (...a: unknown[]) => mockPlotly.newPlot(...a),
   register: jest.fn(),
+  purge: jest.fn(),
+  Plots: { resize: jest.fn() },
 }))
+jest.mock('plotly.js/lib/surface', () => ({}))
+jest.mock('plotly.js/lib/heatmap', () => ({}))
 jest.mock('@/lib/Plot2D', () => {
   const { createElement: h } = require('react') as typeof import('react')
   return {
@@ -67,6 +84,9 @@ type Entry = (p: ToolDomProps & { bridge: (m: JSONValue) => Promise<JSONValue> }
 const OptionToolsDom = require('./OptionToolsDom').default as Entry
 const PortfolioToolsDom = require('./PortfolioToolsDom').default as Entry
 const SectorRotationDom = require('./SectorRotationDom').default as Entry
+const VolSurfaceDom = require('./VolSurfaceDom').default as Entry
+const StrategyBuilderDom = require('./StrategyBuilderDom').default as Entry
+const StrategyPortfolioDom = require('./StrategyPortfolioDom').default as Entry
 const { adaptPlotly } = require('./plotlyTouch') as typeof import('./plotlyTouch')
 const { TOOL_MARKER } = require('./marker') as typeof import('./marker')
 const { useAuthStore } = require('@/stores/authStore') as {
@@ -94,9 +114,10 @@ const CAPS: BrokerCapsJson = {
   supported_exchanges: ['NSE', 'BSE', 'BFO', 'NSE_INDEX'],
   leverage_config: false,
 }
-const initFor = (page: ToolPageId): ToolInit => ({
+const initFor = (page: ToolPageId, search?: string): ToolInit => ({
   page,
   seed: { broker: 'zerodha', capabilities: CAPS },
+  ...(search === undefined ? {} : { search }),
 })
 
 const PAIN = [24000, 24100, 24200, 24300, 24400].map((strike, i) => ({
@@ -251,7 +272,13 @@ const mounted: Array<() => Promise<void>> = []
 
 async function mountTool(
   Dom: Entry,
-  o: { page: ToolPageId; answer?: Answer; scheme?: 'dark' | 'light'; reduceMotion?: boolean },
+  o: {
+    page: ToolPageId
+    answer?: Answer
+    scheme?: 'dark' | 'light'
+    reduceMotion?: boolean
+    search?: string
+  },
 ) {
   const sent: DomToNative[] = []
   const bridge = async (m: JSONValue): Promise<JSONValue> => {
@@ -277,6 +304,7 @@ async function mountTool(
   }
   mounted.push(unmount)
   const events = () => sent.flatMap((m) => (m.kind === 'event' ? [m] : []))
+  const intents = () => sent.flatMap((m) => (m.kind === 'intent' ? [m.intent] : []))
   const push = (topic: string, payload: JSONValue) =>
     act(async () =>
       inject(`window._domRefProxy.deliver(${JSON.stringify([{ kind: 'push', topic, payload }])})`),
@@ -287,8 +315,9 @@ async function mountTool(
     requests: (path: string) => sent.filter((m): m is DomRequest => isReq(m, path)),
     named: <N extends DomEvent['name']>(name: N) =>
       events().filter((e): e is Extract<DomEvent, { name: N }> => e.name === name),
+    intents,
     push,
-    init: () => push(TOOL_TOPICS.init, initFor(o.page)),
+    init: () => push(TOOL_TOPICS.init, initFor(o.page, o.search)),
     rerender: render,
     unmount,
   }
@@ -327,6 +356,11 @@ function RouterHookPage() {
   ;(require('react-router') as typeof import('react-router')).useNavigate()
   return 'hooked'
 }
+/** A button that follows a link with react-router, as Strategy Builder and Portfolio do. */
+function LinkButton({ to, label }: { to: string; label: string }) {
+  const navigate = (require('react-router') as typeof import('react-router')).useNavigate()
+  return createElement('button', { type: 'button', onClick: () => navigate(to) }, label)
+}
 function QueryHookPage() {
   ;(require('@tanstack/react-query') as typeof import('@tanstack/react-query')).useQueryClient()
   return 'hooked'
@@ -339,9 +373,14 @@ const shellOf = (name: (typeof SHELLS)[number]) =>
     ? (require('./shell') as typeof import('./shell')).ToolShell
     : (require('./shellCore') as typeof import('./shellCore')).BareToolShell
 
-/** A shell with one root page at /oitracker and a recording host. */
-async function mountShell(name: (typeof SHELLS)[number], Page: () => ReactNode) {
+/** A shell with one root page at /oitracker (or `pages`) and a recording host. */
+async function mountShell(
+  name: (typeof SHELLS)[number],
+  Page: () => ReactNode,
+  o: { pages?: PageSet; search?: string } = {},
+) {
   const sent: DomEvent[] = []
+  const intents: ToolIntent[] = []
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -349,10 +388,15 @@ async function mountShell(name: (typeof SHELLS)[number], Page: () => ReactNode) 
     root.render(
       createElement(shellOf(name), {
         page: 'oitracker',
-        pages: { oitracker: { '/oitracker': Page } },
+        pages: o.pages ?? { oitracker: { '/oitracker': Page } },
         seed: initFor('oitracker').seed,
         scheme: 'dark',
-        host: { send: (e: DomEvent) => sent.push(e), onPush: () => () => {} },
+        search: o.search,
+        host: {
+          send: (e: DomEvent) => sent.push(e),
+          intent: (i: ToolIntent) => intents.push(i),
+          onPush: () => () => {},
+        },
       }),
     ),
   )
@@ -364,7 +408,7 @@ async function mountShell(name: (typeof SHELLS)[number], Page: () => ReactNode) 
     container.remove()
   }
   mounted.push(unmount)
-  return { sent, container, unmount }
+  return { sent, intents, container, unmount }
 }
 
 /**
@@ -378,7 +422,19 @@ function packagesReached(entryFile: string): Set<string> {
   const FRONTEND = join(__dirname, '../../../openalgo/frontend/src')
   const seen = new Set<string>()
   const packages = new Set<string>()
+  // the frontend modules Metro resolves to the phone's stubs (metro.config.js), as jest maps them
+  const ROOT = join(__dirname, '../../..')
+  const stubs = new Map(
+    Object.entries(
+      (require('../../../jest.config.js') as { moduleNameMapper: Record<string, string> })
+        .moduleNameMapper,
+    )
+      .filter(([, to]) => !to.includes('$'))
+      .map(([re, to]) => [re.replace(/^\^|\$$/g, ''), to.replace('<rootDir>', ROOT)]),
+  )
   const resolve = (from: string, spec: string): string => {
+    const stub = stubs.get(spec)
+    if (stub !== undefined) return stub
     const base = spec.startsWith('~/')
       ? join(SRC, spec.slice(2))
       : spec.startsWith('@/')
@@ -666,8 +722,10 @@ test('adaptPlotly keeps the mode bar only for a 3D scene whose page chose its bu
     })
     expect(c.modeBarButtons).toBe(buttons)
   }
-  // hover is kept, drag is off, and the scene is the page's own
-  expect(react.mock.calls[0][1].layout).toEqual({ ...scene, dragmode: false })
+  // hover is kept, and the scene is the page's own: it keeps its rotation, as a false dragmode on
+  // the layout would turn it off (plotly gl3d layout/defaults.js:112; plan F's Vol Surface)
+  expect(react.mock.calls[0][1].layout).toEqual(scene)
+  expect(react.mock.calls[0][1].layout).not.toHaveProperty('dragmode')
   expect(react.mock.calls[0][1].layout.scene).toBe(scene.scene)
 
   // a scene with Plotly's default buttons, and chosen buttons on a 2D figure: no mode bar
@@ -684,6 +742,9 @@ test('adaptPlotly keeps the mode bar only for a 3D scene whose page chose its bu
   P.react(gd, { data, layout: scene, config: reused })
   P.react(gd, { data, layout: flat, config: reused })
   expect([3, 4, 5].map((n) => configOf(n).displayModeBar)).toEqual([false, true, false])
+
+  // a 2D figure's drag is off
+  expect(react.mock.calls[3][1].layout.dragmode).toBe(false)
 
   // the page's objects are as they were
   expect(scene).toEqual({ hovermode: 'closest', scene: { dragmode: 'turntable' } })
@@ -710,8 +771,18 @@ test('a CSP violation is reported once as an event; the probe is not', async () 
   expect(JSON.stringify(page.sent)).not.toContain('example')
 })
 
-test('no entry file exports anything but its default', () => {
-  for (const name of ['OptionToolsDom', 'PortfolioToolsDom', 'SectorRotationDom']) {
+const ENTRY_FILES = [
+  'OptionToolsDom',
+  'PortfolioToolsDom',
+  'SectorRotationDom',
+  'SeriesToolsDom',
+  'VolSurfaceDom',
+  'StrategyBuilderDom',
+  'StrategyPortfolioDom',
+]
+
+test('SeriesToolsDom imports no plotly module; no entry exports anything but its default', () => {
+  for (const name of ENTRY_FILES) {
     const src = readFileSync(join(__dirname, `${name}.tsx`), 'utf8')
     expect(src.startsWith("'use dom'")).toBe(true)
     const exports = src.split('\n').filter((l) => /^\s*export\b/.test(l))
@@ -725,12 +796,29 @@ test('no entry file exports anything but its default', () => {
     expect(imports[1]).toBe("import './tool.css'")
     expect(src).toContain('prelude={PRELUDE}')
   }
-  // Plotly's touch adaptation only where a page draws Plotly (ux-bar conflict 8)
-  const plotly = (n: string) =>
-    readFileSync(join(__dirname, `${n}.tsx`), 'utf8').includes('./plotlyTouch')
-  expect(plotly('OptionToolsDom')).toBe(true)
-  expect(plotly('PortfolioToolsDom')).toBe(false)
-  expect(plotly('SectorRotationDom')).toBe(false)
+  // Plotly's touch adaptation only where a page draws Plotly (ux-bar conflict 8, F11-03)
+  const source = (n: string) => readFileSync(join(__dirname, `${n}.tsx`), 'utf8')
+  const plotly = (n: string) => source(n).includes('./plotlyTouch')
+  expect(ENTRY_FILES.filter(plotly)).toEqual([
+    'OptionToolsDom',
+    'VolSurfaceDom',
+    'StrategyBuilderDom',
+  ])
+  // and first: before the fallback wraps it (Vol Surface) and before the shell (the builder)
+  const lineOf = (n: string, text: string) =>
+    source(n)
+      .split('\n')
+      .findIndex((l) => l.includes(text))
+  expect(lineOf('VolSurfaceDom', "import './plotlyTouch'")).toBeLessThan(
+    lineOf('VolSurfaceDom', "from './volSurfacePlot'"),
+  )
+  expect(lineOf('StrategyBuilderDom', "import './plotlyTouch'")).toBeLessThan(
+    lineOf('StrategyBuilderDom', "from './shell'"),
+  )
+  // the series pages draw with openalgo-charts alone: nothing of Plotly is in their bundle
+  const series = packagesReached(join(__dirname, 'SeriesToolsDom.tsx'))
+  expect(series.has('openalgo-charts')).toBe(true)
+  expect([...series].filter((p) => /plotly/.test(p))).toEqual([])
 })
 
 describe('the shell (ux-bar T11)', () => {
@@ -1023,7 +1111,7 @@ describe('the bare shell (ruling 12a): the six option pages with no MemoryRouter
     },
   )
 
-  test("the option entry's bundle reaches neither react-router nor @tanstack; the other two keep both", () => {
+  test("the bare entries' bundles reach neither react-router nor @tanstack; the others keep both", () => {
     const reached = (entry: string) => packagesReached(join(__dirname, `${entry}.tsx`))
     const providers = (pkgs: Set<string>) =>
       [...pkgs].filter((p) => p === 'react-router' || p.startsWith('@tanstack/')).sort()
@@ -1031,9 +1119,19 @@ describe('the bare shell (ruling 12a): the six option pages with no MemoryRouter
     // the walk does reach the pages' own packages
     for (const pkg of ['sonner', 'lucide-react', 'axios', 'zustand', 'plotly.js'])
       expect({ pkg, reached: option.has(pkg) }).toEqual({ pkg, reached: true })
-    expect(providers(option)).toEqual([])
-    for (const entry of ['PortfolioToolsDom', 'SectorRotationDom'])
+    // plan F: every entry whose pages use no router or query hook is bare (ruling 12)
+    for (const entry of ['OptionToolsDom', 'SeriesToolsDom', 'VolSurfaceDom'])
+      expect({ entry, providers: providers(reached(entry)) }).toEqual({ entry, providers: [] })
+    for (const entry of [
+      'PortfolioToolsDom',
+      'SectorRotationDom',
+      'StrategyBuilderDom',
+      'StrategyPortfolioDom',
+    ])
       expect(providers(reached(entry))).toEqual(['@tanstack/react-query', 'react-router'])
+    // Strategy Builder's closure reaches the two stubs, never openalgo-script (preflight
+    // conflict 2)
+    expect(reached('StrategyBuilderDom').has('openalgo-script')).toBe(false)
   })
 })
 
@@ -1161,6 +1259,58 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
       }
     )
   }
+
+  test('the straddle readouts sit top left when shown, as two columns, beating their inline place (ST2, CS5)', () => {
+    removeCss = phoneCss('phone.css', 'series.phone.css')
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    document.body.append(main)
+    try {
+      for (const id of ['straddle-tooltip', 'straddle-pnl-tooltip']) {
+        // as the page leaves it after a crosshair move (StraddleChart.tsx:334-353)
+        main.innerHTML = `<div data-testid="${id}" class="pointer-events-none absolute hidden" style="display: block; left: 212px; top: 140px">${'<div class="flex justify-between gap-4"><span>a</span><span>1</span></div>'.repeat(6)}</div>`
+        const tip = main.firstElementChild as HTMLElement
+        expect(phoneRule(tip, 'left')).toEqual({ value: '6px', priority: 'important' })
+        expect(phoneRule(tip, 'top')).toEqual({ value: '6px', priority: 'important' })
+        // shown: two columns of three (jsdom's cascade does not weigh !important against an inline
+        // style, so the rule is read from the CSSOM, as the other inline overrides here are)
+        expect(phoneRule(tip, 'display')).toEqual({ value: 'grid', priority: 'important' })
+        expect(phoneRule(tip, 'grid-template-columns')?.value).toBe('repeat(2, minmax(0, 1fr))')
+        expect(phoneRule(tip, 'font-size')?.value).toBe('12px')
+        // hidden again, no rule shows it
+        tip.style.display = ''
+        expect(phoneRule(tip, 'display')).toBeUndefined()
+      }
+    } finally {
+      main.remove()
+    }
+  })
+
+  test("Vol Surface and OI Profile's plots leave the page room to scroll, against their inline 700 px (V1, O2)", () => {
+    const plotIn = (tool: string, files: string[]) => {
+      removeCss = phoneCss('phone.css', ...files)
+      document.documentElement.dataset.oaTool = tool
+      const main = document.createElement('main')
+      main.id = 'oa-tool'
+      main.innerHTML =
+        '<div data-slot="card-content"><div style="width: 100%; height: 700px"></div></div>'
+      document.body.append(main)
+      const plot = main.querySelector('[style]') as HTMLElement
+      const rule = phoneRule(plot, 'height')
+      main.remove()
+      removeCss()
+      return rule
+    }
+    expect(plotIn('volsurface', ['volsurface.phone.css'])).toEqual({
+      value: 'clamp(300px, calc(var(--oa-vh, 7.8px) * 55), 520px)',
+      priority: 'important',
+    })
+    expect(plotIn('oiprofile', ['options.phone.css'])).toEqual({
+      value: 'clamp(400px, calc(var(--oa-vh, 7.8px) * 68), 640px)',
+      priority: 'important',
+    })
+    removeCss = () => {}
+  })
 
   test('Plot heights come from --oa-plot-h, which the keyboard never changes (T11-07)', async () => {
     removeCss = phoneCss('phone.css', 'options.phone.css')
@@ -1329,5 +1479,288 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     ])
     expect(await shown(17)).toEqual(['2001', '2005', '2009', '2013', '2017'])
     expect(await shown(26)).toEqual(['2002', '2006', '2010', '2014', '2018', '2022', '2026'])
+  })
+})
+
+describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
+  /** The server's own replies to the part F routes for SENSEX on BFO (the T4 mock golden). */
+  const GOLDEN_F = (
+    JSON.parse(
+      readFileSync(join(__dirname, '../../../test/golden/expected/mock-sensex.json'), 'utf8'),
+    ) as { routesF: Record<string, { status: number; body: JSONValue }> }
+  ).routesF
+  const goldenF = (name: string) => GOLDEN_F[name] as DomReply
+
+  /** A page that follows a link with react-router, as Strategy Builder and Portfolio do. */
+  const linkTo =
+    (to: string, label = 'Go') =>
+    () =>
+      createElement(LinkButton, { to, label })
+
+  test("the shell's link and query checks are the bridge schema's, without zod", () => {
+    const { OPEN_PATH, TOOL_SEARCH } = require('./pages') as typeof import('./pages')
+    // schemas.ts is native only, so its source is read, never imported
+    const schemas = readFileSync(join(__dirname, '../bridge/schemas.ts'), 'utf8')
+    expect(schemas).toContain(`export const OPEN_PATH = ${OPEN_PATH}\n`)
+    expect(schemas).toContain(`export const TOOL_SEARCH = ${TOOL_SEARCH}\n`)
+  })
+
+  test('a link to /optionchain posts one open intent', async () => {
+    const shell = await mountShell('ToolShell', linkTo('/optionchain'))
+    await click(button('Go'))
+    expect(shell.intents).toEqual([{ type: 'open', path: '/optionchain', search: '' }])
+    // the page stays as it was, and its route never left the tool
+    expect(shell.container.textContent).toBe('Go')
+    expect(q('[data-oa-route="root"]')?.hasAttribute('hidden')).toBe(false)
+    expect(shell.sent.filter((e) => e.name === 'route').map((e) => e)).toEqual([
+      { v: 1, kind: 'event', name: 'route', path: '/oitracker' },
+    ])
+    // a second tap is a second link
+    await click(button('Go'))
+    expect(shell.intents).toHaveLength(2)
+    expect(shell.sent.filter((e) => e.name === 'toolRoute')).toEqual([])
+  })
+
+  test.each([
+    ['the web root', '/'],
+    ['a path with a query native cannot read', '/strategybuilder?load=a%20b'],
+    ['a path past 64 characters', `/${'a'.repeat(64)}`],
+    ['an upper-case path', '/OptionChain'],
+  ])('a link to %s opens nothing, and the page stays', async (_what, to) => {
+    const shell = await mountShell('ToolShell', linkTo(to))
+    await click(button('Go'))
+    expect(shell.intents).toEqual([])
+    expect(shell.container.textContent).toBe('Go')
+    expect(q('[data-oa-route="root"]')?.hasAttribute('hidden')).toBe(false)
+  })
+
+  test('a link to another page of the same entry shows it and posts toolRoute', async () => {
+    const shell = await mountShell('ToolShell', linkTo('/oirange', 'To OI Range'), {
+      pages: {
+        oitracker: { '/oitracker': linkTo('/oirange', 'To OI Range') },
+        oirange: { '/oirange': linkTo('/oitracker', 'To OI Tracker') },
+      },
+    })
+    expect(document.documentElement.dataset.oaTool).toBe('oitracker')
+    await click(button('To OI Range'))
+    expect(shell.sent.filter((e) => e.name === 'toolRoute')).toEqual([
+      { v: 1, kind: 'event', name: 'toolRoute', page: 'oirange' },
+    ])
+    expect(shell.container.textContent).toBe('To OI Tracker')
+    expect(document.documentElement.dataset.oaTool).toBe('oirange')
+    expect(
+      shell.sent.filter((e) => e.name === 'route').map((e) => (e as { path: string }).path),
+    ).toEqual(['/oitracker', '/oirange'])
+    expect(shell.intents).toEqual([])
+    // and back
+    await click(button('To OI Tracker'))
+    expect(shell.sent.filter((e) => e.name === 'toolRoute').at(-1)).toEqual({
+      v: 1,
+      kind: 'event',
+      name: 'toolRoute',
+      page: 'oitracker',
+    })
+    expect(document.documentElement.dataset.oaTool).toBe('oitracker')
+  })
+
+  test("Strategy Portfolio's Open in builder posts one open intent (the builder is another entry)", async () => {
+    const entry = {
+      id: 3,
+      watchlist: 'mytrades',
+      name: 'Short Straddle',
+      underlying: 'NIFTY',
+      exchange: 'NFO',
+      expiry: '27NOV25',
+      // an expired contract: the page streams nothing for it
+      legs: [
+        {
+          segment: 'OPTION',
+          side: 'SELL',
+          lots: 1,
+          lotSize: 75,
+          expiry: '27NOV25',
+          strike: 24500,
+          optionType: 'CE',
+          price: 120,
+          symbol: 'NIFTY27NOV2524500CE',
+        },
+      ],
+      notes: null,
+      created_at: '2026-11-20 10:00:00',
+      updated_at: '2026-11-20 10:00:00',
+    }
+    const page = await mountTool(StrategyPortfolioDom, {
+      page: 'strategybuilder-portfolio',
+      answer: (m) =>
+        isReq(m, '/api/strategy-portfolio')
+          ? ok({ status: 'success', items: m.query?.watchlist === 'mytrades' ? [entry] : [] })
+          : undefined,
+    })
+    await page.init()
+    await waitFor(() => text().includes('Short Straddle') && button('View'))
+    expect(page.named('route').map((e) => e.path)).toEqual(['/strategybuilder/portfolio'])
+    await click(button('View'))
+    expect(page.intents()).toEqual([{ type: 'open', path: '/strategybuilder', search: 'load=3' }])
+    // the list is still there; nothing in the entry moved
+    expect(text()).toContain('Short Straddle')
+    expect(page.named('route').map((e) => e.path)).toEqual(['/strategybuilder/portfolio'])
+    expect(page.named('toolRoute')).toEqual([])
+  })
+
+  test("search 'load=3' reaches the builder's useSearchParams", async () => {
+    const page = await mountTool(StrategyBuilderDom, { page: 'strategybuilder', search: 'load=3' })
+    await page.init()
+    await waitFor(() => page.requests('/api/strategy-portfolio/3').length > 0)
+    expect(page.requests('/api/strategy-portfolio/3')).toEqual([
+      expect.objectContaining({ method: 'GET', path: '/api/strategy-portfolio/3' }),
+    ])
+    expect(page.named('error')).toEqual([])
+  })
+
+  test('a tool.init whose search native could not have sent is refused', async () => {
+    const page = await mountTool(StrategyBuilderDom, { page: 'strategybuilder' })
+    await page.push(TOOL_TOPICS.init, { ...initFor('strategybuilder'), search: 'load=3#x' })
+    expect(page.named('error')).toEqual([expect.objectContaining({ name: 'error', load: true })])
+    expect(q('#oa-tool')).toBeNull()
+  })
+
+  /** Vol Surface with the golden surface loaded: what reached Plotly, the last call first. */
+  async function loadSurface(o: { webgl?: boolean } = {}) {
+    if (o.webgl === false) {
+      jest
+        .spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockImplementation((() => null) as unknown as HTMLCanvasElement['getContext'])
+    }
+    mockPlotly.react.mockClear()
+    const reply = goldenF('get_vol_surface_data')
+    expect(reply.status).toBe(200)
+    const page = await mountTool(VolSurfaceDom, {
+      page: 'volsurface',
+      answer: (m) => (isReq(m, '/volsurface/api/surface-data') ? reply : undefined),
+    })
+    await page.init()
+    await waitFor(() => button('Load Surface')?.disabled === false)
+    await click(button('Load Surface'))
+    await waitFor(() => mockPlotly.react.mock.calls.length > 0)
+    const drawn = () => {
+      const fig = mockPlotly.react.mock.calls.at(-1)?.[1] as {
+        data: { type: string }[]
+        layout: Record<string, unknown>
+        config: Record<string, unknown>
+      }
+      return { type: fig.data[0]?.type, layout: fig.layout, config: fig.config }
+    }
+    return { page, drawn }
+  }
+
+  test('without WebGL Plotly.react gets a heatmap; with it the surface; a webglcontextlost replots as a heatmap', async () => {
+    const gl = await loadSurface()
+    expect(gl.drawn().type).toBe('surface')
+    // rotation is the scene's: no false dragmode on the layout; one mode bar button (V4)
+    expect(gl.drawn().layout.dragmode).toBeUndefined()
+    expect(gl.drawn().config).toMatchObject({
+      scrollZoom: false,
+      displayModeBar: true,
+      modeBarButtons: [['resetCameraDefault3d']],
+    })
+    await waitFor(() => gl.page.named('toolReady').length > 0)
+    expect(gl.page.named('toolReady')[0]?.info).toEqual({
+      page: 'volsurface',
+      csp: true,
+      webgl: true,
+      surface: '3d',
+    })
+    // the WebView lets the context go: the same figure again, as the map
+    const calls = mockPlotly.react.mock.calls.length
+    const canvas = document.createElement('canvas')
+    q('.js-plotly-plot, [class~="js-plotly-plot"]')?.append(canvas) ?? document.body.append(canvas)
+    await act(async () => {
+      canvas.dispatchEvent(new Event('webglcontextlost'))
+    })
+    expect(mockPlotly.react.mock.calls.length).toBe(calls + 1)
+    expect(gl.drawn().type).toBe('heatmap')
+    expect(gl.drawn().layout.dragmode).toBe(false)
+    expect(gl.drawn().layout.scene).toBeUndefined()
+    expect(gl.drawn().config).toMatchObject({ scrollZoom: false, displayModeBar: false })
+    await gl.page.unmount()
+
+    const none = await loadSurface({ webgl: false })
+    expect(none.drawn().type).toBe('heatmap')
+    await waitFor(() => none.page.named('toolReady').length > 0)
+    expect(none.page.named('toolReady')[0]?.info).toMatchObject({
+      webgl: false,
+      surface: 'heatmap',
+    })
+  })
+
+  test("native's Map | 3D choice redraws the figure (ux-bar F12-07)", async () => {
+    const { page, drawn } = await loadSurface()
+    expect(drawn().type).toBe('surface')
+    await page.push('tool.surfaceMode', 'map')
+    expect(drawn().type).toBe('heatmap')
+    const calls = mockPlotly.react.mock.calls.length
+    // the same choice again, or one that is not a mode, draws nothing
+    await page.push('tool.surfaceMode', 'map')
+    await page.push('tool.surfaceMode', 'heatmap')
+    expect(mockPlotly.react.mock.calls.length).toBe(calls)
+    await page.push('tool.surfaceMode', '3d')
+    expect(drawn().type).toBe('surface')
+  })
+
+  test('below 768 px Vol Surface opens as the map until native says otherwise (ruling 11)', async () => {
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 })
+    try {
+      const { page, drawn } = await loadSurface()
+      expect(drawn().type).toBe('heatmap')
+      expect((drawn().layout.margin as Record<string, number>).b).toBe(76)
+      await page.push('tool.surfaceMode', '3d')
+      expect(drawn().type).toBe('surface')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    }
+  })
+
+  test("a tap on a titled cell shows its tip; a tap elsewhere or native's back closes it (F11-06)", async () => {
+    const reply = goldenF('get_strike_profile')
+    const page = await mountTool(OptionToolsDom, {
+      page: 'strikeprofile',
+      answer: (m) => (isReq(m, '/strikeprofile/api/profile-data') ? reply : undefined),
+    })
+    await page.init()
+    await waitFor(() => q('#oa-tool tbody td[title]'))
+    // the ATM row's first priced cell: its strike's call and put GEX, with their OI
+    const atm = [...document.querySelectorAll('#oa-tool tbody tr')].find((r) =>
+      r.querySelector('th')?.className.split(' ').includes('font-bold'),
+    )
+    const cell = atm?.querySelector('td[title]') as HTMLElement
+    await click(cell)
+    const tip = () => document.querySelectorAll('[data-oa-tip]')
+    expect(tip()).toHaveLength(1)
+    expect(tip()[0]?.getAttribute('role')).toBe('status')
+    for (const part of ['Call GEX', 'Put GEX', 'OI']) expect(tip()[0]?.textContent).toContain(part)
+    expect(tip()[0]?.textContent).toBe(cell.getAttribute('title'))
+    expect(cell.hasAttribute('data-oa-tip-cell')).toBe(true)
+    // the page's own markup is untouched
+    expect(cell.getAttribute('title')).toContain('Call GEX')
+
+    // a tap elsewhere closes it
+    await act(async () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    expect(tip()).toHaveLength(0)
+    expect(cell.hasAttribute('data-oa-tip-cell')).toBe(false)
+
+    // native's back closes it before anything else, and says so
+    await click(cell)
+    expect(tip()).toHaveLength(1)
+    await page.push('tool.back', null)
+    expect(tip()).toHaveLength(0)
+    expect(page.named('back').at(-1)).toEqual({ v: 1, kind: 'event', name: 'back', handled: true })
+    // and the same cell opens it again; a second tap on it closes it
+    await click(cell)
+    expect(tip()).toHaveLength(1)
+    await click(cell)
+    expect(tip()).toHaveLength(0)
   })
 })

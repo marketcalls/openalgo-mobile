@@ -29,13 +29,14 @@ import {
   ServicesProvider,
 } from '~/core/services/services'
 import type { DomHostProps } from '~/dom/bridge/DomHost'
-import type {
-  DomEvent,
-  DomReply,
-  JSONValue,
-  NativeToDom,
-  ToolDomProps,
-  ToolIntent,
+import {
+  type DomEvent,
+  type DomReply,
+  type JSONValue,
+  type NativeToDom,
+  TOOL_PAGE_IDS,
+  type ToolDomProps,
+  type ToolIntent,
 } from '~/dom/bridge/protocol'
 import { CANCELLED_COPY, TOOL_ORDERS_LATER } from '~/dom/gateway/heldWrites'
 import { MAX_DOM_INFLIGHT } from '~/dom/gateway/requests'
@@ -65,6 +66,8 @@ import { TOOL_ENTRY as WEB_TOOL_ENTRY } from './entries.web'
 import type { ToolStatus } from './hooks/useToolGateway'
 import {
   heldQueueLine,
+  isToolPage,
+  pageForPath,
   readHeldOrder,
   SHARE_FAILED,
   STOP_BACKTEST,
@@ -653,15 +656,54 @@ describe('the tool route', () => {
 
   test('each page id opens its family entry; the web preview maps the same pages', () => {
     expect(Object.keys(WEB_TOOL_ENTRY).sort()).toEqual(Object.keys(TOOL_ENTRY).sort())
-    expect(Object.keys(TOOL_ENTRY).sort()).toEqual(
-      Object.entries(TOOL_BUILD)
-        .filter(([, b]) => b.build === 'dom')
-        .map(([id]) => id)
-        .sort(),
-    )
+    // every tool page has its entry, and every tile the tab opens as a page is one of them
+    expect(Object.keys(TOOL_ENTRY).sort()).toEqual([...TOOL_PAGE_IDS].sort())
+    for (const [id, b] of Object.entries(TOOL_BUILD))
+      if (b.build === 'dom') expect({ id, page: isToolPage(id) }).toEqual({ id, page: true })
     expect(TOOL_ENTRY.maxpain).toBe(TOOL_ENTRY.gex)
     expect(TOOL_ENTRY['portfolio-analyzer']).toBe(TOOL_ENTRY['sip-backtester'])
     expect(TOOL_ENTRY['sector-rotation']).not.toBe(TOOL_ENTRY.maxpain)
+    // plan F: two more option pages; three series pages on one entry; Vol Surface, the builder
+    // and its portfolio each on their own (rulings 7 and 12)
+    expect(TOOL_ENTRY.strikeprofile).toBe(TOOL_ENTRY.gex)
+    expect(TOOL_ENTRY.oiprofile).toBe(TOOL_ENTRY.gex)
+    expect(TOOL_ENTRY.straddle).toBe(TOOL_ENTRY.ivchart)
+    expect(TOOL_ENTRY.straddlepnl).toBe(TOOL_ENTRY.ivchart)
+    const own = [
+      TOOL_ENTRY.gex,
+      TOOL_ENTRY.ivchart,
+      TOOL_ENTRY.volsurface,
+      TOOL_ENTRY.strategybuilder,
+      TOOL_ENTRY['strategybuilder-portfolio'],
+      TOOL_ENTRY['sector-rotation'],
+      TOOL_ENTRY['sip-backtester'],
+    ]
+    expect(new Set(own).size).toBe(7)
+  })
+
+  test("pageForPath reads a page's link by the registry's hrefs: a tool page, a native screen or null", () => {
+    expect(pageForPath('/strategybuilder')).toBe('strategybuilder')
+    expect(pageForPath('/strategybuilder/portfolio')).toBe('strategybuilder-portfolio')
+    expect(pageForPath('/portfolio-backtester')).toBe('portfolio-backtester')
+    expect(pageForPath('/volsurface')).toBe('volsurface')
+    expect(pageForPath('/optionchain')).toBe('optionchain')
+    expect(pageForPath('/arbitrage')).toBe('arbitrage')
+    // every registry tool has a path to its screen
+    for (const t of TOOLS) {
+      const path = t.id === 'strategybuilder-portfolio' ? '/strategybuilder/portfolio' : `/${t.id}`
+      expect(pageForPath(path)).toBe(t.id)
+    }
+    for (const path of [
+      '/',
+      '/login',
+      '/nowhere',
+      '/portfolio-backtester/results',
+      '/strategybuilder-portfolio',
+      '/strategybuilder/',
+      'strategybuilder',
+      '/STRATEGYBUILDER',
+    ])
+      expect({ path, page: pageForPath(path) }).toEqual({ path, page: null })
   })
 })
 

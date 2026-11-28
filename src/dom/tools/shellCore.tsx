@@ -13,6 +13,9 @@
 // - Native's back and top pushes: back closes an open picker, dialog or tip first, then leaves a
 //   results page; otherwise it is native's.
 // - A route that fails to render shows a fallback and reports it; the rest of the page goes on.
+// - A link to another page of the entry shows that page and posts `toolRoute`; a link to a path the
+//   entry does not host (another entry's tool, Option Chain) posts one `open` intent for native and
+//   leaves the page where it was (the catch-all).
 import {
   Component,
   type CSSProperties,
@@ -26,15 +29,17 @@ import {
   useState,
 } from 'react'
 import { Toaster } from 'sonner'
-import type { DomEvent, ToolPageId, ToolSeed } from '~/dom/bridge/protocol'
+import type { DomEvent, ToolIntent, ToolPageId, ToolSeed } from '~/dom/bridge/protocol'
+import { installCellTips, TIP_CELL } from './cellTip'
 import { type Helpers, installHelpers } from './helpers'
-import { type PageSet, TOOL_PUSH_TOPICS, TOOL_ROUTES } from './pages'
+import { OPEN_PATH, type PageSet, TOOL_PUSH_TOPICS, TOOL_ROUTES, TOOL_SEARCH } from './pages'
 import { seedStores } from './seed'
 import { useAlertStore } from './stores'
 
-/** How the shell talks to native: the page's events out, native's pushes in. */
+/** How the shell talks to native: the page's events and intents out, native's pushes in. */
 export type ShellHost = {
   send(e: DomEvent): void
+  intent(i: ToolIntent): void
   onPush(topic: string, fn: (payload: unknown) => void): () => void
 }
 export type ToolShellProps = {
@@ -43,21 +48,26 @@ export type ToolShellProps = {
   seed: ToolSeed
   scheme: 'dark' | 'light'
   reduceMotion?: boolean
+  /** ToolInit.search: the query string the page opens with (no `?`). */
+  search?: string
   host?: ShellHost
 }
 
-/** Where the shell's routes are: the path they show, and how the shell moves between them. */
+/** Where the shell's routes are: the path and query they show, and how the shell moves between
+ *  them. `search` has no `?`. */
 export type ShellLocation = {
   pathname: string
+  search: string
   navigate(to: string, options?: { replace?: boolean }): void
 }
 /** What the routes are mounted in: the providers around them, and the location they read. */
 export type ShellFrame = (p: {
   path: string
+  search: string
   children: (at: ShellLocation) => ReactNode
 }) => ReactNode
 
-const NO_HOST: ShellHost = { send: () => {}, onPush: () => () => {} }
+const NO_HOST: ShellHost = { send: () => {}, intent: () => {}, onPush: () => () => {} }
 const MAX_ROUTE = 64
 const MAX_PAGE_ERROR = 200
 
@@ -84,6 +94,8 @@ function closeOpenLayer(doc: Document): boolean {
   const tips = Array.from(doc.querySelectorAll('[data-oa-tip]'))
   if (tips.length > 0) {
     for (const tip of tips) tip.remove()
+    for (const cell of Array.from(doc.querySelectorAll(`[${TIP_CELL}]`)))
+      cell.removeAttribute(TIP_CELL)
     return true
   }
   if (doc.querySelector(OPEN_LAYER) === null) return false
@@ -164,38 +176,78 @@ class RouteBoundary extends Component<BoundaryProps, { failed: boolean }> {
   }
 }
 
+/** Whether `page` of `pages` shows `pathname`, at its root or as one of its extra paths. */
+function shows(pages: PageSet, page: ToolPageId, pathname: string): boolean {
+  const route = TOOL_ROUTES[page]
+  const known = pathname === route.path || route.extra?.includes(pathname) === true
+  return known && pages[page]?.[pathname] !== undefined
+}
+
+/** The page of the entry, other than `page`, that shows `pathname`; null when there is none. */
+function otherPage(pages: PageSet, page: ToolPageId, pathname: string): ToolPageId | null {
+  for (const id of Object.keys(pages) as ToolPageId[]) {
+    if (id !== page && shows(pages, id, pathname)) return id
+  }
+  return null
+}
+
 function ToolRoutes({
   page,
   pages,
   host,
-  at: { pathname, navigate },
+  onPage,
+  at: { pathname, search, navigate },
 }: {
   page: ToolPageId
   pages: PageSet
   host: ShellHost
+  onPage(page: ToolPageId): void
   at: ShellLocation
 }) {
   const route = TOOL_ROUTES[page]
   const set = pages[page] ?? {}
   const Root = set[route.path]
-  const isRoot = pathname === route.path
-  const extra = route.extra?.includes(pathname) ? pathname : null
+  const known = pathname === route.path || shows(pages, page, pathname)
+  const other = known ? null : otherPage(pages, page, pathname)
+  // Where the page last was, with its query: a path the entry does not host renders as that, and
+  // the page goes back there, so nothing it holds unmounts.
+  const last = useRef({ pathname: route.path, search: '' })
+  if (known) last.current = { pathname, search }
+  const shownPath = known ? pathname : last.current.pathname
+  const isRoot = shownPath === route.path
+  const extra = !isRoot && route.extra?.includes(shownPath) ? shownPath : null
   const Extra = extra === null ? undefined : set[extra]
-  const known = isRoot || Extra !== undefined
 
   const hostRef = useRef(host)
   hostRef.current = host
   const now = useRef({ isRoot, root: route.path })
   now.current = { isRoot, root: route.path }
 
-  // A path the tool does not have (a page's link to the web's / or /login) goes back to its root.
+  // A path another page of the entry has: that page. One the entry does not have: native's (a
+  // link to another tool, or Option Chain), posted once when it is one native could open; the page
+  // stays as it was, with its state, whatever native does (a link to the web's / or /login).
   useEffect(() => {
-    if (!known) navigate(route.path, { replace: true })
-  }, [known, navigate, route.path])
+    if (known) return
+    if (other !== null) {
+      onPage(other)
+      return
+    }
+    if (OPEN_PATH.test(pathname) && TOOL_SEARCH.test(search)) {
+      hostRef.current.intent({ type: 'open', path: pathname, search })
+    }
+    const back = last.current
+    navigate(back.search === '' ? back.pathname : `${back.pathname}?${back.search}`, {
+      replace: true,
+    })
+  }, [known, other, pathname, search, navigate, onPage])
 
+  // The path the page shows, once per change: a link the entry does not host never moved it.
+  const shown = useRef<string | null>(null)
   useEffect(() => {
+    if (!known || shown.current === pathname) return
+    shown.current = pathname
     hostRef.current.send({ v: 1, kind: 'event', name: 'route', path: pathname.slice(0, MAX_ROUTE) })
-  }, [pathname])
+  }, [pathname, known])
 
   // Each path's scroll position, kept as the page scrolls: when the root hides, the document
   // shrinks and the browser clamps the position, after the path has already changed here.
@@ -207,10 +259,10 @@ function ToolRoutes({
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
   useLayoutEffect(() => {
-    if (at.current === pathname) return
+    if (!known || at.current === pathname) return
     at.current = pathname
     window.scrollTo(0, isRoot ? (scrolls.current.get(pathname) ?? 0) : 0)
-  }, [pathname, isRoot])
+  }, [pathname, isRoot, known])
 
   useEffect(() => {
     const offBack = host.onPush(TOOL_PUSH_TOPICS.back, () => {
@@ -262,21 +314,26 @@ export function ShellCore({
   seed,
   scheme,
   reduceMotion = false,
+  search = '',
   host = NO_HOST,
   frame: Frame,
 }: ToolShellProps & { frame: ShellFrame }): JSX.Element {
+  // The page shown: tool.init's, until a link goes to another page of the entry.
+  const [current, setCurrent] = useState(page)
   // The app's scheme, live: the same seed again keeps the page and its picks (seed.ts).
-  useEffect(() => seedStores(seed, scheme, page), [seed, scheme, page])
+  useEffect(() => seedStores(seed, scheme, current), [seed, scheme, current])
   useEffect(() => {
     document.documentElement.toggleAttribute('data-reduce-motion', reduceMotion)
   }, [reduceMotion])
   const helpers = useRef<Helpers | null>(null)
   useEffect(() => {
     const h = installHelpers(window)
+    const stopTips = installCellTips(window)
     helpers.current = h
     return () => {
       helpers.current = null
       h.dispose()
+      stopTips()
     }
   }, [])
   // A new route wakes the helpers, whose observer may have let go meanwhile (a backtest's report
@@ -291,6 +348,13 @@ export function ShellCore({
     }),
     [host],
   )
+  const onPage = useCallback(
+    (next: ToolPageId) => {
+      setCurrent(next)
+      routed.send({ v: 1, kind: 'event', name: 'toolRoute', page: next })
+    },
+    [routed],
+  )
   useViewportUnit()
 
   const position = useAlertStore((s) => s.position)
@@ -299,8 +363,8 @@ export function ShellCore({
 
   return (
     <>
-      <Frame path={TOOL_ROUTES[page].path}>
-        {(at) => <ToolRoutes page={page} pages={pages} host={routed} at={at} />}
+      <Frame path={TOOL_ROUTES[page].path} search={search}>
+        {(at) => <ToolRoutes page={current} pages={pages} host={routed} onPage={onPage} at={at} />}
       </Frame>
       <Toaster
         theme={scheme}
@@ -315,11 +379,15 @@ export function ShellCore({
   )
 }
 
-/** The bare frame: no providers; the path is the shell's own state, starting at the root. */
-function BareFrame({ path, children }: Parameters<ShellFrame>[0]): ReactNode {
-  const [pathname, setPathname] = useState(path)
-  const navigate = useCallback((to: string) => setPathname(to), [])
-  return children({ pathname, navigate })
+/** The bare frame: no providers; the location is the shell's own state, starting at the root
+ *  with init's query. */
+function BareFrame({ path, search, children }: Parameters<ShellFrame>[0]): ReactNode {
+  const [at, setAt] = useState({ pathname: path, search })
+  const navigate = useCallback((to: string) => {
+    const [pathname = '', query = ''] = to.split('?', 2)
+    setAt({ pathname, search: query })
+  }, [])
+  return children({ ...at, navigate })
 }
 
 /**

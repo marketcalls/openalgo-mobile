@@ -1,9 +1,10 @@
 'use dom'
-// The six option analytics tools (design 7.8): the web's own pages, unchanged, on the provider
-// shell, with their session routes answered on the phone (dom/routes) through the bridge. Plotly
-// is made touch-safe before any page draws (plotlyTouch). None of the six pages, nor anything they
-// import, uses a router or query hook, so they mount on the bare shell: no MemoryRouter and no
-// QueryClientProvider, and neither package in this bundle (design 17.6; ruling 12a).
+// The eight option analytics tools on Plotly 2D (design 7.8): plan E's six, Strike Profile and OI
+// Profile. The web's own pages, unchanged, on the provider shell, with their session routes
+// answered on the phone (dom/routes) through the bridge. Plotly is made touch-safe before any page
+// draws (plotlyTouch). None of the eight pages, nor anything they import, uses a router or query
+// hook, so they mount on the bare shell: no MemoryRouter and no QueryClientProvider, and neither
+// package in this bundle (design 17.6; ruling 12a).
 //
 // A 'use dom' file exports only its default component; the lifecycle is ToolEntry's.
 import { PRELUDE } from '~/dom/web/prelude'
@@ -25,6 +26,8 @@ const PAGES: PageSet = {
   ivsmile: { '/ivsmile': pageOf(require('@/pages/IVSmile')) },
   gex: { '/gex': pageOf(require('@/pages/GEXDashboard')) },
   gammadensity: { '/gammadensity': pageOf(require('@/pages/GammaDensity')) },
+  strikeprofile: { '/strikeprofile': pageOf(require('@/pages/StrikeProfile')) },
+  oiprofile: { '/oiprofile': pageOf(require('@/pages/OIProfile')) },
 }
 
 export default function OptionToolsDom(p: ToolDomProps & DomEntryProps) {

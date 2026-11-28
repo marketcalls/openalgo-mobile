@@ -213,3 +213,158 @@ describe('en-IN', () => {
     expect(EN_IN).toEqual(expect.objectContaining({ moduleType: 'locale', name: 'en-IN' }))
   })
 })
+
+describe('OI Profile below 768 px (ux-bar F11-05)', () => {
+  /** OI Profile's figure (OIProfile.tsx:264-468): candles, then CE/PE OI and their day change on
+   *  two more x axes sharing the strike axis, an ATM line across the paper. */
+  const times = Array.from(
+    { length: 60 },
+    (_, i) =>
+      `11-27 ${String(9 + (i >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
+  )
+  const strikes = [24300, 24400, 24500, 24600, 24700]
+  const font = (size: number) => ({ color: '#e0e0e0', size })
+  const fig = deepFreeze({
+    data: [
+      {
+        x: times,
+        open: [1],
+        high: [1],
+        low: [1],
+        close: [1],
+        type: 'candlestick',
+        xaxis: 'x',
+        yaxis: 'y',
+      },
+      {
+        y: strikes,
+        x: [1, 2, 3, 2, 1],
+        type: 'bar',
+        orientation: 'h',
+        marker: { color: '#22c55e' },
+        xaxis: 'x2',
+        yaxis: 'y',
+      },
+      {
+        y: strikes,
+        x: [-1, -2, -3, -2, -1],
+        type: 'bar',
+        orientation: 'h',
+        marker: { color: '#ef4444' },
+        xaxis: 'x2',
+        yaxis: 'y',
+      },
+      { y: strikes, x: [1, 0, -1, 0, 1], type: 'bar', orientation: 'h', xaxis: 'x3', yaxis: 'y' },
+    ],
+    layout: {
+      title: { text: 'NIFTY 02DEC26 - Futures with OI Profile', font: font(14) },
+      barmode: 'overlay',
+      showlegend: false,
+      margin: { l: 60, r: 30, t: 50, b: 60 },
+      xaxis: {
+        domain: [0, 0.48],
+        type: 'category',
+        tickmode: 'array',
+        tickvals: times.filter((_, i) => i % 6 === 0),
+        tickfont: font(9),
+        title: { text: 'Time', font: font(11) },
+        rangeslider: { visible: false },
+      },
+      xaxis2: {
+        domain: [0.5, 0.74],
+        anchor: 'y',
+        tickfont: font(9),
+        title: { text: 'CE <-> PE OI', font: font(11) },
+      },
+      xaxis3: {
+        domain: [0.76, 1],
+        anchor: 'y',
+        tickfont: font(9),
+        title: { text: 'CE <-> PE Change (D)', font: font(11) },
+      },
+      yaxis: { title: { text: 'Price / Strike', font: font(11) }, tickfont: font(10) },
+      shapes: [
+        {
+          type: 'line',
+          x0: 0,
+          x1: 1,
+          xref: 'paper',
+          y0: 24500,
+          y1: 24500,
+          line: { color: '#f59e0b', dash: 'dash' },
+        },
+      ],
+      annotations: [
+        { x: 0, xref: 'paper', y: 24500, text: 'ATM 24500', showarrow: false, font: font(11) },
+      ],
+    },
+  })
+
+  test('three columns fit 360 px: no title, tight margins, three time ticks, short column titles', () => {
+    const out = phoneFigure(fig, 360, 'oiprofile').layout as Obj
+    const axis = (k: string) => out[k] as Obj
+    expect(out.title).toEqual({ text: '' })
+    expect(out.margin).toEqual({ l: 48, r: 6, t: 12, b: 40 })
+    expect(axis('xaxis').domain).toEqual([0, 0.46])
+    expect(axis('xaxis2').domain).toEqual([0.49, 0.735])
+    expect(axis('xaxis3').domain).toEqual([0.755, 1])
+    const ticks = fig.layout.xaxis.tickvals
+    expect(axis('xaxis').tickvals).toEqual([
+      ticks[0],
+      ticks[Math.floor((ticks.length - 1) / 2)],
+      ticks.at(-1),
+    ])
+    expect(axis('xaxis').tickangle).toBe(0)
+    expect((axis('xaxis2').title as Obj).text).toBe('OI')
+    expect((axis('xaxis3').title as Obj).text).toBe('Day chg')
+    expect(axis('xaxis2').nticks).toBe(3)
+    expect(axis('xaxis3').nticks).toBe(3)
+    expect((axis('xaxis2').title as Obj).font).toEqual(font(12))
+    expect(axis('yaxis').title).toBeUndefined()
+    // ticks at 12 px; data, colours and the ATM line as the page drew them
+    expect(axis('xaxis2').tickfont).toEqual(font(12))
+    expect(out.shapes).toBe(fig.layout.shapes)
+    expect(phoneFigure(fig, 360, 'oiprofile').data).toBe(fig.data)
+  })
+
+  test('at 1024 px, and for any other tool, the figure is not OI Profile shaped', () => {
+    expect(phoneFigure(fig, 1024, 'oiprofile')).toBe(fig)
+    const other = phoneFigure(fig, 360, 'gex').layout as Obj
+    expect((other.margin as Obj).r).toBe(8)
+    expect((other.xaxis as Obj).domain).toEqual([0, 0.48])
+  })
+
+  test("Vol Surface's figures are its own on a phone (ux-bar V4)", () => {
+    expect(phoneFigure(fig, 360, 'volsurface')).toBe(fig)
+  })
+})
+
+test("Strategy Builder's payoff keeps the bands it derived from its 440 px height (F11-03)", () => {
+  // PayoffChart.tsx:330-390 at its default height: t 80, b 52 + 30, the legend under the axis band
+  const fig = deepFreeze({
+    data: [
+      { x: [1, 2], y: [1, -1], type: 'scatter', name: 'At Expiry' },
+      { x: [1, 2], y: [0, 0], type: 'scatter', name: 'T+0' },
+    ],
+    layout: {
+      title: { text: 'Short Straddle', font: { size: 14 }, y: 0.98, yanchor: 'top' },
+      margin: { l: 70, r: 30, t: 80, b: 82 },
+      showlegend: true,
+      legend: {
+        orientation: 'h',
+        x: 0.5,
+        xanchor: 'center',
+        y: -52 / (440 - 80 - 82),
+        yanchor: 'top',
+        font: { size: 11 },
+      },
+      xaxis: { title: { text: 'Underlying Price', font: { size: 12 } }, tickfont: { size: 10 } },
+      yaxis: { title: { text: 'Profit / Loss', font: { size: 12 } }, tickfont: { size: 10 } },
+    },
+  })
+  const out = phoneFigure(fig, 360, 'strategybuilder').layout as Obj
+  expect(out.margin).toEqual({ l: 48, r: 8, t: 80, b: 82 })
+  expect((out.legend as Obj).y).toBe(fig.layout.legend.y)
+  expect(((out.legend as Obj).font as Obj).size).toBe(12)
+  expect(((out.xaxis as Obj).tickfont as Obj).size).toBe(12)
+})

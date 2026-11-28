@@ -3,7 +3,7 @@
 // core module; importing this module wraps both drawing calls of that same core. On a phone the
 // trader scrolls the page with a vertical swipe that starts on a chart, and taps for a value: no
 // drag, no zoom, no mode bar, hover kept. The page's figure objects are never written.
-import { EN_IN, type Figure, phoneFigure } from './phoneFigure'
+import { EN_IN, type Figure, phoneFigure, plotWidth } from './phoneFigure'
 
 type PlotFn = (gd: unknown, ...rest: unknown[]) => unknown
 export type PlotlyDraw = { react: PlotFn; newPlot: PlotFn }
@@ -21,25 +21,24 @@ const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !
 
 // One copy per source object, so a page that passes the same layout again gives Plotly the same
 // object (its react diff then sees nothing new), and a new one gives a new copy.
-const layouts = new WeakMap<object, { width: number; data: unknown; out: Obj }>()
+const layouts = new WeakMap<object, { width: number; tool: string; data: unknown; out: Obj }>()
 const configs = new WeakMap<object, { scene: boolean; out: Obj }>()
 const adapted = new WeakSet<object>()
 
-/** The plot's width: its element's, or the window's before it is laid out. */
-function widthOf(gd: unknown): number {
-  const el = typeof gd === 'string' ? document.getElementById(gd) : gd
-  const w =
-    typeof el === 'object' && el !== null ? (el as { clientWidth?: unknown }).clientWidth : 0
-  return typeof w === 'number' && w > 0 ? w : window.innerWidth
-}
+/** The tool the page is (the seed's data-oa-tool), for phoneFigure's per-tool layouts. */
+const toolNow = () => document.documentElement.dataset.oaTool ?? ''
 
 function touchLayout(fig: Figure, width: number): Obj {
   const src = fig.layout
+  const tool = toolNow()
   const hit = isObj(src) ? layouts.get(src) : undefined
-  if (hit && hit.width === width && hit.data === fig.data) return hit.out
-  const phone = phoneFigure({ data: fig.data, layout: isObj(src) ? src : {} }, width).layout
-  const out: Obj = { ...(phone as Obj), dragmode: false }
-  if (isObj(src)) layouts.set(src, { width, data: fig.data, out })
+  if (hit && hit.width === width && hit.tool === tool && hit.data === fig.data) return hit.out
+  const phone = phoneFigure({ data: fig.data, layout: isObj(src) ? src : {} }, width, tool).layout
+  // A 3D scene keeps its rotation: a false dragmode on the layout would be the scene's default
+  // (plotly gl3d layout/defaults.js:112), so Plan F's Vol Surface could not turn.
+  const scene = isObj(src) && isObj(src.scene)
+  const out: Obj = scene ? { ...(phone as Obj) } : { ...(phone as Obj), dragmode: false }
+  if (isObj(src)) layouts.set(src, { width, tool, data: fig.data, out })
   return out
 }
 
@@ -67,7 +66,7 @@ export function adaptPlotly(P: PlotlyDraw): void {
   for (const name of ['react', 'newPlot'] as const) {
     const draw = P[name]
     P[name] = function (this: unknown, gd: unknown, ...rest: unknown[]) {
-      const width = widthOf(gd)
+      const width = plotWidth(gd)
       const [first] = rest
       // react-plotly's form (factory.js:89): (gd, {data, layout, config, frames})
       if (isObj(first)) {

@@ -1,0 +1,101 @@
+/* Vol Surface on a phone (plan F ux-bar F11-01, F11-04, V1, V2, V3, O4), after phone.css. The
+   figure itself, the map or the 3D surface, is laid out by volSurfacePlot.ts. Shared terms and
+   conventions are in phone.css. */
+
+@media (max-width: 767.98px) {
+  /* Quiet chrome: the chart card flat, its plot to the gutter (as the option tools, T11-08). */
+  /* @pages volsurface */
+  #oa-tool [data-slot="card"] {
+    gap: 0;
+    padding-block: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  /* @pages volsurface */
+  #oa-tool [data-slot="card-content"] {
+    padding-inline: 0;
+  }
+
+  /* The pickers and Load Surface as one two-column grid (F11-04). */
+  /* @pages volsurface */
+  [data-oa-tool] #oa-tool div:has(> [data-slot="select-trigger"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages volsurface */
+  [data-oa-tool] #oa-tool div:has(> [data-slot="select-trigger"]) > * {
+    width: 100%;
+    min-width: 0;
+  }
+  /* Load Surface, the page's one action: filled, full width, 44 px (V2). */
+  /* @pages volsurface */
+  #oa-tool div:has(> [data-slot="select-trigger"]) > [data-slot="button"][data-size="sm"] {
+    grid-column: 1 / -1;
+    min-height: 44px;
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 15px;
+  }
+
+  /* The expiries: one row of chips that scrolls sideways, its label pinned at the left (V3). The
+     badge row below has no buttons, so it is not this row. */
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2:has(> button) {
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    padding-block: 4px;
+    scrollbar-width: none;
+  }
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2:has(> button) > span {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex: none;
+    margin: 0;
+    padding-right: 8px;
+    background: var(--background);
+  }
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2:has(> button) > button {
+    position: relative;
+    flex: none;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2:has(> button) > button::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  /* The badges as one quiet 12 px line (O4). */
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2:has(> [data-slot="badge"]) {
+    gap: 4px 12px;
+  }
+  /* @pages volsurface */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 > [data-slot="badge"] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  /* The plot and its placeholders: gl3d takes every touch that starts on the 3D plot, so it never
+     fills the screen; the page scrolls from outside it (V1, G11). The Plot's inline 700 px, hence
+     !important. */
+  /* @pages volsurface */
+  #oa-tool [data-slot="card-content"] > div:is([style*="height: 700px"], [class~="h-[700px]"]) {
+    /* biome-ignore lint/complexity/noImportantStyles: the Plot's inline height */
+    height: clamp(300px, calc(var(--oa-vh, 7.8px) * 55), 520px) !important;
+  }
+}

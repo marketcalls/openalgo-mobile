@@ -116,8 +116,8 @@ describe('request', () => {
       ['GET', 'http://native.invalid/api/v1/x', null],
       ['GET', 'file:///android_asset/www.bundle/x.html', null],
       ['GET', 'http://[', null],
-      ['PUT', '/api/v1/x', '{}'],
-      ['DELETE', '/api/v1/x', null],
+      ['PATCH', '/api/v1/x', '{}'],
+      ['HEAD', '/api/v1/x', null],
       ['GET', '/api/v1/x', '{}'],
       ['POST', '/api/v1/x', 'not json'],
       ['POST', '/api/v1/x', new Blob(['{}'])],
@@ -215,8 +215,58 @@ describe('xhr', () => {
       expect(err?.response).toBeUndefined()
     }
     // a method the bridge does not carry fails the same way
-    expect((await failure(api.put('/x', {})))?.code).toBe('ERR_NETWORK')
+    expect((await failure(api.patch('/x', {})))?.code).toBe('ERR_NETWORK')
     expect(call).not.toHaveBeenCalled()
+  })
+
+  test('axios.put and axios.delete go over the bridge with their method', async () => {
+    // the web's webClient (frontend api/client.ts) on the Strategy Portfolio's routes
+    const { call, client } = bridged(() => SUCCESS)
+    window.XMLHttpRequest = createBridgedXhr(client)
+    const web = axios.create({ headers: { 'Content-Type': 'application/json' } })
+    const legs = [{ segment: 'OPTION', side: 'SELL', lots: 1 }]
+    const put = await web.put('/api/strategy-portfolio/7', { name: 'Short Straddle', legs })
+    const del = await web.delete('/api/strategy-portfolio/7')
+    expect(sent(call)).toEqual([
+      {
+        v: 1,
+        kind: 'request',
+        rid: expect.any(Number),
+        method: 'PUT',
+        path: '/api/strategy-portfolio/7',
+        body: { name: 'Short Straddle', legs },
+      },
+      {
+        v: 1,
+        kind: 'request',
+        rid: expect.any(Number),
+        method: 'DELETE',
+        path: '/api/strategy-portfolio/7',
+      },
+    ])
+    for (const res of [put, del]) expect(res.data).toEqual({ status: 'success' })
+
+    // plan D's fetch carries them the same way; a DELETE has a body only when one is given
+    const fetched = bridged(() => SUCCESS)
+    const bridgedFetch = createBridgedFetch(fetched.client)
+    await bridgedFetch('/api/strategy-portfolio/7', { method: 'put', body: '{"name":"x"}' })
+    await bridgedFetch('/api/strategy-portfolio/7', { method: 'DELETE' })
+    await expect(bridgedFetch('/api/strategy-portfolio/7', { method: 'PATCH' })).rejects.toThrow(
+      TypeError,
+    )
+    expect(sent(fetched.call)).toEqual([
+      expect.objectContaining({ method: 'PUT', body: { name: 'x' } }),
+      {
+        v: 1,
+        kind: 'request',
+        rid: expect.any(Number),
+        method: 'DELETE',
+        path: '/api/strategy-portfolio/7',
+      },
+    ])
+    expect(toDomRequest('delete', '/api/strategy-portfolio/7', null)).toMatchObject({
+      method: 'DELETE',
+    })
   })
 
   test('abort rejects and posts abort with its rid', async () => {

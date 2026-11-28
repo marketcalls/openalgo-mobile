@@ -80,6 +80,20 @@ export const toolOf = (id: string): ToolEntry | undefined => BY_ID.get(id)
 export const isToolPage = (id: string): id is ToolPageId =>
   (TOOL_PAGE_IDS as readonly string[]).includes(id)
 
+const BY_HREF: ReadonlyMap<string, string> = new Map(TOOLS.map((t) => [t.href, t.id]))
+
+/**
+ * The screen a tool page's link opens (an `open` intent's raw path; plan F preflight conflict 4):
+ * the tool page or native screen whose web href it is, by the registry's hrefs. Null for a path no
+ * tool opens at (the web's /, /login, a results route).
+ */
+export function pageForPath(path: string): ToolPageId | 'optionchain' | 'arbitrage' | null {
+  const id = BY_HREF.get(path)
+  if (id === undefined) return null
+  if (isToolPage(id) || id === 'optionchain' || id === 'arbitrage') return id
+  return null
+}
+
 /**
  * Whether a tile opens on this server. A gated tool with no capabilities read yet needs its
  * version, as `gate` says of a server whose version is unknown.

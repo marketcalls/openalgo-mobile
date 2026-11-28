@@ -236,9 +236,10 @@ export function useChartIntents(o: {
   // One function for the page's whole life, acting with what this render knows.
   const latest = useRef(handle)
   latest.current = handle
-  // A save is a tool page's intent; the chart page sends none, and one that came is ignored.
+  // A save and an open are a tool page's intents; the chart page sends neither, and one that came
+  // is ignored.
   const onIntent = useCallback((m: DomIntentMsg) => {
-    if (m.intent.type !== 'save') latest.current(m.intent)
+    if (m.intent.type !== 'save' && m.intent.type !== 'open') latest.current(m.intent)
   }, [])
 
   const pick = (a: PriceAction) => {

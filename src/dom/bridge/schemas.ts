@@ -28,7 +28,19 @@ export const MAX_PAGE_ERROR = 200
 export const MAX_OVERFLOW = 100_000
 
 /** The topics native pushes to a tool page (the page spells the same values: dom/tools/pages.ts). */
-export const TOOL_PUSH_TOPICS: ToolTopics = { ...TOOL_TOPICS, back: 'tool.back', top: 'tool.top' }
+export const TOOL_PUSH_TOPICS: ToolTopics = {
+  ...TOOL_TOPICS,
+  back: 'tool.back',
+  top: 'tool.top',
+  surfaceMode: 'tool.surfaceMode',
+}
+
+/** A web path a tool page links to (`open`): lower case, digits, `-` and `/`, at most 64. The DOM
+ *  shell checks the same with its own RegExp (dom/tools/pages.ts OPEN_PATH). */
+export const OPEN_PATH = /^\/[a-z0-9/-]{1,63}$/
+/** A tool page's query string with no `?` (ToolInit.search, `open`); dom/tools/pages.ts
+ *  TOOL_SEARCH is the same. */
+export const TOOL_SEARCH = /^[A-Za-z0-9=&_-]{0,256}$/
 
 const price = z.number().finite().positive()
 const inst = z.strictObject({
@@ -111,18 +123,25 @@ const SAVE_NAME = /^[A-Za-z0-9._ -]{1,128}$/
 // Padded base64. A single character class, so the check stays linear on a 4,000,000-character body.
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
-export const ToolIntentSchema: z.ZodType<ToolIntent> = z.strictObject({
-  type: z.literal('save'),
-  name: z
-    .string()
-    .regex(SAVE_NAME)
-    .refine((n) => n !== '.' && n !== '..', 'name'),
-  mime: z.enum(SAVE_MIMES),
-  base64: z
-    .string()
-    .max(MAX_SAVE_BASE64)
-    .refine((b) => b.length % 4 === 0 && BASE64.test(b), 'base64'),
-})
+export const ToolIntentSchema: z.ZodType<ToolIntent> = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('save'),
+    name: z
+      .string()
+      .regex(SAVE_NAME)
+      .refine((n) => n !== '.' && n !== '..', 'name'),
+    mime: z.enum(SAVE_MIMES),
+    base64: z
+      .string()
+      .max(MAX_SAVE_BASE64)
+      .refine((b) => b.length % 4 === 0 && BASE64.test(b), 'base64'),
+  }),
+  z.strictObject({
+    type: z.literal('open'),
+    path: z.string().regex(OPEN_PATH),
+    search: z.string().regex(TOOL_SEARCH),
+  }),
+])
 
 const v = z.literal(BRIDGE_VERSION)
 const sid = z.number().int().min(0).max(999)
@@ -190,7 +209,18 @@ const eventMsg = z.discriminatedUnion('name', [
     v,
     kind: z.literal('event'),
     name: z.literal('toolReady'),
-    info: z.strictObject({ page: z.enum(TOOL_PAGE_IDS), csp: z.boolean(), webgl: z.boolean() }),
+    info: z.strictObject({
+      page: z.enum(TOOL_PAGE_IDS),
+      csp: z.boolean(),
+      webgl: z.boolean(),
+      surface: z.enum(['3d', 'heatmap']).optional(),
+    }),
+  }),
+  z.strictObject({
+    v,
+    kind: z.literal('event'),
+    name: z.literal('toolRoute'),
+    page: z.enum(TOOL_PAGE_IDS),
   }),
   z.strictObject({
     v,

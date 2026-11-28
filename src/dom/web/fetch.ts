@@ -5,6 +5,10 @@
 import { DOM_ORIGIN, type DomReply, type DomRequest, type JSONValue } from '~/dom/bridge/protocol'
 import { type DomClient, isOk, nextRid } from './client'
 
+/** The methods the bridge carries: GET, POST, and PUT and DELETE for the Strategy Portfolio. */
+export const isBridgedMethod = (m: string): m is DomRequest['method'] =>
+  m === 'GET' || m === 'POST' || m === 'PUT' || m === 'DELETE'
+
 /** What the bridged fetch resolves with: the part of `Response` the page's code reads. */
 export type BridgedResponse = {
   ok: boolean
@@ -57,8 +61,8 @@ function toRequest(
   if (url.origin !== DOM_ORIGIN) throw new TypeError('openalgo-mobile: only app paths are fetched')
 
   const method = (init?.method ?? req?.method ?? 'GET').toUpperCase()
-  if (method !== 'GET' && method !== 'POST') {
-    throw new TypeError('openalgo-mobile: only GET and POST are fetched')
+  if (!isBridgedMethod(method)) {
+    throw new TypeError('openalgo-mobile: only GET, POST, PUT and DELETE are fetched')
   }
   const out: DomRequest = { v: 1, kind: 'request', rid, method, path: url.pathname }
   if (url.search !== '') out.query = Object.fromEntries(url.searchParams)

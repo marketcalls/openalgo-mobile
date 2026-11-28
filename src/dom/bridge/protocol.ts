@@ -84,6 +84,8 @@ export type DomEvent = { v: typeof BRIDGE_VERSION; kind: 'event' } & (
   | { name: 'pageError'; message: string }
   /** The trader asked for the tool page to load again (its fallback's Reload tool). */
   | { name: 'reload' }
+  /** The tool page now shows another page of its own entry (the native header follows it). */
+  | { name: 'toolRoute'; page: ToolPageId }
 )
 export type DomToNative =
   | DomRequest
@@ -157,6 +159,14 @@ export const TOOL_PAGE_IDS = [
   'sip-backtester',
   'portfolio-analyzer',
   'sector-rotation',
+  'strikeprofile',
+  'volsurface',
+  'ivchart',
+  'oiprofile',
+  'straddle',
+  'straddlepnl',
+  'strategybuilder',
+  'strategybuilder-portfolio',
 ] as const
 export type ToolPageId = (typeof TOOL_PAGE_IDS)[number]
 /** The web's broker store (`/api/broker/capabilities`); market/brokers' BrokerCaps is this shape. */
@@ -167,36 +177,53 @@ export type BrokerCapsJson = {
   leverage_config: boolean
 }
 export type ToolSeed = { broker: string | null; capabilities: BrokerCapsJson }
-export type ToolInit = { page: ToolPageId; seed: ToolSeed }
+/** `search`: the page's query string with no `?` (`load=3`), ^[A-Za-z0-9=&_-]{0,256}$. */
+export type ToolInit = { page: ToolPageId; seed: ToolSeed; search?: string }
 export const TOOL_TOPICS = { init: 'tool.init' } as const
 /**
- * Every topic native pushes to a tool page: init, then back (answered by a `back` event) and top
- * (scroll to the top). ChartDom loads this file, so only `init` is a value here; the others are
- * spelled where they are used, typed by this (dom/bridge/schemas.ts for native, dom/tools for the
- * page), so the two sides cannot drift.
+ * Every topic native pushes to a tool page: init, then back (answered by a `back` event), top
+ * (scroll to the top) and surfaceMode (Vol Surface's Map or 3D, a SurfaceMode). ChartDom loads this
+ * file, so only `init` is a value here; the others are spelled where they are used, typed by this
+ * (dom/bridge/schemas.ts for native, dom/tools for the page), so the two sides cannot drift.
  */
 export type ToolTopics = typeof TOOL_TOPICS & {
   readonly back: 'tool.back'
   readonly top: 'tool.top'
+  readonly surfaceMode: 'tool.surfaceMode'
 }
+/** What Vol Surface draws (ux-bar F12-07): the strike × expiry map, or the 3D surface. */
+export type SurfaceMode = 'map' | '3d'
 export type ToolDomProps = { scheme: 'dark' | 'light'; page: ToolPageId; reduceMotion: boolean }
 
 /** What a tool page may save to the phone: a Sector Rotation PNG, a CSV, the tearsheet's HTML. */
 export const SAVE_MIMES = ['image/png', 'text/csv', 'text/html'] as const
 /** The longest file a save carries, as base64: 3,000,000 bytes. */
 export const MAX_SAVE_BASE64 = 4_000_000
-/** A page's file download, handed to native (the WebView cannot save one). `name` is
- *  ^[A-Za-z0-9._ -]{1,128}$. */
-export type ToolIntent = {
+/**
+ * What a tool page hands to native:
+ * - save: a file download (the WebView cannot save one); `name` is ^[A-Za-z0-9._ -]{1,128}$.
+ * - open: a link to a web path the page's entry does not host (another tool, Option Chain),
+ *   posted raw; native finds the screen (features/tools pageForPath). `path` is
+ *   ^\/[a-z0-9\/-]{1,63}$ and `search` is ToolInit's.
+ */
+export type SaveIntent = {
   type: 'save'
   name: string
   mime: (typeof SAVE_MIMES)[number]
   base64: string
 }
+export type OpenIntent = { type: 'open'; path: string; search: string }
+export type ToolIntent = SaveIntent | OpenIntent
 /** The body native answers a download with once it has saved the file itself: the page's own
  *  save of it (a blob link) is then dropped. Here, not in dom/web, so the gateway can import it. */
 export const OPENED_IN_APP = '<!-- oa:opened-in-app -->'
-export type ToolReady = { page: ToolPageId; csp: boolean; webgl: boolean }
+/** `surface`: what Vol Surface draws with at ready (its page only), for the tool-open log. */
+export type ToolReady = {
+  page: ToolPageId
+  csp: boolean
+  webgl: boolean
+  surface?: '3d' | 'heatmap'
+}
 
 // Declared here (type-only imports) so DOM entries can type their props.
 export interface DomHandle extends DOMImperativeFactory {

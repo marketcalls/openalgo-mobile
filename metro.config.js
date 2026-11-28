@@ -21,9 +21,27 @@ const config = getDefaultConfig(root)
 config.watchFolders = [...(config.watchFolders ?? []), frontendSrc]
 config.resolver.nodeModulesPaths = [path.join(root, 'node_modules')]
 
+// Two frontend modules Strategy Builder reaches that a DOM page cannot bundle (plan F preflight
+// conflict 2): the trader's own JS indicators load by a computed import(), and OpenScript needs
+// openalgo-script, which the app does not install. Design 7.9 leaves both out; each resolves to a
+// stub with the same exports (jest.config.js maps the same two).
+const FRONTEND_STUBS = {
+  '@/lib/trading/customIndicators': path.join(
+    appSrc,
+    'dom',
+    'tools',
+    'stubs',
+    'customIndicators.ts',
+  ),
+  '@/lib/trading/openscriptFiles': path.join(appSrc, 'dom', 'tools', 'stubs', 'openscriptFiles.ts'),
+}
+
 const upstream = config.resolver.resolveRequest
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const resolve = upstream ?? context.resolveRequest
+  if (Object.hasOwn(FRONTEND_STUBS, moduleName)) {
+    return resolve(context, FRONTEND_STUBS[moduleName], platform)
+  }
   if (moduleName.startsWith('@/')) {
     return resolve(context, path.join(frontendSrc, moduleName.slice(2)), platform)
   }

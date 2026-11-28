@@ -23,6 +23,7 @@ test('20 tools in the web order, Strategy Builder first, Arbitrage last; ids are
   assert.equal(tools[0].id, 'strategybuilder')
   assert.equal(tools[0].title, 'Strategy Builder')
   assert.equal(tools[1].id, 'strategybuilder-portfolio')
+  assert.equal(tools[1].href, '/strategybuilder/portfolio')
   assert.equal(tools.at(-1).id, 'arbitrage')
   assert.equal(new Set(tools.map((t) => t.id)).size, 20)
 })
@@ -57,8 +58,8 @@ export const tools = [
 ]`
   const [t] = parseTools(src, themeCss)
   assert.deepEqual(
-    { id: t.id, title: t.title, description: t.description, initials: t.initials },
-    { id: 'x-y', title: "It's X", description: "a 'quoted' text", initials: 'IX' },
+    { id: t.id, href: t.href, title: t.title, description: t.description, initials: t.initials },
+    { id: 'x-y', href: '/x/y', title: "It's X", description: "a 'quoted' text", initials: 'IX' },
   )
 })
 

@@ -14,8 +14,9 @@ import {
   TOOL_TOPICS,
   type ToolDomProps,
   type ToolInit,
+  type ToolReady,
 } from '~/dom/bridge/protocol'
-import { createDomClient } from '~/dom/web/client'
+import { createDomClient, type DomClient } from '~/dom/web/client'
 import { probeCsp } from '~/dom/web/csp'
 import { installDownloads } from '~/dom/web/downloads'
 import { guardLinks } from '~/dom/web/links'
@@ -24,7 +25,7 @@ import type { PRELUDE } from '~/dom/web/prelude'
 import { probeWebGl } from '~/dom/web/webgl'
 import { createLayoutProbe, type LayoutProbe } from './layoutProbe'
 import { TOOL_MARKER } from './marker'
-import type { PageSet } from './pages'
+import { type PageSet, TOOL_SEARCH } from './pages'
 import { seedStores } from './seed'
 import type { ShellHost, ToolShellProps } from './shellCore'
 
@@ -46,6 +47,10 @@ export type ToolEntryProps = ToolDomProps &
     shell: ComponentType<ToolShellProps>
     /** The prelude's PRELUDE: the entry imports it by name, so tree shaking keeps the prelude. */
     prelude: typeof PRELUDE
+    /** The entry's own pushes (Vol Surface's mode), listened to from load, before tool.init. */
+    connect?: (onPush: DomClient['onPush']) => () => void
+    /** What the entry adds to toolReady (Vol Surface: what it draws with). */
+    readyInfo?: () => Pick<ToolReady, 'surface'>
   }
 
 const isObj = (x: unknown): x is Record<string, unknown> =>
@@ -58,6 +63,7 @@ function isToolInit(x: unknown): x is ToolInit {
   }
   const { broker, capabilities: c } = x.seed
   return (
+    (x.search === undefined || (typeof x.search === 'string' && TOOL_SEARCH.test(x.search))) &&
     (broker === null || typeof broker === 'string') &&
     isObj(c) &&
     typeof c.broker_name === 'string' &&
@@ -98,6 +104,8 @@ export function ToolEntry({
   entry,
   shell: Shell,
   prelude,
+  connect,
+  readyInfo,
 }: ToolEntryProps): JSX.Element | null {
   const bridgeRef = useRef(bridge)
   bridgeRef.current = bridge
@@ -105,6 +113,8 @@ export function ToolEntry({
   schemeRef.current = scheme
   const expected = useRef({ page, pages })
   expected.current = { page, pages }
+  const own = useRef({ connect, readyInfo })
+  own.current = { connect, readyInfo }
   const [client] = useState(() => createDomClient((m: JSONValue) => bridgeRef.current(m)))
   const [init, setInit] = useState<ToolInit | null>(null)
   const initRef = useRef<ToolInit | null>(null)
@@ -119,6 +129,9 @@ export function ToolEntry({
         send(e)
         // a new route lays out anew: measure it
         if (e.name === 'route') probeRef.current?.start()
+      },
+      intent(intent) {
+        void client.call({ v: 1, kind: 'intent', intent }).catch(ignore)
       },
       onPush: client.onPush,
     }),
@@ -144,6 +157,7 @@ export function ToolEntry({
       send({ v: 1, kind: 'event', name: 'layout', overflow }),
     )
     probeRef.current = probe
+    const stopOwn = own.current.connect?.(client.onPush)
     const offInit = client.onPush(TOOL_TOPICS.init, (p) => {
       if (initRef.current !== null) return
       const want = expected.current
@@ -159,6 +173,7 @@ export function ToolEntry({
     send({ v: 1, kind: 'event', name: 'loaded' })
     return () => {
       offInit()
+      stopOwn?.()
       probe.stop()
       probeRef.current = null
       stopViolations()
@@ -174,7 +189,12 @@ export function ToolEntry({
       .then(() => (live ? probeCsp(window) : null))
       .then((csp) => {
         if (csp === null || !live) return
-        const info = { page: init.page, csp, webgl: probeWebGl(document) }
+        const info: ToolReady = {
+          page: init.page,
+          csp,
+          webgl: probeWebGl(document),
+          ...own.current.readyInfo?.(),
+        }
         send({ v: 1, kind: 'event', name: 'toolReady', info })
         probeRef.current?.start()
       }, ignore)
@@ -191,6 +211,7 @@ export function ToolEntry({
       seed={init.seed}
       scheme={scheme}
       reduceMotion={reduceMotion}
+      search={init.search}
       host={host}
     />
   )

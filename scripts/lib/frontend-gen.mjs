@@ -38,7 +38,7 @@ export function parseTools(src, themeCss) {
       .split(' ')
       .map((w) => w[0])
       .join('')
-    return { id: ids[i], title, description: cols.description[i], color, initials }
+    return { id: ids[i], href: hrefs[i], title, description: cols.description[i], color, initials }
   })
 }
 
@@ -88,7 +88,7 @@ export function renderToolsRegistry({ tools, underlyings, fallback, ref }) {
   const rows = tools
     .map(
       (t) =>
-        `  {\n    id: ${q(t.id)},\n    title: ${q(t.title)},\n    description: ${q(t.description)},\n    color: ${q(t.color)},\n    initials: ${q(t.initials)},\n  },`,
+        `  {\n    id: ${q(t.id)},\n    href: ${q(t.href)},\n    title: ${q(t.title)},\n    description: ${q(t.description)},\n    color: ${q(t.color)},\n    initials: ${q(t.initials)},\n  },`,
     )
     .join('\n')
   const unders = Object.entries(underlyings)
@@ -97,6 +97,8 @@ export function renderToolsRegistry({ tools, underlyings, fallback, ref }) {
   return `// GENERATED from openalgo ${ref} (frontend/src/lib/tools.ts and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
 export type ToolEntry = {
   id: string
+  /** The web path the tool opens at (its id is this, less the first slash, with - for /). */
+  href: string
   title: string
   description: string
   color: string

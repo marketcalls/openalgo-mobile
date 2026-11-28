@@ -58,6 +58,16 @@ export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[
     // the instrument picker (components/sector-rotation/InstrumentSearch.tsx)
     route('GET', 'device', '/search/api/search'),
   ],
+  // Plan F's pages: their DOM entries exist, but the Tools tab does not open them yet (TOOL_BUILD
+  // 'later'), so nothing is allowed until their rows are listed with the tool screen's wiring.
+  strikeprofile: [],
+  volsurface: [],
+  ivchart: [],
+  oiprofile: [],
+  straddle: [],
+  straddlepnl: [],
+  strategybuilder: [],
+  'strategybuilder-portfolio': [],
 }
 
 /** The server's body on a pass-through: any JSON object with a string `status`, kept whole. */

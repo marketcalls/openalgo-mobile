@@ -53,7 +53,19 @@ const ENTRIES: Record<EntryName, Entry> = {
   PortfolioToolsDom: require('~/dom/tools/PortfolioToolsDom').default as Entry,
   SectorRotationDom: require('~/dom/tools/SectorRotationDom').default as Entry,
 }
-const ENTRY_OF: Record<ToolPageId, EntryName> = {
+/** The ten plan E pages this suite holds to their contract; plan F's have their own suite. */
+type EPage = Exclude<
+  ToolPageId,
+  | 'strikeprofile'
+  | 'volsurface'
+  | 'ivchart'
+  | 'oiprofile'
+  | 'straddle'
+  | 'straddlepnl'
+  | 'strategybuilder'
+  | 'strategybuilder-portfolio'
+>
+const ENTRY_OF: Record<EPage, EntryName> = {
   oitracker: 'OptionToolsDom',
   oirange: 'OptionToolsDom',
   maxpain: 'OptionToolsDom',
@@ -122,7 +134,7 @@ async function startApp() {
 }
 
 /** The page mounted over the gateway: its requests answered by native over the mock. */
-async function mountOver(page: ToolPageId) {
+async function mountOver(page: EPage) {
   const { mock, app } = await startApp()
   const gw = toolGateway(app, page)
   const paths: string[] = []
@@ -245,7 +257,7 @@ function typeInto(input: HTMLInputElement, value: string) {
 const closeLayer = () => key(document, 'Escape')
 
 /** What each page shows once its data is in. */
-const READY: Record<ToolPageId, RegExp> = {
+const READY: Record<EPage, RegExp> = {
   oitracker: /PCR \(OI\): \d/,
   oirange: /PCR \(range\): \d/,
   maxpain: /Max Pain: \d/,
@@ -275,7 +287,7 @@ const refuse = (path: string, message: string) =>
 
 type Rule = ReturnType<typeof rulesFor>[number]
 /** The rules of the page and the ones matched so far, over every state. */
-function contractFor(page: ToolPageId) {
+function contractFor(page: EPage) {
   const rules = rulesFor(ENTRY_OF[page], page)
   const hit = new Set<Rule>()
   return {
@@ -308,20 +320,13 @@ async function openSelect(scan: () => void) {
   await waitFor(() => !q('[data-slot="select-item"]'), 'the select closed')
 }
 
-const PLOT_PAGES: ToolPageId[] = [
-  'oitracker',
-  'oirange',
-  'maxpain',
-  'ivsmile',
-  'gex',
-  'gammadensity',
-]
+const PLOT_PAGES: EPage[] = ['oitracker', 'oirange', 'maxpain', 'ivsmile', 'gex', 'gammadensity']
 /** The Plot's inline 500/450/420 px, which T11-07's rule sets from --oa-plot-h. */
 const PLOT_BOX =
   '#oa-tool [data-slot="card-content"] > div:is([style*="height: 500px"], [style*="height: 450px"], [style*="height: 420px"])'
 
 /** What every page has: the page root where the rules look for it, the data-slot hooks, the Plot stubs. */
-function structure(page: ToolPageId) {
+function structure(page: EPage) {
   expect(document.documentElement.dataset.oaTool).toBe(page)
   // T11-01: the route holds exactly the page's root, which the 16 px gutter rule styles
   const route = q('#oa-tool > [data-oa-route="root"]')
@@ -347,7 +352,7 @@ function structure(page: ToolPageId) {
 }
 
 /** The per-tool text and markup each rule's selector relies on, in the page's first state. */
-const TARGETS: Partial<Record<ToolPageId, () => void>> = {
+const TARGETS: Partial<Record<EPage, () => void>> = {
   oitracker: () => {
     const stats = qa('#oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 > [data-slot="badge"]')
     expect(stats.some((b) => /^PCR \(OI\): \d/.test(b.textContent ?? ''))).toBe(true)
@@ -429,7 +434,7 @@ const TARGETS: Partial<Record<ToolPageId, () => void>> = {
 }
 
 /** One page, its states in turn, the contract scanned in each. */
-const STATES: Record<ToolPageId, (scan: () => void) => Promise<void>> = {
+const STATES: Record<EPage, (scan: () => void) => Promise<void>> = {
   oitracker: openPickers,
   oirange: openPickers,
   maxpain: openPickers,
@@ -508,7 +513,7 @@ const STATES: Record<ToolPageId, (scan: () => void) => Promise<void>> = {
   },
 }
 
-const ALL_PAGES = Object.keys(ENTRY_OF) as ToolPageId[]
+const ALL_PAGES = Object.keys(ENTRY_OF) as EPage[]
 
 describe('the phone stylesheets against the live pages (T15-01, T15-03)', () => {
   test.each(ALL_PAGES)(

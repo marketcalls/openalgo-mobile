@@ -4,8 +4,11 @@ const expoPreset = require.resolve('babel-preset-expo', {
 })
 
 // The ~ alias, and @ for the pinned web frontend (npm run sync-openalgo -- --extract), for both
-// projects; jest.compat.config.js and jest.real.config.js read it from here.
+// projects; jest.compat.config.js and jest.real.config.js read it from here. Two frontend modules
+// are the phone's stubs first, as metro.config.js resolves them (plan F preflight conflict 2).
 const moduleNameMapper = {
+  '^@/lib/trading/customIndicators$': '<rootDir>/src/dom/tools/stubs/customIndicators.ts',
+  '^@/lib/trading/openscriptFiles$': '<rootDir>/src/dom/tools/stubs/openscriptFiles.ts',
   '^~/(.*)$': '<rootDir>/src/$1',
   '^@/(.*)$': '<rootDir>/openalgo/frontend/src/$1',
 }

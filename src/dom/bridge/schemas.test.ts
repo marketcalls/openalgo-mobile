@@ -203,7 +203,7 @@ describe('tool messages', () => {
     for (const page of TOOL_PAGE_IDS)
       expect(ok(ready({ page, csp: true, webgl: false }))).toBe(true)
     // tools of the web frontend that are not pages of the app, and malformed info
-    for (const page of ['volsurface', 'optionchain', 'OITRACKER', '', 1])
+    for (const page of ['arbitrage', 'optionchain', 'OITRACKER', '', 1])
       expect(ok(ready({ page, csp: true, webgl: true }))).toBe(false)
     expect(ok(ready({ page: 'gex', csp: true }))).toBe(false)
     expect(ok(ready({ page: 'gex', csp: 'yes', webgl: true }))).toBe(false)
@@ -218,7 +218,12 @@ describe('tool messages', () => {
   })
 
   test('the shell events parse within their bounds; the push topics extend TOOL_TOPICS', () => {
-    expect(TOOL_PUSH_TOPICS).toEqual({ init: TOOL_TOPICS.init, back: 'tool.back', top: 'tool.top' })
+    expect(TOOL_PUSH_TOPICS).toEqual({
+      init: TOOL_TOPICS.init,
+      back: 'tool.back',
+      top: 'tool.top',
+      surfaceMode: 'tool.surfaceMode',
+    })
 
     for (const overflow of [0, 1, 360, 100_000])
       expect(ok(event({ name: 'layout', overflow }))).toBe(true)
@@ -242,5 +247,57 @@ describe('tool messages', () => {
 
     expect(ok(event({ name: 'reload' }))).toBe(true)
     expect(ok(event({ name: 'reload', page: 'gex' }))).toBe(false)
+  })
+
+  test('the eight new ids parse; an open intent with path /a?b or 65 characters does not', () => {
+    const PART_F = [
+      'strikeprofile',
+      'volsurface',
+      'ivchart',
+      'oiprofile',
+      'straddle',
+      'straddlepnl',
+      'strategybuilder',
+      'strategybuilder-portfolio',
+    ] as const
+    for (const page of PART_F) {
+      expect((TOOL_PAGE_IDS as readonly string[]).includes(page)).toBe(true)
+      expect(ok(ready({ page, csp: true, webgl: true }))).toBe(true)
+      expect(ok(event({ name: 'toolRoute', page }))).toBe(true)
+    }
+    expect(TOOL_PAGE_IDS).toHaveLength(18)
+    expect(ok(event({ name: 'toolRoute', page: 'arbitrage' }))).toBe(false)
+    expect(ok(event({ name: 'toolRoute' }))).toBe(false)
+    expect(ok(event({ name: 'toolRoute', page: 'gex', path: '/gex' }))).toBe(false)
+
+    // Vol Surface says what it drew with; nothing else rides on toolReady
+    for (const surface of ['3d', 'heatmap'])
+      expect(ok(ready({ page: 'volsurface', csp: true, webgl: true, surface }))).toBe(true)
+    expect(ok(ready({ page: 'volsurface', csp: true, webgl: true, surface: 'map' }))).toBe(false)
+
+    const open = (path: unknown, search: unknown = '') => ({ type: 'open', path, search })
+    const opens = (i: object) => ok({ v: 1, kind: 'intent', intent: i })
+    for (const path of ['/optionchain', '/strategybuilder', '/strategybuilder/portfolio', '/a-1'])
+      expect(opens(open(path))).toBe(true)
+    expect(opens(open('/strategybuilder', 'load=3'))).toBe(true)
+    expect(opens(open(`/${'a'.repeat(63)}`))).toBe(true)
+    expect(opens(open('/x', `load=${'9'.repeat(251)}`))).toBe(true)
+    for (const path of [
+      '/a?b',
+      `/${'a'.repeat(64)}`,
+      '/',
+      'optionchain',
+      '/OptionChain',
+      '/a.b',
+      '/a#b',
+      'https://evil.example/x',
+      '/a b',
+      1,
+    ])
+      expect({ path, ok: opens(open(path)) }).toEqual({ path, ok: false })
+    for (const search of ['?load=3', 'load=3#x', 'a=%20', 'a=b c', `load=${'9'.repeat(252)}`, null])
+      expect({ search, ok: opens(open('/strategybuilder', search)) }).toEqual({ search, ok: false })
+    expect(opens({ type: 'open', path: '/gex' })).toBe(false)
+    expect(opens({ ...open('/gex'), name: 'x.png' })).toBe(false)
   })
 })

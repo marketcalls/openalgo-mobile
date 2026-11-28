@@ -11,9 +11,15 @@ const repo = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url))
 const DIST = repo('node_modules/openalgo-charts/dist')
 const WIDGET_MJS = join(DIST, 'openalgo-charts.widget.mjs')
 const EAGER = repo('src/dom/chart/eagerChunks.ts')
+// Strategy Builder's copy: its strategy chart is the same widget (a tool page cannot import
+// dom/chart)
+const TOOLS_EAGER = repo('src/dom/tools/eagerChunks.ts')
 
-test('every lazy import in the widget is imported eagerly', () => {
+test('every lazy import in the widget is imported eagerly, by the chart and by Strategy Builder', () => {
   assert.deepEqual(new Set(lazyImports(WIDGET_MJS)), eagerChunkFiles(EAGER))
+  assert.deepEqual(new Set(lazyImports(WIDGET_MJS)), eagerChunkFiles(TOOLS_EAGER))
+  const builder = readFileSync(repo('src/dom/tools/StrategyBuilderDom.tsx'), 'utf8')
+  assert.match(builder, /^import '\.\/eagerChunks'$/m)
 })
 
 test('the pinned widget has 8 lazy chunks, every one a literal import', () => {
