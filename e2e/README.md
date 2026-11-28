@@ -130,7 +130,9 @@ Order ticket and review
   erases the field first; one that wants a market order taps `ticket-type-MARKET`. Every entry
   point opens this way: depth's buttons, the chart's BUY and SELL, a holding's Sell and a
   position's Close (`pos-close-*`, the ticket for the exit; it opens nothing while an order
-  already closing the position is working). Only one-tap sends MARKET.
+  already closing the position is working). An option leg with no bid, ask or LTP (its leg sheet
+  caption reads "no quote: enter a price") opens on LIMIT with no price, and no quote fills it:
+  Review waits for a typed one. Only one-tap sends MARKET.
 
 The one-time notice before the install's first LIVE order (any order screen: the ticket, modify,
 a position's close, a tool's held order or basket, one-tap, GTT)

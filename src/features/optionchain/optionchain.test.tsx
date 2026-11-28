@@ -29,7 +29,7 @@ import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { CHAIN_LINK_INCOMPLETE, legTicket, OptionChainScreen, targetFromKey, targetFromU } from '.'
 import { tint } from './components/StrikeRow'
-import { chainSession, type LadderRow, ladderItems, noExpiries } from './model'
+import { chainSession, type LadderRow, ladderItems, noExpiries, ticketCaption } from './model'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: jest.fn() }))
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() }
@@ -288,7 +288,7 @@ describe('model', () => {
     }
   })
 
-  test('legTicket: BUY at ask, SELL at bid, LTP when the book is empty, MARKET when nothing is priced; quantity in units', () => {
+  test('legTicket: BUY at ask, SELL at bid, LTP when the book is empty, LIMIT with no price when nothing is priced; quantity in units', () => {
     const leg = legAt(chainOf(), ATM, 'ce')
     const priced = { ...leg, ltp: 120.5, bid: 120.45, ask: 120.55, lotsize: 75 }
     const base = { exchange: 'NFO', symbol: leg.symbol, quantity: 150 }
@@ -310,14 +310,19 @@ describe('model', () => {
       pricetype: 'LIMIT',
       price: 120.5,
     })
+    // never MARKET on an unpriced, likely illiquid option (controller ruling 2026-11-28): LIMIT
+    // with no price, which the ticket never fills from a quote, so Review waits for a typed one
     const unpriced = { ...bookless, ltp: 0 }
     expect(legTicket(unpriced, 'BUY', 3, 'BFO')).toEqual({
       exchange: 'BFO',
       symbol: leg.symbol,
       action: 'BUY',
-      pricetype: 'MARKET',
+      pricetype: 'LIMIT',
       quantity: 225,
     })
+    expect(ticketCaption(priced, 'BUY')).toBe('at 120.55 ask')
+    expect(ticketCaption(bookless, 'SELL')).toBe('at 120.50 LTP')
+    expect(ticketCaption(unpriced, 'BUY')).toBe('no quote: enter a price')
   })
 
   test('one live spot marks ATM, the money and its own place (ux OC-3)', () => {

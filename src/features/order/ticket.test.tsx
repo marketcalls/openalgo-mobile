@@ -516,6 +516,18 @@ describe('the LIMIT default (controller follow-up 4)', () => {
     expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'MARKET', price: 0 })
   })
 
+  test("an unpriced option leg's link (LIMIT, no price) stays empty, quote or not: Review waits for a typed price", async () => {
+    await setup()
+    await open({ ...RELIANCE_LINK, pricetype: 'LIMIT' })
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    await quote(1424.47)
+    expect(price()).toBe('')
+    expect(screen.getByText('Enter a price above 0.')).toBeTruthy()
+    expect(disabled('ticket-review')).toBe(true)
+    await type('ticket-price', '1400')
+    expect(disabled('ticket-review')).toBe(false)
+  })
+
   test('a link that names MARKET keeps it, quote or not', async () => {
     await setup()
     await quote(1424.47)
