@@ -1,6 +1,7 @@
+import { act, renderHook } from '@testing-library/react-native'
 import { asyncStorageKV as kv } from './bindings'
 import { DEFAULT_LOCK_AFTER_MS } from './constants'
-import { PREFS_DEFAULTS, usePrefs } from './prefs'
+import { PREFS_DEFAULTS, usePrefs, usePrefsHydrated } from './prefs'
 
 beforeEach(async () => {
   for (const k of await kv.keys('oa.')) await kv.del(k)
@@ -17,7 +18,39 @@ test('defaults', () => {
     updateCheck: true,
     chartOneTap: false,
     volSurfaceMode: null,
+    disclosureAck: false,
+    liveRiskAck: false,
   })
+})
+
+test('the live notice ack survives a prefs rehydration; a stored pref from before it loads as not acked', async () => {
+  usePrefs.getState().setPrefs({ liveRiskAck: true })
+  const raw = (await kv.get('oa.prefs.v1')) ?? ''
+  expect(JSON.parse(raw).state.liveRiskAck).toBe(true)
+  usePrefs.setState(PREFS_DEFAULTS)
+  await kv.set('oa.prefs.v1', raw)
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().liveRiskAck).toBe(true)
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { theme: 'dark' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().liveRiskAck).toBe(false)
+})
+
+test('the disclosure ack survives a prefs rehydration; a stored pref from before it loads as not acked', async () => {
+  usePrefs.getState().setPrefs({ disclosureAck: true })
+  const raw = (await kv.get('oa.prefs.v1')) ?? ''
+  expect(JSON.parse(raw).state.disclosureAck).toBe(true)
+  usePrefs.setState(PREFS_DEFAULTS)
+  await kv.set('oa.prefs.v1', raw)
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().disclosureAck).toBe(true)
+  // 0.1.0's prefs have no such field: onboarding then asks only an install with no saved profile
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { theme: 'dark' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().disclosureAck).toBe(false)
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { disclosureAck: 'yes' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().disclosureAck).toBe(false)
 })
 
 test("Vol Surface's Map or 3D survives a prefs rehydration; anything else is the width's", async () => {
@@ -81,4 +114,20 @@ test('invalid saved values load back as the defaults', async () => {
     lockAfterMs: DEFAULT_LOCK_AFTER_MS,
     appLock: false,
   })
+})
+
+test('usePrefsHydrated is true once the stored prefs are read, and also when they cannot be', async () => {
+  const { result } = await renderHook(() => usePrefsHydrated())
+  await act(() => usePrefs.persist.rehydrate())
+  expect(result.current).toBe(true)
+  // corrupt JSON fails the read: the defaults apply and nothing waits for it forever
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+  await kv.set('oa.prefs.v1', '{not json')
+  await act(() => usePrefs.persist.rehydrate())
+  expect(usePrefs.persist.hasHydrated()).toBe(false)
+  expect(result.current).toBe(true)
+  expect(warn).toHaveBeenCalledWith(
+    expect.stringContaining('the stored settings could not be read'),
+  )
+  warn.mockRestore()
 })

@@ -14,11 +14,13 @@ import { Text } from 'react-native'
 import RootLayout from '~/app/_layout'
 import AppLayout from '~/app/(app)/_layout'
 import type { Capabilities } from '~/core/capabilities/gates'
+import { usePrefs } from '~/core/config/prefs'
 import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
 import { type Services, useServices, useSession } from '~/core/services/services'
 import { applyServerUrl } from '~/features/account/serverChange'
 import { signOut } from '~/features/account/signOut'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { type Trading, useTrading } from '~/market/trading'
 
 jest.mock('expo-splash-screen', () => ({
@@ -224,4 +226,36 @@ test("the shell opens the symbol master's database once and never waits for it",
   await screen.findByText('app home', { includeHiddenElements: true })
   expect(shells).toHaveLength(1)
   expect(sqlite.openMasterDb).toHaveBeenCalledTimes(1)
+})
+
+describe('the one-time live notice (controller follow-up 2)', () => {
+  beforeEach(() => usePrefs.setState({ liveRiskAck: false }))
+
+  test('the shell hosts it, over whatever screen sent the order', async () => {
+    const auth: { authenticateAsync: jest.Mock } = jest.requireMock('expo-local-authentication')
+    auth.authenticateAsync.mockResolvedValueOnce({ success: true })
+    await renderRouter(routes, { initialUrl: '/' })
+    await screen.findByText('app home', { includeHiddenElements: true })
+    let asked: Promise<string> = Promise.resolve('')
+    await act(async () => {
+      asked = liveRiskNotice()
+    })
+    expect(await screen.findByTestId('live-risk-notice')).toBeOnTheScreen()
+    await userEvent.press(screen.getByTestId('live-risk-cancel'))
+    expect(await asked).toBe('cancelled')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+  })
+
+  test('while the app is locked it never shows: an order that asks then is not sent', async () => {
+    // the unlock prompt never answers here, so the shell stays locked
+    await renderRouter(routes, { initialUrl: '/' })
+    await screen.findByText('app home', { includeHiddenElements: true })
+    let asked: Promise<string> = Promise.resolve('')
+    await act(async () => {
+      asked = liveRiskNotice()
+    })
+    expect(await asked).toBe('cancelled')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+  })
 })

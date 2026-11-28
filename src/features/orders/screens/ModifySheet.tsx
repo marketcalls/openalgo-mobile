@@ -37,6 +37,7 @@ import type { ModifyPreset } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { useSubmitGuard } from '~/market/orders/guard'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { CHECKING, checkOrder, modeChanged, sandboxed, settle } from '~/market/orders/outcome'
 import {
   holdOrder,
@@ -405,6 +406,7 @@ function ModifyForm({
               strategy: source === 'chart' ? 'mobile-chart' : 'mobile',
             }),
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

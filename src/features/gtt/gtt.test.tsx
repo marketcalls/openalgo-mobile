@@ -286,7 +286,8 @@ const HARNESS_LOGS = {
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   mockParams = {}
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   keepExpectedLogs(HARNESS_LOGS)

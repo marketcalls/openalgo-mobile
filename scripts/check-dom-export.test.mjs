@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { compare, measure } from './check-bundles.mjs'
 import { checkDomExport, DOM_MARKERS, domPages, preludeNeedles } from './lib/dom-export.mjs'
-import { loadPage, loadProblems } from './lib/dom-load.mjs'
+import { loadPage, loadProblems, nativePushes, TOOL_PAGE } from './lib/dom-load.mjs'
 
 const NEEDLES = preludeNeedles()
 /** What a page's JS holds when its prelude shipped: the policy, the env seed and the literal. */
@@ -152,6 +152,90 @@ test('a page that throws at load, or loads without its CSP, env or entry, fails'
     const r = await loadPage(dir, p, { settleMs: 100 })
     assert.match(loadProblems(p.name, r, NEEDLES).join('\n'), want)
   }
+})
+
+/** A tool page of `entry` that loads, then on tool.init runs `onInit` and says it is ready; it
+ *  posts the topics of each batch it is delivered (`oa-test:batch`). */
+const TOOL_PAGE_JS = (entry, onInit = '') =>
+  `${LOADING_JS()};document.title="${DOM_MARKERS.toolDom}";var e="oa-entry:src/dom/tools/${entry}.tsx";
+window._domRefProxy={deliver:function(batch){
+  window.ReactNativeWebView.postMessage(JSON.stringify({type:'oa-test:batch',topics:batch.map(function(m){return m.topic})}));
+  batch.forEach(function(m){
+  if(m.kind!=='push'||m.topic!=='tool.init')return;
+  ${onInit};
+  window.ReactNativeWebView.postMessage(JSON.stringify({type:'$$native_action',data:{args:[{v:1,kind:'event',name:'toolReady',info:{page:m.payload.page}}]}}))
+})}}`
+
+const toolPage = async (entry, onInit) => {
+  const dir = exportDir([{ name: 'a', scripts: { 't.js': TOOL_PAGE_JS(entry, onInit) } }])
+  const [p] = domPages(dir)
+  assert.equal(p.marker, 'toolDom')
+  assert.equal(p.entry, entry)
+  const r = await loadPage(dir, p, { settleMs: 100, readyMs: 500 })
+  return { r, found: loadProblems(p.name, r, NEEDLES) }
+}
+
+test('every tool entry the app opens is told tool.init for one of its own tools', () => {
+  // src/features/tools/entries.tsx: `<tool id>: <Entry>,` for every tool page
+  const source = readFileSync(new URL('../src/features/tools/entries.tsx', import.meta.url), 'utf8')
+  const table = source.slice(source.indexOf('TOOL_ENTRY'))
+  const tools = {}
+  for (const m of table.matchAll(/^\s*'?([a-z0-9-]+)'?: ([A-Za-z]+Dom),$/gm)) {
+    tools[m[2]] = [...(tools[m[2]] ?? []), m[1]]
+  }
+  assert.equal(Object.values(tools).flat().length, 18, 'the 18 tool pages of TOOL_ENTRY')
+  assert.deepEqual(Object.keys(TOOL_PAGE).sort(), Object.keys(tools).sort())
+  for (const [entry, id] of Object.entries(TOOL_PAGE)) {
+    assert.ok(tools[entry].includes(id), `${entry} hosts ${id}`)
+  }
+  // ToolScreen's 'loaded': tool.init, and Vol Surface's mode with it
+  assert.deepEqual(
+    nativePushes('volsurface').map((m) => m.topic),
+    ['tool.init', 'tool.surfaceMode'],
+  )
+  assert.deepEqual(
+    nativePushes('ivchart').map((m) => [m.topic, m.payload.page]),
+    [['tool.init', 'ivchart']],
+  )
+})
+
+test('a tool page is told tool.init with localStorage null, as on Android, and must get ready', async () => {
+  for (const entry of Object.keys(TOOL_PAGE)) {
+    const { r, found } = await toolPage(
+      entry,
+      "if(window.localStorage!==null)throw new Error('ls')",
+    )
+    assert.deepEqual(found, [], entry)
+    assert.equal(r.init.page, TOOL_PAGE[entry])
+    assert.equal(r.init.ready, true)
+    const batches = r.posted.filter((m) => m.includes('oa-test:batch'))
+    assert.deepEqual(
+      batches.map((m) => JSON.parse(m).topics),
+      [nativePushes(TOOL_PAGE[entry]).map((m) => m.topic)],
+      `${entry}: one batch, as native's outbox sends it`,
+    )
+  }
+
+  // a store persisted to localStorage, as the web frontend's are (CI run 46091731232)
+  const { found } = await toolPage('SeriesToolsDom', "window.localStorage.setItem('k','v')")
+  assert.deepEqual(found, [
+    "a.html: tool.init threw: Cannot read properties of null (reading 'setItem')",
+    'a.html: never told the host it was ready after tool.init',
+  ])
+})
+
+test('a tool page that refuses tool.init, or whose entry has no tool here, fails', async () => {
+  const refuse =
+    "window.ReactNativeWebView.postMessage(JSON.stringify({type:'$$native_action',data:{args:[{v:1,kind:'event',name:'error',message:'not this page',load:true}]}}));return"
+  const { found } = await toolPage('VolSurfaceDom', refuse)
+  assert.deepEqual(found, [
+    'a.html: refused tool.init: not this page',
+    'a.html: never told the host it was ready after tool.init',
+  ])
+  const { found: unknown } = await toolPage('NewToolsDom')
+  assert.deepEqual(unknown, [
+    'a.html: no tool to open its entry on (scripts/lib/dom-load.mjs TOOL_PAGE)',
+  ])
 })
 
 test('a chartDom over 2,330,000 fails the budget', () => {

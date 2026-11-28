@@ -26,6 +26,7 @@ import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { defaultProduct, isQuoteOnly } from '~/market/instruments/exchanges'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { useSubmitGuard } from '~/market/orders/guard'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { CHECKING, modeChanged } from '~/market/orders/outcome'
 import { holdOrder, NEW_ORDER, otherOrderOut, useOtherOrderOut } from '~/market/orders/pending'
 import { followPlaced, PLACED_REJECTED } from '~/market/orders/placedStatus'
@@ -211,6 +212,7 @@ export function useOneTap() {
             return trading.orders.place({ ...plan.spec, strategy: 'mobile-chart' })
           },
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

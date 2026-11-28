@@ -21,6 +21,7 @@ import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { confirmInMode } from '~/market/orders/confirmWrite'
 import { useSubmitGuard } from '~/market/orders/guard'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { CHECKING, errorText, modeChanged, sandboxed, settle, sleep } from '~/market/orders/outcome'
 import {
   ALL_POSITIONS,
@@ -165,6 +166,7 @@ export function usePositionWrites() {
           shownMode: c.mode,
           send: w.send,
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

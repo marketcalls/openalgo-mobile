@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { BackHandler, Linking } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import NewOrderRoute from '~/app/(app)/order/new'
@@ -18,7 +18,9 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { ticketHref } from '~/market/links'
+import { LIVE_RISK_COPY } from '~/market/orders/liveRisk'
 import { LIVE_SURPRISE } from '~/market/orders/submit'
 import { HOLD_COPY } from '~/market/orders/useHoldSheet'
 import { BOOK_WAIT_MS } from '~/market/orders/useReviewBook'
@@ -232,6 +234,8 @@ const tree = (s: Services, n: number, sheet = true) => (
               {/* one screen per open, as the stack gives each pushed ticket its own */}
               {sheet ? <NewOrderRoute key={n} /> : null}
               <ToastHost />
+              {/* the app shell's (app/(app)/_layout.tsx) */}
+              <LiveRiskNoticeHost locked={false} />
             </LiveContext.Provider>
           </TickStoreContext.Provider>
         </QueryClientProvider>
@@ -309,7 +313,8 @@ const HARNESS_LOGS = {
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order; the notice's own tests below clear it
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   mockParams = {}
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   keepExpectedLogs(HARNESS_LOGS)
@@ -864,6 +869,126 @@ describe('biometrics', () => {
     await confirm()
     expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
+  })
+})
+
+describe('the one-time live notice (controller follow-up 2)', () => {
+  const MARKET_BUY: TicketParams = { ...RELIANCE, pricetype: 'MARKET' }
+  beforeEach(() => usePrefs.setState({ liveRiskAck: false }))
+
+  test('shown once: the first LIVE order waits for "I understand", then goes once; the next is not asked', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    const notice = screen.getByTestId('live-risk-notice')
+    expect(within(notice).getByText(LIVE_RISK_COPY.title)).toBeTruthy()
+    expect(within(notice).getByText(LIVE_RISK_COPY.body)).toBeTruthy()
+    expect(text('live-risk-ack')).toBe('I understand')
+    expect(text('live-risk-cancel')).toBe('Cancel')
+    expect(requests('placeorder')).toHaveLength(0)
+
+    await press('live-risk-ack')
+    await pass(10)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.getByText('Order placed')).toBeTruthy()
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+
+    await press('ticket-done')
+    await open(MARKET_BUY)
+    await toReview()
+    // the first order's reads used the scheduler's 5-a-second tokens: the fresh book read waits
+    await pass(1_000)
+    expect(disabled('ticket-confirm')).toBe(false)
+    await confirm()
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(2)
+  })
+
+  test('never in ANALYZE', async () => {
+    await setup({
+      'POST /api/v1/analyzer': analyzer('analyze'),
+      'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'A1', mode: 'analyze' }),
+    })
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+  })
+
+  test('Cancel sends nothing, and the ticket stays on its review as it was', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await type('ticket-qty', '3')
+    await toReview()
+    await confirm()
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(text('review-mode-badge')).toBe('LIVE')
+    expect(screen.getByText('BUY MARKET 3 RELIANCE · CNC')).toBeTruthy()
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+    // never acked, so the next confirm asks again
+    await pass(200)
+    await confirm()
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(bodyOf('placeorder').quantity).toBe(3)
+  })
+
+  test('a double tap during the notice sends once', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await toReview()
+    // two taps on confirm in one act, as in the single-flight test above
+    const tap = screen.getByTestId('ticket-confirm').props.onClick as (e: object) => void
+    await act(async () => {
+      tap({})
+      tap({})
+    })
+    await pass(10)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    // a tap under the open notice does nothing
+    await act(async () => tap({}))
+    await pass(10)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    // and two taps on "I understand"
+    const ack = screen.getByTestId('live-risk-ack').props.onClick as (e: object) => void
+    await act(async () => {
+      ack({})
+      ack({})
+    })
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(1)
+    await pass(1_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.getByText('Order placed')).toBeTruthy()
+  })
+
+  test('a mode change while it is open sends nothing, and the review shows the new mode', async () => {
+    const notSent = expectLog(
+      'info',
+      /\[orders\] place: the server is now in analyze mode, not sent$/,
+    )
+    let mode: 'live' | 'analyze' = 'live'
+    await setup({ 'POST /api/v1/analyzer': () => analyzer(mode) })
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    // the web turns analyzer mode on while the trader reads; the ack reads the mode afresh
+    mode = 'analyze'
+    await press('live-risk-ack')
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(notSent).toHaveLength(1)
+    expect(screen.getByText('The server is now in ANALYZE mode. Review again.')).toBeTruthy()
+    expect(text('review-mode-badge')).toBe('ANALYZE')
   })
 })
 

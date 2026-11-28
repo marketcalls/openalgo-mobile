@@ -260,7 +260,8 @@ const HARNESS_LOGS = {
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   outcomes.length = 0
   keepExpectedLogs(HARNESS_LOGS)
 })

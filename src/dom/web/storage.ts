@@ -5,6 +5,7 @@
 import type { AsyncStorageLike, StorageLike } from 'openalgo-charts/widget'
 import type { DomStorageMsg, JSONValue } from '~/dom/bridge/protocol'
 import { type DomClient, isOk } from './client'
+import { isMemoryStorage } from './memoryStorage'
 
 const PROBE_KEY = 'oa-dom:probe'
 
@@ -51,11 +52,12 @@ export function createBridgedStorage(
 }
 
 /** The page's localStorage if it exists and takes a write, else null. A page may have none (an
- *  opaque file:// origin), or one that throws on access or on write. */
+ *  opaque file:// origin, Android's WebView), or one that throws on access or on write. The
+ *  prelude's in-memory stand-in is none: a journal must outlive the page. */
 export function safeLocalStorage(): StorageLike | null {
   try {
     const ls: StorageLike | undefined = globalThis.localStorage
-    if (ls == null || typeof ls.getItem !== 'function') return null
+    if (ls == null || typeof ls.getItem !== 'function' || isMemoryStorage(ls)) return null
     ls.setItem(PROBE_KEY, '1')
     ls.removeItem(PROBE_KEY)
     return ls

@@ -18,10 +18,14 @@ export type TileState =
 /**
  * How each registry tool is built: Option Chain and Arbitrage natively, the eighteen tool pages as
  * DOM pages (the portfolio three and Sector Rotation behind their feature gates). 'later' is a
- * tool this build does not host yet; none is, in this one.
+ * tool this build does not host yet; none is, in this one. `simulation`: what the tool shows is a
+ * historical simulation, a backtest or a projected payoff, so its screen carries SIM_NOTICE under
+ * the header (controller follow-up 3): the two backtesters, Portfolio Analyzer (the holdings
+ * through past drawdowns and crises), Straddle PnL (a simulated intraday straddle) and Strategy
+ * Builder and its portfolio (payoffs and what-if P&L). The live analytics carry none.
  */
 export const TOOL_BUILD: Readonly<
-  Record<string, { build: 'native' | 'dom' | 'later'; feature?: FeatureId }>
+  Record<string, { build: 'native' | 'dom' | 'later'; feature?: FeatureId; simulation?: true }>
 > = {
   optionchain: { build: 'native' },
   oitracker: { build: 'dom' },
@@ -30,15 +34,15 @@ export const TOOL_BUILD: Readonly<
   ivsmile: { build: 'dom' },
   gex: { build: 'dom' },
   gammadensity: { build: 'dom' },
-  'portfolio-backtester': { build: 'dom', feature: 'portfolioTools' },
-  'sip-backtester': { build: 'dom', feature: 'portfolioTools' },
-  'portfolio-analyzer': { build: 'dom', feature: 'portfolioTools' },
+  'portfolio-backtester': { build: 'dom', feature: 'portfolioTools', simulation: true },
+  'sip-backtester': { build: 'dom', feature: 'portfolioTools', simulation: true },
+  'portfolio-analyzer': { build: 'dom', feature: 'portfolioTools', simulation: true },
   'sector-rotation': { build: 'dom', feature: 'sectorRotation' },
-  strategybuilder: { build: 'dom' },
-  'strategybuilder-portfolio': { build: 'dom' },
+  strategybuilder: { build: 'dom', simulation: true },
+  'strategybuilder-portfolio': { build: 'dom', simulation: true },
   ivchart: { build: 'dom' },
   straddle: { build: 'dom' },
-  straddlepnl: { build: 'dom' },
+  straddlepnl: { build: 'dom', simulation: true },
   volsurface: { build: 'dom' },
   strikeprofile: { build: 'dom' },
   oiprofile: { build: 'dom' },
@@ -205,6 +209,10 @@ export const STRATEGY_PAIR: ReadonlySet<ToolPageId> = new Set([
   'strategybuilder',
   'strategybuilder-portfolio',
 ])
+
+/** Under the header of a `simulation` tool (owner decision 2026-11-28, word for word). */
+export const SIM_NOTICE =
+  'Historical simulation or projection. Past results do not guarantee future returns. Not investment advice.'
 
 export const PORTFOLIO_NOTE =
   "Strategies saved on the OpenAlgo web don't appear here. This list is kept on this phone and goes into Backup."

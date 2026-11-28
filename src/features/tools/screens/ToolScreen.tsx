@@ -19,6 +19,8 @@
 //   Portfolio says where its list lives (tool-note), until the trader puts the note away with its
 //   × (kept on the profile; a restore shows it again, F12-05); tool-net counts the page's ticks
 //   and polls.
+// - A tool whose figures are a historical simulation, a backtest or a projected payoff
+//   (TOOL_BUILD `simulation`) carries SIM_NOTICE under the header (controller follow-up 3).
 
 import { type Href, useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router'
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -79,10 +81,12 @@ import {
   PRIMARY_ROUTE,
   pageForPath,
   RETRY_WORD,
+  SIM_NOTICE,
   SKELETON,
   STOP_BACKTEST,
   STOP_BACKTEST_BODY,
   STRATEGY_PAIR,
+  TOOL_BUILD,
   TOOL_GONE_COPY,
   TOOL_READY_TIMEOUT_MS,
   TOOL_TIMEOUT_COPY,
@@ -572,6 +576,17 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
           ) : null
         }
       />
+      {TOOL_BUILD[shown]?.simulation ? (
+        // One muted line under the header, in the column (never over the page); it wraps.
+        <Text
+          testID="tool-sim-notice"
+          tone="muted"
+          maxFontSizeMultiplier={1.3}
+          style={styles.simText}
+        >
+          {SIM_NOTICE}
+        </Text>
+      ) : null}
       {shown === 'strategybuilder-portfolio' && note.on ? (
         <View testID="tool-note" style={styles.note}>
           <Text
@@ -660,6 +675,7 @@ const styles = StyleSheet.create({
   cover: StyleSheet.absoluteFill,
   note: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 4 },
   noteText: { flex: 1, minWidth: 0, fontSize: 12 },
+  simText: { fontSize: 12, lineHeight: 16, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 6 },
   noteDismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   probe: {
     position: 'absolute',

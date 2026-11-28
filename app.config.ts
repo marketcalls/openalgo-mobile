@@ -69,6 +69,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         { faceIDPermission: 'OpenAlgo uses Face ID to unlock the app.' },
       ],
       './plugins/withReleaseSigning',
+      // GWP-ASan off: its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js)
+      './plugins/withGwpAsanNever',
       ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     ],
     web: { favicon: './assets/images/favicon.png' },

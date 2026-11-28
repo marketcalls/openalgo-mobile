@@ -23,6 +23,7 @@ import { ordersHref } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { followPlaced } from '~/market/orders/placedStatus'
 import { placementOutcome, resultLine, type Sent, type TicketResult } from '~/market/orders/result'
 import type { PlaceReply, SplitReply } from '~/market/orders/schemas'
@@ -333,6 +334,7 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
           shownMode,
           send,
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

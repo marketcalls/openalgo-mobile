@@ -2,8 +2,6 @@
 # e2e-android). Needs the mock started with PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 - runScript:
     file: scripts/mock.js
@@ -52,6 +50,11 @@ appId: in.openalgo.mobile
 - tapOn:
     id: ticket-confirm
     enabled: true
+# the install's first LIVE order: the one-time notice, then the order goes
+- assertVisible:
+    id: live-risk-notice
+- tapOn:
+    id: live-risk-ack
 - extendedWaitUntil:
     visible: Queued for approval in the web Action Center
     timeout: 15000

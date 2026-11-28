@@ -224,7 +224,8 @@ let asked: { title: string; body?: string; ok?: string; keep?: string }[] = []
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   asked = []
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   jest.spyOn(Alert, 'alert').mockImplementation((title, body, buttons?: AlertButton[]) => {

@@ -78,6 +78,7 @@ import {
   pageForPath,
   readHeldOrder,
   SHARE_FAILED,
+  SIM_NOTICE,
   STOP_BACKTEST,
   TOOL_BUILD,
   TOOL_GONE_COPY,
@@ -539,7 +540,8 @@ let confirmAnswer: 'ok' | 'cancel' = 'ok'
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null, liveRiskAck: true })
   mockFocus.on = true
   mockParams = {}
   mockNavState = { index: 0, routes: [] }
@@ -1485,6 +1487,66 @@ describe('the gateway', () => {
       },
     ])
     expect(sharing.shareAsync).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the simulation caption (controller follow-up 3)', () => {
+  /** The backtests, the simulations and the projected payoffs (the registry decides). */
+  const SIMULATED = [
+    'portfolio-backtester',
+    'sip-backtester',
+    'portfolio-analyzer',
+    'straddlepnl',
+    'strategybuilder',
+    'strategybuilder-portfolio',
+  ]
+
+  test('the registry entry is the switch: simulation on exactly the backtests, simulations and payoffs', () => {
+    expect(
+      Object.entries(TOOL_BUILD)
+        .filter(([, b]) => b.simulation === true)
+        .map(([id]) => id)
+        .sort(),
+    ).toEqual([...SIMULATED].sort())
+    // word for word (owner decision 2026-11-28)
+    expect(SIM_NOTICE).toBe(
+      'Historical simulation or projection. Past results do not guarantee future returns. Not investment advice.',
+    )
+  })
+
+  test('each of them shows it under the header: muted, 12 sp, wrapping, in the column above the page', async () => {
+    await setup()
+    for (const id of SIMULATED) {
+      await openTool(id)
+      const caption = screen.getByTestId('tool-sim-notice')
+      expect(text('tool-sim-notice')).toBe(SIM_NOTICE)
+      const style = StyleSheet.flatten(caption.props.style)
+      expect(style.fontSize).toBeGreaterThanOrEqual(12)
+      expect(style.color).toBe(tokens.dark.mutedForeground)
+      // it wraps (no ellipsis) and takes its own room: never drawn over the page
+      expect(caption.props.numberOfLines).toBeUndefined()
+      expect(style.position).toBeUndefined()
+      // the screen's column: the header, this caption, then the page's body
+      const column = screen.getByTestId('tool-screen').children as { props?: { testID?: string } }[]
+      const at = (testID: string) => column.findIndex((n) => n.props?.testID === testID)
+      expect(at('tool-sim-notice')).toBeGreaterThan(0)
+      expect(at('tool-sim-notice')).toBeLessThan(at('tool-body'))
+      await leave()
+    }
+  })
+
+  test('no other tool shows it', async () => {
+    await setup()
+    const others = Object.keys(TOOL_BUILD).filter(
+      (id) => TOOL_BUILD[id]?.build === 'dom' && !SIMULATED.includes(id),
+    )
+    expect(others).toHaveLength(12)
+    for (const id of others) {
+      await openTool(id)
+      expect(screen.getByTestId('tool-screen')).toBeTruthy()
+      expect(screen.queryByTestId('tool-sim-notice')).toBeNull()
+      await leave()
+    }
   })
 })
 

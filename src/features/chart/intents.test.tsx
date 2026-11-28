@@ -393,7 +393,8 @@ beforeEach(() => {
   mockFocus.on = true
   mockFocus.push = 'returns'
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false, chartOneTap: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, chartOneTap: false, liveRiskAck: true })
   current = RELIANCE
   ltpNow = 1400
   redraws = 0

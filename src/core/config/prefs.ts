@@ -1,6 +1,8 @@
+import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { log } from '../log/logger'
 import { persistStorage } from './bindings'
 import { DEFAULT_LOCK_AFTER_MS } from './constants'
 
@@ -18,12 +20,27 @@ const PrefsSchema = z.object({
   chartOneTap: z.boolean().catch(false),
   /** Vol Surface's Map or 3D, as the trader last chose it; null: by the screen's width. */
   volSurfaceMode: z.enum(['map', '3d']).nullable().catch(null),
+  /**
+   * The trader tapped "I understand" under onboarding's disclosure. Never in a backup (that holds
+   * the trader's content only) or the secure store. An install with a saved profile counts as
+   * acked without it (onboarding reads both), so an update from 0.1.0 is never asked.
+   */
+  disclosureAck: z.boolean().catch(false),
+  /**
+   * The trader tapped "I understand" on the notice before the first LIVE order
+   * (market/orders/liveRisk.ts): it is shown once per install.
+   */
+  liveRiskAck: z.boolean().catch(false),
 })
 export type Prefs = z.infer<typeof PrefsSchema>
 
 export const PREFS_DEFAULTS: Prefs = PrefsSchema.parse({})
 
 type PrefsStore = Prefs & { setPrefs: (patch: Partial<Prefs>) => void }
+
+/** The stored prefs could not be read (storage failed, or the JSON is corrupt): defaults apply. */
+let readFailed = false
+const readFailedListeners = new Set<() => void>()
 
 export const usePrefs = create<PrefsStore>()(
   persist(
@@ -43,6 +60,8 @@ export const usePrefs = create<PrefsStore>()(
         updateCheck,
         chartOneTap,
         volSurfaceMode,
+        disclosureAck,
+        liveRiskAck,
       }) => ({
         theme,
         appLock,
@@ -52,7 +71,15 @@ export const usePrefs = create<PrefsStore>()(
         updateCheck,
         chartOneTap,
         volSurfaceMode,
+        disclosureAck,
+        liveRiskAck,
       }),
+      onRehydrateStorage: () => (_state, error) => {
+        if (error === undefined) return
+        log.warn('prefs', 'the stored settings could not be read: the defaults apply', error)
+        readFailed = true
+        for (const cb of [...readFailedListeners]) cb()
+      },
       merge: (persisted, current) => ({
         ...current,
         ...PrefsSchema.parse(persisted && typeof persisted === 'object' ? persisted : {}),
@@ -60,3 +87,21 @@ export const usePrefs = create<PrefsStore>()(
     },
   ),
 )
+
+function onRead(cb: () => void): () => void {
+  const off = usePrefs.persist.onFinishHydration(cb)
+  readFailedListeners.add(cb)
+  return () => {
+    off()
+    readFailedListeners.delete(cb)
+  }
+}
+const read = () => usePrefs.persist.hasHydrated() || readFailed
+
+/**
+ * True once the stored prefs have been read, so a screen never decides on the defaults; also
+ * when they could not be read, so a corrupt value never holds a screen back.
+ */
+export function usePrefsHydrated(): boolean {
+  return useSyncExternalStore(onRead, read)
+}
