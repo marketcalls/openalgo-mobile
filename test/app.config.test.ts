@@ -153,6 +153,22 @@ describe('Android permissions of the release build', () => {
   })
 })
 
+// Android 14+ samples about 1% of launches with Recoverable GWP-ASan when the manifest sets no
+// gwpAsanMode, and its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js): CI
+// run 46091731232 lost two launches to it. The app manifest prebuild writes, as introspected.
+describe('Android: GWP-ASan is off in the app manifest', () => {
+  test('<application android:gwpAsanMode="never">, from plugins/withGwpAsanNever', () => {
+    const out = execFileSync(
+      process.execPath,
+      [require.resolve('expo/bin/cli'), 'config', '--type', 'introspect', '--json'],
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+    const manifest = JSON.parse(out)._internal.modResults.android.manifest.manifest
+    expect(manifest.application[0].$['android:gwpAsanMode']).toBe('never')
+    expect(build().plugins).toContain('./plugins/withGwpAsanNever')
+  })
+})
+
 /** Width, height and colour type (2 RGB, 6 RGBA) from a PNG's IHDR chunk. */
 function png(file: string) {
   const b = fs.readFileSync(path.join(root, file))
