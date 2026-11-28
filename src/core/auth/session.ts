@@ -103,7 +103,13 @@ export function createDeviceSession(d: SessionDeps) {
   let lastRefreshAt: number | null = null
   /** The last rotation could not be stored: it is stored again before the next refresh. */
   let unsaved = false
-  /** The lock's last try to store such a rotation; the unlock and a wipe wait for it. */
+  /**
+   * While locked, a rotation the store has not taken: memory keeps it until a write lands, and the
+   * next unlock uses it, or that unlock would present a refresh token the server has already
+   * replaced (design 7.2, 7.4). No request can use it while locked.
+   */
+  let pending: StoredTokens | null = null
+  /** The lock's last try to store `pending`; the unlock, a wipe and a sign-out wait for it. */
   let lockWrite: Promise<void> | null = null
   const listeners = new Set<() => void>()
 
@@ -163,6 +169,27 @@ export function createDeviceSession(d: SessionDeps) {
     cancelRetry = null
   }
 
+  /** One more try to store `pending`, after any earlier one (writes land in the order asked). */
+  function storePending(): void {
+    if (pending === null) return
+    const gen = generation
+    const before = lockWrite
+    const w: Promise<void> = (async () => {
+      await before
+      const p = pending
+      if (p === null || gen !== generation) return
+      try {
+        await d.store.write(p)
+        if (gen === generation && pending === p) pending = null
+      } catch (e) {
+        log.warn(TAG, 'could not store the renewed sign-in while locked; it is kept in memory', e)
+      }
+    })().finally(() => {
+      if (lockWrite === w) lockWrite = null
+    })
+    lockWrite = w
+  }
+
   function block(ms: number, e: ApiErrorT) {
     blockedUntil = d.now() + ms
     lastError = e
@@ -205,6 +232,7 @@ export function createDeviceSession(d: SessionDeps) {
     }
     // 2. the tokens and the marker go (no revoke: the server already ended it)
     pair = null
+    pending = null
     unlocked = false
     unsaved = false
     await lockWrite
@@ -261,8 +289,10 @@ export function createDeviceSession(d: SessionDeps) {
           receivedAt: r.tokens.receivedAt,
         }
         // Store first: a rotation used but lost would sign the device out at the next start.
+        let stored = false
         try {
           await d.store.write(next)
+          stored = true
           unsaved = false
         } catch (e) {
           unsaved = true
@@ -273,8 +303,10 @@ export function createDeviceSession(d: SessionDeps) {
           await d.store.clear().catch(() => {})
           throw lockedError()
         }
-        // Locked meanwhile: stored, but not kept in memory.
         if (unlocked) pair = next
+        // Locked meanwhile: stored, it leaves memory (and replaces any pair the lock kept);
+        // refused, memory keeps it for the unlock, and this refresh's end tries the write again.
+        else pending = stored ? null : next
         failures = 0
         demandFailures = 0
         noReplyRetries = 0
@@ -329,6 +361,8 @@ export function createDeviceSession(d: SessionDeps) {
     const p = pair as StoredTokens
     const mine = run(p).finally(() => {
       if (inflight === mine) inflight = null
+      // Locked meanwhile: the lock left storing what memory keeps to this refresh's end.
+      if (!unlocked) storePending()
     })
     inflight = mine
     return mine
@@ -390,6 +424,15 @@ export function createDeviceSession(d: SessionDeps) {
       if (signedOut) return false
       await inflight?.catch(() => {})
       await lockWrite
+      if (pending !== null) {
+        // The store never took the last rotation: memory's pair is the one the server knows, and
+        // it is stored before the next refresh.
+        pair = pending
+        pending = null
+        unsaved = true
+        unlocked = true
+        return true
+      }
       const stored = await d.store.load()
       if (stored === null) {
         await d.store.clear().catch((e) => log.warn(TAG, 'could not drop the marker', e))
@@ -402,26 +445,16 @@ export function createDeviceSession(d: SessionDeps) {
       return true
     },
     lock(): void {
-      // A rotation the store refused is tried once more before it leaves memory: the next unlock
-      // would otherwise present a refresh token the server has already replaced (design 7.4).
-      if (unsaved && pair !== null) {
-        const p = pair
-        const gen = generation
-        lockWrite = d.store
-          .write(p)
-          .then(
-            () => {
-              if (gen === generation) unsaved = false
-            },
-            (e) => log.warn(TAG, 'could not store the renewed sign-in before the lock', e),
-          )
-          .finally(() => {
-            lockWrite = null
-          })
-      }
+      // A rotation the store refused is tried once more, and memory keeps it until a write lands:
+      // the next unlock would otherwise present a refresh token the server has already replaced
+      // (design 7.4). With a refresh in flight, its end does that try, so this pair is never
+      // written over the newer one that refresh is storing.
+      const keep = unsaved && pair !== null
+      if (keep) pending = pair
       unlocked = false
       pair = null
       stopRetries()
+      if (keep && inflight === null) storePending()
     },
     has: (): boolean => pair !== null,
     access,
@@ -488,6 +521,7 @@ export function createDeviceSession(d: SessionDeps) {
     async wipe(): Promise<void> {
       generation++
       pair = null
+      pending = null
       unlocked = false
       unsaved = false
       stopRetries()

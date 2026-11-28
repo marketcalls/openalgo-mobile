@@ -381,6 +381,109 @@ describe('a rotation the store refused, across a lock', () => {
     expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
     expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
   })
+
+  /** A pair with an expired access token, one refresh held until `answer`, the app locked meanwhile. */
+  async function lockedMidRefresh(o: Pick<Setup, 'failWrites'>) {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ stored: expired(), ...o, answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    void h.session.access('read').catch(() => {})
+    await jest.advanceTimersByTimeAsync(0)
+    h.session.lock()
+    const next = okAnswer()
+    if (next.kind !== 'ok') throw new Error('an ok answer')
+    answer(next)
+    await jest.advanceTimersByTimeAsync(0)
+    return { h, next: next.tokens }
+  }
+
+  test.each([
+    ['the lock’s retry stores it', 1],
+    ['memory keeps it until the unlock', 2],
+  ])(
+    'a refresh that lands after the lock and cannot be stored: %s; the next refresh sends it',
+    async (_how, failWrites) => {
+      const { h, next } = await lockedMidRefresh({ failWrites })
+      expect(h.session.has()).toBe(false)
+      expect(await h.session.unlock()).toBe(true)
+      // the rotated pair, with no refresh at the unlock
+      expect(await h.session.access('read')).toBe(next.accessToken)
+      expect(h.refresh).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(800 * S)
+      await h.session.access('read')
+      // not the refresh token the server has already replaced
+      expect(h.sent).toEqual([h.stored?.refresh, next.refreshToken])
+      // and the rotated pair is in the store before it is sent
+      expect(h.writes[0]?.refresh).toBe(next.refreshToken)
+    },
+  )
+
+  test('a wipe drops a rotation memory kept across the lock', async () => {
+    const { h } = await lockedMidRefresh({ failWrites: 2 })
+    await h.session.wipe()
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
+    expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
+    expect(await h.session.unlock()).toBe(false)
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  test('a lock while the next rotation is being stored never writes the older pair over it', async () => {
+    const h = setup({ stored: expired() })
+    const realWrite = createTokenStore(h.secure, h.kv, PID).write
+    // The first rotation is refused twice (its refresh, then the next refresh's retry); while
+    // `holding`, writes land in the order they were asked for, when the test lets them.
+    let refused = 2
+    let holding = false
+    const held: (() => Promise<void>)[] = []
+    h.store.write = jest.fn(async (t: StoredTokens) => {
+      if (refused-- > 0) throw new Error('keystore')
+      if (holding) await new Promise<void>((r) => held.push(() => realWrite(t).then(r)))
+      else await realWrite(t)
+    })
+    await h.session.unlock()
+    await h.session.access('read')
+    const older = h.sent.length
+    await jest.advanceTimersByTimeAsync(800 * S)
+    holding = true
+    const second = h.session.access('read')
+    await jest.advanceTimersByTimeAsync(0)
+    // the second rotation is being stored when the app locks
+    expect(held).toHaveLength(1)
+    h.session.lock()
+    holding = false
+    for (const land of held.splice(0)) await land()
+    const latest = await second
+    await jest.advanceTimersByTimeAsync(0)
+    expect(held).toHaveLength(0)
+    expect(JSON.parse(h.secure.data.get(`oa.${PID}.device`) ?? '{}').access).toBe(latest)
+    await h.session.unlock()
+    expect(await h.session.access('read')).toBe(latest)
+    expect(h.sent).toHaveLength(older + 1)
+  })
+
+  test('a lock during a refresh that gets no answer still stores the unsaved pair', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({
+      stored: expired(),
+      failWrites: 2,
+      answers: [okAnswer(), () => new Promise((r) => (answer = r))],
+    })
+    await h.session.unlock()
+    const unsaved = await h.session.access('read')
+    await jest.advanceTimersByTimeAsync(800 * S)
+    void h.session.access('read').catch(() => {})
+    await jest.advanceTimersByTimeAsync(0)
+    h.session.lock()
+    answer({ kind: 'no_reply', error: network() })
+    await jest.advanceTimersByTimeAsync(0)
+    expect(JSON.parse(h.secure.data.get(`oa.${PID}.device`) ?? '{}').access).toBe(unsaved)
+    await h.session.unlock()
+    // past the no-reply wait
+    await jest.advanceTimersByTimeAsync(5 * S)
+    await h.session.access('read').catch(() => {})
+    // the unsaved pair's refresh token, as the refresh that got no answer sent it
+    expect(h.sent[2]).toBe(h.sent[1])
+  })
 })
 
 describe('every refresh answer of design 7.4', () => {
