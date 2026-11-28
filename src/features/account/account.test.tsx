@@ -35,6 +35,7 @@ import {
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { ApiError } from '~/core/http/errors'
+import { log } from '~/core/log/logger'
 import { testLiveFeed } from '~/core/realtime/handshake'
 import { useConnection } from '~/core/services/connection'
 import {
@@ -1605,5 +1606,50 @@ describe('lost phone per sign-in method (design 12.6)', () => {
       new RegExp(LOST_PHONE_STEPS[1].title),
     )
     expect(screen.getByText(NOTE)).toBeOnTheScreen()
+  })
+})
+
+describe('diagnostics: the sign-in (design 12.1)', () => {
+  const clipboard: { setStringAsync: jest.Mock } = jest.requireMock('expo-clipboard')
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+  // built at run time: no committed file holds a token (design 14)
+  const JWT = `${b64({ alg: 'RS256', typ: 'at+jwt' })}.${b64({ sub: 'u' })}.${'s'.repeat(43)}`
+
+  test('a device: method, status, scopes, the token age and failures, never its id', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const section = await screen.findByTestId('diag-signin')
+    expect(section).toHaveTextContent(/^Sign-in/)
+    expect(section).toHaveTextContent('This device, ok', { exact: false })
+    expect(section).toHaveTextContent('scopes read:market read:account write:orders', {
+      exact: false,
+    })
+    expect(section).toHaveTextContent(
+      'access token 742 s left, last refresh 158 s ago, 0 failed in a row',
+      { exact: false },
+    )
+    expect(screen.queryByText(/dev-0f3a9c/)).toBeNull()
+  })
+
+  test('an API key profile reads API key, with no token lines', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const section = await screen.findByTestId('diag-signin')
+    expect(section).toHaveTextContent('API key, ok', { exact: false })
+    expect(section).not.toHaveTextContent(/access token|scopes/)
+  })
+
+  test('the copied report has the section and no token from the log lines', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    log.info('test', `sent Authorization: Bearer ${JWT}`)
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    await userEvent.press(await screen.findByTestId('diagnostics-copy'))
+    await waitFor(() => expect(clipboard.setStringAsync).toHaveBeenCalled())
+    const text = clipboard.setStringAsync.mock.calls.at(-1)?.[0] as string
+    expect(JSON.parse(text).signIn).toEqual(DIAG)
+    expect(text).not.toContain(JWT)
+    expect(text).not.toContain('dev-0f3a9c')
+    // nor does the screen show it
+    expect(screen.queryByText(new RegExp(JWT.slice(0, 20)))).toBeNull()
   })
 })

@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import Constants from 'expo-constants'
 import { useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
+import { type AuthControl, type AuthDiagnostics, useAuthControl } from '~/core/auth/contract'
 import { getLogLines } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
 import { useGttSupport } from '~/market/gtt/queries'
@@ -21,13 +22,27 @@ import {
 
 const GTT_MARK: Record<GttSupport['state'], string> = { yes: 'on ', no: 'off', unknown: '?  ' }
 
+const secs = (n: number | null) => (n === null ? '--' : `${Math.round(n)} s`)
+
+/** The sign-in's lines: never a token, a code or the device id (device sign-in design 12.1). */
+function signInLines(d: AuthDiagnostics): string[] {
+  const head = `${d.method === 'device' ? 'This device' : 'API key'}, ${d.status}`
+  if (d.method !== 'device') return [head]
+  return [
+    head,
+    `scopes ${d.scopes?.join(' ') || 'none'}`,
+    `access token ${secs(d.accessValidForS)} left, last refresh ${secs(d.lastRefreshAgoS)} ago, ${d.refreshFailures} failed in a row`,
+  ]
+}
+
 export function DiagnosticsScreen() {
   const s = useServices()
+  const auth = useAuthControl()
   const { c } = useTheme()
   const [copied, setCopied] = useState(false)
   // a snapshot, taken when the screen opens or "Refresh" is pressed; GTT support stays live, as
   // opening the screen may be what settles it (one read of the GTT book)
-  const [taken, setTaken] = useState(() => snapshot(s))
+  const [taken, setTaken] = useState(() => snapshot(s, auth))
   const gtt = useGttSupport()
   const report = useMemo(() => buildDiagnostics({ ...taken, gtt }), [taken, gtt])
 
@@ -43,6 +58,13 @@ export function DiagnosticsScreen() {
         <Text variant="mono">{`App ${report.appVersion}`}</Text>
         <Text variant="mono">{`${report.server.origin} (${report.server.version ?? 'version unknown'})`}</Text>
         <Text variant="mono">{`Broker ${report.server.broker ?? 'unknown'}`}</Text>
+      </Section>
+      <Section title="Sign-in" testID="diag-signin">
+        {signInLines(report.signIn).map((line, i) => (
+          <Text key={line} variant={i === 0 ? 'mono' : 'caption'}>
+            {line}
+          </Text>
+        ))}
       </Section>
       <Section title="Capabilities">
         {report.capabilities.length === 0 ? <Text tone="muted">Not probed yet</Text> : null}
@@ -88,14 +110,14 @@ export function DiagnosticsScreen() {
         variant="secondary"
         onPress={() => {
           setCopied(false)
-          setTaken(snapshot(s))
+          setTaken(snapshot(s, auth))
         }}
       />
     </ScrollView>
   )
 }
 
-function snapshot(s: ReturnType<typeof useServices>): DiagnosticsInput {
+function snapshot(s: ReturnType<typeof useServices>, auth: AuthControl): DiagnosticsInput {
   const p = s.profile.get()
   return {
     appVersion: Constants.expoConfig?.version ?? 'unknown',
@@ -110,13 +132,22 @@ function snapshot(s: ReturnType<typeof useServices>): DiagnosticsInput {
     feed: s.realtime.status(),
     scheduler: s.scheduler.stats(),
     store: s.store.stats(),
+    signIn: auth.diagnostics(),
     logs: getLogLines(DIAGNOSTIC_LOG_LINES),
   }
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  testID,
+  children,
+}: {
+  title: string
+  testID?: string
+  children: React.ReactNode
+}) {
   return (
-    <View style={styles.section}>
+    <View style={styles.section} testID={testID}>
       <Text variant="heading">{title}</Text>
       {children}
     </View>

@@ -1,3 +1,4 @@
+import type { AuthDiagnostics } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { buildDiagnostics, capabilityReport, serializeDiagnostics } from './diagnostics'
 
@@ -69,6 +70,7 @@ describe('serializeDiagnostics', () => {
         halted: false,
       },
       store: { ticksIn: 1, flushes: 1, keysPublished: 1, keys: 1 },
+      signIn: KEY_SIGN_IN,
       logs: [`INFO [x] sent {"apikey":"${KEY}"} and ${KEY}`],
     })
     const text = serializeDiagnostics(report)
@@ -85,8 +87,82 @@ describe('serializeDiagnostics', () => {
   })
 })
 
+const KEY_SIGN_IN: AuthDiagnostics = {
+  method: 'apikey',
+  status: 'ok',
+  scopes: null,
+  accessValidForS: null,
+  lastRefreshAgoS: null,
+  refreshFailures: 0,
+}
+const DEVICE_SIGN_IN: AuthDiagnostics = {
+  method: 'device',
+  status: 'refused',
+  scopes: ['read:market', 'read:account', 'write:orders'],
+  accessValidForS: 742,
+  lastRefreshAgoS: 158,
+  refreshFailures: 2,
+}
+
+/** Token-shaped fakes, built at run time so no committed file holds one (design 14). */
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+const JWT = `${b64({ alg: 'RS256', typ: 'at+jwt' })}.${b64({ sub: 'u', aud: 'openalgo-api' })}.${'s'.repeat(43)}`
+const REFRESH = `oadr_${'Q7'.repeat(21)}x`
+const USER_CODE = 'BDKF-QRTW'
+
+describe('the sign-in section (device sign-in design 12.1)', () => {
+  test('carries the method, status, scopes, token age and failures', () => {
+    const r = buildDiagnostics({ ...base(), signIn: DEVICE_SIGN_IN })
+    expect(r.signIn).toEqual(DEVICE_SIGN_IN)
+    expect(JSON.parse(serializeDiagnostics(r)).signIn).toEqual(DEVICE_SIGN_IN)
+    expect(buildDiagnostics(base()).signIn).toEqual(KEY_SIGN_IN)
+  })
+
+  test('copies only its own fields, so nothing else the control holds can ride along', () => {
+    const leaky = { ...DEVICE_SIGN_IN, deviceId: 'dev-0f3a9c', accessToken: JWT } as AuthDiagnostics
+    const r = buildDiagnostics({ ...base(), signIn: leaky })
+    expect(Object.keys(r.signIn).sort()).toEqual(Object.keys(DEVICE_SIGN_IN).sort())
+    const text = serializeDiagnostics(r)
+    expect(text).not.toContain('dev-0f3a9c')
+    expect(text).not.toContain(JWT)
+  })
+})
+
+describe('no token in the copied report (design 14)', () => {
+  test('a JWT-shaped token, a refresh token, a Bearer header and a user code are masked', () => {
+    expect(JWT).toMatch(/^eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+$/)
+    expect(REFRESH).toMatch(/^oadr_[A-Za-z0-9_-]{43}$/)
+    const r = buildDiagnostics({
+      ...base(),
+      signIn: DEVICE_SIGN_IN,
+      logs: [
+        `INFO [http] Authorization: Bearer ${JWT}`,
+        `WARN [auth] body {"access_token":"${JWT}","refresh_token":"${REFRESH}","token_type":"Bearer"}`,
+        `INFO [auth] opened /device?user_code=${USER_CODE}`,
+        `INFO [auth] code ${USER_CODE} and ${REFRESH} and ${JWT}`,
+        'INFO [ws] → authenticate',
+      ],
+    })
+    const text = serializeDiagnostics(r)
+    expect(text).not.toContain(JWT)
+    expect(text).not.toMatch(/eyJ[\w-]*\.eyJ/)
+    expect(text).not.toContain(REFRESH)
+    expect(text).not.toMatch(/oadr_[A-Za-z0-9_-]{8}/)
+    expect(text).not.toContain(USER_CODE)
+    expect(text).not.toMatch(/Bearer [A-Za-z0-9]/)
+    // the lines themselves stay, so the report still says what happened
+    const logs = JSON.parse(text).logs as string[]
+    expect(logs).toHaveLength(5)
+    expect(logs[4]).toBe('INFO [ws] → authenticate')
+    // the screen shows the report's lines: they are masked there too
+    expect(r.logs.join('\n')).not.toContain(JWT)
+    expect(r.logs.join('\n')).not.toContain(REFRESH)
+  })
+})
+
 function base() {
   return {
+    signIn: KEY_SIGN_IN,
     appVersion: '0.1.0',
     server: { origin: 'o', version: null, broker: null, feedMode: 'polling' as const, wsUrl: null },
     caps: null,
