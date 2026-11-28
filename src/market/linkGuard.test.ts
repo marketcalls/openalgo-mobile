@@ -207,6 +207,8 @@ seen(OPENS.map(([url]) => url))
 // Every route file under src/app is listed here as a screen that sends an order with values a
 // link gives it (refused from outside) or not (opens). A new route fails the route-table test
 // until it is listed, so an order screen cannot be added under a new name without being refused.
+// Device sign-in's onboarding screens are refused too (the guard opens no route it does not
+// list): no outside link asks the server for a sign-in code or shows the signed-out screen.
 const APP = path.resolve(__dirname, '..', 'app')
 const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/(tabs)/account': 'opens',
@@ -215,6 +217,7 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/(tabs)/portfolio': 'opens',
   '(app)/(tabs)/tools': 'opens',
   '(app)/account/backup': 'opens',
+  '(app)/account/device-sign-in': 'opens',
   '(app)/account/diagnostics': 'opens',
   '(app)/account/key': 'opens',
   '(app)/account/lost-phone': 'opens',
@@ -232,11 +235,13 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/orderbook': 'opens',
   '(app)/search': 'opens',
   '(app)/tools/[toolId]': 'opens',
+  '(onboarding)/device': 'refused',
   '(onboarding)/feed': 'opens',
   '(onboarding)/help': 'opens',
   '(onboarding)/index': 'opens',
   '(onboarding)/key': 'opens',
   '(onboarding)/server': 'opens',
+  '(onboarding)/signed-out': 'refused',
   '(onboarding)/update': 'opens',
 }
 
@@ -447,7 +452,7 @@ describe.each(PARSERS)('on %s', (_name, Parser) => {
     })
   })
 
-  test('every route under src/app is listed, and only the order screens are refused', () => {
+  test('every route under src/app is listed, and only the order and device sign-in screens are refused', () => {
     expect(routeFiles(APP).sort()).toEqual(Object.keys(ROUTES).sort())
     for (const [route, verdict] of Object.entries(ROUTES)) {
       for (const form of routeForms(route)) {
