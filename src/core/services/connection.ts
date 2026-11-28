@@ -1,7 +1,9 @@
 // What the app knows about its link to the server (design 7.4): broker, key and broker session,
-// ban, feed and transport. It never holds the key. Only `semiAutoSeen` is persisted.
+// ban, feed and transport, and a device profile's sign-in status. It never holds the key or a
+// token. Only `semiAutoSeen` is persisted.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import type { SignInStatus } from '~/core/auth/contract'
 import { persistStorage } from '~/core/config/bindings'
 import type { BanForm } from '~/core/http/errors'
 import { ApiError, isRecord } from '~/core/http/errors'
@@ -19,6 +21,10 @@ export type ConnectionState = {
   analyzer: 'live' | 'analyze' | 'unknown'
   /** The server has shown Semi-Auto mode at least once (persisted). */
   semiAutoSeen: boolean
+  /** A device profile's sign-in (device sign-in design 10.2); always 'ok' on the API key path. */
+  signIn: SignInStatus
+  /** The server's sentence for a `refused` sign-in, when it sent one. */
+  signInMessage: string | null
 }
 
 type ConnectionStore = ConnectionState & {
@@ -36,6 +42,8 @@ export const CONNECTION_DEFAULTS: ConnectionState = {
   transport: 'https',
   analyzer: 'unknown',
   semiAutoSeen: false,
+  signIn: 'ok',
+  signInMessage: null,
 }
 
 /** The transport a REST origin uses, from its scheme. */

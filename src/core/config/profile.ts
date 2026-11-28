@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { DEVICE_SCOPES } from '~/core/auth/contract'
 import type { KV } from './storage'
 
-const ScopesSchema = z.array(z.enum(DEVICE_SCOPES))
+const ScopesSchema = z.array(z.enum(DEVICE_SCOPES)).readonly()
 
 /** Discovery's URLs once validated against the profile's origin (contract `DeviceEndpoints`). */
 export const DeviceEndpointsSchema = z.object({
