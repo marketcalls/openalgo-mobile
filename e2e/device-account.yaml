@@ -1,0 +1,69 @@
+# Account on a device sign-in, then the switch to the API key (CI job e2e-android, PROFILE
+# 2.0.3.7; device sign-in design 17). onboarding-device.yaml launches the app with clearState,
+# signs this phone in through the mock's approval with Market data, Account and Trading, and
+# saves the profile on the watchlist.
+appId: in.openalgo.mobile
+env:
+  # The mock's default key: 64 characters.
+  API_KEY: abababababababababababababababababababababababababababababababab
+---
+- runFlow: onboarding-device.yaml
+# the watchlist ticks: the tab tap waits at most 500 ms for it to settle
+- tapOn:
+    text: "Account"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: account-signin-method
+      text: "This device"
+    timeout: 10000
+- assertVisible:
+    id: account-device-name
+- assertVisible:
+    id: account-device-scopes
+    text: "Permissions: Market data · Account · Trading"
+# Trading was ticked
+- assertNotVisible:
+    id: account-device-viewonly
+- scrollUntilVisible:
+    element:
+      id: link-use-key
+    direction: DOWN
+- tapOn:
+    id: link-use-key
+- tapOn:
+    id: key-input
+- inputText: ${API_KEY}
+- hideKeyboard
+- tapOn:
+    id: key-save
+# the key is checked, the device is signed out on the mock, and the toast outlives the restart
+- extendedWaitUntil:
+    visible:
+      id: toast
+      text: "This phone now uses your API key.*"
+    timeout: 20000
+# the app group restarted on the API key
+- extendedWaitUntil:
+    visible:
+      text: "Account"
+    timeout: 10000
+- tapOn:
+    text: "Account"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: account-signin-method
+      text: "API key"
+    timeout: 10000
+- assertNotVisible:
+    id: account-device-name
+# a phone that chose the key is not offered device sign-in again; the way back stays
+- assertNotVisible:
+    id: account-device-offer
+- scrollUntilVisible:
+    element:
+      id: link-device-signin
+    direction: DOWN
+- assertVisible:
+    id: link-device-signin

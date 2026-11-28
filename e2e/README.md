@@ -326,20 +326,21 @@ Account
 - `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
-- `server-save`, `key-save`, `broker-status`, `broker-login`; a new address that does not take
+- `server-save`, `key-save` *, `broker-status`, `broker-login`; a new address that does not take
   this device's sign-in: `server-not-this` (another server, or one that does not know this phone),
   `server-no-device` (no device sign-in there); nothing is saved
-- the Sign-in group (device sign-in design 12.1): `account-signin`, `account-signin-method`
-  ("This device" or "API key"); a device's `account-device-name` ("'Pixel 8'"),
-  `account-device-scopes` ("Permissions: Market data · Account · Trading"),
-  `account-device-since` ("Signed in 28 Nov 2026", the IST day), `account-device-viewonly` (a
+- the Sign-in group (device sign-in design 12.1): `account-signin`, `account-signin-method` *
+  ("This device" or "API key"); a device's `account-device-name` * ("'Pixel 8'"),
+  `account-device-scopes` * ("Permissions: Market data · Account · Trading"),
+  `account-device-since` ("Signed in 28 Nov 2026", the IST day), `account-device-viewonly` * (a
   device without Trading), `device-sign-out` ("Sign out of this device", in place of `sign-out`),
-  `link-use-key` ("Use an API key instead": `/account/key` switches the profile); an API key
-  profile's `link-key` and, while its server offers device sign-in, `link-device-signin` ("Sign
+  `link-use-key` * ("Use an API key instead": `/account/key` switches the profile); an API key
+  profile's `link-key` and, while its server offers device sign-in, `link-device-signin` * ("Sign
   in with this device instead")
-- the one-time offer to a 0.1.0 profile (design 13): `account-device-offer`,
-  `account-device-offer-go`, `account-device-offer-dismiss` ("Not now", kept per profile);
-  `account-device-check` ("Check again", when the last discovery read got no answer)
+- the one-time offer to a 0.1.0 profile (design 13): `account-device-offer` *,
+  `account-device-offer-go`, `account-device-offer-dismiss` ("Not now", kept per profile; a
+  device that switched to the key is not offered it again); `account-device-check` ("Check
+  again", when the last discovery read got no answer)
 - `badge-view-only` (in the tabs header, between `badge-broker` and `mode-badge`: "View only", a
   device signed in without Trading, whose orders are refused unsent)
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`, `analyzer-device` (in place of the
