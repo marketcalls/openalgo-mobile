@@ -339,7 +339,9 @@ test("the 3D mode bar's one button returns the camera to the phone's stood-back 
     string,
     { attr: string; click(gd: unknown, ev: unknown): void }
   >
-  const Registry = require('plotly.js/src/registry') as { call(name: string, ...a: unknown[]): void }
+  const Registry = require('plotly.js/src/registry') as {
+    call(name: string, ...a: unknown[]): void
+  }
   const relayout = jest.spyOn(Registry, 'call').mockImplementation(() => undefined)
   try {
     const drawn = (surfaceForPhone(SURFACE, LAYOUT).layout.scene as Obj).camera as {
@@ -355,7 +357,8 @@ test("the 3D mode bar's one button returns the camera to the phone's stood-back 
     const gd = {
       _fullLayout: { _subplots: { gl3d: ['scene'] }, scene: { _scene: { viewInitial } } },
     }
-    const [[name]] = installSurfaceFallbackButtons()
+    const [name] = installSurfaceFallbackButtons()[0] ?? []
+    expect(name).toBe('resetCameraLastSave3d')
     const button = buttons[name as string]
     button?.click(gd, { currentTarget: { getAttribute: () => button.attr } })
     expect(relayout).toHaveBeenCalledWith(
@@ -374,6 +377,6 @@ function installSurfaceFallbackButtons(): unknown[][] {
   const P = { react, newPlot: jest.fn() }
   installSurfaceFallback(P, () => false)
   P.react({ clientWidth: 360 }, { data: SURFACE, layout: LAYOUT, config: {} })
-  return (react.mock.calls[0]?.[1] as { config: { modeBarButtons: unknown[][] } }).config
-    .modeBarButtons
+  const [call] = react.mock.calls
+  return (call?.[1] as { config: { modeBarButtons: unknown[][] } }).config.modeBarButtons
 }

@@ -464,7 +464,8 @@ describe("Strategy Builder's payoff annotations on a phone (F11-03)", () => {
       layout: { margin: { t: 80, b: 82 }, annotations: [spotLabel, ...captions, watermark] },
     })
   const annotations = (fig: { layout: unknown }) =>
-    (phoneFigure(fig as never, 360, 'strategybuilder').layout as Obj).annotations as Obj[]
+    (phoneFigure(fig as Parameters<typeof phoneFigure>[0], 360, 'strategybuilder').layout as Obj)
+      .annotations as Obj[]
 
   test("the σ captions get a row of their own on the plot's top edge, so the spot value is never printed through", () => {
     // the measured case: spot [182-245], -2σ [178-201] and +2σ [226-251] all at y 1.06
