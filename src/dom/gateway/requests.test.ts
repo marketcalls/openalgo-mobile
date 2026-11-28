@@ -58,6 +58,25 @@ function setup(o?: { whenActive?: () => Promise<void> }) {
   return { call, ctl, signal: ctl.signal, route: (r: DomRequest) => router(r, ctl.signal) }
 }
 
+test('the chart page reaches no Remote MCP, OAuth or discovery route (device sign-in design 11)', async () => {
+  const s = setup()
+  for (const path of [
+    '/oauth/token',
+    '/oauth/authorize',
+    '/oauth/device/token',
+    '/mcp',
+    '/mcp/x',
+    '/.well-known/openalgo-device',
+    '/.well-known/oauth-authorization-server',
+    '/.well-known/oauth-protected-resource',
+  ]) {
+    for (const method of ['GET', 'POST'] as const) {
+      expect(await s.route(req(path, method === 'POST' ? {} : undefined, method))).toEqual(REFUSED)
+    }
+  }
+  expect(s.call).not.toHaveBeenCalled()
+})
+
 /** Lets pending promise callbacks run. */
 const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -482,4 +501,19 @@ describe('a route with a path parameter', () => {
     await expect(router(req('/x/42', undefined, 'GET'), signal)).resolves.toEqual(REFUSED)
     await expect(router(req('/x/42', undefined, 'PUT'), signal)).resolves.toEqual(REFUSED)
   })
+})
+
+test("device sign-in's kinds reach a page as 403 with the app's sentence, never 401", () => {
+  for (const kind of [
+    'SignedOut',
+    'SignInUnavailable',
+    'NotPermitted',
+    'AuthRetry',
+  ] as ApiErrorKind[]) {
+    const e = new ApiError({ kind, status: 401, endpoint: 'placeorder', signIn: 'turned_off' })
+    expect(fromApiError(e)).toEqual({
+      status: 403,
+      body: { status: 'error', message: userMessage(e) },
+    })
+  }
 })

@@ -169,3 +169,53 @@ test('ApiError carries its fields and is an Error', () => {
   })
   expect(v.invalidSymbols).toEqual([{ exchange: 'NFO', symbol: 'NIFTY25NOV25FUT' }])
 })
+
+describe('device sign-in kinds (design 8.3)', () => {
+  const msg = (
+    init: Partial<ConstructorParameters<typeof ApiError>[0]> & { kind: ApiError['kind'] },
+  ) => userMessage(new ApiError({ status: 0, endpoint: 'funds', ...init }))
+
+  test('each has its fixed copy', () => {
+    expect(msg({ kind: 'SignedOut' })).toBe('This device was signed out. Sign in again.')
+    expect(msg({ kind: 'AuthRetry', endpoint: 'placeorder' })).toBe(
+      'Not sent: this phone was renewing its sign-in. Review and send again.',
+    )
+    expect(msg({ kind: 'NotPermitted', endpoint: 'placeorder' })).toBe(
+      'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
+    )
+    expect(msg({ kind: 'NotPermitted', endpoint: 'analyzer/toggle' })).toBe(
+      'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.',
+    )
+  })
+
+  test("SignInUnavailable reads its status's sentence, or the server's", () => {
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'turned_off' })).toBe(
+      'Device sign-in is turned off on this server. Turn it on in OpenAlgo, or use your API key.',
+    )
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered' })).toBe(
+      'This server no longer offers device sign-in. Use your API key.',
+    )
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'refused' })).toBe(
+      "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+    )
+    expect(
+      msg({
+        kind: 'SignInUnavailable',
+        signIn: 'refused',
+        serverMessage: "Use this server's https address to sign in.",
+      }),
+    ).toBe("Use this server's https address to sign in.")
+  })
+
+  test("NotPermitted shows the server's sentence when it sent one", () => {
+    expect(
+      msg({
+        kind: 'NotPermitted',
+        serverMessage:
+          'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.',
+      }),
+    ).toBe(
+      'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.',
+    )
+  })
+})

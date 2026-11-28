@@ -31,7 +31,8 @@ export interface LockDeps {
    * Asked at every unlock while the lock is on, so a passcode removed or set mid-session counts.
    */
   available: () => Promise<boolean>
-  vault: KeyVault
+  /** The key vault, or a device profile's session (core/auth/session.ts): what the unlock reads. */
+  vault: Pick<KeyVault, 'unlock' | 'lock'>
 }
 
 /**

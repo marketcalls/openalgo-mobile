@@ -55,3 +55,52 @@ test('unreadable stored data loads as no profile', async () => {
     ).load(),
   ).toBeNull()
 })
+
+describe('the sign-in record (design 7.1)', () => {
+  const auth = {
+    method: 'device' as const,
+    deviceName: 'Pixel 8',
+    deviceId: 'grant-1',
+    scopes: ['read:market' as const, 'read:account' as const],
+    endpoints: {
+      origin: 'https://algo.example.com',
+      authorization: 'https://algo.example.com/oauth/device/code',
+      token: 'https://algo.example.com/oauth/device/token',
+      revocation: 'https://algo.example.com/oauth/device/revoke',
+      verification: 'https://algo.example.com/device',
+      scopes: ['read:market' as const, 'read:account' as const],
+      websocket: { url: 'wss://algo.example.com/ws', reachableFromNetwork: true },
+    },
+    signedInAt: 5,
+  }
+
+  test('a 0.1.0 profile has none and still loads', async () => {
+    const repo = createProfileRepo(memoryKV())
+    await repo.save(base)
+    const loaded = await repo.load()
+    expect(loaded?.auth).toBeUndefined()
+    expect(loaded).toEqual(base)
+  })
+
+  test('a device profile round-trips; patching auth away makes it an API key profile', async () => {
+    const kv = memoryKV()
+    const repo = createProfileRepo(kv)
+    await repo.save({ ...base, auth })
+    expect((await repo.load())?.auth).toEqual(auth)
+    await repo.update({ auth: undefined })
+    expect((await repo.load())?.auth).toBeUndefined()
+    expect(kv.data.get('oa.profiles.v1')).not.toContain('"auth"')
+  })
+
+  test('a record this app cannot read counts as absent and keeps the profile', async () => {
+    const kv = memoryKV({
+      'oa.profiles.v1': JSON.stringify({
+        activeId: 'p1',
+        profiles: [{ ...base, auth: { method: 'passkey' } }],
+      }),
+    })
+    const loaded = await createProfileRepo(kv).load()
+    expect(loaded?.restOrigin).toBe(base.restOrigin)
+    expect(loaded?.auth).toBeUndefined()
+  })
+})

@@ -76,12 +76,12 @@ module.exports = {
       name: 'dom-content-no-secrets',
       severity: 'error',
       comment:
-        'WebView content never sees the key, the HTTP client, the server config, the socket or ' +
-        'the gateway.',
+        'WebView content never sees the key, a device sign-in, the HTTP client, the server config, ' +
+        'the socket or the gateway.',
       from: { path: DOM_CONTENT },
       to: {
         path: [
-          `${SRC}core/(credentials|http)/`,
+          `${SRC}core/(credentials|http|auth)/`,
           `${SRC}dom/gateway/`,
           `${SRC}core/(config|realtime)/`,
         ],
@@ -91,13 +91,14 @@ module.exports = {
       name: 'dom-content-no-secrets-reachable',
       severity: 'error',
       comment:
-        'Nor through any chain of imports: WebView content never reaches the key, the HTTP client, ' +
-        'the server config, the socket, the services container or the gateway.',
+        'Nor through any chain of imports: WebView content never reaches the key, a device ' +
+        'sign-in, the HTTP client, the server config, the socket, the services container or the ' +
+        'gateway.',
       from: { path: DOM_CONTENT },
       to: {
         reachable: true,
         path: [
-          `${SRC}core/(credentials|http|services)/`,
+          `${SRC}core/(credentials|http|services|auth)/`,
           `${SRC}dom/gateway/`,
           `${SRC}core/(config|realtime)/`,
         ],
@@ -183,7 +184,7 @@ module.exports = {
       comment:
         'Pure core logic imports no react-native or expo-*, except use* hooks and bindings.ts.',
       from: {
-        path: `${SRC}core/(config|log|http|capabilities|realtime|credentials)/`,
+        path: `${SRC}core/(config|log|http|capabilities|realtime|credentials|auth)/`,
         pathNot: ['/use[^/]*\\.tsx?$', '/bindings\\.ts$'],
       },
       to: {

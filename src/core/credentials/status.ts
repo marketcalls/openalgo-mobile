@@ -26,9 +26,15 @@ export type BrokerStatusDeps = {
   http: Pick<HttpClient, 'request'>
   conn: ConnectionHandle
   now: () => number
+  /**
+   * A device profile (device sign-in design 8.3): the server's gate substitutes the account's own
+   * key, so a 403 "Invalid openalgo apikey" can only mean the broker's session, and no `search`
+   * (which needs read:market and could itself be refused) is sent to split it.
+   */
+  device?: boolean
 }
 
-export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
+export function createBrokerStatus({ api, http, conn, now, device = false }: BrokerStatusDeps) {
   let inFlight: Promise<'key_invalid' | 'broker_logged_out'> | null = null
   let generation = 0
   let cached: { at: number; result: 'key_invalid' | 'broker_logged_out' } | null = null
@@ -72,6 +78,10 @@ export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
      * a time shares a single `search`, and the answer holds for 30 s.
      */
     resolveAuth403(): Promise<'key_invalid' | 'broker_logged_out'> {
+      if (device) {
+        record('broker_logged_out')
+        return Promise.resolve('broker_logged_out')
+      }
       if (cached && now() - cached.at < CACHE_MS) return Promise.resolve(cached.result)
       if (inFlight) return inFlight
       const gen = generation

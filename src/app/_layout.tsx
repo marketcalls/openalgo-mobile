@@ -3,9 +3,10 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { DeviceKitContext } from '~/core/auth/contract'
 import { usePrefs } from '~/core/config/prefs'
 import { applyPrivacy } from '~/core/platform/privacy'
-import { defaultDeps } from '~/core/services/deps'
+import { defaultDeps, defaultDeviceKit } from '~/core/services/deps'
 import { bootSession, useSession } from '~/core/services/services'
 import { ThemeProvider, useTheme } from '~/ui/theme'
 
@@ -34,7 +35,10 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <RootStack />
+          {/* Onboarding and the in-app switch sign in with the kit (useDeviceKit). */}
+          <DeviceKitContext.Provider value={defaultDeviceKit}>
+            <RootStack />
+          </DeviceKitContext.Provider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

@@ -205,3 +205,27 @@ test('funds 200 clears the cached broker_logged_out split', async () => {
   await status.resolveAuth403()
   expect(searches()).toHaveLength(2)
 })
+
+test('a device profile: a 403 "Invalid openalgo apikey" is a logged-out broker, with no search', async () => {
+  const fetch = scriptedFetch({ 'POST /api/v1/search': SEARCH_OK })
+  const http = createHttpClient({
+    origin: 'https://algo.example.com',
+    getKey: () => KEY,
+    fetch,
+    resolveAuth403: async () => 'key_invalid',
+  })
+  const status = createBrokerStatus({
+    api: createApi({
+      http,
+      scheduler: createScheduler(),
+      fields: { adapt: (_i, b) => b, markUnsupported: () => {} },
+    }),
+    http,
+    conn: useConnection,
+    now: () => clock,
+    device: true,
+  })
+  expect(await status.resolveAuth403()).toBe('broker_logged_out')
+  expect(useConnection.getState()).toMatchObject({ keyState: 'ok', brokerSession: 'logged_out' })
+  expect(fetch.calls).toHaveLength(0)
+})

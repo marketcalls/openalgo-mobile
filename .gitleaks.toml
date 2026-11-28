@@ -15,6 +15,12 @@ regex = '''(?i)(?:apikey|api_key|OPENALGO_TEST_APIKEY)["'\s:=]+([0-9a-f]{64})'''
 secretGroup = 1
 keywords = ["apikey", "api_key", "openalgo_test_apikey"]
 
+[[rules]]
+id = "openalgo-device-refresh-token"
+description = "OpenAlgo device sign-in refresh token (oadr_ plus 43 url-safe characters); tests build theirs at run time"
+regex = '''oadr_[A-Za-z0-9_-]{43}'''
+keywords = ["oadr_"]
+
 [allowlist]
 description = "Fixtures and the placeholder keys used by tests"
 paths = ['''^test/fixtures/''', '''^dev/mock-server/fixtures/''']

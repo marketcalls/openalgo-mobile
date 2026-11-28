@@ -1,6 +1,9 @@
 // The app's native bindings. Only the app shell imports this file, so the services container
 // stays free of native modules (ruling 3): the compat suite passes Node's own instead.
 import * as Crypto from 'expo-crypto'
+import { deviceModelName, openInBrowserTab, openInSystemBrowser } from '~/core/auth/bindings'
+import type { DeviceKit } from '~/core/auth/contract'
+import { createDeviceKit } from '~/core/auth/kit'
 import { asyncStorageKV } from '~/core/config/bindings'
 import { usePrefs } from '~/core/config/prefs'
 import {
@@ -33,3 +36,16 @@ export const defaultDeps: AppDeps = {
     monotonicNow: () => performance.now(),
   },
 }
+
+/** Device sign-in outside an app group (onboarding, the in-app switch); the root layout provides it. */
+export const defaultDeviceKit: DeviceKit = createDeviceKit({
+  fetch: defaultDeps.fetch,
+  secureKV: defaultDeps.secureKV,
+  kv: defaultDeps.kv,
+  now: defaultDeps.now,
+  WebSocketImpl: defaultDeps.WebSocketImpl,
+  allowDevHosts: defaultDeps.allowDevHosts,
+  openBrowser: openInBrowserTab,
+  openURL: openInSystemBrowser,
+  modelName: deviceModelName,
+})

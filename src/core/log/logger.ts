@@ -1,14 +1,29 @@
-const SECRET_KEY = /^(apikey|api_key|api-key|password|secret|auth_token)$/i
+// The API key's names, and device sign-in's (design 14): tokens, codes and the header.
+const SECRET_KEY =
+  /^(apikey|api_key|api-key|password|secret|auth_token|access_token|refresh_token|device_code|user_code|authorization|token)$/i
 const MAX_LINES = 500
 const MAX_DEPTH = 6
 
 function redactString(s: string): string {
-  return s
-    .replace(/(api[_-]?key=)[^&\s]+/gi, '$1[redacted]')
-    .replace(/\b[0-9a-f]{64}\b/gi, '[redacted-key]')
+  return (
+    s
+      .replace(/(api[_-]?key=)[^&\s]+/gi, '$1[redacted]')
+      // the user code rides in verification_uri_complete
+      .replace(/(user_code=)[^&\s#]+/gi, '$1[redacted]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+      // refresh tokens (PRD: the prefix is there for scanners and redaction)
+      .replace(/\boadr_[A-Za-z0-9_-]+/g, '[redacted-token]')
+      // JWT-shaped strings: access tokens
+      .replace(/\beyJ[A-Za-z0-9_-]*\.eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, '[redacted-token]')
+      .replace(/\b[0-9a-f]{64}\b/gi, '[redacted-key]')
+  )
 }
 
-/** Returns a copy with key values, `apikey=` query values and bare 64-hex strings masked. */
+/**
+ * Returns a copy with key values (the API key's and device sign-in's names), `apikey=` and
+ * `user_code=` query values, Bearer credentials, refresh tokens, JWT-shaped strings and bare
+ * 64-hex strings masked.
+ */
 export function redact(v: unknown, depth = 0): unknown {
   if (typeof v === 'string') return redactString(v)
   if (v === null || typeof v !== 'object') return v
