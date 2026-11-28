@@ -144,17 +144,21 @@ test('"Forget key and set up again" on the error drops the key and its marker, t
   await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasKey`)).toBeNull())
 })
 
+/** What the seams handed the app's home. */
+const seen: { kit: boolean; method: string | null } = { kit: false, method: null }
+function Probe() {
+  const kit = useDeviceKit()
+  const auth = useAuthControl()
+  useEffect(() => {
+    seen.kit = typeof kit.start === 'function'
+    seen.method = auth.getState().method
+  }, [kit, auth])
+  return <Text>app home</Text>
+}
+
 test('the root provides the device kit and the app group its sign-in control', async () => {
-  const seen: { kit: boolean; method: string | null } = { kit: false, method: null }
-  function Probe() {
-    const kit = useDeviceKit()
-    const auth = useAuthControl()
-    useEffect(() => {
-      seen.kit = typeof kit.start === 'function'
-      seen.method = auth.getState().method
-    }, [kit, auth])
-    return <Text>app home</Text>
-  }
+  seen.kit = false
+  seen.method = null
   await renderRouter({ ...routes, '(app)/index': Probe }, { initialUrl: '/' })
   await screen.findByText('app home', { includeHiddenElements: true })
   expect(seen).toEqual({ kit: true, method: 'apikey' })

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-export const MCP_ROUTES = [
+const MCP_ROUTES = [
   '/mcp',
   '/oauth/authorize',
   '/oauth/token',
@@ -62,7 +62,7 @@ test('the check fails on a file that names one, comments included; tests and dev
       join(dir, 'core', 'auth', 'comment.ts'),
       '// reads /.well-known/oauth-protected-resource\n',
     )
-    writeFileSync(join(dir, 'core', 'auth', 'mcp.ts'), 'fetch(`${origin}/mcp`)\n')
+    writeFileSync(join(dir, 'core', 'auth', 'mcp.ts'), "fetch(origin + '/mcp')\n")
     writeFileSync(
       join(dir, 'core', 'auth', 'bad.test.ts'),
       "expect(url).not.toContain('/oauth/token')\n",
