@@ -178,17 +178,22 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: pipx install uv==0.11.3
 
+      - name: Keep the committed goldens
+        if: steps.changed.outputs.run == 'true'
+        run: cp -R test/golden/expected "$RUNNER_TEMP/golden-committed"
+
       - name: Regenerate the goldens
         # uv syncs the server's own uv.lock and runs scripts/golden/harness.py on CPython 3.12
         if: steps.changed.outputs.run == 'true'
         run: node scripts/gen-golden.mjs --server openalgo-server
 
       - name: The committed goldens match the pinned server
+        # Not byte for byte: the goldens are committed from macOS, and this Linux libm differs in
+        # the last bits (scripts/golden-compare.mjs). A file added or removed is a change too.
         if: steps.changed.outputs.run == 'true'
         run: |
-          # a new expected file counts as a change too
-          git add --intent-to-add test/golden/expected
-          git diff --exit-code test/golden/expected
+          git diff --stat test/golden/expected || true
+          node scripts/golden-compare.mjs "$RUNNER_TEMP/golden-committed" test/golden/expected
 
       - name: Upload the regenerated goldens
         if: ${{ !cancelled() && steps.changed.outputs.run == 'true' }}
