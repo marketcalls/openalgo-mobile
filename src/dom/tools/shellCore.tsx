@@ -7,7 +7,10 @@
 //   hook (the six option tools; plan F's like them): no MemoryRouter, no QueryClientProvider, the
 //   path in the shell's own state. This module imports neither package, so an entry that mounts
 //   BareToolShell bundles neither (design 17.6; ruling 12a).
-// Both frames give the same shell:
+// - RouterToolShell (routerShell.tsx), the router-only option for an entry whose pages use a router
+//   hook and no query hook (Strategy Builder, Strategy Portfolio): MemoryRouter, no
+//   QueryClientProvider, so the entry does not bundle the query client.
+// Every frame gives the same shell:
 // - The root page stays mounted (keep-alive): a results page opens over it, and back returns to the
 //   builder with its inputs and scroll position.
 // - Native's back and top pushes: back closes an open picker, dialog or tip first, then leaves a
@@ -307,7 +310,7 @@ function ToolRoutes({
   )
 }
 
-/** The shell on a given frame: what ToolShell and BareToolShell share. */
+/** The shell on a given frame: what ToolShell, RouterToolShell and BareToolShell share. */
 export function ShellCore({
   page,
   pages,

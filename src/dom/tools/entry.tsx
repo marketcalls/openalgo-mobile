@@ -2,8 +2,9 @@
 // client and its imperative handle, the network shims, link guard and download hand-off in place
 // before any page code runs, CSP violations reported, then 'loaded'. On tool.init the stores are
 // seeded and the entry's shell renders; two frames after that first commit the page is ready.
-// The entry picks its shell (ToolShell, or its bare option BareToolShell), so this module imports
-// neither: a bare entry's bundle never holds the router or the query client (ruling 12a).
+// The entry picks its shell (ToolShell, its router-only option RouterToolShell, or its bare option
+// BareToolShell), so this module imports none: a bare entry's bundle never holds the router or the
+// query client (ruling 12a), a router-only one never the query client.
 import { useDOMImperativeHandle } from 'expo/dom'
 import { type ComponentType, type JSX, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -43,7 +44,8 @@ export type ToolEntryProps = ToolDomProps &
     pages: PageSet
     /** `oa-entry:<path>`, the literal the preview manifest finds the entry's page by. */
     entry: string
-    /** ToolShell, or BareToolShell when none of the entry's pages uses a router or query hook. */
+    /** ToolShell; RouterToolShell when the entry's pages use a router hook and no query hook;
+     *  BareToolShell when they use neither. */
     shell: ComponentType<ToolShellProps>
     /** The prelude's PRELUDE: the entry imports it by name, so tree shaking keeps the prelude. */
     prelude: typeof PRELUDE

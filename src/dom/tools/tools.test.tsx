@@ -361,17 +361,26 @@ function LinkButton({ to, label }: { to: string; label: string }) {
   const navigate = (require('react-router') as typeof import('react-router')).useNavigate()
   return createElement('button', { type: 'button', onClick: () => navigate(to) }, label)
 }
+/** A root page that reads its location and query, as Strategy Builder reads ?load=<id>. */
+function SearchPage() {
+  const router = require('react-router') as typeof import('react-router')
+  const { pathname } = router.useLocation()
+  const [params] = router.useSearchParams()
+  return `${pathname} load=${params.get('load')}`
+}
 function QueryHookPage() {
   ;(require('@tanstack/react-query') as typeof import('@tanstack/react-query')).useQueryClient()
   return 'hooked'
 }
 
-/** The default shell and its bare option. */
-const SHELLS = ['ToolShell', 'BareToolShell'] as const
+/** The default shell, its router-only option and its bare option. */
+const SHELLS = ['ToolShell', 'RouterToolShell', 'BareToolShell'] as const
 const shellOf = (name: (typeof SHELLS)[number]) =>
   name === 'ToolShell'
     ? (require('./shell') as typeof import('./shell')).ToolShell
-    : (require('./shellCore') as typeof import('./shellCore')).BareToolShell
+    : name === 'RouterToolShell'
+      ? (require('./routerShell') as typeof import('./routerShell')).RouterToolShell
+      : (require('./shellCore') as typeof import('./shellCore')).BareToolShell
 
 /** A shell with one root page at /oitracker (or `pages`) and a recording host. */
 async function mountShell(
@@ -813,7 +822,7 @@ test('SeriesToolsDom imports no plotly module; no entry exports anything but its
     lineOf('VolSurfaceDom', "from './volSurfacePlot'"),
   )
   expect(lineOf('StrategyBuilderDom', "import './plotlyTouch'")).toBeLessThan(
-    lineOf('StrategyBuilderDom', "from './shell'"),
+    lineOf('StrategyBuilderDom', "from './routerShell'"),
   )
   // the series pages draw with openalgo-charts alone: nothing of Plotly is in their bundle
   const series = packagesReached(join(__dirname, 'SeriesToolsDom.tsx'))
@@ -1092,26 +1101,47 @@ describe('the bare shell (ruling 12a): the six option pages with no MemoryRouter
   )
 
   test.each([
-    ['a router hook', 'useNavigate() may be used only in the context of a <Router> component'],
-    ['a query hook', 'No QueryClient set, use QueryClientProvider to set one'],
-  ])(
-    'a page that calls %s renders on ToolShell; on BareToolShell it gets the fallback',
-    async (what, thrown) => {
+    [
+      'a router hook',
+      'useNavigate() may be used only in the context of a <Router> component',
+      ['ToolShell', 'RouterToolShell'],
+    ],
+    ['a query hook', 'No QueryClient set, use QueryClientProvider to set one', ['ToolShell']],
+  ] as const)(
+    'a page that calls %s renders on the shells that provide it; on the others it gets the fallback',
+    async (what, thrown, provides) => {
       jest.spyOn(console, 'error').mockImplementation(() => {})
       const Hooked = what === 'a router hook' ? RouterHookPage : QueryHookPage
-      const full = await mountShell('ToolShell', Hooked)
-      expect(full.container.textContent).toBe('hooked')
-      expect(full.sent.filter((e) => e.name === 'pageError')).toEqual([])
-      await full.unmount()
-
-      const bare = await mountShell('BareToolShell', Hooked)
-      expect(bare.container.textContent).toContain("This report couldn't be shown.")
-      const pageError = bare.sent.find((e) => e.name === 'pageError') as { message: string }
-      expect(pageError.message).toContain(thrown)
+      for (const name of SHELLS) {
+        const shell = await mountShell(name, Hooked)
+        const errors = shell.sent.filter((e) => e.name === 'pageError') as { message: string }[]
+        if ((provides as readonly string[]).includes(name)) {
+          expect({ name, text: shell.container.textContent, errors }).toEqual({
+            name,
+            text: 'hooked',
+            errors: [],
+          })
+        } else {
+          expect({ name, text: shell.container.textContent }).toEqual({
+            name,
+            text: expect.stringContaining("This report couldn't be shown."),
+          })
+          expect(errors[0]?.message).toContain(thrown)
+        }
+        await shell.unmount()
+      }
     },
   )
 
-  test("the bare entries' bundles reach neither react-router nor @tanstack; the others keep both", () => {
+  test.each(['ToolShell', 'RouterToolShell'] as const)(
+    "%s opens its router at the tool's path with init's query",
+    async (name) => {
+      const shell = await mountShell(name, SearchPage, { search: 'load=3' })
+      expect(shell.container.textContent).toBe('/oitracker load=3')
+    },
+  )
+
+  test("the bare entries' bundles reach neither react-router nor @tanstack; the router-only ones only react-router; the others both", () => {
     const reached = (entry: string) => packagesReached(join(__dirname, `${entry}.tsx`))
     const providers = (pkgs: Set<string>) =>
       [...pkgs].filter((p) => p === 'react-router' || p.startsWith('@tanstack/')).sort()
@@ -1122,12 +1152,13 @@ describe('the bare shell (ruling 12a): the six option pages with no MemoryRouter
     // plan F: every entry whose pages use no router or query hook is bare (ruling 12)
     for (const entry of ['OptionToolsDom', 'SeriesToolsDom', 'VolSurfaceDom'])
       expect({ entry, providers: providers(reached(entry)) }).toEqual({ entry, providers: [] })
-    for (const entry of [
-      'PortfolioToolsDom',
-      'SectorRotationDom',
-      'StrategyBuilderDom',
-      'StrategyPortfolioDom',
-    ])
+    // the strategy pages navigate with react-router and call no query hook (Task 11 fix round 1)
+    for (const entry of ['StrategyBuilderDom', 'StrategyPortfolioDom'])
+      expect({ entry, providers: providers(reached(entry)) }).toEqual({
+        entry,
+        providers: ['react-router'],
+      })
+    for (const entry of ['PortfolioToolsDom', 'SectorRotationDom'])
       expect(providers(reached(entry))).toEqual(['@tanstack/react-query', 'react-router'])
     // Strategy Builder's closure reaches the two stubs, never openalgo-script (preflight
     // conflict 2)
