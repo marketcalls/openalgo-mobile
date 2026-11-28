@@ -111,14 +111,47 @@ test('no flow launches the app before its onboarding flow does', () => {
   assert.deepEqual(offending, [])
 })
 
-// A swipe waits for the screen to settle before it looks again, up to the step's timeout: on the
-// 20-level ladder, which the mock ticks 10 times a second, it never settles, and one swipe took the
-// whole 15 s (CI run 46091731232).
-test('a scroll over the ticking depth ladder waits at most 500 ms for it to settle', () => {
-  const text = readFileSync(join(e2e, 'depth-levels.yaml'), 'utf8')
-  const scrolls = text.split('- scrollUntilVisible:').slice(1)
-  assert.ok(scrolls.length > 0, 'depth-levels scrolls to a row below the fold')
-  for (const s of scrolls) assert.match(s.split(/\n- /)[0], /\n\s+waitToSettleTimeoutMs: 500\n?/)
+// Maestro waits for the screen to settle before and after each tap, and after each swipe, up to the
+// step's waitToSettleTimeoutMs. A screen the mock feeds 10 ticks a second never settles. In CI run
+// 46091731232 each tap after depth-levels' onboarding took 27 to 31 s, and its ladder scroll used
+// the whole 15 s timeout. A flow that reaches one of these live-ticking screens gives every tap and
+// scroll after onboarding-live a 500 ms settle: the watchlist it starts on ticks too, and Maestro
+// stops waiting once a screen settles, so the field costs nothing there. A string tapOn ("Tools")
+// cannot take the field, so it is written with `text:`. Polling flows do not tick.
+const TICKING_SCREENS = [
+  ['id: depth-levels-20', 'the 20-level depth ladder'],
+  ['id: tool-tile-ARBITRAGE', "Arbitrage's ranked list and trade sheet"],
+  ['id: tool-tile-STRATEGYBUILDER', 'Strategy Builder, whose tool-net counts every tick'],
+]
+
+test('a flow on a live-ticking screen waits at most 500 ms to settle on each tap and scroll', () => {
+  const checked = []
+  const offending = []
+  for (const f of readdirSync(e2e).filter((n) => n.endsWith('.yaml'))) {
+    const text = readFileSync(join(e2e, f), 'utf8')
+    const onboarding = text.indexOf('- runFlow: onboarding-live.yaml')
+    if (onboarding < 0 || !TICKING_SCREENS.some(([step]) => text.includes(step))) continue
+    checked.push(f)
+    let line = text.slice(0, onboarding).split('\n').length
+    for (const step of text.slice(onboarding).split(/\n(?=- )/)) {
+      const lines = step.split('\n')
+      const head = `${lines[0]} ${(lines[1] ?? '').trim()}`.trim()
+      if (
+        /^- (?:tapOn|scrollUntilVisible|swipe)\b/.test(step) &&
+        !/\n\s+waitToSettleTimeoutMs: 500[ \t]*(?:#.*)?(?:\n|$)/.test(step)
+      ) {
+        offending.push(`${f}:${line} ${head}`)
+      }
+      line += lines.length
+    }
+  }
+  assert.ok(checked.includes('depth-levels.yaml'), 'depth-levels reaches the 20-level ladder')
+  assert.match(
+    readFileSync(join(e2e, 'depth-levels.yaml'), 'utf8'),
+    /- scrollUntilVisible:\n\s+element:\n\s+id: depth-bid-19/,
+    'depth-levels scrolls the ladder to a row below the fold',
+  )
+  assert.deepEqual(offending, [])
 })
 
 // A header badge (GTT's, the chart's) shows the mode the tabs layout read on mount and on a

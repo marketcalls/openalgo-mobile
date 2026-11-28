@@ -8,21 +8,25 @@ appId: in.openalgo.mobile
     env:
       CONTROL: '{"maxDepth":20}'
 
+# The watchlist, the sheet and the ladder keep ticking (the mock streams 10 ticks a second), so
+# the screen never settles: each tap here took 27 to 31 s, and a swipe used its whole 15 s timeout
+# (CI run 46091731232). Each tap and swipe waits at most 500 ms for it.
 # the instrument sheet opens at half height; its handle takes it to full height
 - tapOn:
     id: watch-row-NSE-RELIANCE
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: instrument-sheet-handle
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: depth-levels-20
+    waitToSettleTimeoutMs: 500
 # a sixth row shows only once 20 levels arrive
 - extendedWaitUntil:
     visible:
       id: depth-bid-5
     timeout: 15000
-# row 19 is below the fold (20 rows of 36 dp under the sheet's buttons): ruling 30. The ladder
-# keeps ticking (the mock streams 10 ticks a second), so the screen never settles and a swipe
-# waited about 15 s for it, the whole timeout (CI run 46091731232): a swipe waits at most 500 ms.
+# row 19 is below the fold (20 rows of 36 dp under the sheet's buttons): ruling 30
 - scrollUntilVisible:
     element:
       id: depth-bid-19

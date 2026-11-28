@@ -19,9 +19,14 @@ Writing a flow:
   before onboarding (`scripts/mock.js`) run before it with no app launched.
 - A row of a list may be below the fold on a small screen: `scrollUntilVisible` it before an
   assert or a tap.
-- Maestro waits for the screen to settle after each swipe or tap, up to the step's timeout. A
-  screen that keeps ticking (the 20-level depth ladder, which the mock streams 10 times a second)
-  never settles: give that step `waitToSettleTimeoutMs: 500` (`depth-levels.yaml`).
+- Maestro waits for the screen to settle before and after each tap, and after each swipe. A
+  screen that keeps ticking (the mock streams 10 ticks a second) never settles: in CI each of
+  `depth-levels.yaml`'s taps took 27 to 31 s. A flow that reaches the 20-level depth ladder,
+  Arbitrage or Strategy Builder on the live feed gives every `tapOn`, `scrollUntilVisible` and
+  `swipe` after `onboarding-live.yaml` the field `waitToSettleTimeoutMs: 500`. The watchlist it
+  starts on ticks too, and on a screen that settles the field changes nothing. A string
+  `tapOn: "Tools"` cannot take it: write `text: "Tools"` under `tapOn:`. `scripts/e2e-ids.test.mjs`
+  checks it.
 - On Android, `hideKeyboard` presses Back. Use it only right after `inputText`, where the keyboard
   is up; otherwise it leaves the screen. To leave a screen whose keyboard may or may not be up,
   repeat `back` while one of its ids is visible.
