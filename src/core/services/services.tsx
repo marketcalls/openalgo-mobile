@@ -102,6 +102,13 @@ export type Lifecycle = {
    * is on, one refresh. Nothing on the API key path.
    */
   retrySignIn(): Promise<void>
+  /**
+   * Account's device sign-out was left without signing out after `auth.revokeAtServer()`
+   * answered 'unreachable' (device sign-in design 12.4): the sign-in the revoke quietened works
+   * again, and what the server says about it is heard again. Nothing on the API key path, after
+   * a revoke that was confirmed and signed out, or once these services are disposed.
+   */
+  cancelSignOut(): void
 }
 
 export type Services = {
@@ -486,6 +493,25 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       pricesStale(realtime.status().state, conn.getState().brokerSession, polling.health()),
     )
 
+  let disposed = false
+  /** The app revokes this device itself (device sign-in design 12.3, 12.4): nothing more goes out. */
+  function quiet() {
+    scheduler.halt(new ApiError({ kind: 'SignedOut', status: 0, endpoint: 'device-sign-in' }))
+    realtime.stop()
+    polling.setAppActive(false)
+  }
+  /** The sign-out did not go ahead: as after a ban lifts, traffic starts again. */
+  function resume() {
+    if (disposed) return
+    if (reachable()) scheduler.unhalt()
+    syncPolling()
+    startFeed()
+    // What failed while quiet is stale.
+    if (!talking() || lock.isLocked()) return
+    void broker.check()
+    void queryClient.invalidateQueries({ queryKey: qk.root(pid) })
+  }
+
   /** Ruling 5: the key is in memory again, so everything that needs it starts. */
   function onUnlocked() {
     syncPause()
@@ -523,6 +549,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     testLiveFeed: (wsUrl, a) => testLiveFeed(wsUrl, a, { WebSocketImpl: deps.WebSocketImpl }),
     fetch: deps.fetch,
     restart: () => restartAppGroup(pid),
+    quiet,
+    resume,
   })
 
   conn.getState().set({
@@ -657,6 +685,10 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       if (!session || !reachable()) return
       await session.retrySignIn()
     },
+
+    cancelSignOut() {
+      if (!disposed) auth.stay()
+    },
   }
 
   const vault: KeyVault = {
@@ -699,6 +731,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     auth: auth.control,
   }
   disposers.set(s, () => {
+    disposed = true
     for (const off of unsubs.splice(0)) off()
     session?.lock()
     session?.dispose()

@@ -1510,6 +1510,36 @@ describe('sign out of this device (design 12.4)', () => {
     expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(false)
   })
 
+  test('left after an unreachable revoke, the screen gives the quietened sign-in back', async () => {
+    const s = await setup({}, PROFILE, false, deviceState())
+    const cancel = jest.spyOn(s.lifecycle, 'cancelSignOut')
+    auth.control.revokeAtServer.mockImplementationOnce(async () => 'unreachable')
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await userEvent.press(await screen.findByTestId('device-sign-out'))
+    await userEvent.press(await screen.findByTestId('sign-out-confirm'))
+    expect(await screen.findByTestId('signout-revoke-failed')).toBeOnTheScreen()
+    // while the choice is open the sign-in stays quiet
+    expect(cancel).not.toHaveBeenCalled()
+    await act(async () => router.back())
+    expect(await screen.findByTestId('device-sign-out')).toBeOnTheScreen()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(auth.control.wipe).not.toHaveBeenCalled()
+  })
+
+  test('left without a revoke, or after signing out here, the screen gives nothing back', async () => {
+    const s = await setup({}, PROFILE, false, deviceState())
+    const cancel = jest.spyOn(s.lifecycle, 'cancelSignOut')
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await userEvent.press(await screen.findByTestId('device-sign-out'))
+    await screen.findByTestId('sign-out-confirm')
+    await act(async () => router.back())
+    expect(await screen.findByTestId('device-sign-out')).toBeOnTheScreen()
+    await userEvent.press(screen.getByTestId('device-sign-out'))
+    await userEvent.press(await screen.findByTestId('sign-out-confirm'))
+    await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
   test('a revoke that throws is treated as unreachable: asked, never a silent local sign-out', async () => {
     await setup({}, PROFILE, false, deviceState())
     auth.control.revokeAtServer.mockRejectedValueOnce(new Error('boom'))

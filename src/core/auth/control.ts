@@ -49,6 +49,13 @@ export type AuthControlDeps = {
   fetch: typeof fetch
   /** Unmounts and remounts the app group on the next tick, as a server change does (19.3). */
   restart: () => void
+  /**
+   * The app revokes this device itself: the feed stops, price polls pause and the scheduler
+   * halts, so nothing goes to the server between the revocation and the local sign-out.
+   */
+  quiet: () => void
+  /** The sign-out did not go ahead: what `quiet` stopped starts again. */
+  resume: () => void
 }
 
 /** Two snapshots that say the same thing, so useSyncExternalStore re-renders only on change. */
@@ -108,11 +115,31 @@ export function createAuthControl(d: AuthControlDeps) {
 
   const endpoints = (): DeviceEndpoints | null => d.profile.get().auth?.endpoints ?? null
 
+  /**
+   * Ends the grant at the server (RFC 7009), the session quietened first (design 12.3, 12.4):
+   * OpenAlgo closes a revoked device's socket (4403) and refuses its tokens (401) before it
+   * answers the revoke, or answers after the 5 s the app waits; neither may sign the phone out
+   * under the sign-out or the switch the user is running. It stays quiet until the local
+   * sign-out, the switch's restart, or `stay()`.
+   */
   async function revoke(): Promise<'revoked' | 'unreachable'> {
+    const session = d.session
+    if (!session) return 'unreachable'
+    session.leave()
+    d.quiet()
     const e = endpoints()
-    const token = await d.session?.refreshToken()
+    // Once any refresh in flight has stored its rotation: no other can start now.
+    const token = await session.refreshToken()
     if (!e || !token) return 'unreachable'
     return d.wire.revoke(e, token)
+  }
+
+  /** The sign-out did not go ahead: the quietened sign-in works again. */
+  function stay(): void {
+    const session = d.session
+    if (!session?.isLeaving() || session.isSignedOut()) return
+    session.stay()
+    d.resume()
   }
 
   /** One `ping` at `origin` with this device's access token: does it know this phone? */
@@ -175,10 +202,17 @@ export function createAuthControl(d: AuthControlDeps) {
 
     async adoptApiKey(key) {
       await d.keyStore.save(key)
-      const revoked = d.session ? await revoke() : 'revoked'
-      // The profile is the API key's before the tokens go: a stop in between leaves a working
-      // key profile with stray tokens (forgotten with the key), never a sign-in with no tokens.
-      await d.profile.update({ auth: undefined })
+      let revoked: 'revoked' | 'unreachable'
+      try {
+        revoked = d.session ? await revoke() : 'revoked'
+        // The profile is the API key's before the tokens go: a stop in between leaves a working
+        // key profile with stray tokens (forgotten with the key), never a sign-in with no tokens.
+        await d.profile.update({ auth: undefined })
+      } catch (e) {
+        // No switch: the device's sign-in goes on (the server says whether the revoke landed).
+        stay()
+        throw e
+      }
       try {
         if (d.session) await d.session.wipe()
         else await d.tokenStore.clear()
@@ -241,6 +275,11 @@ export function createAuthControl(d: AuthControlDeps) {
   return {
     control,
     changed,
+    /**
+     * Account's sign-out screen was left without signing out after its revocation could not be
+     * confirmed: the sign-in `revokeAtServer` quietened works again. Nothing otherwise.
+     */
+    stay,
     /** A discovery reading for this profile's origin (cold start, re-probe, "Check again"). */
     setAvailability(a: DeviceAvailability): void {
       availability = a

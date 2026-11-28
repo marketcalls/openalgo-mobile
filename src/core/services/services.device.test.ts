@@ -124,8 +124,14 @@ function setup(o: Setup = {}) {
       : { [`oa.${PID}.apikey`]: KEY },
   )
   const ws = fakeSockets()
+  /** OpenAlgo's revocation, played by the test: `send()` passes it to the fake, which ends the grant. */
+  let revoke: Revoke | null = null
+  const fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    revoke && String(input).endsWith('/oauth/device/revoke')
+      ? revoke(() => fake.fetch(input, init), init?.signal ?? undefined)
+      : fake.fetch(input, init)) as typeof globalThis.fetch
   const deps: AppDeps = {
-    fetch: fake.fetch,
+    fetch,
     WebSocketImpl: ws.WebSocketImpl,
     secureKV: secure,
     kv,
@@ -144,7 +150,44 @@ function setup(o: Setup = {}) {
   const nav = { go: jest.fn() }
   const banner = (id: string) =>
     shellBanners(useConnection.getState(), s, nav).find((b) => b.testID === id)
-  return { s, fake, kv, secure, ws, deps, grant, nav, banner }
+  return {
+    s,
+    fake,
+    kv,
+    secure,
+    ws,
+    deps,
+    grant,
+    nav,
+    banner,
+    revokeWith(fn: Revoke) {
+      revoke = fn
+    },
+  }
+}
+
+type Revoke = (send: () => Promise<Response>, signal?: AbortSignal) => Promise<Response>
+
+/** Every promise turn a refresh, its answer and a sign-out need, without moving the clock. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 200; i++) await Promise.resolve()
+}
+
+/** An answer that never comes: the caller's own timeout ends the request. */
+const noAnswer = (signal?: AbortSignal) =>
+  new Promise<Response>((_, reject) =>
+    signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+  )
+
+/** The gate's answer to a token whose device was signed out (PRD; the mock's SAY.signedOut). */
+const REVOKED_401 = {
+  status: 401,
+  headers: { 'www-authenticate': 'Bearer realm="openalgo", error="invalid_token"' },
+  body: {
+    status: 'error',
+    message: 'This device was signed out. Sign in again from the app.',
+    error: 'invalid_token',
+  },
 }
 
 const flush = () => jest.advanceTimersByTimeAsync(0)
@@ -570,6 +613,141 @@ describe('AuthControl', () => {
     for (const secret of [h.grant.access_token, h.grant.refresh_token, h.grant.device_id]) {
       expect(text).not.toContain(secret)
     }
+  })
+})
+
+describe('the app ends the sign-in itself: what the revoke sets off signs nothing out', () => {
+  /** Unlocked, the live feed live, and a positionbook read the test answers itself. */
+  async function signedIn() {
+    let answerRead: (r: unknown) => void = () => {}
+    const h = setup({
+      routes: {
+        'POST /api/v1/positionbook': () => new Promise((r) => (answerRead = r)),
+      },
+    })
+    await h.s.lock.unlock()
+    await flush()
+    const sock = h.ws.last()
+    sock.serverOpen()
+    sock.serverSend(AUTH_OK)
+    await flush()
+    expect(useConnection.getState().feed).toBe('live')
+    return { ...h, sock, answerRead: (r: unknown) => answerRead(r) }
+  }
+
+  /** OpenAlgo ends the grant, closes the socket 4403 and refuses the read in flight, then answers. */
+  function serverEnds(h: Awaited<ReturnType<typeof signedIn>>, answer: 'now' | 'never') {
+    h.revokeWith(async (send, signal) => {
+      const r = await send()
+      h.sock.serverClose(4403)
+      h.answerRead(REVOKED_401)
+      await settle()
+      return answer === 'now' ? r : noAnswer(signal)
+    })
+  }
+
+  const notSignedOut = (h: Awaited<ReturnType<typeof signedIn>>) => {
+    expect(useSession.getState().status).toBe('ready')
+    expect(h.kv.data.has(SIGNED_OUT_NOTICE_KEY)).toBe(false)
+    expect(h.fake.stats.refreshes).toBe(0)
+  }
+
+  test.each([
+    ['a 4403 close', false],
+    ['a REST 401 on a read in flight', true],
+  ])(
+    'adoptApiKey: %s during the revoke; the switch goes through and restarts',
+    async (_n, rest) => {
+      const h = await signedIn()
+      const read = rest ? h.s.http.request('positionbook', {}, FundsSchema).catch((e) => e) : null
+      await flush()
+      serverEnds(h, 'now')
+      expect(await h.s.auth.adoptApiKey(KEY)).toEqual({ revoked: 'revoked' })
+      notSignedOut(h)
+      if (read) expect(await read).toMatchObject({ kind: 'SignedOut' })
+      expect(h.fake.grants()[0]?.revoked).toBe(true)
+      expect(h.secure.data.get(`oa.${PID}.apikey`)).toBe(KEY)
+      expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
+      // the restart the switch asked for, which a sign-out would have cut short
+      await flush()
+      expect(useSession.getState().status).toBe('loading')
+    },
+  )
+
+  test.each([
+    ['a 4403 close', false],
+    ['a REST 401 on a read in flight', true],
+  ])('revokeAtServer: %s during the revoke; the sign-out screen goes on', async (_n, rest) => {
+    const h = await signedIn()
+    const read = rest ? h.s.http.request('positionbook', {}, FundsSchema).catch((e) => e) : null
+    await flush()
+    serverEnds(h, 'now')
+    expect(await h.s.auth.revokeAtServer()).toBe('revoked')
+    notSignedOut(h)
+    if (read) expect(await read).toMatchObject({ kind: 'SignedOut' })
+    // nothing more goes to the server before the local sign-out
+    expect(h.s.realtime.status().state).toBe('stopped')
+    const before = h.fake.fetch.calls.length
+    await expect(h.s.api.call('funds', {}, FundsSchema)).rejects.toMatchObject({
+      kind: 'SignedOut',
+    })
+    await jest.advanceTimersByTimeAsync(60 * S)
+    expect(h.fake.fetch.calls.length).toBe(before)
+    notSignedOut(h)
+    await h.s.auth.wipe()
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
+  })
+
+  test('a revoke the server did but answered after 5 s: unreachable, and the choice stays open', async () => {
+    const h = await signedIn()
+    const read = h.s.http.request('positionbook', {}, FundsSchema).catch((e) => e)
+    await flush()
+    serverEnds(h, 'never')
+    const r = h.s.auth.revokeAtServer()
+    await jest.advanceTimersByTimeAsync(5 * S)
+    expect(await r).toBe('unreachable')
+    expect(await read).toMatchObject({ kind: 'SignedOut' })
+    // the 4403 and the 401 that came with the revoke sign nothing out under the screen's choice
+    await jest.advanceTimersByTimeAsync(60 * S)
+    notSignedOut(h)
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
+  })
+
+  test('cancelSignOut: the user left the screen; traffic resumes, and the server is heard again', async () => {
+    const h = await signedIn()
+    h.revokeWith((_send, signal) => noAnswer(signal))
+    const r = h.s.auth.revokeAtServer()
+    await jest.advanceTimersByTimeAsync(5 * S)
+    expect(await r).toBe('unreachable')
+    expect(h.s.realtime.status().state).toBe('stopped')
+    h.s.lifecycle.cancelSignOut()
+    await flush()
+    // the feed reconnects, and requests go out again over the same sign-in
+    expect(h.ws.sockets).toHaveLength(2)
+    await h.s.api.call('funds', {}, FundsSchema)
+    expect(useSession.getState().status).toBe('ready')
+    // had the revoke in fact landed, the next refresh says so and the device is signed out
+    h.fake.revokeAll()
+    await expect(h.s.http.request('funds', {}, FundsSchema)).rejects.toMatchObject({
+      kind: 'SignedOut',
+    })
+    expect(useSession.getState().status).toBe('onboarding')
+    expect(h.kv.data.has(SIGNED_OUT_NOTICE_KEY)).toBe(true)
+  })
+
+  test('cancelSignOut after the local sign-out, or on the API key path, does nothing', async () => {
+    const h = await signedIn()
+    h.revokeWith((send) => send())
+    expect(await h.s.auth.revokeAtServer()).toBe('revoked')
+    disposeServices(h.s)
+    h.s.lifecycle.cancelSignOut()
+    await flush()
+    expect(h.s.scheduler.stats().halted).toBe(true)
+    expect(h.ws.sockets).toHaveLength(1)
+    const k = setup({ device: false })
+    await k.s.lock.unlock()
+    k.s.lifecycle.cancelSignOut()
+    expect(k.s.scheduler.stats().halted).toBe(false)
   })
 })
 

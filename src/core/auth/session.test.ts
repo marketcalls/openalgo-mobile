@@ -855,6 +855,79 @@ describe('confirmRevocation (a 4403 close)', () => {
   })
 })
 
+describe('leave: the app ends the sign-in itself (design 12.3, 12.4)', () => {
+  const expired = () => ({
+    refresh: fakeRefreshToken(),
+    access: fakeAccessToken(),
+    expiresInS: 900,
+    receivedAt: T0 - 901 * S,
+  })
+
+  test('nothing the revocation sets off signs out, and no refresh starts', async () => {
+    const h = setup({ answers: [{ kind: 'invalid_grant' }] })
+    await h.session.unlock()
+    const token = h.stored?.access ?? ''
+    h.session.leave()
+    expect(h.session.isLeaving()).toBe(true)
+    // a 4403 close, a REST 401 on a read in flight, an order's 401, a new request
+    expect(await h.session.confirmRevocation()).toBe('signed_out')
+    await expect(h.session.rejected(token)).rejects.toMatchObject({ kind: 'SignedOut' })
+    await expect(h.session.requestAuth.rejected(token)).rejects.toMatchObject({
+      kind: 'SignedOut',
+    })
+    await expect(h.session.access('read')).rejects.toMatchObject({ kind: 'SignedOut' })
+    await expect(h.session.socketToken()).rejects.toMatchObject({ kind: 'SignedOut' })
+    await h.session.retrySignIn()
+    await jest.advanceTimersByTimeAsync(60 * S)
+    expect(h.refresh).not.toHaveBeenCalled()
+    expect(h.order).toEqual([])
+    expect(h.leave).not.toHaveBeenCalled()
+    // the revocation still gets the refresh token
+    expect(await h.session.refreshToken()).toBe(h.stored?.refresh)
+  })
+
+  test('a refresh already in flight is stored, and the revocation takes its token', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ stored: expired(), answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    void h.session.access('read').catch(() => {})
+    await jest.advanceTimersByTimeAsync(0)
+    h.session.leave()
+    const token = h.session.refreshToken()
+    const next = okAnswer()
+    if (next.kind !== 'ok') throw new Error('an ok answer')
+    answer(next)
+    expect(await token).toBe(next.tokens.refreshToken)
+    expect(h.writes[0]?.refresh).toBe(next.tokens.refreshToken)
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  test('an invalid_grant already in flight signs nothing out', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ stored: expired(), answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    const req = h.session.access('read').catch((e: unknown) => e)
+    await jest.advanceTimersByTimeAsync(0)
+    h.session.leave()
+    answer({ kind: 'invalid_grant' })
+    expect(await req).toMatchObject({ kind: 'SignedOut' })
+    expect(h.order).toEqual([])
+    expect(h.leave).not.toHaveBeenCalled()
+    expect(h.session.isSignedOut()).toBe(false)
+  })
+
+  test('stay: the sign-in works again, and the server’s word on it is heard again', async () => {
+    const h = setup({ answers: [{ kind: 'invalid_grant' }] })
+    await h.session.unlock()
+    h.session.leave()
+    h.session.stay()
+    expect(h.session.isLeaving()).toBe(false)
+    expect(await h.session.access('read')).toBe(h.stored?.access)
+    expect(await h.session.confirmRevocation()).toBe('signed_out')
+    expect(h.order).toEqual(['halt', 'notice', 'leave'])
+  })
+})
+
 describe('wipe and the revocation token', () => {
   test('a refresh in flight during a wipe is not stored', async () => {
     let answer: (r: RefreshResult) => void = () => {}

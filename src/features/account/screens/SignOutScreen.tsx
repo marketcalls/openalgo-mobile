@@ -1,7 +1,9 @@
 // Sign out (design 7.2): the key leaves this phone; the server address stays for the next sign-in.
 // A device is signed out on OpenAlgo first (device sign-in design 12.4); when the server cannot be
-// reached the screen asks before signing out on this phone only.
-import { useState } from 'react'
+// reached the screen asks before signing out on this phone only. The revoke quietens the sign-in
+// until then (nothing the server says meanwhile signs the phone out under this screen), and a
+// screen left without signing out gives it back.
+import { useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { useAuthControl, useAuthState } from '~/core/auth/contract'
 import { log } from '~/core/log/logger'
@@ -43,6 +45,14 @@ export function SignOutScreen() {
   const [note, setNote] = useState<string | null>(null)
   /** The server could not be told: the user chose whether to sign out here only. */
   const [revokeFailed, setRevokeFailed] = useState(false)
+  /** The revoke quietened this device's sign-in and the local sign-out has not happened. */
+  const quiet = useRef(false)
+  useEffect(
+    () => () => {
+      if (quiet.current) s.lifecycle.cancelSignOut()
+    },
+    [s],
+  )
 
   /** `revoke`: a device's grant is ended at the server first (5 s), as the confirm does. */
   const run = async (revoke: boolean) => {
@@ -50,6 +60,7 @@ export function SignOutScreen() {
     setError(null)
     try {
       if (isDevice && revoke) {
+        quiet.current = true
         const r = await auth.revokeAtServer().catch((e: unknown) => {
           log.warn('account', 'the sign-out revoke failed', e)
           return 'unreachable' as const
@@ -61,6 +72,7 @@ export function SignOutScreen() {
         }
       }
       await signOut(s, trading, { deleteUserContent }, auth)
+      quiet.current = false
     } catch (e) {
       log.warn('account', 'sign-out failed', e)
       setError(SIGN_OUT_COPY.failed)

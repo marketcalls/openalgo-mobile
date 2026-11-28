@@ -78,6 +78,9 @@ const defaultTimer: SetTimer = (fn, ms) => {
 
 const signedOutError = () =>
   new ApiError({ kind: 'SignedOut', status: 400, endpoint: SIGN_IN_ENDPOINT })
+/** The app is signing this device out itself: nothing is sent meanwhile. */
+const leavingError = () =>
+  new ApiError({ kind: 'SignedOut', status: 0, endpoint: SIGN_IN_ENDPOINT })
 /** No token in memory: the app is locked (no request runs then) or the sign-in was wiped. */
 const lockedError = () => new ApiError({ kind: 'AuthRetry', status: 0, endpoint: SIGN_IN_ENDPOINT })
 
@@ -91,6 +94,12 @@ export function createDeviceSession(d: SessionDeps) {
   /** Bumped by wipe(): a refresh that started before it must not store its result. */
   let generation = 0
   let signedOut = false
+  /**
+   * The app is ending this sign-in itself (Account's sign-out, the switch to the API key): the
+   * server's revocation closes the socket 4403 and refuses the tokens before it answers, and
+   * none of that may sign the phone out under the user's own sign-out (design 12.3, 12.4).
+   */
+  let leaving = false
   let status: SignInStatus = 'ok'
   let statusMessage: string | null = null
   /** An access token the server refused: never offered again. */
@@ -167,6 +176,7 @@ export function createDeviceSession(d: SessionDeps) {
   /** Why no token can be had right now, or null. */
   function blocked(): ApiErrorT | null {
     if (signedOut) return signedOutError()
+    if (leaving) return leavingError()
     if (status !== 'ok') return unavailable()
     if (!unlocked || pair === null) return lockedError()
     return null
@@ -221,13 +231,14 @@ export function createDeviceSession(d: SessionDeps) {
     stopRetries()
     cancelRetry = setTimer(() => {
       cancelRetry = null
-      if (!unlocked || signedOut || status !== 'ok') return
+      if (!unlocked || signedOut || leaving || status !== 'ok') return
       void start().catch(() => {})
     }, delay)
   }
 
   async function signOut(): Promise<void> {
-    if (signedOut) return
+    // Leaving: the app's own sign-out deletes the tokens; the server's word changes nothing.
+    if (signedOut || leaving) return
     signedOut = true
     stopRetries()
     const name = d.deviceName()
@@ -511,7 +522,8 @@ export function createDeviceSession(d: SessionDeps) {
     },
     /** A 4403 close: one refresh confirms it. `signed_out` only on `invalid_grant`. */
     async confirmRevocation(): Promise<'signed_out' | 'ok' | 'unknown'> {
-      if (signedOut) return 'signed_out'
+      // Leaving: the close is the app's own revocation; the feed stays stopped, unconfirmed.
+      if (signedOut || leaving) return 'signed_out'
       try {
         await (inflight ?? start())
         return 'ok'
@@ -524,7 +536,7 @@ export function createDeviceSession(d: SessionDeps) {
      * when it is on, one refresh.
      */
     async retrySignIn(): Promise<void> {
-      if (signedOut || status === 'ok') return
+      if (signedOut || leaving || status === 'ok') return
       const a = await d.readDiscovery().catch(() => null)
       if (a === null || a.kind === 'unknown') return
       if (a.kind !== 'on') {
@@ -541,6 +553,21 @@ export function createDeviceSession(d: SessionDeps) {
     status: (): SignInStatus => status,
     statusMessage: (): string | null => statusMessage,
     isSignedOut: (): boolean => signedOut,
+    /**
+     * Before the app revokes this device itself (design 12.3, 12.4): from here no refresh
+     * starts, every request fails unsent, and nothing the server says (a 4403 close, a 401, an
+     * `invalid_grant`) signs the phone out. A refresh already in flight still stores its result;
+     * `refreshToken()` waits for it.
+     */
+    leave(): void {
+      leaving = true
+      stopRetries()
+    },
+    /** The app did not sign out after all (its revocation was not confirmed): as before `leave`. */
+    stay(): void {
+      leaving = false
+    },
+    isLeaving: (): boolean => leaving,
     subscribe(fn: () => void): () => void {
       listeners.add(fn)
       return () => {
