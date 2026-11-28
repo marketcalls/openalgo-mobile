@@ -1,6 +1,7 @@
 // The diagnostics report (design 7.2): what the app knows about the server and itself, for the
 // screen and for "Copy diagnostics". Pure: the app version is an input, and the output is
-// redacted, so it never holds the API key.
+// redacted, so it never holds the API key, nor a device's token or code (device sign-in design 14).
+import type { AuthDiagnostics } from '~/core/auth/contract'
 import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
 import type { SchedulerStats } from '~/core/http/scheduler'
 import { redact } from '~/core/log/logger'
@@ -37,10 +38,43 @@ export type DiagnosticsInput = {
   feed: FeedStatus
   scheduler: SchedulerStats
   store: { ticksIn: number; flushes: number; keysPublished: number; keys: number }
+  /** `AuthControl.diagnostics()`: never a token, a code or the device id. */
+  signIn: AuthDiagnostics
   logs: string[]
 }
 
 export const DIAGNOSTIC_LOG_LINES = 200
+
+/** Names whose value is a sign-in secret wherever they appear (design 14). */
+const TOKEN_KEY = /^(access_token|refresh_token|device_code|user_code|authorization|token)$/i
+const USER_CODE_CHARS = '[BCDFGHJKLMNPQRSTVWXZ]'
+/**
+ * Token shapes, masked in every string of the report: a Bearer header, a refresh token
+ * (`oadr_…`), a JWT-shaped access token, a user code (`BDKF-QRTW`), and a secret-named value in a
+ * query or in JSON written into a log line. The logger masks them too; the report, which leaves
+ * the phone, does not rely on it.
+ */
+const TOKEN_PATTERNS: readonly [RegExp, string][] = [
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
+  [/\boadr_[A-Za-z0-9_-]+/g, '[redacted-token]'],
+  [/\beyJ[A-Za-z0-9_-]*\.eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, '[redacted-token]'],
+  [new RegExp(`\\b${USER_CODE_CHARS}{4}-${USER_CODE_CHARS}{4}\\b`, 'g'), '[redacted-code]'],
+  [/\b((?:access_token|refresh_token|device_code|user_code|token)=)[^&\s"]+/gi, '$1[redacted]'],
+  [/("(?:access_token|refresh_token|device_code|user_code|token)"\s*:\s*")[^"]*/gi, '$1[redacted]'],
+]
+
+export const scrubTokens = (s: string): string =>
+  TOKEN_PATTERNS.reduce((out, [re, to]) => out.replace(re, to), s)
+
+/** Only the six fields of the contract, so nothing else a control holds can ride along. */
+const signInOf = (d: AuthDiagnostics): AuthDiagnostics => ({
+  method: d.method,
+  status: d.status,
+  scopes: d.scopes ? [...d.scopes] : null,
+  accessValidForS: d.accessValidForS,
+  lastRefreshAgoS: d.lastRefreshAgoS,
+  refreshFailures: d.refreshFailures,
+})
 
 export function buildDiagnostics(i: DiagnosticsInput) {
   return {
@@ -51,11 +85,18 @@ export function buildDiagnostics(i: DiagnosticsInput) {
     feed: i.feed,
     scheduler: i.scheduler,
     store: i.store,
-    logs: i.logs.slice(-DIAGNOSTIC_LOG_LINES),
+    signIn: signInOf(i.signIn),
+    // the screen shows these lines as they are
+    logs: i.logs.slice(-DIAGNOSTIC_LOG_LINES).map(scrubTokens),
   }
 }
 
 export type DiagnosticsReport = ReturnType<typeof buildDiagnostics>
 
 export const serializeDiagnostics = (r: DiagnosticsReport): string =>
-  JSON.stringify(redact(r), null, 2)
+  JSON.stringify(
+    redact(r),
+    (k, v: unknown) =>
+      TOKEN_KEY.test(k) ? '[redacted]' : typeof v === 'string' ? scrubTokens(v) : v,
+    2,
+  )
