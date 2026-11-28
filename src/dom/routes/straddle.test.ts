@@ -11,6 +11,7 @@ import { OptionChainSchema } from '~/market/options/schemas'
 import { chainReply } from '../../../test/helpers/chains'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type RouteDepsOverrides, testRouteDeps } from '../../../test/helpers/routeDeps'
+import type { ToolProgress } from './deps'
 import { createDeviceRoutes } from './index'
 import { FAILED_COPY, REQUIRED_COPY } from './query'
 import { daysToExpiry, strikeLadder } from './straddle'
@@ -807,4 +808,56 @@ test('a page that aborts while the strikes are read gets no reply and no older d
     ...legSymbols([24_000, 24_050, 24_100, 24_200]),
   ])
   expect(s.sent.some((x) => x.id === 'quotes')).toBe(false)
+})
+
+test("more than 3 history reads count in the header line: 1 + 2K, then an older date's; the simulation too; one strike's 3 reads say nothing (F12-01)", async () => {
+  const lines: string[] = []
+  const progress = (p: ToolProgress) => lines.push(`${p.label}: ${p.done} of ${p.total}`)
+  const upTo = (from: number, to: number, total: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => `Price history: ${from + i} of ${total}`)
+
+  // the reference, the kept dates' four strikes, then the 25th's two once the 27th gave nothing
+  const s = server({ ref: REF, legs: allLegs(TIMES.slice(0, 6)) })
+  expect((await routes(s.api, { progress }).post(CHART, { ...QUERY, days: 2 })).status).toBe(200)
+  expect(lines).toEqual([...upTo(1, 9, 9), ...upTo(9, 13, 13)])
+
+  // the simulation reads the kept dates only
+  lines.length = 0
+  const sim = server({ ref: REF, legs: allLegs(TIMES) })
+  const simulated = await routes(sim.api, { progress }).post(SIMULATE, {
+    ...QUERY,
+    days: 2,
+    adjustment_points: 50,
+    lot_size: 75,
+    lots: 1,
+  })
+  expect(simulated.status).toBe(200)
+  expect(lines).toEqual(upTo(1, 9, 9))
+
+  // one ATM strike: the reference and its CE and PE, three reads, and the line says Updating…
+  lines.length = 0
+  const one: Candle[] = [
+    [istSec('2026-11-27', '09:15'), 24_100],
+    [istSec('2026-11-27', '09:16'), 24_110],
+  ]
+  const single = server({ ref: one, legs: allLegs(one.map(([sec]) => sec)) })
+  const reply = await routes(single.api, { progress }).post(CHART, { ...QUERY, days: 1 })
+  expect(reply.status).toBe(200)
+  expect(single.history()).toHaveLength(3)
+  expect(lines).toEqual([])
+
+  // a load cut short lets go of its bar: a read that throws ends the batch before its last
+  lines.length = 0
+  const s2 = server({ ref: REF, legs: allLegs(TIMES) })
+  const failing: Pick<Api, 'call'> = {
+    call: (id, body, schema, o) =>
+      id === 'history' && body.symbol === symbolOf(24_200, 'PE')
+        ? Promise.reject(new Error('boom'))
+        : s2.api.call(id, body, schema, o),
+  }
+  await expect(routes(failing, { progress }).post(CHART, { ...QUERY, days: 2 })).rejects.toThrow(
+    'boom',
+  )
+  expect(lines.slice(0, -1).every((l) => /^Price history: [1-8] of 9$/.test(l))).toBe(true)
+  expect(lines.at(-1)).toBe('Price history: 9 of 9')
 })

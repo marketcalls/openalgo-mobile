@@ -13,6 +13,7 @@
 // - Each cell is the out-of-the-money leg's IV (the call from the first ATM up, the put below),
 //   as calculate_greeks inverts it at F = the underlying, null when the leg has no price or no IV.
 //   dte counts from the server's clock, whose naive now() the service reads as IST.
+// - More than 3 expiries and the header line counts the chains read (ux-bar F12-01).
 import { z } from 'zod'
 import type { VolSurfaceResponse } from '@/api/vol-surface'
 import { ApiError } from '~/core/http/errors'
@@ -21,6 +22,7 @@ import { expiryInstantMs, optionsExchangeOf, parseOptionSymbol } from '~/market/
 import { pyRound } from '~/market/options/pyRound'
 import type { OptionChain } from '~/market/options/schemas'
 import { type RouteDeps, type RouteOptions, routeError } from './deps'
+import { EXPIRIES_LABEL, loadProgress } from './progress'
 import { PAIR_REQUIRED_COPY, PyInt } from './query'
 import { quoteExchange } from './reference'
 import { nearestStrike, optionSymbol } from './series'
@@ -80,41 +82,47 @@ export async function volSurface(
 
   let ltp = 0
   const loaded: Expiry[] = []
-  for (const [index, expiry] of q.expiry_dates.entries()) {
-    let chain: OptionChain
-    try {
-      chain = await d.options.chain(
-        { underlying: base, exchange, expiry_date: expiry, strike_count: q.strike_count },
-        { signal: o.signal },
-      )
-    } catch (e) {
-      // a later expiry the server cannot list is skipped, as one without strikes is (:136-139)
-      if (!(e instanceof ApiError) || o.signal?.aborted || index === 0) throw e
-      continue
-    }
-    if (index === 0) {
-      ltp = chain.underlying_ltp
-      if (!ltp) throw routeError(500, `No LTP for ${base}`)
-    }
+  const progress = loadProgress(d, EXPIRIES_LABEL)
+  try {
+    for (const [index, expiry] of q.expiry_dates.entries()) {
+      progress.report(index, q.expiry_dates.length)
+      let chain: OptionChain
+      try {
+        chain = await d.options.chain(
+          { underlying: base, exchange, expiry_date: expiry, strike_count: q.strike_count },
+          { signal: o.signal },
+        )
+      } catch (e) {
+        // a later expiry the server cannot list is skipped, as one without strikes is (:136-139)
+        if (!(e instanceof ApiError) || o.signal?.aborted || index === 0) throw e
+        continue
+      }
+      if (index === 0) {
+        ltp = chain.underlying_ltp
+        if (!ltp) throw routeError(500, `No LTP for ${base}`)
+      }
 
-    // get_available_strikes(base, expiry, "CE"): the strikes the chain lists a call at
-    const strikes = chain.chain
-      .filter((r) => r.ce)
-      .map((r) => r.strike)
-      .sort((a, b) => a - b)
-    const atm = nearestStrike(ltp, strikes)
-    if (atm === null) continue
-    const at = strikes.indexOf(atm)
-    const ltps = new Map<string, number>()
-    for (const row of chain.chain) {
-      for (const leg of [row.ce, row.pe]) if (leg?.symbol) ltps.set(leg.symbol, leg.ltp)
+      // get_available_strikes(base, expiry, "CE"): the strikes the chain lists a call at
+      const strikes = chain.chain
+        .filter((r) => r.ce)
+        .map((r) => r.strike)
+        .sort((a, b) => a - b)
+      const atm = nearestStrike(ltp, strikes)
+      if (atm === null) continue
+      const at = strikes.indexOf(atm)
+      const ltps = new Map<string, number>()
+      for (const row of chain.chain) {
+        for (const leg of [row.ce, row.pe]) if (leg?.symbol) ltps.set(leg.symbol, leg.ltp)
+      }
+      loaded.push({
+        expiry,
+        strikes: strikes.slice(Math.max(0, at - q.strike_count), at + q.strike_count + 1),
+        atm,
+        ltps,
+      })
     }
-    loaded.push({
-      expiry,
-      strikes: strikes.slice(Math.max(0, at - q.strike_count), at + q.strike_count + 1),
-      atm,
-      ltps,
-    })
+  } finally {
+    progress.end()
   }
 
   const first = loaded[0]

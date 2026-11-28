@@ -14,6 +14,8 @@
 //   PE at its ATM strike K. days_to_expiry counts whole days to 15:30 IST of the expiry; the LTP
 //   is the reference's quote (0 when it fails).
 // - The page waits while the screen is hidden: no history read starts then (design 7.5).
+// - The header line counts the history reads (1 + 2K, and an older date's) when there are more
+//   than 3 (ux-bar F12-01); the bar goes once the last is in, or the load ends sooner.
 import { z } from 'zod'
 import type { StraddleChartResponse, StraddleDataPoint } from '@/api/straddle-chart'
 import { ApiError } from '~/core/http/errors'
@@ -22,6 +24,7 @@ import { fetchHistoryBatch, type HistoryRequest, type HistoryResult } from '~/ma
 import { expiryInstantMs, optionsExchangeOf } from '~/market/options/expiry'
 import { pyRound } from '~/market/options/pyRound'
 import { type RouteDeps, type RouteOptions, routeError } from './deps'
+import { HISTORY_LABEL, loadProgress } from './progress'
 import { PresentQuerySchema, PyInt, type ToolQuery } from './query'
 import { quoteExchange, resolveReference } from './reference'
 import {
@@ -212,54 +215,69 @@ export async function atmHistories(
     interval: o.interval,
     ...window,
   })
+  const progress = loadProgress(d, HISTORY_LABEL)
+  /** The reads done, and those the load needs so far: the reference's, then each batch's. */
+  let done = 0
+  let total = 1
   const read = async (reqs: HistoryRequest[]) => {
+    const before = done
+    total = before + reqs.length
+    progress.report(done, total)
     const out = await fetchHistoryBatch(d.api, reqs, {
       signal: o.signal,
       // a hidden screen starts no read until it is shown again
       gate: (s) => (d.active() ? Promise.resolve() : d.untilActive(s)),
+      onProgress: (n) => {
+        done = before + n
+        progress.report(done, total)
+      },
     })
     throwIfAborted(o.signal)
     return out
   }
 
-  const [ref] = await read([ask(o.ref.symbol, o.ref.exchange)])
-  if (!Array.isArray(ref)) {
-    const message = ref?.serverMessage ?? o.copy.unknown
-    throw routeError(400, `Failed to fetch underlying history: ${message}`)
-  }
-  if (ref.length === 0) throw routeError(404, o.copy.noHistory)
-  // the frame sorted by time (_convert_timestamp_to_ist), each candle's ATM (:215-222)
-  const all = ref
-    .map((r) => ({ sec: tsSeconds(r.timestamp), close: r.close }))
-    .sort((a, b) => a.sec - b.sec)
-    .map((c) => ({ ...c, atm: nearestStrike(c.close, o.ladder) }))
-  if (!all.some((c) => c.atm !== null)) throw routeError(400, o.copy.noAtm)
+  try {
+    const [ref] = await read([ask(o.ref.symbol, o.ref.exchange)])
+    if (!Array.isArray(ref)) {
+      const message = ref?.serverMessage ?? o.copy.unknown
+      throw routeError(400, `Failed to fetch underlying history: ${message}`)
+    }
+    if (ref.length === 0) throw routeError(404, o.copy.noHistory)
+    // the frame sorted by time (_convert_timestamp_to_ist), each candle's ATM (:215-222)
+    const all = ref
+      .map((r) => ({ sec: tsSeconds(r.timestamp), close: r.close }))
+      .sort((a, b) => a.sec - b.sec)
+      .map((c) => ({ ...c, atm: nearestStrike(c.close, o.ladder) }))
+    if (!all.some((c) => c.atm !== null)) throw routeError(400, o.copy.noAtm)
 
-  const newestFirst = [...new Set(all.map((c) => istDay(c.sec)))].sort().reverse()
-  const data: AtmData = { candles: [], legs: new Map() }
-  let taken = 0
-  const take = async (n: number) => {
-    const kept = new Set(newestFirst.slice(0, taken + n))
-    taken = kept.size
-    data.candles = all.filter((c) => kept.has(istDay(c.sec)))
-    const strikes = [
-      ...new Set(data.candles.flatMap((c) => (c.atm === null ? [] : [c.atm]))),
-    ].filter((k) => !data.legs.has(k))
-    strikes.sort((a, b) => a - b)
-    const legs = await read(
-      strikes.flatMap((k) => [
-        ask(optionSymbol(o.base, o.ddmmmyy, k, 'CE'), o.optionsExchange),
-        ask(optionSymbol(o.base, o.ddmmmyy, k, 'PE'), o.optionsExchange),
-      ]),
-    )
-    // a failed or empty read is no candle, as the service's empty lookup (:263-279)
-    strikes.forEach((k, i) => {
-      data.legs.set(k, { ce: closesOf(legs[2 * i]), pe: closesOf(legs[2 * i + 1]) })
-    })
+    const newestFirst = [...new Set(all.map((c) => istDay(c.sec)))].sort().reverse()
+    const data: AtmData = { candles: [], legs: new Map() }
+    let taken = 0
+    const take = async (n: number) => {
+      const kept = new Set(newestFirst.slice(0, taken + n))
+      taken = kept.size
+      data.candles = all.filter((c) => kept.has(istDay(c.sec)))
+      const strikes = [
+        ...new Set(data.candles.flatMap((c) => (c.atm === null ? [] : [c.atm]))),
+      ].filter((k) => !data.legs.has(k))
+      strikes.sort((a, b) => a - b)
+      const legs = await read(
+        strikes.flatMap((k) => [
+          ask(optionSymbol(o.base, o.ddmmmyy, k, 'CE'), o.optionsExchange),
+          ask(optionSymbol(o.base, o.ddmmmyy, k, 'PE'), o.optionsExchange),
+        ]),
+      )
+      // a failed or empty read is no candle, as the service's empty lookup (:263-279)
+      strikes.forEach((k, i) => {
+        data.legs.set(k, { ce: closesOf(legs[2 * i]), pe: closesOf(legs[2 * i + 1]) })
+      })
+    }
+    await take(o.days)
+    while (taken < newestFirst.length && need(data)) await take(1)
+    return data
+  } finally {
+    progress.end()
   }
-  await take(o.days)
-  while (taken < newestFirst.length && need(data)) await take(1)
-  return data
 }
 
 /** Step 7 (:281-313): a point for each candle whose ATM strike has both legs at its time. */

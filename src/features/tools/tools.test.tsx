@@ -8,7 +8,9 @@ import {
   BackHandler,
   Dimensions,
   Keyboard,
+  Linking,
   Platform,
+  StyleSheet,
 } from 'react-native'
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
@@ -41,6 +43,7 @@ import {
 } from '~/dom/bridge/protocol'
 import { CANCELLED_COPY, TOOL_ORDERS_LATER } from '~/dom/gateway/heldWrites'
 import { MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
+import { TOOL_ALLOWLIST } from '~/dom/gateway/toolAllowlist'
 import * as toolRoutes from '~/dom/gateway/toolRoutes'
 import { MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { BASKET_STILL_SENDING } from '~/features/order'
@@ -69,6 +72,7 @@ import type { ToolStatus } from './hooks/useToolGateway'
 import {
   heldQueueLine,
   isToolPage,
+  LONG_PASS,
   OI_LOADED_COPY,
   PORTFOLIO_NOTE,
   pageForPath,
@@ -1082,7 +1086,7 @@ describe('back', () => {
     await event({ name: 'back', handled: false })
     expect(repeat).toHaveBeenCalledTimes(1)
     expect(mockRouter.back).not.toHaveBeenCalled()
-    // somewhere else (the order book) goes at once, asking nothing
+    // somewhere else (another screen in its place) goes at once, asking nothing
     const away = jest.fn()
     await act(async () =>
       prevention().blocked({ data: { action: { type: 'POP_TO' } }, repeat: away }),
@@ -1133,6 +1137,38 @@ describe('back', () => {
 })
 
 describe('the gateway', () => {
+  test("a long pass is plan E's: each LONG_PASS path is a pass or download row, and the strategy pages' reads are none", () => {
+    const rows = Object.entries(TOOL_ALLOWLIST).flatMap(([page, list]) =>
+      list.map((r) => ({ page, ...r })),
+    )
+    const passes = rows.filter(
+      (r) => r.method === 'POST' && (r.kind === 'pass' || r.kind === 'download'),
+    )
+    for (const path of LONG_PASS) {
+      expect([path, passes.some((r) => r.path === path)]).toEqual([path, true])
+    }
+    expect(new Set(passes.filter((r) => LONG_PASS.has(r.path)).map((r) => r.page))).toEqual(
+      new Set(['portfolio-backtester', 'sip-backtester', 'portfolio-analyzer', 'sector-rotation']),
+    )
+    // Strategy Builder's and its portfolio's /api/v1 reads answer in a moment
+    expect(
+      passes
+        .filter((r) => r.page.startsWith('strategybuilder'))
+        .map((r) => [r.path, LONG_PASS.has(r.path)]),
+    ).toEqual(
+      [
+        'expiry',
+        'quotes',
+        'multiquotes',
+        'margin',
+        'expiry',
+        'quotes',
+        'multiquotes',
+        'margin',
+      ].map((id) => [`/api/v1/${id}`, false]),
+    )
+  })
+
   test('the startup calls are answered on the phone; an error report is counted, never read or sent', async () => {
     await setup()
     await openReady()
@@ -1558,6 +1594,98 @@ describe('plan F tools', () => {
     expect(text('tool-subtitle-text')).toMatch(/Tap Refresh to retry\.$/)
   })
 
+  test("Strategy Builder's two chart tabs are its figures: a failure says so with Refresh, the other tab's next success clears it; the cover waits for neither (F12-02)", async () => {
+    const failed = { status: 502, body: { status: 'error', message: 'The broker did not answer' } }
+    const chart = gate()
+    const routes: DeviceRoute[] = [
+      {
+        method: 'POST',
+        path: '/strategybuilder/api/strategy-chart',
+        handle: async () => (await chart.route()) as DomReply,
+      },
+      answering('/strategybuilder/api/multi-strike-oi', []),
+    ]
+    fakeRoutes(routes)
+    await setup()
+    await openReady('strategybuilder')
+    // its chart tabs load only on a tap: the cover lifts with the page
+    await pass(250)
+    expect(screen.queryByTestId('tool-skeleton')).toBeNull()
+    expect(text('tool-subtitle-text')).toBe('')
+
+    request('POST', '/strategybuilder/api/strategy-chart', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toBe('Updating…')
+    await act(async () => chart.open(failed))
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(
+      /^Couldn't update · 09:30:\d\d · The broker did not answer\. Tap Refresh to retry\.$/,
+    )
+    request('POST', '/strategybuilder/api/multi-strike-oi', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+
+    // its portfolio's list is the phone's own: no figures route, so its line stays quiet
+    await leave()
+    await openReady('strategybuilder-portfolio')
+    request('POST', '/strategybuilder/api/strategy-chart', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toBe('')
+  })
+
+  test("Back on the builder or its portfolio with a multiquotes or margin read out leaves without the backtest's question; the line never says Working", async () => {
+    const quotes = gate()
+    const margin = gate()
+    await setup({ 'POST /api/v1/multiquotes': quotes.route, 'POST /api/v1/margin': margin.route })
+    await openReady('strategybuilder')
+    // the REST fallback's poll, and a leg edit's margin (the page's 400 ms debounce)
+    request('POST', '/api/v1/multiquotes', {
+      body: { apikey: '__native__', symbols: [{ symbol: CE, exchange: 'NFO' }] },
+    })
+    request('POST', '/api/v1/margin', {
+      body: { apikey: '__native__', positions: [{ symbol: CE, exchange: 'NFO', action: 'SELL' }] },
+    })
+    await pass(2_000)
+    expect(requests('multiquotes')).toHaveLength(1)
+    expect(requests('margin')).toHaveLength(1)
+    await press('tool-back')
+    await pass(BACK_WAIT_MS)
+    expect(asked).toEqual([])
+    expect(mockRouter.back).toHaveBeenCalledTimes(1)
+    expect(text('tool-subtitle-text')).toBe('')
+    // nothing was reset on the way: the reads were let go of by the screen going, not stopped
+    expect(signals.find((x) => x.path === '/api/v1/multiquotes')?.signal?.aborted).toBe(false)
+
+    // the portfolio's Back to builder, with its snapshot read out, goes back to the builder below
+    await leave()
+    mockParams = { toolId: 'strategybuilder-portfolio' }
+    mockNavState = {
+      index: 1,
+      routes: [
+        { name: 'tools/[toolId]', params: { toolId: 'strategybuilder' } },
+        { name: 'tools/[toolId]', params: { toolId: 'strategybuilder-portfolio' } },
+      ],
+    }
+    await show(<ToolRoute />)
+    await load()
+    await ready('strategybuilder-portfolio')
+    request('POST', '/api/v1/multiquotes', {
+      body: { apikey: '__native__', symbols: [{ symbol: CE, exchange: 'NFO' }] },
+    })
+    await pass(1_000)
+    expect(text('tool-subtitle-text')).toBe('')
+    await act(async () =>
+      host().handlers.intent?.({
+        v: 1,
+        kind: 'intent',
+        intent: { type: 'open', path: '/strategybuilder', search: '' },
+      }),
+    )
+    await pass(20)
+    expect(asked).toEqual([])
+    expect(mockRouter.back).toHaveBeenCalledTimes(2)
+  })
+
   test('tool-net counts frames and multiquotes pass-throughs', async () => {
     await setup()
     await openReady('strategybuilder')
@@ -1635,6 +1763,29 @@ describe('plan F tools', () => {
     expect(text('tool-title')).toBe('OI Range')
     await load()
     expect(text('tool-title')).toBe('OI Tracker')
+  })
+
+  test("the note's × puts it away on this profile: the next open has none, and a restore shows it again (F12-05)", async () => {
+    await setup()
+    await openReady('strategybuilder-portfolio')
+    expect(text('tool-note-text')).toBe(PORTFOLIO_NOTE)
+    const dismiss = screen.getByTestId('tool-note-dismiss')
+    expect(dismiss.props.accessibilityLabel).toBe('Dismiss note')
+    expect(StyleSheet.flatten(dismiss.props.style)).toMatchObject({ width: 44, height: 44 })
+    await press('tool-note-dismiss')
+    expect(screen.queryByTestId('tool-note')).toBeNull()
+    expect(await (trading as Trading).strategies.noteDismissed()).toBe(true)
+
+    // kept on the profile: the portfolio opens without it
+    await leave()
+    await openReady('strategybuilder-portfolio')
+    expect(screen.queryByTestId('tool-note')).toBeNull()
+
+    // a restore (BackupScreen) shows it again
+    await leave()
+    await act(async () => (trading as Trading).strategies.showNote())
+    await openReady('strategybuilder-portfolio')
+    expect(text('tool-note-text')).toBe(PORTFOLIO_NOTE)
   })
 
   test('open /optionchain replaces the tool with the chain; open /strategybuilder?load=3 opens the builder with q; open /nowhere is logged and ignored', async () => {
@@ -2121,7 +2272,10 @@ describe('held order review', () => {
     expect(requests('placeorder')).toHaveLength(1)
     expect(screen.queryByTestId('tool-held-confirm')).toBeNull()
     await press('tool-held-orderbook')
-    expect(mockRouter.dismissTo).toHaveBeenCalledWith('/orders?segment=all')
+    // over the tool, so Back returns to the live page (ux-bar F12-04)
+    expect(mockRouter.push).toHaveBeenCalledWith('/orders?segment=all')
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('tool-held-sheet')).toBeNull()
   })
 
   test('a throw while a sent order is handled still answers the page and frees the sheet; nothing is sent again', async () => {
@@ -2647,11 +2801,14 @@ describe('held basket review', () => {
     expect(text('basket-result-leg-1')).toBe('Missing · check the order book')
     expect(screen.getByTestId('basket-view-orders')).toBeTruthy()
     await press('basket-view-orders')
-    expect(mockRouter.dismissTo).toHaveBeenCalledWith('/orders?segment=all')
+    // over the tool, so Back returns to the live builder with its legs (ux-bar F12-04)
+    expect(mockRouter.push).toHaveBeenCalledWith('/orders?segment=all')
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('tool-held-basket')).toBeNull()
     expect(requests('basketorder')).toHaveLength(1)
   })
 
-  test('a queued basket answers 200 semi_auto and shows Action Center', async () => {
+  test('a queued basket answers 200 semi_auto and shows Action Center, which opens the web page and leaves the tool as it is', async () => {
     await setup({
       'POST /api/v1/basketorder': ok({
         status: 'success',
@@ -2669,7 +2826,13 @@ describe('held basket review', () => {
       body: { status: 'success', mode: 'semi_auto', pending_order_id: '7', message: QUEUED_COPY },
     })
     expect(text('basket-result-text')).toBe(QUEUED_COPY)
-    expect(screen.getByTestId('basket-action-center')).toBeTruthy()
+    const opened = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+    await press('basket-action-center')
+    // the server's own page, in the browser: the tool screen stays where it is
+    expect(opened).toHaveBeenCalledWith(`${ORIGIN}/action-center`)
+    for (const f of [mockRouter.push, mockRouter.replace, mockRouter.dismissTo, mockRouter.back]) {
+      expect(f).not.toHaveBeenCalled()
+    }
   })
 
   test('a Semi-Auto 403 answers the page with its message, as a 200 error (XL-1)', async () => {

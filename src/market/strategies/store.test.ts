@@ -160,3 +160,28 @@ test('an entry that no longer parses is dropped and the rest stay', async () => 
   kv.data.set('oa.p1.strategyPortfolio', JSON.stringify(doc))
   expect((await store.all()).map((e) => e.name)).toEqual(['A'])
 })
+
+test("the portfolio note's dismissal is kept per profile, shown again on request, forgotten by a clear and never content", async () => {
+  const kv = memoryKV()
+  const one = make('p1', kv).store
+  const two = make('p2', kv).store
+  expect(await one.noteDismissed()).toBe(false)
+  await one.dismissNote()
+  expect(await one.noteDismissed()).toBe(true)
+  expect(await two.noteDismissed()).toBe(false)
+  // not the list's value: a backup, which reads the list, never carries it
+  expect(await one.all()).toEqual([])
+  expect([...kv.data.keys()]).toEqual(['oa.p1.strategyPortfolioNoteDismissed'])
+  await one.showNote()
+  expect(await one.noteDismissed()).toBe(false)
+
+  // a "clear data" that keeps the trader's content keeps the list, not the flag
+  await one.save(save('A'))
+  await one.dismissNote()
+  await profileStorage(kv, 'p1').clearAll({ keepUserContent: true })
+  expect(await one.noteDismissed()).toBe(false)
+  expect((await one.all()).map((e) => e.name)).toEqual(['A'])
+  // a value that is not the flag reads as not dismissed
+  kv.data.set('oa.p1.strategyPortfolioNoteDismissed', '"yes"')
+  expect(await one.noteDismissed()).toBe(false)
+})

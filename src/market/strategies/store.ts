@@ -3,6 +3,9 @@
 // write is read, changed and written back in one turn of a queue, so two saves at once both land.
 // Ids count up and are never reused. A leg is stored as given, less any key named like the API
 // key (any depth): the backup refuses a file that carries one.
+// It also keeps whether the trader put the portfolio's note away (Strategy Portfolio's tool-note,
+// ux-bar F12-05), on the same profile: a restore shows it again, a "clear data" forgets it, and
+// it never goes into the backup.
 import { z } from 'zod'
 import type { ProfileStorage } from '~/core/config/storage'
 import { MAX_DOM_TOTAL, utf8Length } from '~/dom/gateway/domStorage'
@@ -18,6 +21,9 @@ import {
 export { MAX_STRATEGIES, WATCHLISTS } from './schemas'
 
 const NAME = 'strategyPortfolio'
+/** Not a USER_CONTENT name: the flag is no content of the trader's. */
+const NOTE_NAME = 'strategyPortfolioNoteDismissed'
+const NoteSchema = z.literal(true)
 export const FULL_COPY = "The phone's strategy list is full."
 export const LIMIT_COPY = `The phone keeps at most ${MAX_STRATEGIES} strategies.`
 
@@ -40,6 +46,11 @@ export type StrategyStore = {
   /** Adds the entries not present (same name, watchlist and created_at), under new ids; the count added. */
   merge(entries: readonly PortfolioEntry[]): Promise<number>
   clear(): Promise<void>
+  /** Whether the portfolio's note was put away on this profile (false when it cannot be read). */
+  noteDismissed(): Promise<boolean>
+  dismissNote(): Promise<void>
+  /** The note shows again (a restore). */
+  showNote(): Promise<void>
 }
 
 type Doc = { next: number; items: PortfolioEntry[] }
@@ -164,6 +175,15 @@ export function createStrategyStore(storage: ProfileStorage, now: () => number):
         const doc = await read()
         await write({ next: doc.next, items: [] })
       })
+    },
+    async noteDismissed() {
+      return (await storage.getJSON(NOTE_NAME, NoteSchema)) === true
+    },
+    async dismissNote() {
+      await storage.setJSON(NOTE_NAME, true)
+    },
+    async showNote() {
+      await storage.del(NOTE_NAME)
     },
   }
 }

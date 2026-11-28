@@ -13,6 +13,7 @@ import { OptionChainSchema } from '~/market/options/schemas'
 import { chainReply, cutoffSec } from '../../../test/helpers/chains'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { testRouteDeps } from '../../../test/helpers/routeDeps'
+import type { ToolProgress } from './deps'
 import { createDeviceRoutes, type FlipLeg, findGammaFlip } from './index'
 
 // Mon 30 Nov 2026, 10:30 IST
@@ -46,7 +47,14 @@ const request = (path: string, body: JSONValue): DomRequest => ({
   body,
 })
 
-function setup(reply: Reply = (_id, b) => chainFor(b), o: { greeksOnServer?: boolean } = {}) {
+/** Each progress report a load made, as the header line would read it. */
+type Lines = string[]
+const lineOf = (p: ToolProgress) => `${p.label}: ${p.done} of ${p.total}`
+
+function setup(
+  reply: Reply = (_id, b) => chainFor(b),
+  o: { greeksOnServer?: boolean; lines?: Lines } = {},
+) {
   const calls: Body[] = []
   let inFlight = 0
   let mostInFlight = 0
@@ -70,6 +78,7 @@ function setup(reply: Reply = (_id, b) => chainFor(b), o: { greeksOnServer?: boo
     api,
     now: clock.now,
     greeksOnServer: () => o.greeksOnServer ?? true,
+    progress: (p) => o.lines?.push(lineOf(p)),
   })
   const routes = createDeviceRoutes(deps)
   const post = (
@@ -303,6 +312,55 @@ describe('Strike Profile', () => {
       status: 404,
       body: { status: 'error', message: 'The underlying price is not available.' },
     })
+  })
+
+  test('more than 3 chain reads count the expiries in the header line, which a failed load lets go of; 3 or fewer say nothing (F12-01)', async () => {
+    // six expiries at 5%: the probe's second read too, seven reads in all
+    const lines: Lines = []
+    const h = setup(undefined, { lines })
+    expect((await h.post(PROFILE, { ...QUERY, range_pct: 5 })).status).toBe(200)
+    expect(lines).toEqual([
+      ...EXPIRIES.map((_, i) => `Expiries: ${i} of 6`),
+      // the last chain is in: the bar goes before the flip search
+      'Expiries: 6 of 6',
+    ])
+
+    // three expiries at 5%: the probe's second read makes it four
+    const four: Lines = []
+    await setup(undefined, { lines: four }).post(PROFILE, {
+      ...QUERY,
+      expiry_dates: EXPIRIES.slice(0, 3),
+      range_pct: 5,
+    })
+    expect(four).toEqual([
+      'Expiries: 0 of 3',
+      'Expiries: 1 of 3',
+      'Expiries: 2 of 3',
+      'Expiries: 3 of 3',
+    ])
+    // three at 2% need no second read: three reads, and the line says only Updating…
+    const three: Lines = []
+    const quiet = setup(undefined, { lines: three })
+    await quiet.post(PROFILE, { ...QUERY, expiry_dates: EXPIRIES.slice(0, 3), range_pct: 2 })
+    expect(asked(quiet.calls)).toHaveLength(3)
+    expect(three).toEqual([])
+
+    // a 429 on the third expiry ends the load, and its bar with it
+    const busy: Lines = []
+    const refused = setup(
+      (_id, b) =>
+        b.expiry_date === '15DEC26'
+          ? new ApiError({ kind: 'RateLimited', status: 429, endpoint: 'optionchain' })
+          : chainFor(b),
+      { lines: busy },
+    )
+    expect((await refused.post(PROFILE, { ...QUERY, range_pct: 5 })).status).toBe(429)
+    expect(busy).toEqual([
+      'Expiries: 0 of 6',
+      'Expiries: 1 of 6',
+      'Expiries: 2 of 6',
+      'Expiries: 6 of 6',
+    ])
   })
 
   test("strike profile input: ' NIFTY ' is trimmed, '28nov24' accepted; an empty exchange gets the 'required' message", async () => {
@@ -577,6 +635,34 @@ describe('Vol Surface', () => {
     // strike_count defaults to 15
     expect(asked(nine.calls)).toEqual(expiries.slice(0, 8).map((e) => [e, 15, '-']))
     expect(nine.mostInFlight()).toBe(1)
+  })
+
+  test('vol surface: more than 3 expiries count their chains in the header line; 2 say nothing (F12-01)', async () => {
+    const lines: Lines = []
+    const expiries = Array.from({ length: 9 }, (_, i) => `${String(i + 1).padStart(2, '0')}DEC26`)
+    await setup(undefined, { lines }).post(SURFACE, { ...QUERY, expiry_dates: expiries })
+    // the first 8 are read, one after another
+    expect(lines).toEqual([
+      ...Array.from({ length: 8 }, (_, i) => `Expiries: ${i} of 8`),
+      'Expiries: 8 of 8',
+    ])
+
+    const two: Lines = []
+    await setup(undefined, { lines: two }).post(SURFACE, QUERY)
+    expect(two).toEqual([])
+
+    // the first chain failing is the reply, and the bar goes with it
+    const failed: Lines = []
+    const refused = setup(
+      (_id, b) =>
+        b.expiry_date === '01DEC26'
+          ? new ApiError({ kind: 'Validation', status: 400, endpoint: 'optionchain' })
+          : chainFor(b),
+      { lines: failed },
+    )
+    const r = await refused.post(SURFACE, { ...QUERY, expiry_dates: expiries.slice(0, 4) })
+    expect(r.status).toBe(400)
+    expect(failed).toEqual(['Expiries: 0 of 4', 'Expiries: 4 of 4'])
   })
 
   test('vol surface errors: both 400 messages; first chain failed → its reply; a later one skipped; none left → 404', async () => {

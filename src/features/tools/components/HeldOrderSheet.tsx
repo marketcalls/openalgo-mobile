@@ -269,9 +269,10 @@ function HeldReview({
     return () => sub.remove()
   }, [])
 
+  // over the tool: Back returns to the live page (ux-bar F12-04)
   const viewOrderbook = () => {
     onDone()
-    router.dismissTo(ordersHref({ segment: 'all' }) as Href)
+    router.push(ordersHref({ segment: 'all' }) as Href)
   }
 
   /**

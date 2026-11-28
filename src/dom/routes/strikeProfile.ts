@@ -13,6 +13,8 @@
 // - The flip is the spot where the total GEX of every priced leg changes sign, each leg's gamma
 //   repriced over a 241-point grid with its IV held fixed (find_gamma_flip :126-189); the walls
 //   are the strikes with the most call and put GEX over every expiry.
+// - More than 3 chain reads and the header line counts the expiries read (ux-bar F12-01); the
+//   bar goes once the last chain is in, before the flip search.
 import { z } from 'zod'
 import type {
   StrikeProfileCell,
@@ -27,6 +29,7 @@ import { ensureChainGreeks } from '~/market/options/greeksChain'
 import { pyRound, pySum } from '~/market/options/pyRound'
 import type { ChainLeg, OptionChain } from '~/market/options/schemas'
 import { type RouteDeps, type RouteOptions, routeError } from './deps'
+import { EXPIRIES_LABEL, loadProgress } from './progress'
 import { FORMAT_COPY, PAIR_REQUIRED_COPY } from './query'
 
 /** MAX_EXPIRIES (strike_profile.py:24): each expiry is one chain read. */
@@ -296,113 +299,124 @@ export async function strikeProfile(
   const flipLegs: FlipLeg[] = []
   const allStrikes = new Set<number>()
 
-  for (const [index, expiry] of q.expiry_dates.entries()) {
-    let chain: OptionChain
-    try {
-      chain = await read(expiry, strikeCount)
-    } catch (e) {
-      // the first expiry's failure, or a busy broker on any, is the load's reply
-      if (
-        !(e instanceof ApiError) ||
-        o.signal?.aborted ||
-        index === 0 ||
-        e.kind === 'RateLimited'
-      ) {
-        throw e
-      }
-      expiries.push({
-        expiry,
-        expiry_ts: null,
-        dte: null,
-        available: false,
-        message: UNAVAILABLE_COPY,
-        cells: [],
-      })
-      rowsByExpiry.push(new Map())
-      continue
-    }
-
-    if (spot === null) {
-      spot = chain.underlying_ltp
-      if (!(spot > 0)) throw routeError(404, 'The underlying price is not available.')
-      serverTs = chain.server_ts
-      const wanted = strikeCountForWindow(chain, spot, q.range_pct)
-      if (wanted > strikeCount) {
-        strikeCount = wanted
+  const progress = loadProgress(d, EXPIRIES_LABEL)
+  const total = q.expiry_dates.length
+  /** The chain reads: one per expiry, and the probe's second when the window needs it. */
+  let reads = total
+  try {
+    for (const [index, expiry] of q.expiry_dates.entries()) {
+      progress.report(index, total, reads)
+      let chain: OptionChain
+      try {
         chain = await read(expiry, strikeCount)
-      } else strikeCount = wanted
-    }
+      } catch (e) {
+        // the first expiry's failure, or a busy broker on any, is the load's reply
+        if (
+          !(e instanceof ApiError) ||
+          o.signal?.aborted ||
+          index === 0 ||
+          e.kind === 'RateLimited'
+        ) {
+          throw e
+        }
+        expiries.push({
+          expiry,
+          expiry_ts: null,
+          dte: null,
+          available: false,
+          message: UNAVAILABLE_COPY,
+          cells: [],
+        })
+        rowsByExpiry.push(new Map())
+        continue
+      }
 
-    const years = expiryYears(chain, d.now())
-    const forward = chain.forward_price || spot
-    const expiryTs = chain.expiry_ts ?? null
-    const rows = new Map<number, StrikeProfileCell>()
-    let totalGex = 0
-    let totalDex = 0
-    for (const row of chain.chain) {
-      const strike = row.strike
-      if (!(strike > 0)) continue
-      const ce = exposure(row.ce, spot, 1)
-      const pe = exposure(row.pe, spot, -1)
-      const gex = ce.gex + pe.gex
-      const dex = ce.dex + pe.dex
-      rows.set(strike, {
-        ce_oi: ce.oi,
-        pe_oi: pe.oi,
-        ce_gex: pyRound(ce.gex, 4),
-        pe_gex: pyRound(pe.gex, 4),
-        ce_dex: pyRound(ce.dex, 4),
-        pe_dex: pyRound(pe.dex, 4),
-        gex: pyRound(gex, 4),
-        dex: pyRound(dex, 4),
-        // open interest with no Greeks to weight it is unknown, not zero
-        unpriced: (ce.oi > 0 && !ce.priced) || (pe.oi > 0 && !pe.priced),
-      })
-      allStrikes.add(strike)
-      totalGex += gex
-      totalDex += dex
-      if (years > 0) {
-        for (const [leg, sign] of [
-          [ce, 1],
-          [pe, -1],
-        ] as const) {
-          if (leg.oi > 0 && leg.priced && leg.iv > 0) {
-            flipLegs.push({
-              strike,
-              forward,
-              years: Math.max(years, MIN_YEARS),
-              sigma: leg.iv / 100,
-              oi: leg.oi,
-              sign,
-            })
+      if (spot === null) {
+        spot = chain.underlying_ltp
+        if (!(spot > 0)) throw routeError(404, 'The underlying price is not available.')
+        serverTs = chain.server_ts
+        const wanted = strikeCountForWindow(chain, spot, q.range_pct)
+        if (wanted > strikeCount) {
+          strikeCount = wanted
+          reads += 1
+          progress.report(index, total, reads)
+          chain = await read(expiry, strikeCount)
+        } else strikeCount = wanted
+      }
+
+      const years = expiryYears(chain, d.now())
+      const forward = chain.forward_price || spot
+      const expiryTs = chain.expiry_ts ?? null
+      const rows = new Map<number, StrikeProfileCell>()
+      let totalGex = 0
+      let totalDex = 0
+      for (const row of chain.chain) {
+        const strike = row.strike
+        if (!(strike > 0)) continue
+        const ce = exposure(row.ce, spot, 1)
+        const pe = exposure(row.pe, spot, -1)
+        const gex = ce.gex + pe.gex
+        const dex = ce.dex + pe.dex
+        rows.set(strike, {
+          ce_oi: ce.oi,
+          pe_oi: pe.oi,
+          ce_gex: pyRound(ce.gex, 4),
+          pe_gex: pyRound(pe.gex, 4),
+          ce_dex: pyRound(ce.dex, 4),
+          pe_dex: pyRound(pe.dex, 4),
+          gex: pyRound(gex, 4),
+          dex: pyRound(dex, 4),
+          // open interest with no Greeks to weight it is unknown, not zero
+          unpriced: (ce.oi > 0 && !ce.priced) || (pe.oi > 0 && !pe.priced),
+        })
+        allStrikes.add(strike)
+        totalGex += gex
+        totalDex += dex
+        if (years > 0) {
+          for (const [leg, sign] of [
+            [ce, 1],
+            [pe, -1],
+          ] as const) {
+            if (leg.oi > 0 && leg.priced && leg.iv > 0) {
+              flipLegs.push({
+                strike,
+                forward,
+                years: Math.max(years, MIN_YEARS),
+                sigma: leg.iv / 100,
+                oi: leg.oi,
+                sign,
+              })
+            }
           }
         }
       }
-    }
 
-    // the first row with a leg (the call's, else the put's) that names a lot size
-    let lotSize: number | null = null
-    for (const row of chain.chain) {
-      const leg = row.ce ?? row.pe
-      if (leg?.lotsize) {
-        lotSize = leg.lotsize
-        break
+      // the first row with a leg (the call's, else the put's) that names a lot size
+      let lotSize: number | null = null
+      for (const row of chain.chain) {
+        const leg = row.ce ?? row.pe
+        if (leg?.lotsize) {
+          lotSize = leg.lotsize
+          break
+        }
       }
-    }
 
-    expiries.push({
-      expiry,
-      expiry_ts: expiryTs,
-      dte: calendarDte(expiryTs, d.now()),
-      years: pyRound(years, 6),
-      forward: pyRound(forward, 2),
-      lot_size: lotSize,
-      available: true,
-      net_gex: pyRound(totalGex, 4),
-      net_dex: pyRound(totalDex, 4),
-      cells: [],
-    })
-    rowsByExpiry.push(rows)
+      expiries.push({
+        expiry,
+        expiry_ts: expiryTs,
+        dte: calendarDte(expiryTs, d.now()),
+        years: pyRound(years, 6),
+        forward: pyRound(forward, 2),
+        lot_size: lotSize,
+        available: true,
+        net_gex: pyRound(totalGex, 4),
+        net_dex: pyRound(totalDex, 4),
+        cells: [],
+      })
+      rowsByExpiry.push(rows)
+    }
+  } finally {
+    progress.end()
   }
 
   if (spot === null || allStrikes.size === 0) {

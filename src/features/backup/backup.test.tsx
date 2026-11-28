@@ -349,6 +349,35 @@ test('a backup carries strategies; restore adds the missing ones with new ids an
   expect(saved()).toEqual(MINE)
 })
 
+test("any restore shows Strategy Portfolio's note again (ux-bar F12-05); a failed restore does not", async () => {
+  const NOTE = 'oa.p1.strategyPortfolioNoteDismissed'
+  await open()
+  kv.data.set(NOTE, 'true')
+  await choose(backupText({ strategyPortfolio: [strategy(1, 'A')] }, 2))
+  await userEvent.press(await screen.findByTestId('restore-strategies'))
+  await waitFor(() => expect(screen.queryByTestId('backup-found')).toBeNull())
+  expect(kv.data.has(NOTE)).toBe(false)
+
+  // a file of lists only, merged
+  kv.data.set(NOTE, 'true')
+  await choose(backupText())
+  await userEvent.press(await screen.findByTestId('restore-merge'))
+  await waitFor(() => expect(screen.queryByTestId('backup-found')).toBeNull())
+  expect(kv.data.has(NOTE)).toBe(false)
+
+  // a restore that fails changes nothing, the note's flag included
+  kv.data.set(NOTE, 'true')
+  await choose(backupText({ strategyPortfolio: [strategy(2, 'B')] }, 2))
+  const set = kv.set.bind(kv)
+  jest.spyOn(kv, 'set').mockImplementation(async (key, value) => {
+    if (key === 'oa.p1.strategyPortfolio') throw new Error('disk full')
+    return set(key, value)
+  })
+  await userEvent.press(await screen.findByTestId('restore-strategies'))
+  expect(await screen.findByText(BACKUP_COPY.restoreFailed)).toBeTruthy()
+  expect(kv.data.get(NOTE)).toBe('true')
+})
+
 test('lists and strategies restore together', async () => {
   await open()
   await choose(backupText({ watchlists: FILE, strategyPortfolio: [strategy(1, 'A')] }, 2))

@@ -148,6 +148,11 @@ export function BackupScreen() {
           return { next: r.value, result: 'ok' as const }
         })
       }
+      // Strategy Portfolio's note shows again after a restore (ux-bar F12-05); it is no content,
+      // so a failure here fails nothing
+      await trading.strategies
+        .showNote()
+        .catch((e: unknown) => log.warn('backup', 'could not show the strategy note again', e))
       setPending(null)
       const chartNote =
         items === 0

@@ -134,24 +134,41 @@ export const mainPath = (page: ToolPageId) =>
   page === 'strategybuilder-portfolio' ? '/strategybuilder/portfolio' : `/${page}`
 
 /**
- * The route each option tool's figures come from (its data POST under `/<tool>/api/`, ux-bar
- * F12-02): its reply is what "Updated" times, and its failure the line's error. Strategy Builder's
- * figures are the chain and the live prices, and its portfolio's the list: they have none.
+ * The routes each tool's figures come from (its data POSTs under `/<tool>/api/`, ux-bar F12-02):
+ * a reply of one is what "Updated" times, and its failure the line's error. Strategy Builder's
+ * are its two chart tabs (the strategy's premium chart and its multi-strike OI); its portfolio's
+ * list is the phone's own, so it has none.
  */
-export const PRIMARY_ROUTE: Readonly<Partial<Record<ToolPageId, string>>> = {
-  oitracker: '/oitracker/api/oi-data',
-  oirange: '/oitracker/api/oi-data',
-  maxpain: '/oitracker/api/maxpain',
-  ivsmile: '/ivsmile/api/iv-smile-data',
-  gex: '/gex/api/gex-data',
-  gammadensity: '/gammadensity/api/gamma-data',
-  strikeprofile: '/strikeprofile/api/profile-data',
-  volsurface: '/volsurface/api/surface-data',
-  ivchart: '/ivchart/api/iv-data',
-  oiprofile: '/oiprofile/api/profile-data',
-  straddle: '/straddle/api/straddle-data',
-  straddlepnl: '/straddlepnl/api/simulate',
+export const PRIMARY_ROUTE: Readonly<Partial<Record<ToolPageId, readonly string[]>>> = {
+  oitracker: ['/oitracker/api/oi-data'],
+  oirange: ['/oitracker/api/oi-data'],
+  maxpain: ['/oitracker/api/maxpain'],
+  ivsmile: ['/ivsmile/api/iv-smile-data'],
+  gex: ['/gex/api/gex-data'],
+  gammadensity: ['/gammadensity/api/gamma-data'],
+  strikeprofile: ['/strikeprofile/api/profile-data'],
+  volsurface: ['/volsurface/api/surface-data'],
+  ivchart: ['/ivchart/api/iv-data'],
+  oiprofile: ['/oiprofile/api/profile-data'],
+  straddle: ['/straddle/api/straddle-data'],
+  straddlepnl: ['/straddlepnl/api/simulate'],
+  strategybuilder: ['/strategybuilder/api/strategy-chart', '/strategybuilder/api/multi-strike-oi'],
 }
+
+/**
+ * The pass-throughs and downloads that run long on the server (plan E's: the two backtests, the
+ * tearsheet, the holdings' analysis, a sector rotation). While one is out the line says
+ * "Working… m:ss", and leaving asks first (STOP_BACKTEST). Strategy Builder's /api/v1 reads
+ * (expiry, quotes, multiquotes, margin) answer in a moment, and its REST fallback polls
+ * multiquotes every 5 s: none of them is one.
+ */
+export const LONG_PASS: ReadonlySet<string> = new Set([
+  '/api/v1/portfolio/backtest',
+  '/api/v1/portfolio/tearsheet',
+  '/api/v1/sip/backtest',
+  '/api/v1/portfolio/holdings',
+  '/api/v1/sectorrotation',
+])
 
 /** The button a page loads its figures again with, which the line's error names; else Refresh. */
 export const RETRY_WORD: Readonly<Partial<Record<ToolPageId, string>>> = {
@@ -159,8 +176,15 @@ export const RETRY_WORD: Readonly<Partial<Record<ToolPageId, string>>> = {
   straddlepnl: 'Simulate',
 }
 
-/** The pages whose figures come only when the trader asks: the cover waits for none. */
-export const FIGURES_ON_TAP: ReadonlySet<ToolPageId> = new Set(['volsurface', 'straddlepnl'])
+/**
+ * The pages whose figures come only when the trader asks (Load Surface, Simulate, the builder's
+ * chart tabs): the cover waits for none.
+ */
+export const FIGURES_ON_TAP: ReadonlySet<ToolPageId> = new Set([
+  'volsurface',
+  'straddlepnl',
+  'strategybuilder',
+])
 
 /** The shape of each page's cover (ux-bar F12-03); an option tool's is the default. */
 export type SkeletonShape = 'option' | 'series' | 'builder' | 'portfolio'

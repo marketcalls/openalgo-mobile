@@ -168,6 +168,12 @@ export function BasketReview(p: {
   onOutcome(o: BasketOutcome): void
   /** Back before the send, Done after it. */
   onClose(): void
+  /**
+   * Where "View in order book" goes, once the review has closed. By default the order book
+   * replaces the screens above it (dismissTo); a host that stays alive under it, as a tool's
+   * held basket does (ux-bar F12-04), pushes it instead.
+   */
+  onViewOrders?: () => void
 }): JSX.Element {
   const { spec } = p
   const legs = spec.legs
@@ -220,7 +226,8 @@ export function BasketReview(p: {
       variant={primary ? 'primary' : 'secondary'}
       onPress={() => {
         p.onClose()
-        router.dismissTo(ordersHref({ segment: 'all' }) as Href)
+        if (p.onViewOrders) p.onViewOrders()
+        else router.dismissTo(ordersHref({ segment: 'all' }) as Href)
       }}
     />
   )

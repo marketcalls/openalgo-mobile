@@ -11,9 +11,10 @@
 //   basket "cancelled" (RF 5, plan F RF 2). One whose send has begun keeps its real outcome.
 // - Under polling the page's sockets are refused (whenPolling 'fail'): the page's MarketDataManager
 //   takes its REST fallback (multiquotes, a pass-through; RF 6). A socket holds MAX_TOOL_SYMBOLS.
-// - `status` is what the tool's header line tells: its last update, a long pass under way, a
-//   route's progress and the line a finished load leaves, the contracts the socket's caps leave
-//   without prices. `net` counts the page's market_data frames and multiquotes (the tool-net probe).
+// - `status` is what the tool's header line tells: its last update, a long pass under way (a
+//   backtest's, never a quick read's: LONG_PASS), a route's progress and the line a finished load
+//   leaves, the contracts the socket's caps leave without prices. `net` counts the page's
+//   market_data frames and multiquotes (the tool-net probe).
 // - The device routes get the screen's focus, its progress line, one /intervals read (plan D's
 //   query), the phone's Strategy Portfolio list and a lifetime: `reset` (the screen goes, or the
 //   page loads again) aborts it, so work a route keeps on after its reply stops there, and the next
@@ -57,18 +58,19 @@ import { writeAndShare } from '../files'
 import {
   answeredInPart,
   LOADED_LINE_MS,
+  LONG_PASS,
   OI_LOADED_COPY,
   PRIMARY_ROUTE,
   PROGRESS_STALL_MS,
   SHARE_FAILED,
 } from '../model'
 
-/** Of the page's figures: the last reply of its primary route, ok or not, with the time. */
+/** Of the page's figures: the last reply of a primary route, ok or not, with the time. */
 export type LastUpdate = { ok: true; at: number } | { ok: false; at: number; message: string }
 
 /** What the header line reads, kept outside React so a reply re-renders only the line. */
 export type ToolStatus = {
-  /** Primary-route requests the page is waiting for. */
+  /** Primary-route requests the page is waiting for (PRIMARY_ROUTE). */
   updating: number
   last: LastUpdate | null
   /** When the oldest pass-through or download still out started (device ms), or null. */
@@ -125,11 +127,11 @@ type Group = { ctl: AbortController; members: number; reply: Promise<DomReply> }
 const abortError = () =>
   Object.assign(new Error('The page aborted the request.'), { name: 'AbortError' })
 
-/** The routes the page's long passes go to: their kind is pass or download. */
+/** The routes the page's long passes go to: its pass and download rows that run long. */
 function longPaths(page: ToolPageId): ReadonlySet<string> {
   return new Set(
     TOOL_ALLOWLIST[page]
-      .filter((r) => r.kind === 'pass' || r.kind === 'download')
+      .filter((r) => (r.kind === 'pass' || r.kind === 'download') && LONG_PASS.has(r.path))
       .map((r) => r.path),
   )
 }
@@ -466,7 +468,7 @@ export function useToolGateway(o: {
       slotKey,
       maxInflight: MAX_TOOL_INFLIGHT,
     })
-    const primary = PRIMARY_ROUTE[page]
+    const primary: ReadonlySet<string> = new Set(PRIMARY_ROUTE[page])
     const long = longPaths(page)
     /** When each long pass still out started, by its own token. */
     const passes = new Map<object, number>()
@@ -482,7 +484,7 @@ export function useToolGateway(o: {
         else hostSignal.addEventListener('abort', onAbort, { once: true })
         controllers.add(ctl)
         if (!shown.current.active) arrivals.set(r, shown.current.groups)
-        const isPrimary = r.method === 'POST' && r.path === primary
+        const isPrimary = r.method === 'POST' && primary.has(r.path)
         const isLong = r.method === 'POST' && long.has(r.path)
         const pass = {}
         if (isPrimary) status.setState((st) => ({ updating: st.updating + 1 }))

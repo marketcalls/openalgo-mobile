@@ -16,7 +16,9 @@
 //   intent) opens that screen: Option Chain and Arbitrage, or another tool, in this one's place;
 //   between Strategy Builder and its portfolio, over it, or back to the one below (ux-bar F12-04).
 //   Vol Surface's Map | 3D sits in the header, remembered on the device (F12-07); Strategy
-//   Portfolio says where its list lives (tool-note); tool-net counts the page's ticks and polls.
+//   Portfolio says where its list lives (tool-note), until the trader puts the note away with its
+//   × (kept on the profile; a restore shows it again, F12-05); tool-net counts the page's ticks
+//   and polls.
 
 import { type Href, useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router'
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -25,6 +27,7 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -52,9 +55,11 @@ import { brokerCaps } from '~/market/brokers/seed'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { toolHref } from '~/market/links'
 import { currentBroker } from '~/market/session'
+import { useTrading } from '~/market/trading'
 import { Button } from '~/ui/Button'
 import { confirm } from '~/ui/confirm'
 import { EmptyState } from '~/ui/EmptyState'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { tokens } from '~/ui/tokens'
@@ -90,6 +95,7 @@ export const BACK_WAIT_MS = 150
 /** An option tool's cover waits this long after ready for the page's first figures. */
 export const COVER_HOLD_MS = 3_000
 const FADE_MS = 150
+const CLOSE: IconName = { ios: 'xmark', android: 'close' }
 /** At most one line per 10 s for the errors a ready page reports. */
 const ERROR_LOG_EVERY_MS = 10_000
 
@@ -147,6 +153,38 @@ function NetProbe({ net }: { net: StoreApi<NetCount> }) {
 }
 
 /**
+ * Strategy Portfolio's note, until the trader puts it away: null while the profile's choice is
+ * read (the cover is up meanwhile), then whether it shows.
+ */
+function usePortfolioNote(page: ToolPageId): { on: boolean; dismiss: () => void } {
+  const { strategies } = useTrading()
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (page !== 'strategybuilder-portfolio') return
+    let live = true
+    strategies.noteDismissed().then(
+      (dismissed) => {
+        if (live) setOn(!dismissed)
+      },
+      (e: unknown) => {
+        log.warn('tool', 'could not read the portfolio note', e)
+        if (live) setOn(true)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [page, strategies])
+  const dismiss = useCallback(() => {
+    setOn(false)
+    strategies
+      .dismissNote()
+      .catch((e: unknown) => log.warn('tool', 'could not keep the portfolio note put away', e))
+  }, [strategies])
+  return { on: on === true, dismiss }
+}
+
+/**
  * `search`: the page's own query string (`load=3`), which reaches it with init when it is one a
  * page may take (ToolInit.search); the route refuses a link with any other.
  */
@@ -165,6 +203,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
   const shownRef = useRef(shown)
   shownRef.current = shown
   const title = toolOf(shown)?.title ?? shown
+  const note = usePortfolioNote(page)
 
   // Vol Surface's Map | 3D: the trader's last choice on this device, else by the width
   const chosenMode = usePrefs((p) => p.volSurfaceMode)
@@ -337,7 +376,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
   const intercept = phase.kind === 'ready' && !leaving && heldNow === null
   const disablePrevention = usePreventRemove(intercept, ({ data, repeat }) => {
     if (!isBack(data.action)) {
-      // somewhere else (the order book after a held order): straight there
+      // somewhere else (a link that opens another screen in this one's place): straight there
       setLeaving(true)
       repeat()
       return
@@ -533,10 +572,26 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
           ) : null
         }
       />
-      {shown === 'strategybuilder-portfolio' ? (
-        <Text testID="tool-note" tone="muted" maxFontSizeMultiplier={1.3} style={styles.note}>
-          {PORTFOLIO_NOTE}
-        </Text>
+      {shown === 'strategybuilder-portfolio' && note.on ? (
+        <View testID="tool-note" style={styles.note}>
+          <Text
+            testID="tool-note-text"
+            tone="muted"
+            maxFontSizeMultiplier={1.3}
+            style={styles.noteText}
+          >
+            {PORTFOLIO_NOTE}
+          </Text>
+          <Pressable
+            testID="tool-note-dismiss"
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss note"
+            onPress={note.dismiss}
+            style={styles.noteDismiss}
+          >
+            <Icon name={CLOSE} size={16} color={c.mutedForeground} />
+          </Pressable>
+        </View>
       ) : null}
       <BrokerBanner />
       <HeldOrderSheet held={held} />
@@ -603,7 +658,9 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   cover: StyleSheet.absoluteFill,
-  note: { fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 },
+  note: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 4 },
+  noteText: { flex: 1, minWidth: 0, fontSize: 12 },
+  noteDismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   probe: {
     position: 'absolute',
     top: 0,
