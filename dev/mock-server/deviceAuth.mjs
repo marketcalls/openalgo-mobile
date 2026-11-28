@@ -632,7 +632,7 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     }
     const code = normalizeUserCode(v.user_code)
     const r = open.find((x) => x.userCode.replace('-', '') === code)
-    if (!r) throw new ControlError(`no pending sign-in request has the code ${v.user_code}`)
+    if (!r) throw new ControlError('no pending sign-in request has that user_code')
     return r
   }
 

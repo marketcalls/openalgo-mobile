@@ -103,8 +103,19 @@ test('mcp on: discovery, JWKS, registration, the consent page and the 401 challe
     'Bearer realm="openalgo-mcp", error="invalid_token", error_description="Missing Bearer token.", ' +
       `resource_metadata="${m.origin}/.well-known/oauth-protected-resource"`,
   )
+  // failNext and delayNext reach the MCP routes too.
+  await control(m, { failNext: { path: '/oauth/token', status: 503, body: { error: 'busy' } } })
+  assert.equal(
+    (await postForm(m, '/oauth/token', { grant_type: 'authorization_code', code: 'x' })).status,
+    503,
+  )
+  await control(m, { delayNext: { path: '/mcp', ms: 120 } })
+  const started = Date.now()
+  assert.equal((await rpc(m, null, 'ping')).status, 401)
+  assert.ok(Date.now() - started >= 110)
   const hits = (await stats(m)).device.mcpHits
-  assert.equal(hits['/mcp'], 1)
+  assert.equal(hits['/mcp'], 2)
+  assert.equal(hits['/oauth/token'], 1)
   assert.equal(hits['/.well-known/oauth-protected-resource/mcp'], 1)
 })
 
