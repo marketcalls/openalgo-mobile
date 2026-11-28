@@ -58,8 +58,10 @@ export type Closed = { live: boolean } & Undo
 /** A leg the broker may hold that no order id ties to a row of its books. */
 export type Unsure = { leg: BasketLeg; reason: string }
 
-/** How long an undo reads the orderbook for its orders to stop working. */
+/** How long an undo reads the orderbook and tradebook for its orders to settle. */
 const SETTLE_MS = 10_000
+/** The only statuses an order with no fill may be read as "nothing to undo" from. */
+const NOTHING_FILLED: ReadonlySet<string> = new Set(['rejected', 'cancelled', 'canceled'])
 
 export const legText = (l: BasketLeg) =>
   `${l.action} ${l.quantity} ${l.exchange}:${l.symbol} ${l.product}`
@@ -117,19 +119,30 @@ export async function undoConfirmed(
   let orders: readonly OrderRow[]
   let trades: readonly TradeRow[]
   let positions: readonly PositionRow[]
+  const fillOf = (rows: readonly TradeRow[], p: { leg: BasketLeg; orderid: string }) =>
+    rows
+      .filter((t) => t.orderid === p.orderid && t.action === p.leg.action)
+      .reduce((n, t) => n + t.quantity, 0)
   try {
-    const settled = (rows: readonly OrderRow[]) =>
+    // settled: in the book, no longer working, and either rejected or cancelled or its fill shown
+    // in the tradebook (which can lag the orderbook's "complete")
+    const settled = (rows: readonly OrderRow[], fills: readonly TradeRow[]) =>
       placed.every((p) => {
         const row = rows.find((r) => r.orderid === p.orderid)
-        return row !== undefined && !isWorking(row)
+        return (
+          row !== undefined &&
+          !isWorking(row) &&
+          (NOTHING_FILLED.has(row.status) || fillOf(fills, p) > 0)
+        )
       })
     orders = await d.orders()
+    trades = await d.trades()
     const end = d.now() + SETTLE_MS
-    while (!settled(orders) && d.now() < end) {
+    while (!settled(orders, trades) && d.now() < end) {
       await d.sleep(1000)
       orders = await d.orders()
+      trades = await d.trades()
     }
-    trades = await d.trades()
     positions = await d.positions()
   } catch (e) {
     return {
@@ -152,11 +165,17 @@ export async function undoConfirmed(
       )
       continue
     }
-    const filled = trades
-      .filter((t) => t.orderid === orderid && t.action === leg.action)
-      .reduce((n, t) => n + t.quantity, 0)
+    const filled = fillOf(trades, { leg, orderid })
     if (filled <= 0) {
-      undone.push(`nothing to undo: order ${orderid} ${row.status}, none filled: ${legText(leg)}`)
+      // Only a rejected or cancelled order filled nothing. Any other status with no fill in the
+      // tradebook (a "complete" the tradebook has not caught up with) is not guessed either way.
+      if (NOTHING_FILLED.has(row.status)) {
+        undone.push(`nothing to undo: order ${orderid} ${row.status}, none filled: ${legText(leg)}`)
+      } else {
+        left.push(
+          `order ${orderid} status ${row.status}, fill not confirmed in the tradebook, not undone: check your broker for ${leg.exchange}:${leg.symbol} ${leg.action} ${leg.quantity}`,
+        )
+      }
       continue
     }
     const want = Math.min(filled, leg.quantity)
@@ -398,52 +417,77 @@ export async function closeBasket(
 export type PlaceReply = { kind: 'placed'; orderid: string; analyze: boolean } | { kind: string }
 
 /**
+ * What the owner is told of a write whose reply says nothing of where it went: no reply, a
+ * success with no id, or a queued one. None carries the sandbox tag, so it may have reached the
+ * broker; `what` (symbol, side, quantity) is what to look for there. `label` names it in the
+ * sentence when it says more than `what` (the order it was the close of).
+ */
+export function mayBeAtBroker(what: string, outcome: unknown, label = what): string {
+  const kind =
+    typeof outcome === 'object' && outcome !== null && 'kind' in outcome
+      ? String((outcome as { kind: unknown }).kind)
+      : null
+  const reason =
+    outcome instanceof Error
+      ? `it got no reply: ${outcome.message}`
+      : kind === 'queued'
+        ? 'it was queued in the web Action Center: reject it there'
+        : kind !== null
+          ? `the reply was ${kind}: no order id and no sandbox tag`
+          : `it got no reply: ${String(outcome)}`
+  return `The outcome of ${label} is unknown (${reason}). No sandbox tag came with it, so it may have reached the broker: check your broker, and the sandbox, for ${what}.`
+}
+
+/**
  * Closes what a test opened in the sandbox with one exact order the other way (`leg`, its
- * quantity what the test bought), never a smart order, which closes the whole net. The mode is
- * read just before; a reply without the sandbox tag went to the broker and is undone there as far
- * as its books confirm.
+ * quantity what the test bought; `of` the order it closes, named in what is said), never a smart
+ * order, which closes the whole net. The mode is read just before; a reply without the sandbox
+ * tag went to the broker and is undone there as far as its books confirm; one that says nothing
+ * of where it went may have reached the broker, and is said so.
  */
 export async function closeExact(
   d: RealBasketDeps,
   place: (leg: BasketLeg) => Promise<PlaceReply>,
   leg: BasketLeg,
-  strategy = 'compat_check',
+  o: { strategy?: string; of?: string } = {},
 ): Promise<Closed> {
   const none: Closed = { live: false, undone: [], left: [] }
+  const held = `${legText(opposite(leg))}${o.of ? ` (order ${o.of})` : ''}`
+  const label = `${legText(leg)}${o.of ? ` (the close of order ${o.of})` : ''}`
   if ((await d.mode()) !== 'analyze') {
     return {
       ...none,
-      left: [
-        `not closed (the server is not in the analyzer): the sandbox still holds ${legText(opposite(leg))}`,
-      ],
+      left: [`not closed (the server is not in the analyzer): the sandbox still holds ${held}`],
     }
   }
   let r: PlaceReply
   try {
     r = await place(leg)
   } catch (e) {
-    return {
-      ...none,
-      left: [
-        `the close got no reply (${why(e)}): ${legText(leg)}: check the sandbox and the broker`,
-      ],
-    }
+    return { ...none, left: [mayBeAtBroker(legText(leg), e, label)] }
   }
   if (r.kind !== 'placed' || !('orderid' in r)) {
-    return { ...none, left: [`the close answered ${r.kind}: ${legText(leg)}: check the sandbox`] }
+    return { ...none, left: [mayBeAtBroker(legText(leg), r, label)] }
   }
   if (!r.analyze) {
-    const u = await undoConfirmed(d, strategy, [{ leg, orderid: r.orderid }], [])
+    const u = await undoConfirmed(
+      d,
+      o.strategy ?? 'compat_check',
+      [{ leg, orderid: r.orderid }],
+      [],
+    )
     return {
       live: true,
       undone: u.undone,
-      left: [
-        ...u.left,
-        `the sandbox still holds what the close was for: ${legText(opposite(leg))}`,
-      ],
+      left: [...u.left, `the sandbox still holds what the close was for: ${held}`],
     }
   }
-  return { ...none, undone: [`closed in the sandbox (order ${r.orderid}): ${legText(leg)}`] }
+  return {
+    ...none,
+    undone: [
+      `closed in the sandbox (order ${r.orderid}${o.of ? `, the close of order ${o.of}` : ''}): ${legText(leg)}`,
+    ],
+  }
 }
 
 /** A cancel's reply as the order and GTT APIs read it. */

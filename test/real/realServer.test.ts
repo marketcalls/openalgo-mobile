@@ -66,6 +66,7 @@ import {
   closeBasket,
   closeExact,
   legText,
+  mayBeAtBroker,
   openBasket,
   ownerMessage,
   type RealBasketDeps,
@@ -359,17 +360,23 @@ function suite({ url, key, wsUrl }: TestEnv) {
         const { tick, ltp } = await reliance()
         const price = snapTick(ltp * 0.9, tick, ltp)
         await stillAnalyzer()
-        const placed = await api.place({
-          exchange: 'NSE',
-          symbol: 'RELIANCE',
-          action: 'BUY',
-          quantity: 1,
-          pricetype: 'LIMIT',
-          product: 'CNC',
-          price,
-          trigger_price: 0,
-        })
-        if (placed.kind !== 'placed') throw new Error(`place answered ${placed.kind}`)
+        // no reply, no id or queued: no sandbox tag came, so it may be at the broker
+        const order = `BUY 1 NSE:RELIANCE LIMIT ${price} CNC`
+        const placed = await api
+          .place({
+            exchange: 'NSE',
+            symbol: 'RELIANCE',
+            action: 'BUY',
+            quantity: 1,
+            pricetype: 'LIMIT',
+            product: 'CNC',
+            price,
+            trigger_price: 0,
+          })
+          .catch((e: unknown) => {
+            throw new Error(mayBeAtBroker(order, e))
+          })
+        if (placed.kind !== 'placed') throw new Error(mayBeAtBroker(order, placed))
         const id = placed.orderid
         const what = `order ${id} BUY 1 NSE:RELIANCE LIMIT ${price} CNC`
         if (!placed.analyze) {
@@ -436,8 +443,12 @@ function suite({ url, key, wsUrl }: TestEnv) {
           (await gtt.book({ fresh: true })).rows.find((r) => r.triggerId === id)
 
         await stillAnalyzer()
-        const placed = await gtt.place(spec(at(1.2)))
-        if (placed.kind !== 'ok') throw new Error(`the GTT place answered ${placed.kind}`)
+        const trigger = at(1.2)
+        const order = `GTT SINGLE SELL 1 NSE:RELIANCE CNC, trigger ${trigger}`
+        const placed = await gtt.place(spec(trigger)).catch((e: unknown) => {
+          throw new Error(mayBeAtBroker(order, e))
+        })
+        if (placed.kind !== 'ok') throw new Error(mayBeAtBroker(order, placed))
         const id = placed.triggerId
         const what = `GTT ${id} SINGLE SELL 1 NSE:RELIANCE CNC`
         if (!placed.analyze) {
@@ -514,8 +525,10 @@ function suite({ url, key, wsUrl }: TestEnv) {
           await stillAnalyzer()
           const before = await held()
           await stillAnalyzer()
-          const placed = await place(leg)
-          if (placed.kind !== 'placed') throw new Error(`place answered ${placed.kind}`)
+          const placed = await place(leg).catch((e: unknown) => {
+            throw new Error(mayBeAtBroker(legText(leg), e))
+          })
+          if (placed.kind !== 'placed') throw new Error(mayBeAtBroker(legText(leg), placed))
           if (!placed.analyze) {
             // a real buy at the broker: sold back only as far as the broker's books confirm it
             const u = await undoConfirmed(d, 'compat_check', [{ leg, orderid: placed.orderid }], [])
@@ -538,7 +551,12 @@ function suite({ url, key, wsUrl }: TestEnv) {
               }),
             )
           }
-          const closed = await closeExact(d, place, { ...leg, action: 'SELL', quantity })
+          const closed = await closeExact(
+            d,
+            place,
+            { ...leg, action: 'SELL', quantity },
+            { of: placed.orderid },
+          )
           if (closed.live) throw new Error(ownerMessage(LIVE_REPLY, closed))
           if (closed.left.length > 0) {
             throw new Error(ownerMessage('The sell-back did not go through.', closed))
