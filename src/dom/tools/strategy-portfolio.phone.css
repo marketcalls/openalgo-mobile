@@ -20,9 +20,10 @@
 
 @media (max-width: 767.98px) {
   /* The head: the h1 and its subtitle go (the native header has the title); Back to the builder,
-     the tabs and Expand / Collapse All at 44 px (SP-4a). */
+     the tabs and Expand / Collapse All at 44 px (SP-4a). A saved strategy's row has the head's
+     class words too: its update line stays (SP-1). */
   /* @pages strategybuilder-portfolio */
-  #oa-tool .flex.items-start.gap-3 > div > :is(.flex:has(> h1), p) {
+  #oa-tool .flex.items-start.gap-3:not([role="button"]) > div > :is(.flex:has(> h1), p) {
     display: none;
   }
   /* @pages strategybuilder-portfolio */
@@ -36,17 +37,16 @@
     min-height: 44px;
   }
 
-  /* Each saved strategy is a two-line row: the name, then its P&L on the right; the underlying,
-     exchange, legs and update time, then the status pill and View and Delete (SP-1). */
+  /* Each saved strategy is a Kite row: the name on the first line with its P&L on the right; the
+     underlying, exchange, update time and legs below it, as one run of text that may wrap; then
+     Delete at the far left, the status pill, and View on the right, the length of the row from
+     Delete (SP-1, G13). At 360 px the pill and the actions cannot share the update line. */
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "info pnl pnl"
-      "info pill act";
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 4px 8px;
+    gap: 6px 8px;
     padding: 10px 12px;
   }
   /* The row itself opens: its chevron repeats that. */
@@ -56,10 +56,11 @@
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex-1 {
-    grid-area: info;
-    flex-flow: row wrap;
-    align-items: baseline;
-    gap: 2px 6px;
+    display: block;
+    grid-row: 1;
+    grid-column: 1 / 4;
+    min-width: 0;
+    font-size: 12px;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex-1 > .flex {
@@ -67,12 +68,14 @@
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex-1 > .flex > .truncate {
-    flex: 1 0 100%;
-    min-width: 0;
+    display: block;
+    margin-bottom: 2px;
     font-size: 15px;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex-1 :is(span, p):not(.truncate) {
+    display: inline;
+    margin-right: 6px;
     font-size: 12px;
   }
   /* @pages strategybuilder-portfolio */
@@ -82,30 +85,47 @@
   /* Neutral: the pill is about the strategy's state, not a side or a direction (G7). */
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex.items-center.gap-3 > :first-child {
-    grid-area: pill;
+    grid-row: 2;
+    grid-column: 2;
     background: var(--muted);
     color: var(--muted-foreground);
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex.items-center.gap-3 > :last-child {
-    grid-area: pnl;
-    justify-self: end;
+    grid-row: 1;
+    grid-column: 4;
+    align-self: start;
     min-width: 0;
     font-size: 15px;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex.items-center.gap-2 {
-    grid-area: act;
-    gap: 4px;
+    display: contents;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > [role="button"][aria-expanded] > .flex.items-center.gap-2 > [data-slot="button"] {
+    grid-row: 2;
     min-width: 40px;
     height: 40px;
   }
+  /* @pages strategybuilder-portfolio */
+  #oa-tool li > [role="button"][aria-expanded] > .flex.items-center.gap-2 > [aria-label="Delete"] {
+    grid-column: 1;
+  }
+  /* @pages strategybuilder-portfolio */
+  #oa-tool
+    li
+    > [role="button"][aria-expanded]
+    > .flex.items-center.gap-2
+    > [data-slot="button"]:not([aria-label="Delete"]) {
+    grid-column: 3 / -1;
+    justify-self: end;
+  }
 
-  /* The legs of an open strategy as two-line cards: the side, the contract with its expiry at
-     12 px, the P&L on the right; then the quantity, the entry, and the LTP or exit (SP-2). */
+  /* The legs of an open strategy as cards: the side, the contract with its expiry at 12 px, the
+     P&L on the right with the leg's state under it, beside the expiry; then the quantity, the
+     entry, and the LTP or exit (SP-2). The contract has the width between the side and the P&L,
+     so its CE or PE always shows; a contract too long for it wraps rather than clips. */
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table thead {
     display: none;
@@ -113,10 +133,11 @@
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody tr {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
-      "side leg state pnl"
-      "qty entry now now";
+      "side leg pnl"
+      "side leg state"
+      "qty entry now";
     align-items: baseline;
     gap: 2px 8px;
     padding: 8px 12px;
@@ -130,8 +151,11 @@
   #oa-tool li > .border-t > table tbody td:nth-child(1) {
     grid-area: leg;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  /* @pages strategybuilder-portfolio */
+  #oa-tool li > .border-t > table tbody td:nth-child(1) > div > span:first-child {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(1) .text-\[10px\] {
@@ -140,6 +164,7 @@
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(2) {
     grid-area: side;
+    align-self: start;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(3) {
@@ -148,6 +173,7 @@
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(4) {
     grid-area: entry;
+    justify-self: start;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(4)::before {
@@ -155,10 +181,12 @@
     color: var(--muted-foreground);
   }
   /* The LTP while the leg is open, its exit once it is closed (the page marks a closed leg's row
-     bg-rose-500/5): the other one reads a dash. */
+     bg-rose-500/5): the other one reads a dash. Either may reach left over the entry's column, so
+     the P&L's column is no wider than the P&L and the state. */
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(5) {
     grid-area: now;
+    grid-column: 2 / -1;
     justify-self: end;
   }
   /* @pages strategybuilder-portfolio */
@@ -173,6 +201,7 @@
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(6) {
     grid-area: now;
+    grid-column: 2 / -1;
     justify-self: end;
   }
   /* @pages strategybuilder-portfolio */
@@ -189,10 +218,11 @@
     grid-area: pnl;
     justify-self: end;
   }
-  /* The leg's state as a neutral pill beside its P&L (G7). */
+  /* The leg's state as a neutral pill under its P&L (G7). */
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(8) {
     grid-area: state;
+    justify-self: end;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool li > .border-t > table tbody td:nth-child(8) > span {

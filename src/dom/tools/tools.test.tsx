@@ -1889,6 +1889,73 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
       '<div data-slot="dialog-content"><span class="text-[9px]">CE</span><span class="text-[10px]">Lot size: 65</span><span class="text-[11px]">Expiry</span></div><div data-slot="alert-dialog-content"><span class="text-[11px]">x</span></div><div data-radix-popper-content-wrapper><div data-slot="popover-content"><span class="text-[10px]">y</span></div></div>',
     )
   })
+
+  test("a saved strategy's row shows its name and P&L on one line, its update line, then Delete far from View (SP-1, G13)", () => {
+    // StrategyPortfolio.tsx:441-452 (the head) and 587-690 (a row)
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<div class="flex items-start gap-3"><button data-slot="button">Back</button><div><div class="flex items-center gap-2"><h1>Strategy Portfolio</h1></div><p data-head>Saved strategies across your two watchlists.</p></div></div>' +
+        '<ul><li><div role="button" aria-expanded="false" class="flex flex-wrap items-start gap-3 p-4"><svg></svg><div class="flex min-w-0 flex-1 flex-col gap-1"><div class="flex items-center gap-2"><span class="truncate text-base font-semibold">NIFTY Short Straddle weekly</span><span class="rounded bg-muted px-2 py-0.5 text-[10px]">NIFTY</span><span class="text-[11px] text-muted-foreground">NFO</span></div><p class="text-[11px] text-muted-foreground">Updated 28 Nov 2026, 03:59 pm · 2 legs · 2 short</p></div><div class="flex items-center gap-3 pr-1"><span class="rounded px-2 py-0.5 text-[10px] bg-emerald-500/15">open</span><span class="min-w-[80px] text-right">-₹20</span></div><div class="flex items-center gap-2"><button data-slot="button" class="h-8 text-xs">View</button><button data-slot="button" aria-label="Delete" class="h-8 w-8"></button></div></div></li></ul>',
+      (main) => {
+        // the head's subtitle goes; the row's update line, which shares its class words, stays
+        expect(getComputedStyle(main.querySelector('[data-head]') as Element).display).toBe('none')
+        const row = main.querySelector('[role="button"]') as Element
+        const info = row.querySelector('.flex-1') as Element
+        const meta = info.querySelector('p') as Element
+        expect(getComputedStyle(meta).display).toBe('inline')
+        expect(getComputedStyle(meta).fontSize).toBe('12px')
+        expect(phoneRule(info, 'grid-column')?.value).toBe('1 / 4')
+        const name = info.querySelector('.truncate') as Element
+        expect([getComputedStyle(name).display, getComputedStyle(name).fontSize]).toEqual([
+          'block',
+          '15px',
+        ])
+        // the P&L on the name's line, at the right
+        const pnl = row.querySelector(':scope > .gap-3 > :last-child') as Element
+        expect([phoneRule(pnl, 'grid-row')?.value, phoneRule(pnl, 'grid-column')?.value]).toEqual([
+          '1',
+          '4',
+        ])
+        // Delete at the far left of the second line, View at the right end
+        const view = row.querySelector(':scope > .gap-2 > :first-child') as Element
+        const del = row.querySelector('[aria-label="Delete"]') as Element
+        expect(getComputedStyle(row.querySelector(':scope > .gap-2') as Element).display).toBe(
+          'contents',
+        )
+        expect(phoneRule(del, 'grid-column')?.value).toBe('1')
+        expect(phoneRule(view, 'grid-column')?.value).toBe('3 / -1')
+        expect(phoneRule(view, 'justify-self')?.value).toBe('end')
+      },
+    )
+  })
+
+  test("an open strategy's legs show the whole contract: its CE or PE never clips behind the state (SP-2)", () => {
+    // StrategyPortfolio.tsx:714-793
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<ul><li><div class="border-t"><table><tbody><tr><td><div class="flex flex-col"><span>NIFTY01DEC2624000CE</span><span class="text-[10px]">01DEC26</span></div></td><td><span>SELL</span></td><td>65<span class="text-[10px]">(1×65)</span></td><td>₹110.55</td><td><span>₹110.35</span></td><td>—</td><td>+₹13</td><td><span>Open</span></td></tr></tbody></table></div></li></ul>',
+      (main) => {
+        const tr = main.querySelector('tr') as Element
+        expect(phoneRule(tr, 'grid-template-columns')?.value).toBe('auto minmax(0, 1fr) auto')
+        expect(phoneRule(tr, 'grid-template-areas')?.value.split(/\s*\n\s*/)).toEqual([
+          '"side leg pnl"',
+          '"side leg state"',
+          '"qty entry now"',
+        ])
+        const cells = [...tr.children] as Element[]
+        // the contract wraps, never clips, if it is ever wider than its column
+        const symbol = cells[0]?.querySelector('span') as Element
+        expect(getComputedStyle(symbol).overflowWrap).toBe('anywhere')
+        expect(phoneRule(cells[0] as Element, 'overflow')).toBeUndefined()
+        // the LTP and exit reach over the entry's column, so the P&L's is no wider than it needs
+        for (const now of [cells[4], cells[5]] as Element[])
+          expect(phoneRule(now, 'grid-column')?.value).toBe('2 / -1')
+        expect(phoneRule(cells[3] as Element, 'justify-self')?.value).toBe('start')
+      },
+    )
+  })
 })
 
 describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
