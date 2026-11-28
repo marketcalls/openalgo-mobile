@@ -10,6 +10,7 @@
 // (ux-bar T15F-01, G19).
 import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
+import { DISCOVERY_PATH } from '~/core/auth/contract'
 import { useConnection } from '~/core/services/connection'
 import {
   type DomReply,
@@ -296,7 +297,8 @@ const button = (label: string) => qa('button').find((b) => b.textContent?.trim()
 /** Everything the mock saw that is not an /api/v1 endpoint: the app's own server probe only. */
 const notApi = async (m: MockServerProcess) => {
   const { requests } = await m.stats()
-  return Object.keys(requests).filter((k) => !(k in apiCalls(requests)))
+  // The app's own keyless device sign-in discovery (device sign-in design 4.1) is not a page's.
+  return Object.keys(requests).filter((k) => !(k in apiCalls(requests)) && k !== DISCOVERY_PATH)
 }
 
 test('Strike Profile renders its call and put walls from the on-device route', async () => {
