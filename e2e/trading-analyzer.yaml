@@ -39,15 +39,18 @@ appId: in.openalgo.mobile
     direction: DOWN
     timeout: 15000
 
-# a LIMIT buy from ITC's instrument sheet, reviewed as ANALYZE
+# a LIMIT buy from ITC's instrument sheet, reviewed as ANALYZE: the ticket opens on LIMIT at the
+# LTP, and 100 is typed over it (below the market, so the order rests for the modify)
 - tapOn:
     id: watch-row-NSE-ITC
 - tapOn:
     id: inst-buy
-- tapOn:
+- assertVisible:
     id: ticket-type-LIMIT
+    selected: true
 - tapOn:
     id: ticket-price
+- eraseText
 - inputText: "100"
 - hideKeyboard
 - tapOn:

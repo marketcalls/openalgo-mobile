@@ -29,6 +29,7 @@ import { placementOutcome, resultLine, type Sent, type TicketResult } from '~/ma
 import type { PlaceReply, SplitReply } from '~/market/orders/schemas'
 import { type Outcome, submitOrderAction } from '~/market/orders/submit'
 import {
+  fillsFromLtp,
   initialTicket,
   issueText,
   type OrderPlan,
@@ -151,7 +152,12 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   const blocked = useBrokerBlocked()
   const isEvented = useIsEvented()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
-  const [ticket, setTicket] = useState(() => initialTicket(params, meta))
+  const [ticket, setTicket] = useState(() => initialTicket(params, meta, ltp))
+  // A LIMIT that opened before any LTP was known: the first quote fills its price, unless the
+  // trader has typed one by then (TicketForm's `fillPrice`).
+  const [fillPrice, setFillPrice] = useState(
+    () => fillsFromLtp(params) && ticket.price === undefined,
+  )
   const [step, setStep] = useState<Step>({ kind: 'edit' })
   const readFresh = useFreshBook()
   const pid = s.profile.get().id
@@ -359,7 +365,11 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
             margin={margin}
             error={step.error}
             canReview={issueCodes.length === 0 && !blocked}
-            onChange={(patch) => setTicket((t) => ({ ...t, ...patch }))}
+            fillPrice={fillPrice}
+            onChange={(patch) => {
+              if ('price' in patch) setFillPrice(false)
+              setTicket((t) => ({ ...t, ...patch }))
+            }}
             onReview={openReview}
           />
         )

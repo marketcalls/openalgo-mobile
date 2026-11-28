@@ -505,6 +505,10 @@ describe('account screen', () => {
     await screen.findByTestId('pref-chart-onetap')
     expect(sw().props.value).toBe(false)
     expect(usePrefs.getState().chartOneTap).toBe(false)
+    // the setting says what it sends, on or off: the ticket opens on LIMIT, one-tap does not
+    expect(screen.getByTestId('pref-chart-onetap-caption')).toHaveTextContent(
+      'BUY and SELL on the chart send a MARKET order at once, with no review.',
+    )
 
     // turning it on asks first; Cancel leaves it off
     await act(async () => fireEvent(sw(), 'valueChange', true))

@@ -93,8 +93,11 @@ const CAPS: Capabilities = {
 }
 
 const FUT = 'NIFTY30DEC26FUT'
-const RELIANCE: TicketParams = { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }
-const NIFTY_FUT: TicketParams = { exchange: 'NFO', symbol: FUT, action: 'BUY' }
+/** A link that names no type: LIMIT at the LTP (controller follow-up 4, 'the LIMIT default'). */
+const RELIANCE_LINK: TicketParams = { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }
+// The order-safety tests send what these links name, MARKET, so they need no price or quote.
+const RELIANCE: TicketParams = { ...RELIANCE_LINK, pricetype: 'MARKET' }
+const NIFTY_FUT: TicketParams = { exchange: 'NFO', symbol: FUT, action: 'BUY', pricetype: 'MARKET' }
 
 const ok = (body: unknown): ScriptedReply => ({ status: 200, body })
 const analyzer = (mode: 'live' | 'analyze') =>
@@ -440,6 +443,89 @@ describe('edit', () => {
   })
 })
 
+describe('the LIMIT default (controller follow-up 4)', () => {
+  const quote = (ltp: number) =>
+    act(async () => {
+      services?.store.put('NSE:RELIANCE', { ltp }, 'poll')
+      await jest.advanceTimersByTimeAsync(20)
+    })
+  const price = () => screen.getByTestId('ticket-price').props.value
+
+  test('a link with no type opens on LIMIT at the LTP on the tick, and sends that', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE_LINK)
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    expect(selected('ticket-type-MARKET')).toBe(false)
+    expect(price()).toBe('1424.45')
+    expect(disabled('ticket-review')).toBe(false)
+    await toReview()
+    expect(screen.getByText('BUY LIMIT 1 RELIANCE @ 1,424.45 · CNC')).toBeTruthy()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'LIMIT', price: 1424.45 })
+  })
+
+  test('no LTP yet: review waits with the price message, and the first quote fills the price', async () => {
+    await setup()
+    await open(RELIANCE_LINK)
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    expect(price()).toBe('')
+    expect(screen.getByText('Enter a price above 0.')).toBeTruthy()
+    expect(disabled('ticket-review')).toBe(true)
+    // a focus that types nothing is not a price
+    await fireEvent(screen.getByTestId('ticket-price'), 'blur')
+
+    await quote(1424.47)
+    expect(price()).toBe('1424.45')
+    expect(screen.queryByText('Enter a price above 0.')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+    // only the first: the price is the trader's from then on
+    await quote(1430)
+    expect(price()).toBe('1424.45')
+    await toReview()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'LIMIT', price: 1424.45 })
+  })
+
+  test('a price the trader typed before the first quote stays, even one cleared again', async () => {
+    await setup()
+    await open(RELIANCE_LINK)
+    await type('ticket-price', '1410')
+    await quote(1424.47)
+    expect(price()).toBe('1410')
+
+    await open({ ...RELIANCE_LINK, action: 'SELL' })
+    await type('ticket-price', '1')
+    await type('ticket-price', '')
+    await quote(1424.5)
+    expect(price()).toBe('')
+    expect(disabled('ticket-review')).toBe(true)
+  })
+
+  test('MARKET is one tap away, and sends no price', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE_LINK)
+    await press('ticket-type-MARKET')
+    expect(selected('ticket-type-MARKET')).toBe(true)
+    expect(screen.queryByTestId('ticket-price')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+    await toReview()
+    expect(screen.getByText('BUY MARKET 1 RELIANCE · CNC')).toBeTruthy()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'MARKET', price: 0 })
+  })
+
+  test('a link that names MARKET keeps it, quote or not', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE)
+    expect(selected('ticket-type-MARKET')).toBe(true)
+    expect(screen.queryByTestId('ticket-price')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+  })
+})
+
 describe('margin preview', () => {
   test('debounced: three edits within 600 ms make one call, shown as "Margin ≈ ₹x"', async () => {
     await setup()
@@ -573,7 +659,7 @@ describe('review and send', () => {
 
   test('a stop link opens as SL with price and trigger set', async () => {
     await setup()
-    await open({ ...RELIANCE, action: 'SELL', price: 1400, trigger: 1405, source: 'chart' })
+    await open({ ...RELIANCE_LINK, action: 'SELL', price: 1400, trigger: 1405, source: 'chart' })
     expect(selected('ticket-type-SL')).toBe(true)
     expect(screen.getByTestId('ticket-price').props.value).toBe('1400')
     expect(screen.getByTestId('ticket-trigger').props.value).toBe('1405')

@@ -42,10 +42,10 @@ Writing a flow:
 |---|---|---|
 | `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the disclosure, then the server, key and live-feed steps; the watchlist shows a price within 10 s |
 | `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
-| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position, sell a holding |
+| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet (the ticket opens on LIMIT at the LTP; 100 is typed over it) reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position, sell a holding |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding); `PROFILE` 2.0.3.5 only | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
-| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet, the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
+| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
 | `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket, reviewed as ANALYZE and placed, Done returns to the chart |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route and `tool-csp` reads `violations 0` |
@@ -124,6 +124,11 @@ Order ticket and review
 - `order-result` *, `order-result-id`, `order-result-status`, `result-reconcile`, `result-wait`,
   `result-sandbox`, `view-orderbook`, `open-action-center` *, `ticket-done` *
 - `ticket-gtt` ("Create GTT", while the server serves GTT for the broker in this mode)
+- A link that names no type opens on `ticket-type-LIMIT` with `ticket-price` at the LTP on the tick
+  (or the first quote's, unless a price was typed first); `ticket-review` stays disabled with
+  `ticket-issue-{ISSUE}` (ISSUE `price_required`) until a price exists. A flow that types a price erases the field
+  first; one that wants a market order taps `ticket-type-MARKET`. Links that name MARKET (depth's
+  buttons, the chart's BUY and SELL, a holding's Sell, an unpriced option leg) open on it.
 
 The one-time notice before the install's first LIVE order (any order screen: the ticket, modify,
 a position's close, a tool's held order or basket, one-tap, GTT)
@@ -303,7 +308,7 @@ Account
 - `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`
 - `server-save`, `key-save`, `broker-status`, `broker-login`
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
-- `pref-chart-onetap` (the chart's one-tap switch), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
+- `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `confirm-live-unavailable`, `lock-after-{MS}`, `theme-{MODE}`
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`

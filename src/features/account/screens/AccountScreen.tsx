@@ -32,6 +32,8 @@ export const ACCOUNT_COPY = {
   updateCaption:
     'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
   oneTap: 'One-tap chart trading',
+  // the ticket opens on LIMIT (controller follow-up 4); one-tap, opt-in, stays at market
+  oneTapCaption: 'BUY and SELL on the chart send a MARKET order at once, with no review.',
 } as const
 
 /** What turning one-tap on means, which the switch asks the user to accept first (design 7.10). */
@@ -223,6 +225,9 @@ export function AccountScreen() {
             onValueChange={(v) => void setOneTap(v)}
           />
         </View>
+        <Text variant="caption" tone="muted" testID="pref-chart-onetap-caption">
+          {ACCOUNT_COPY.oneTapCaption}
+        </Text>
         <View style={styles.rowBetween}>
           <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
           <Switch

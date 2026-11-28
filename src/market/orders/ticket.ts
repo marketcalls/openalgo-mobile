@@ -71,11 +71,27 @@ const sent = (n: number | undefined, meta: PlanMeta) => (positive(n) ? snap(n, m
 /** Whole lots (or shares), at least one, as the web sizes them (:955-958). */
 const wholeQty = (qty: number) => Math.max(1, Math.floor(qty || 1))
 
+/** The price a new ticket opens on: the LTP on the tick, or none for an LTP not above 0. */
+export function priceAtLtp(ltp: number | undefined, meta: PlanMeta): number | undefined {
+  return positive(ltp) ? snap(ltp, meta) : undefined
+}
+
 /**
- * A ticket from link presets. A product the segment doesn't offer becomes its default; a
- * derivative's quantity, given in units, becomes the nearest whole number of lots.
+ * A link that names no type, trigger or price opens on LIMIT at the LTP (controller follow-up 4:
+ * NSE does not permit market orders from an algo, so a broker may refuse or convert one). It
+ * alone takes its price from the LTP, or, when none is known yet, from the first quote.
  */
-export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketState {
+export function fillsFromLtp(p: TicketParams): boolean {
+  return p.pricetype === undefined && p.trigger === undefined && p.price === undefined
+}
+
+/**
+ * A ticket from link presets. With no type it is a LIMIT (an SL when it names a trigger), at the
+ * link's price or, failing that, at `ltp` on the tick (`fillsFromLtp`). A product the segment
+ * doesn't offer becomes its default; a derivative's quantity, given in units, becomes the
+ * nearest whole number of lots.
+ */
+export function initialTicket(p: TicketParams, meta: InstrumentMeta, ltp?: number): TicketState {
   const t: TicketState = {
     exchange: p.exchange,
     symbol: p.symbol,
@@ -85,7 +101,7 @@ export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketStat
         ? p.product
         : defaultProduct(p.exchange),
     // a stop link names a trigger and no type: it is an SL
-    pricetype: p.pricetype ?? (p.trigger === undefined ? 'MARKET' : 'SL'),
+    pricetype: p.pricetype ?? (p.trigger === undefined ? 'LIMIT' : 'SL'),
     qty:
       p.quantity === undefined
         ? 1
@@ -93,7 +109,13 @@ export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketStat
           ? Math.max(1, Math.round(p.quantity / meta.lotsize))
           : p.quantity,
   }
-  if (p.price !== undefined) t.price = snap(p.price, meta)
+  const price =
+    p.price !== undefined
+      ? snap(p.price, meta)
+      : fillsFromLtp(p)
+        ? priceAtLtp(ltp, meta)
+        : undefined
+  if (price !== undefined) t.price = price
   if (p.trigger !== undefined) t.trigger = snap(p.trigger, meta)
   return t
 }
