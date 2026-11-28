@@ -108,7 +108,10 @@ const hasStatus = (json: unknown): json is Record<string, unknown> & { status: s
 
 const isHtml = (raw: RawResponse) => raw.contentType.toLowerCase().includes('text/html')
 
-function banFormOf(raw: RawResponse): BanForm | undefined {
+/** Which of the two ban replies (S4) `raw` is, if any. The device sign-in wire uses it too. */
+export function banFormOf(
+  raw: Pick<RawResponse, 'status' | 'contentType' | 'text' | 'json'>,
+): BanForm | undefined {
   if (raw.status !== 403) return undefined
   if (
     raw.contentType.toLowerCase().includes('text/plain') &&
