@@ -95,6 +95,21 @@ test('WebView content cannot reach the key through another module (design 7.4)',
   )
 })
 
+test('device sign-in (core/auth) is off limits to WebView content, and pure but for its bindings', () => {
+  assert.deepEqual(rulesFrom('dom/chart/uses-auth.ts'), [
+    'dom-content-allowlist',
+    'dom-content-no-secrets',
+    'dom-content-no-secrets-reachable',
+  ])
+  assert.ok(
+    targets('dom-content-no-secrets', 'dom/chart/uses-auth.ts').some((to) =>
+      to.endsWith('core/auth/contract.ts'),
+    ),
+  )
+  assert.deepEqual(rulesFrom('core/auth/native.ts'), ['core-logic-pure'])
+  assert.deepEqual(rulesFrom('core/auth/bindings.ts'), [])
+})
+
 test('a feature may render a DOM entry and use the gateway, nothing else under dom/', () => {
   assert.deepEqual(rulesFrom('features/b/uses-entry.ts'), [])
   assert.deepEqual(rulesFrom('features/a/dom.ts'), [])

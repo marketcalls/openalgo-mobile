@@ -2,7 +2,6 @@
 // body; a device profile's token only in the Authorization header (device sign-in design 8.1);
 // logs carry only `id status ms`.
 import type { z } from 'zod'
-import type { WireAuth } from '~/core/auth/contract'
 import { NGROK_HEADER } from '~/core/config/constants'
 import { log } from '~/core/log/logger'
 import {
@@ -66,6 +65,12 @@ export type HttpClient = {
   /** POSTs `{}` with no key: an existing endpoint answers 400 JSON (S7). A ban throws. */
   probe(id: EndpointId): Promise<'present' | 'absent' | 'unknown'>
 }
+
+/**
+ * How one request authenticates: contract's `WireAuth`, restated so the client needs nothing from
+ * core/auth (whose contract reaches this file through the scheduler).
+ */
+export type WireAuth = { kind: 'apikey'; key: string } | { kind: 'bearer'; token: string }
 
 /**
  * A request auth source (device sign-in design 8.1): per request, `{kind:'apikey', key}` or

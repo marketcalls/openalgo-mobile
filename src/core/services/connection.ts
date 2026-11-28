@@ -3,9 +3,8 @@
 // token. Only `semiAutoSeen` is persisted.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { SignInStatus } from '~/core/auth/contract'
 import { persistStorage } from '~/core/config/bindings'
-import type { BanForm } from '~/core/http/errors'
+import type { BanForm, SignInProblem } from '~/core/http/errors'
 import { ApiError, isRecord } from '~/core/http/errors'
 import type { FeedState } from '~/core/realtime/types'
 
@@ -22,7 +21,7 @@ export type ConnectionState = {
   /** The server has shown Semi-Auto mode at least once (persisted). */
   semiAutoSeen: boolean
   /** A device profile's sign-in (device sign-in design 10.2); always 'ok' on the API key path. */
-  signIn: SignInStatus
+  signIn: 'ok' | SignInProblem
   /** The server's sentence for a `refused` sign-in, when it sent one. */
   signInMessage: string | null
 }

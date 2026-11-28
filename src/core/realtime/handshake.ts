@@ -1,6 +1,5 @@
 // The live-feed test (design 7.1 step 4): authenticate within 15 s, then ping. Onboarding runs
 // it three times before choosing polling; the realtime client runs it once to leave polling.
-import type { WireAuth } from '~/core/auth/contract'
 import type { SetTimer } from '~/core/http/scheduler'
 import { log } from '~/core/log/logger'
 import { authMsg, parseInbound, pingMsg, tokenAuthMsg } from './protocol'
@@ -56,8 +55,14 @@ export function detach(s: SocketLike, close: boolean) {
   } catch {}
 }
 
+/**
+ * How a socket authenticates: contract's `WireAuth`, restated so this file needs nothing from
+ * core/auth (which imports HandshakeResult from here).
+ */
+export type FeedAuth = { kind: 'apikey'; key: string } | { kind: 'bearer'; token: string }
+
 /** The authenticate frame for a key (as today) or a device's access token. */
-export const authFrame = (auth: WireAuth | string): string =>
+export const authFrame = (auth: FeedAuth | string): string =>
   typeof auth === 'string'
     ? authMsg(auth)
     : auth.kind === 'apikey'
@@ -71,7 +76,7 @@ export const authFrame = (auth: WireAuth | string): string =>
  */
 export async function testLiveFeed(
   url: string,
-  auth: WireAuth | string,
+  auth: FeedAuth | string,
   {
     WebSocketImpl,
     attempts = 3,

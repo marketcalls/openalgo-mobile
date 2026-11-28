@@ -101,6 +101,31 @@ describe('buildBackup', () => {
     )
   })
 
+  test('refuses a device sign-in: token and code keys, oadr_ tokens and JWT-shaped strings', () => {
+    const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
+    const jwt = `${b64({ alg: 'RS256', typ: 'at+jwt' })}.${b64({ aud: 'urn:openalgo:api' })}.${'s'.repeat(43)}`
+    const refresh = `oadr_${'R'.repeat(43)}`
+    const leaks: unknown[] = [
+      { access_token: 'a' },
+      { refresh_token: 'r' },
+      { device_code: 'd' },
+      { note: refresh },
+      { note: jwt },
+    ]
+    for (const v of leaks) {
+      const chart = { drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: JSON.stringify(v) }] }
+      expect(() => buildBackup({ watchlists: W, chart, now: NOW, appVersion: '1' })).toThrow(
+        BackupLeakError,
+      )
+    }
+    // a list merely named so is content
+    const named: Watchlists = {
+      ...W,
+      lists: [{ id: 'a', name: 'refresh_token', items: [], groups: [], sort: 'added' }],
+    }
+    expect(() => buildBackup({ watchlists: named, now: NOW, appVersion: '1' })).not.toThrow()
+  })
+
   test('a chart record the restore would skip is counted as left out at parse time', () => {
     const text = JSON.stringify({
       kind: 'openalgo-mobile-backup',

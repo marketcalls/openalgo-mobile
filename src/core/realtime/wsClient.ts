@@ -2,7 +2,6 @@
 // access token (device sign-in design 9), kept alive with application pings, reconnected with
 // backoff, and handed to polling when it cannot be had.
 
-import type { WireAuth } from '~/core/auth/contract'
 import type { CapabilityStore } from '~/core/capabilities/store'
 import { ApiError } from '~/core/http/errors'
 import type { SetTimer } from '~/core/http/scheduler'
@@ -11,6 +10,7 @@ import type { BrokerSession } from '~/core/services/connection'
 import {
   defaultTimer,
   detach,
+  type FeedAuth,
   type HandshakeResult,
   type SocketLike,
   testLiveFeed,
@@ -718,7 +718,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     lastRetryAt = now()
     const at = epoch
     log.info(TAG, 'retrying the live feed')
-    const handshake = (a: string | WireAuth) =>
+    const handshake = (a: string | FeedAuth) =>
       testLiveFeed(url, a, {
         WebSocketImpl: d.WebSocketImpl,
         attempts: 1,
