@@ -13,7 +13,8 @@ import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Linking, StyleSheet } from 'react-native'
+import { Alert, Dimensions, Keyboard, Linking, Platform, StyleSheet } from 'react-native'
+import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import AccountTab from '~/app/(app)/(tabs)/account'
 import BackupRoute from '~/app/(app)/account/backup'
 import DiagnosticsRoute from '~/app/(app)/account/diagnostics'
@@ -123,6 +124,9 @@ let sockets = fakeSockets()
 let fetchFake = scriptedFetch({})
 /** The routes `fetchFake` answers from; a test may change them. */
 let liveRoutes: Record<string, Route> = {}
+const NO_INSETS: EdgeInsets = { top: 0, bottom: 0, left: 0, right: 0 }
+/** The safe-area insets the screens see; a test may set a phone's. */
+let insets = NO_INSETS
 
 async function setup(
   routes: Record<string, Route> = {},
@@ -169,13 +173,15 @@ const wrapper = ({ children }: { children: ReactNode }) =>
 function Layout() {
   if (!services) return null
   return (
-    <ServicesProvider value={services}>
-      <TradingProvider now={() => T0}>
-        <QueryClientProvider client={services.queryClient}>
-          <Stack />
-        </QueryClientProvider>
-      </TradingProvider>
-    </ServicesProvider>
+    <SafeAreaInsetsContext.Provider value={insets}>
+      <ServicesProvider value={services}>
+        <TradingProvider now={() => T0}>
+          <QueryClientProvider client={services.queryClient}>
+            <Stack />
+          </QueryClientProvider>
+        </TradingProvider>
+      </ServicesProvider>
+    </SafeAreaInsetsContext.Provider>
   )
 }
 
@@ -202,6 +208,7 @@ const confirmAlert = async (spy: jest.SpyInstance) => {
 }
 
 beforeEach(() => {
+  insets = NO_INSETS
   useSession.setState({ status: 'ready', profileId: PID })
   useConnection.getState().reset()
   usePrefs.setState({
@@ -614,6 +621,72 @@ describe('account screen', () => {
     expect(flat('onetap-FNO-qty').width).toBe(88)
     expect(screen.getByTestId('onetap-FNO-qty').props.maxFontSizeMultiplier).toBe(1.3)
     expect(screen.getByTestId('onetap-FNO-unit').props.maxFontSizeMultiplier).toBe(1.3)
+  })
+
+  test('the keyboard never covers a quantity: an edge-to-edge Android window that does not shrink for it ends the page at its top', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    // a 360 x 740 phone with three-button navigation, drawn edge to edge
+    insets = { top: 24, bottom: 48, left: 0, right: 0 }
+    type Listener = (e: { endCoordinates: { height: number } }) => void
+    const listeners: { name: string; fn: Listener }[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      listeners.push({ name, fn: fn as Listener })
+      return addListener(name, fn)
+    })
+    const window = { width: 360, height: 740, scale: 3, fontScale: 1 }
+    jest.spyOn(Dimensions, 'get').mockImplementation(() => window)
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    await screen.findByTestId('onetap-screen')
+    const page = () => screen.getByTestId('onetap-screen').props
+    const end = () => StyleSheet.flatten(page().style)?.marginBottom ?? 0
+    const keyboard = (name: string) =>
+      act(async () => {
+        for (const l of listeners) if (l.name === name) l.fn({ endCoordinates: { height: 300 } })
+      })
+    // at rest the last quantity, at full scroll, ends 16 dp above the navigation bar
+    expect(StyleSheet.flatten(page().contentContainerStyle).paddingBottom).toBe(16 + 48)
+    expect(end()).toBe(0)
+
+    // The window stays 740 high: the page ends at the keyboard's top, its 300 dp over the 48 dp
+    // bar (React Native's Android height leaves the bar out). The scroller shrinks as it would for
+    // a window resized for the keyboard, so Android keeps the focused quantity in view.
+    await keyboard('keyboardDidShow')
+    expect(end()).toBe(348)
+    await keyboard('keyboardDidHide')
+    expect(end()).toBe(0)
+    // the window resized for it: the page ends above it already
+    window.height = 440
+    await keyboard('keyboardDidShow')
+    expect(end()).toBe(0)
+  })
+
+  test('on iOS the page insets itself by the keyboard, which scrolls the focused quantity above it', async () => {
+    insets = { top: 59, bottom: 34, left: 0, right: 0 }
+    type Listener = (e: { endCoordinates: { height: number } }) => void
+    const listeners: { name: string; fn: Listener }[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      listeners.push({ name, fn: fn as Listener })
+      return addListener(name, fn)
+    })
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    const page = await screen.findByTestId('onetap-screen')
+    expect(Platform.OS).toBe('ios')
+    expect(page.props.automaticallyAdjustKeyboardInsets).toBe(true)
+    expect(page.props.keyboardShouldPersistTaps).toBe('handled')
+    expect(StyleSheet.flatten(page.props.contentContainerStyle).paddingBottom).toBe(16 + 34)
+    // the scroller's own inset is the only one: the page is never shortened as well
+    await act(async () => {
+      for (const l of listeners) {
+        if (l.name === 'keyboardDidShow') l.fn({ endCoordinates: { height: 336 } })
+      }
+    })
+    expect(
+      StyleSheet.flatten(screen.getByTestId('onetap-screen').props.style)?.marginBottom ?? 0,
+    ).toBe(0)
   })
 
   test('About shows the OpenAlgo mark with the app name and version', async () => {

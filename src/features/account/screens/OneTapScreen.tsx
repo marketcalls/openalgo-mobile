@@ -3,9 +3,11 @@
 // trades the product a one-tap order goes in and the quantity the chart's chip starts at: shares
 // on equity, lots on a derivative exchange. The web terminal's One-Click keeps one product and one
 // lots chip (frontend/src/lib/trading/terminal.ts setProduct, setQty at c8b2896). Kept with the
-// other settings on the phone (oa.prefs.v1): never in a backup or the secure store.
+// other settings on the phone (oa.prefs.v1): never in a backup or the secure store. The keyboard
+// never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1).
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type OneTapSegment, usePrefs } from '~/core/config/prefs'
 import { useConnection } from '~/core/services/connection'
 import { useServices } from '~/core/services/services'
@@ -21,6 +23,7 @@ import {
 import { confirm } from '~/ui/confirm'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { useKeyboardPad } from '~/ui/useKeyboardPad'
 import { ScreenHeader } from '../components/ScreenHeader'
 
 export const ONE_TAP_SCREEN_COPY = {
@@ -51,6 +54,15 @@ export function OneTapScreen() {
   const conn = useConnection()
   const on = usePrefs((p) => p.chartOneTap)
   const setPrefs = usePrefs((p) => p.setPrefs)
+  const insets = useSafeAreaInsets()
+  // The page reaches the window's bottom, under the navigation bar. An edge-to-edge Android window
+  // may not shrink for the keyboard: the scroller then ends at the keyboard's top, as it would in a
+  // window resized for it, so Android's ScrollView keeps the focused quantity in view (it does on
+  // a change of its height, and on a focus). React Native's Android keyboard height leaves out the
+  // bar under it (ReactRootView: the IME's inset less the system bars'): both count. iOS insets the
+  // scroller by the keyboard and scrolls to the focused field (automaticallyAdjustKeyboardInsets).
+  const keyboard = useKeyboardPad(0)
+  const end = keyboard > 0 ? { marginBottom: keyboard + insets.bottom } : null
   const broker = conn.broker ?? s.profile.get().broker
   const segments = segmentsFor(
     brokerCaps(broker, s.caps.get()?.version ?? null).supported_exchanges,
@@ -65,8 +77,10 @@ export function OneTapScreen() {
   return (
     <ScrollView
       testID="onetap-screen"
-      contentContainerStyle={styles.body}
+      style={end}
+      contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <ScreenHeader title={ONE_TAP_SCREEN_COPY.title} />
       <View style={styles.group}>
