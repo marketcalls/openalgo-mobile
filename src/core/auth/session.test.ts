@@ -220,6 +220,64 @@ describe('lifetime and clock (design 7.3)', () => {
     expect(h.refresh).toHaveBeenCalledTimes(1)
   })
 
+  test('an order with 61-180 s left goes at once on the token in hand; the refresh runs behind it', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    await jest.advanceTimersByTimeAsync(780 * S) // 120 s left: due, still good for an order
+    const got: string[] = []
+    void h.session.access('order').then((t) => got.push(t))
+    await jest.advanceTimersByTimeAsync(0)
+    // no wait for the refresh, which hangs
+    expect(got).toEqual([h.stored?.access])
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    // a read does the same, joining that one refresh
+    expect(await h.session.access('read')).toBe(h.stored?.access)
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    const next = okAnswer()
+    answer(next)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(await h.session.access('order')).toBe(next.kind === 'ok' ? next.tokens.accessToken : '')
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  test('below 60 s an order waits for its refresh at most 5 s, then is refused unsent as AuthRetry', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    await jest.advanceTimersByTimeAsync(850 * S) // 50 s left
+    let out: unknown = 'waiting'
+    h.session.access('order').then(
+      (t) => (out = t),
+      (e: unknown) => (out = e),
+    )
+    await jest.advanceTimersByTimeAsync(4_999)
+    expect(out).toBe('waiting')
+    await jest.advanceTimersByTimeAsync(1)
+    expect(out).toBeInstanceOf(ApiError)
+    // the refresh's own endpoint, never the order's: the shells settle it as refused, not maybe
+    expect(out).toMatchObject({ kind: 'AuthRetry', endpoint: 'device-sign-in' })
+    // the refresh goes on, is stored, and the next order takes its token
+    const next = okAnswer()
+    answer(next)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(h.writes).toHaveLength(1)
+    expect(await h.session.access('order')).toBe(next.kind === 'ok' ? next.tokens.accessToken : '')
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  test('below 60 s a refresh that lands within the wait gives the order its new token', async () => {
+    let answer: (r: RefreshResult) => void = () => {}
+    const h = setup({ answers: [() => new Promise((r) => (answer = r))] })
+    await h.session.unlock()
+    await jest.advanceTimersByTimeAsync(850 * S)
+    const order = h.session.access('order')
+    await jest.advanceTimersByTimeAsync(1_000)
+    const next = okAnswer()
+    answer(next)
+    await expect(order).resolves.toBe(next.kind === 'ok' ? next.tokens.accessToken : '')
+  })
+
   test('the live feed gets at least 5 minutes, refreshing first', async () => {
     const h = setup()
     await h.session.unlock()
@@ -279,7 +337,7 @@ describe('single-flight (design 7.4)', () => {
   test('a 401 on an older token takes the current one without a refresh', async () => {
     const h = setup()
     await h.session.unlock()
-    await jest.advanceTimersByTimeAsync(800 * S)
+    await jest.advanceTimersByTimeAsync(901 * S) // expired: the read waits for the refresh
     const fresh = await h.session.access('read')
     expect(h.refresh).toHaveBeenCalledTimes(1)
     expect(await h.session.rejected(h.stored?.access ?? '')).toBe(fresh)
@@ -329,7 +387,7 @@ describe('store first', () => {
     expect(await h.session.access('read')).toBe(token)
     expect(getLogLines().some((l) => l.includes('could not store the renewed sign-in'))).toBe(true)
     expect(getLogLines().join('\n')).not.toContain(token)
-    await jest.advanceTimersByTimeAsync(800 * S)
+    await jest.advanceTimersByTimeAsync(901 * S) // expired: the read waits for the refresh
     await h.session.access('read')
     // the earlier pair first, then the new one
     expect(h.order).toEqual(['write', 'write', 'write'])
@@ -409,7 +467,7 @@ describe('a rotation the store refused, across a lock', () => {
       // the rotated pair, with no refresh at the unlock
       expect(await h.session.access('read')).toBe(next.accessToken)
       expect(h.refresh).toHaveBeenCalledTimes(1)
-      await jest.advanceTimersByTimeAsync(800 * S)
+      await jest.advanceTimersByTimeAsync(901 * S) // expired: the read waits for the refresh
       await h.session.access('read')
       // not the refresh token the server has already replaced
       expect(h.sent).toEqual([h.stored?.refresh, next.refreshToken])
@@ -443,7 +501,7 @@ describe('a rotation the store refused, across a lock', () => {
     await h.session.unlock()
     await h.session.access('read')
     const older = h.sent.length
-    await jest.advanceTimersByTimeAsync(800 * S)
+    await jest.advanceTimersByTimeAsync(901 * S) // expired: the read waits for the refresh
     holding = true
     const second = h.session.access('read')
     await jest.advanceTimersByTimeAsync(0)

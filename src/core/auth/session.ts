@@ -27,6 +27,12 @@ const TAG = 'auth'
 const REFRESH_AT = 0.2
 /** An order needs this much left before it is sent (design 8.4)... */
 const ORDER_MIN_MS = 60_000
+/**
+ * ...and below it waits this long at most for the refresh that gives it one, then is refused
+ * unsent: an order goes out when the user sent it or not at all (ruling 3a), never when a slow
+ * refresh happens to land.
+ */
+const ORDER_REFRESH_WAIT_MS = 5_000
 /** ...and a socket this much at connect (design 9). */
 const SOCKET_MIN_MS = 300_000
 /** A token younger than this that the server refuses is "fresh" (design 8.3). */
@@ -377,14 +383,38 @@ export function createDeviceSession(d: SessionDeps) {
     return start()
   }
 
-  /** An access token good for `purpose`, refreshing first when it is due. Rejects with an ApiError. */
+  /**
+   * The refresh an order needs, for ORDER_REFRESH_WAIT_MS at most: then the order is refused
+   * unsent (AuthRetry of the sign-in's endpoint, never the order's: design 8.4) and the refresh
+   * goes on for the next one.
+   */
+  function forOrder(refresh: Promise<StoredTokens>): Promise<StoredTokens> {
+    let cancel = () => {}
+    const late = new Promise<never>((_, reject) => {
+      cancel = setTimer(() => reject(lockedError()), ORDER_REFRESH_WAIT_MS)
+    })
+    return Promise.race([refresh, late]).finally(cancel)
+  }
+
+  /**
+   * An access token good for `purpose`. One that is due but still good for a read or an order is
+   * used at once, with the refresh behind it: a request never waits for a refresh it can do
+   * without (design 7.3, 8.4). Rejects with an ApiError.
+   */
   async function access(purpose: Purpose): Promise<string> {
     const e = blocked()
     if (e) throw e
     const p = pair as StoredTokens
-    if (usable(p, purpose) && !due(p)) return p.access
+    if (usable(p, purpose)) {
+      if (!due(p)) return p.access
+      // The live feed re-authenticates at the refresh point, so it takes the renewed token.
+      if (purpose !== 'socket') {
+        void onDemand().catch(() => {})
+        return p.access
+      }
+    }
     try {
-      const next = await onDemand()
+      const next = await (purpose === 'order' ? forOrder(onDemand()) : onDemand())
       if (next.access !== null) return next.access
     } catch (err) {
       // A transient failure: the token in hand still does if it is good enough for this use.

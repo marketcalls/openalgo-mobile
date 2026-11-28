@@ -41,6 +41,8 @@ type Setup = {
   /** Seconds the stored access token has left. */
   leftS?: number
   placeorder?: unknown
+  /** Refreshes get no answer until `release()`, or until the wire's own timeout aborts them. */
+  holdRefresh?: boolean
 }
 
 async function setup(o: Setup = {}) {
@@ -51,6 +53,15 @@ async function setup(o: Setup = {}) {
   })
   const scopes = o.scopes ?? ['read:market', 'read:account', 'write:orders']
   const grant = fake.signIn(scopes)
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  const fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    o.holdRefresh && String(input).endsWith('/oauth/device/token')
+      ? new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+          void held.then(() => resolve(fake.fetch(input, init)))
+        })
+      : fake.fetch(input, init)) as typeof globalThis.fetch
   const store = createTokenStore(memoryKV(), memoryKV(), PID)
   await store.save({
     refresh: grant.refresh_token,
@@ -61,7 +72,7 @@ async function setup(o: Setup = {}) {
   const leave = jest.fn()
   const session = createDeviceSession({
     store,
-    wire: createDeviceWire({ fetch: fake.fetch, now: () => Date.now() }),
+    wire: createDeviceWire({ fetch, now: () => Date.now() }),
     endpoints: () => E,
     scopes: () => scopes,
     readDiscovery: async () => ({ kind: 'on', endpoints: E }),
@@ -88,7 +99,7 @@ async function setup(o: Setup = {}) {
       books,
     }).then((out) => settle(out, 'placeorder'))
   const orders = () => fake.fetch.calls.filter((c) => c.url.endsWith('/api/v1/placeorder')).length
-  return { fake, place, orders, leave }
+  return { fake, place, orders, leave, release, grant }
 }
 
 beforeEach(() => {
@@ -155,6 +166,42 @@ describe('a pre-send refresh (under 60 s left) that fails is refused, not maybe'
     h.fake.control.deviceAuth = 'off'
     const r = await h.place()
     expect(r.kind).toBe('refused')
+    expect(h.orders()).toBe(0)
+  })
+})
+
+describe('a refresh that hangs never makes an order late (design 7.3, 8.4; ruling 3a)', () => {
+  test('61-180 s left: the order goes at once on the token in hand', async () => {
+    const h = await setup({ leftS: 120, holdRefresh: true })
+    let out: unknown = 'waiting'
+    void h.place().then((r) => (out = r))
+    await jest.advanceTimersByTimeAsync(50)
+    expect(out).toEqual({ kind: 'ok', reply: expect.anything() })
+    expect(h.orders()).toBe(1)
+    const sent = h.fake.fetch.calls.find((c) => c.url.endsWith('/api/v1/placeorder'))
+    expect(sent?.headers.authorization).toBe(`Bearer ${h.grant.access_token}`)
+    // the refresh that started behind it lands later; the order is not sent again
+    h.release()
+    await jest.advanceTimersByTimeAsync(60 * S)
+    expect(h.fake.stats.refreshes).toBe(1)
+    expect(h.orders()).toBe(1)
+  })
+
+  test('under 60 s: refused unsent after a 5 s wait, never sent when the refresh lands', async () => {
+    const h = await setup({ leftS: 30, holdRefresh: true })
+    let out: unknown = 'waiting'
+    void h.place().then((r) => (out = r))
+    await jest.advanceTimersByTimeAsync(4 * S)
+    expect(out).toBe('waiting')
+    await jest.advanceTimersByTimeAsync(1 * S)
+    expect(out).toEqual({
+      kind: 'refused',
+      message: 'Not sent: this phone was renewing its sign-in. Review and send again.',
+    })
+    expect(h.orders()).toBe(0)
+    h.release()
+    await jest.advanceTimersByTimeAsync(60 * S)
+    expect(h.fake.stats.refreshes).toBe(1)
     expect(h.orders()).toBe(0)
   })
 })
