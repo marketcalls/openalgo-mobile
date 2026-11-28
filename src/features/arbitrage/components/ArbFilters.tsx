@@ -1,7 +1,7 @@
 // Arbitrage's filters in at most two rows (ux-bar ARB-L4): the underlying search beside a button
 // for the rest, then the exchange and pair-type chips in one row that scrolls sideways. The minimum spread and "two-sided quotes
 // only" live in a sheet; the button counts how many of them are on. Chips are neutral (green and
-// red mean BUY and SELL only).
+// red mean BUY and SELL only). Every control is a 44 dp target (G4).
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
 import type { ArbFilter } from '~/market/arbitrage/spread'
@@ -107,7 +107,6 @@ export function ArbFilterBar(p: {
               testID="arb-search-clear"
               accessibilityRole="button"
               accessibilityLabel="Clear the search"
-              hitSlop={8}
               onPress={() => p.onChange({ search: '' })}
               style={styles.clear}
             >
@@ -234,11 +233,13 @@ export function ArbFiltersSheet(p: {
 }
 
 const styles = StyleSheet.create({
-  bar: { paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
+  // the chip row's 6 dp padding stands in for the gap and padding it had: the bar keeps its height
+  bar: { paddingHorizontal: 16, paddingBottom: 2, gap: 2 },
   rowA: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // 44 dp, as the button beside it, so the clear's 44 dp target fits inside it
   search: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
@@ -246,7 +247,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 8 },
-  clear: { padding: 4 },
+  // the box's whole height (over its hairline border) and out to its right edge
+  clear: {
+    width: 44,
+    height: 44,
+    marginVertical: -1,
+    marginRight: -12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   more: {
     width: 44,
     height: 44,
@@ -267,7 +276,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   badgeText: { fontSize: 12, fontWeight: '700', lineHeight: 16 },
-  rowB: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // a horizontal scroller clips what lies outside it: the padding holds the chips' 6 dp slop
+  rowB: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
   chip: {
     minHeight: 32,
     borderRadius: 16,

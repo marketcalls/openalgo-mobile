@@ -6,7 +6,8 @@
 // While it is on its way nothing closes the sheet; its outcome stays until Done. A typed price is
 // read on its leg's tick wherever it is used, so a press with the field still focused reviews and
 // sends what the blur would have shown. A focused price scrolls into view above the keyboard. The
-// best bid and ask flash as they move (ARB-L11).
+// best bid and ask are 44 dp cells (a tap makes one the leg's limit) that flash as they move
+// (ARB-L11).
 import { type Href, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -711,23 +712,25 @@ function LegBlock(p: {
               ['ask', ask, 'Ask', 'No offers'],
             ] as const
           ).map(([k, q, word, none]) => (
+            // a 44 dp cell each, with no slop: a tap meant for one side never fills the other (G4)
             <Pressable
               key={k}
               accessibilityRole="button"
               accessibilityHint={`Uses it as the ${which} leg's limit`}
               disabled={q.price === undefined}
-              hitSlop={4}
               onPress={() => p.onPick(which, q.price)}
-              style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}
+              style={[styles.quoteCell, { borderColor: c.border }]}
             >
-              <Text
-                testID={ids[k]}
-                variant="mono"
-                maxFontSizeMultiplier={MAX_SCALE}
-                style={[styles.quote, q.price === undefined && { color: status.onWarning }]}
-              >
-                {side(q, word, none)}
-              </Text>
+              <View style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}>
+                <Text
+                  testID={ids[k]}
+                  variant="mono"
+                  maxFontSizeMultiplier={MAX_SCALE}
+                  style={[styles.quote, q.price === undefined && { color: status.onWarning }]}
+                >
+                  {side(q, word, none)}
+                </Text>
+              </View>
             </Pressable>
           ))}
           <Text
@@ -735,7 +738,7 @@ function LegBlock(p: {
             variant="mono"
             tone="muted"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={styles.quote}
+            style={[styles.quote, styles.qty]}
           >
             {`${qty} (${whole ? p.lots : '--'} × ${lot > 0 ? fmtQty(lot) : '--'})`}
           </Text>
@@ -860,10 +863,22 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 12, fontWeight: '700' },
   legName: { fontSize: 15, fontWeight: '600' },
   symbol: { fontSize: 12 },
-  legRight: { alignItems: 'flex-end', gap: 2 },
+  legRight: { alignItems: 'flex-end', gap: 4 },
   quote: { fontSize: 13 },
-  // the tint reaches past the text, which stays aligned with the quantity under it
+  // a bordered 44 dp cell the column's width, its text at the right
+  quoteCell: {
+    alignSelf: 'stretch',
+    minHeight: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  // the flash's tint reaches just past the text, as on the option chain's prices
   quoteBox: { borderRadius: 4, paddingHorizontal: 4, marginHorizontal: -4 },
+  // in line with the cells' text above it
+  qty: { paddingRight: 8 },
   priceInput: {
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,

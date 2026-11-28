@@ -1169,6 +1169,50 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(scrollToEnd).not.toHaveBeenCalled()
   })
 
+  test('every control on the list and the sheet is a 44 dp target; the bid and the ask are two 44 dp rows (G4, ARB-T7)', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    // the search's clear: 44 x 44 (it was a 16 dp icon, 4 dp padding and an 8 dp slop: 40)
+    expect(hitArea('arb-search-clear')).toEqual({ width: 44, height: 44 })
+    expect(hitArea('arb-filters')).toEqual({ width: 44, height: 44 })
+    // a chip is 32 dp with a 6 dp slop, and the slop lies inside its scroller, which would clip it
+    expect(hitArea('arb-ex-NFO').height).toBe(44)
+    let scroller = buttonOf('arb-ex-NFO').parent
+    while (scroller && scroller.type !== 'RCTScrollView') scroller = scroller.parent
+    expect(
+      StyleSheet.flatten(scroller?.props.contentContainerStyle)?.paddingVertical,
+    ).toBeGreaterThanOrEqual(6)
+
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    for (const id of [
+      'arb-dir-short',
+      'arb-limit',
+      'arb-mis',
+      'arb-lots-dec',
+      'arb-lots-inc',
+      'arb-prices-live',
+    ]) {
+      expect(hitArea(id).height).toBeGreaterThanOrEqual(44)
+    }
+    // each bid and ask is its own 44 dp row with no slop reaching into the other
+    for (const leg of ['near', 'far']) {
+      const bid = buttonOf(`arb-${leg}-bid`)
+      const ask = buttonOf(`arb-${leg}-ask`)
+      expect(bid).not.toBe(ask)
+      expect(hitArea(`arb-${leg}-bid`)).toMatchObject({ height: 44 })
+      expect(hitArea(`arb-${leg}-ask`)).toMatchObject({ height: 44 })
+    }
+    // a tap on each fills its own side: SHORT buys the near leg, at its ask by default
+    await fireEvent.press(buttonOf('arb-near-bid'))
+    await pass(20)
+    expect(screen.getByTestId('arb-near-price').props.value).toBe('26012')
+    await fireEvent.press(buttonOf('arb-near-ask'))
+    await pass(20)
+    expect(screen.getByTestId('arb-near-price').props.value).toBe('26012.8')
+  })
+
   test('the sheet’s bid and ask flash once per 400 ms as they move; the list rows never do (ARB-L11, G14)', async () => {
     await setup()
     await open()
@@ -1261,6 +1305,33 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(text('arb-near-bid')).toBe('Bid 26,012.00 × 450')
   })
 })
+
+/** The nearest element at or above `id` that is a control: what a tap on it lands on. */
+function buttonOf(id: string) {
+  let n: ReturnType<typeof screen.getByTestId> | null = screen.getByTestId(id)
+  while (n && !['button', 'radio'].includes(n.props.accessibilityRole)) n = n.parent
+  if (!n) throw new Error(`${id} is in no control`)
+  return n
+}
+
+/** A button's hit area in dp: its box (width or minWidth, height or minHeight) and its hitSlop. */
+function hitArea(id: string): { width: number; height: number } {
+  const n = buttonOf(id)
+  const st = StyleSheet.flatten(n.props.style) ?? {}
+  const raw = n.props.hitSlop as
+    | number
+    | Partial<Record<'top' | 'bottom' | 'left' | 'right', number>>
+  const slop =
+    typeof raw === 'number'
+      ? { top: raw, bottom: raw, left: raw, right: raw }
+      : { top: 0, bottom: 0, left: 0, right: 0, ...raw }
+  const size = (a: unknown, b: unknown) =>
+    typeof a === 'number' ? a : typeof b === 'number' ? b : 0
+  return {
+    width: size(st.width, st.minWidth) + slop.left + slop.right,
+    height: size(st.height, st.minHeight) + slop.top + slop.bottom,
+  }
+}
 
 /** The tint of the box that holds `id`'s text (the nearest View above it), or null. */
 function cellTint(id: string): string | null {
