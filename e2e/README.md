@@ -11,8 +11,8 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
-- Do not launch the app before `runFlow: onboarding-live.yaml`: it launches with `clearState`
-  itself, and the job clears the app before each flow. A second `clearState` launch kills the app
+- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
+  launches with `clearState` itself, and the job clears the app before each flow. A second `clearState` launch kills the app
   the first one showed, and Android kills that task's processes again about 1 s later ("Destroy
   timeout of remove-task" in the device log), the relaunched app among them: the flow then fails
   at `server-url` on the home screen. Mock controls a flow needs before onboarding

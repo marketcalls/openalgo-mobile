@@ -95,12 +95,16 @@ test('the trading flows and the mock control script exist and start from a clean
 // A clearState launch kills the app its first launch showed, and Android kills that task's
 // processes again about 1 s later ("Destroy timeout of remove-task"): a relaunch that starts in
 // that second is killed with it, and the flow fails at server-url on the home screen (CI run
-// 46091731232: optionchain-analyzer twice, gtt-analyzer). onboarding-live.yaml launches the app.
-test('no flow launches the app before onboarding-live.yaml does', () => {
+// 46091731232: optionchain-analyzer twice, gtt-analyzer). Each onboarding flow launches the app.
+test('no flow launches the app before its onboarding flow does', () => {
+  for (const f of ['onboarding-live', 'onboarding-polling']) {
+    const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
+    assert.match(text, /---\n(?:#.*\n)*- launchApp:\n\s+clearState: true/, `${f} launches`)
+  }
   const offending = []
   for (const f of readdirSync(e2e).filter((n) => n.endsWith('.yaml'))) {
     const text = readFileSync(join(e2e, f), 'utf8')
-    const onboarding = text.indexOf('- runFlow: onboarding-live.yaml')
+    const onboarding = text.search(/- runFlow: onboarding-(?:live|polling)\.yaml/)
     if (onboarding < 0) continue
     if (/- launchApp\b/.test(text.slice(0, onboarding))) offending.push(f)
   }
