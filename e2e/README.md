@@ -345,7 +345,9 @@ Account
 - `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `confirm-live-unavailable`, `lock-after-{MS}`, `theme-{MODE}`
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
-- `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
+- `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`; on a device,
+  `signout-revoke-failed` (OpenAlgo could not be reached to sign it out there) and
+  `signout-anyway` ("Sign out on this phone", in place of `sign-out-confirm`)
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
   `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
 

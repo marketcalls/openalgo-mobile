@@ -1365,3 +1365,86 @@ describe('use an API key on a device (design 12.3)', () => {
     expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
   })
 })
+
+describe('sign out of this device (design 12.4)', () => {
+  const DEVICE_LINE =
+    'Signs this phone out on OpenAlgo too: it leaves Connected devices, and its live feed stops.'
+  const FAILED =
+    "Could not reach OpenAlgo to sign this phone out there. It will be signed out on this phone only; remove 'Pixel 8' on the OpenAlgo web's Connected devices page."
+
+  test('the screen says it ends the sign-in on OpenAlgo, not that only a new key cuts it off', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
+    expect(await screen.findByText(DEVICE_LINE)).toBeOnTheScreen()
+    expect(screen.getByText(SIGN_OUT_COPY.keeps)).toBeOnTheScreen()
+    expect(screen.queryByText(SIGN_OUT_COPY.notRevoked)).toBeNull()
+    // the backup-first offer stays
+    expect(screen.getByTestId('signout-backup')).toBeOnTheScreen()
+  })
+
+  test('confirm revokes at the server, then signs out here: revokeAtServer before wipe', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
+    await userEvent.press(await screen.findByTestId('sign-out-confirm'))
+    await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
+    expect(auth.order).toEqual(['revokeAtServer', 'wipe'])
+    expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(true)
+    expect((await createProfileRepo(kv).load())?.id).toBe(PID)
+    expect(screen.queryByTestId('signout-revoke-failed')).toBeNull()
+  })
+
+  test('an unreachable server asks first; "Sign out on this phone" then signs out here only', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    auth.control.revokeAtServer.mockImplementationOnce(async () => {
+      auth.order.push('revokeAtServer')
+      return 'unreachable'
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
+    await fireEvent(await screen.findByTestId('sign-out-delete'), 'valueChange', true)
+    await userEvent.press(screen.getByTestId('sign-out-confirm'))
+    expect(await screen.findByTestId('signout-revoke-failed')).toHaveTextContent(FAILED)
+    // nothing is wiped until the user says so
+    expect(auth.order).toEqual(['revokeAtServer'])
+    expect(useSession.getState().status).toBe('ready')
+    expect(screen.queryByTestId('sign-out-confirm')).toBeNull()
+
+    const anyway = screen.getByTestId('signout-anyway')
+    expect(anyway).toHaveTextContent('Sign out on this phone')
+    await userEvent.press(anyway)
+    await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
+    // the revoke is not sent again, and the delete choice still holds
+    expect(auth.order).toEqual(['revokeAtServer', 'wipe'])
+    expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(false)
+  })
+
+  test('a revoke that throws is treated as unreachable: asked, never a silent local sign-out', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    auth.control.revokeAtServer.mockRejectedValueOnce(new Error('boom'))
+    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
+    await userEvent.press(await screen.findByTestId('sign-out-confirm'))
+    expect(await screen.findByTestId('signout-revoke-failed')).toBeOnTheScreen()
+    expect(auth.control.wipe).not.toHaveBeenCalled()
+  })
+
+  test('an API key profile sends no revoke: only wipe', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
+    expect(await screen.findByText(SIGN_OUT_COPY.notRevoked)).toBeOnTheScreen()
+    expect(screen.queryByText(DEVICE_LINE)).toBeNull()
+    await userEvent.press(screen.getByTestId('sign-out-confirm'))
+    await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
+    expect(auth.order).toEqual(['wipe'])
+    expect(auth.control.revokeAtServer).not.toHaveBeenCalled()
+    expect(secureKV.data.has(`oa.${PID}.apikey`)).toBe(false)
+  })
+
+  test('signOut ends the sign-in through the control it is given, not the vault', async () => {
+    const s = await setup({}, PROFILE, false, deviceState())
+    const vaultWipe = jest.spyOn(s.vault, 'wipe')
+    const wipe = jest.fn(async () => {})
+    await signOut(s, tradingOf(s), { deleteUserContent: false }, { wipe })
+    expect(wipe).toHaveBeenCalledTimes(1)
+    expect(vaultWipe).not.toHaveBeenCalled()
+    expect(useSession.getState().status).toBe('onboarding')
+  })
+})
