@@ -183,7 +183,7 @@ test('every tool entry the app opens is told tool.init for one of its own tools'
   for (const m of table.matchAll(/^\s*'?([a-z0-9-]+)'?: ([A-Za-z]+Dom),$/gm)) {
     tools[m[2]] = [...(tools[m[2]] ?? []), m[1]]
   }
-  assert.equal(Object.values(tools).flat().length, 18, 'the 18 tool pages of TOOL_ENTRY')
+  assert.equal(Object.values(tools).flat().length, 16, 'the 16 tool pages of TOOL_ENTRY')
   assert.deepEqual(Object.keys(TOOL_PAGE).sort(), Object.keys(tools).sort())
   for (const [entry, id] of Object.entries(TOOL_PAGE)) {
     assert.ok(tools[entry].includes(id), `${entry} hosts ${id}`)

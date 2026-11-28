@@ -412,7 +412,7 @@ describe.each([
     expect(await db.loaded(PID, 'NFO')).toEqual({ day: '2026-11-25', rows: 2 })
   })
 
-  test('strikes of one expiry and type, distinct and ascending; FUT rows in file order; the first lot size LIKE a prefix', async () => {
+  test('strikes of one expiry and type, distinct and ascending; FUT rows in file order', async () => {
     // file order is not symbol order, so the copy out of staging has to keep it
     const text = csvOf([
       option('NIFTY', '30-DEC-26', 24100, 'CE', 0),
@@ -455,14 +455,6 @@ describe.each([
       underlying: 'NIFTY',
     })
     expect(await db.futures('p2', 'NFO')).toEqual([])
-
-    // custom_straddle.py:96-104: SQL's LIKE, so case-blind, `_` any one character, lotsize > 0
-    expect(await db.lotSizeLike(PID, 'NFO', 'NIFTY')).toBe(75)
-    expect(await db.lotSizeLike(PID, 'NFO', 'nifty')).toBe(75)
-    expect(await db.lotSizeLike(PID, 'NFO', 'TCS')).toBe(175)
-    expect(await db.lotSizeLike(PID, 'NFO', 'M_M')).toBe(350)
-    expect(await db.lotSizeLike(PID, 'NFO', 'SBIN')).toBeNull()
-    expect(await db.lotSizeLike(PID, 'MCX', 'NIFTY')).toBeNull()
   })
 
   test('clear forgets one profile only', async () => {
@@ -648,11 +640,10 @@ describe('SymbolMaster', () => {
     expect(await h.master.hasOptions('BFO', 'RELIANCE')).toBeNull()
   })
 
-  test('strikes, futures and lotSizeLike answer from the master; with none: null, null, undefined', async () => {
+  test('strikes and futures answer from the master; with none: null', async () => {
     const h = setup()
     expect(await h.master.strikes('NFO', 'NIFTY', '30DEC26', 'CE')).toBeNull()
     expect(await h.master.futures('NFO')).toBeNull()
-    expect(await h.master.lotSizeLike('NFO', 'NIFTY')).toBeUndefined()
     // asking never downloads a master
     await settle()
     expect(h.calls).toHaveLength(0)
@@ -664,12 +655,9 @@ describe('SymbolMaster', () => {
     expect(await h.master.strikes('NFO', 'RELIANCE', '30DEC26', 'PE')).toEqual(strikes.slice(0, 10))
     expect(await h.master.strikes('NFO', 'NIFTY', '06JAN27', 'CE')).toEqual([])
     expect((await h.master.futures('NFO'))?.map((r) => r.symbol)).toEqual(['TCS30DEC26FUT'])
-    expect(await h.master.lotSizeLike('NFO', 'RELIANCE')).toBe(50)
-    expect(await h.master.lotSizeLike('NFO', 'SBIN')).toBeNull()
     // another exchange's master is not stored
     expect(await h.master.strikes('BFO', 'SENSEX', '30DEC26', 'CE')).toBeNull()
     expect(await h.master.futures('BFO')).toBeNull()
-    expect(await h.master.lotSizeLike('BFO', 'SENSEX')).toBeUndefined()
     expect(h.calls).toHaveLength(1)
   })
 

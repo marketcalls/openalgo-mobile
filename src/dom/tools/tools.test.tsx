@@ -1292,27 +1292,25 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   }
 
-  test('the straddle readouts sit top left when shown, as two columns, beating their inline place (ST2, CS5)', () => {
+  test('the straddle readout sits top left when shown, as two columns, beating its inline place (ST2)', () => {
     removeCss = phoneCss('phone.css', 'series.phone.css')
     const main = document.createElement('main')
     main.id = 'oa-tool'
     document.body.append(main)
     try {
-      for (const id of ['straddle-tooltip', 'straddle-pnl-tooltip']) {
-        // as the page leaves it after a crosshair move (StraddleChart.tsx:334-353)
-        main.innerHTML = `<div data-testid="${id}" class="pointer-events-none absolute hidden" style="display: block; left: 212px; top: 140px">${'<div class="flex justify-between gap-4"><span>a</span><span>1</span></div>'.repeat(6)}</div>`
-        const tip = main.firstElementChild as HTMLElement
-        expect(phoneRule(tip, 'left')).toEqual({ value: '6px', priority: 'important' })
-        expect(phoneRule(tip, 'top')).toEqual({ value: '6px', priority: 'important' })
-        // shown: two columns of three (jsdom's cascade does not weigh !important against an inline
-        // style, so the rule is read from the CSSOM, as the other inline overrides here are)
-        expect(phoneRule(tip, 'display')).toEqual({ value: 'grid', priority: 'important' })
-        expect(phoneRule(tip, 'grid-template-columns')?.value).toBe('repeat(2, minmax(0, 1fr))')
-        expect(phoneRule(tip, 'font-size')?.value).toBe('12px')
-        // hidden again, no rule shows it
-        tip.style.display = ''
-        expect(phoneRule(tip, 'display')).toBeUndefined()
-      }
+      // as the page leaves it after a crosshair move (StraddleChart.tsx:334-353)
+      main.innerHTML = `<div data-testid="straddle-tooltip" class="pointer-events-none absolute hidden" style="display: block; left: 212px; top: 140px">${'<div class="flex justify-between gap-4"><span>a</span><span>1</span></div>'.repeat(6)}</div>`
+      const tip = main.firstElementChild as HTMLElement
+      expect(phoneRule(tip, 'left')).toEqual({ value: '6px', priority: 'important' })
+      expect(phoneRule(tip, 'top')).toEqual({ value: '6px', priority: 'important' })
+      // shown: two columns of three (jsdom's cascade does not weigh !important against an inline
+      // style, so the rule is read from the CSSOM, as the other inline overrides here are)
+      expect(phoneRule(tip, 'display')).toEqual({ value: 'grid', priority: 'important' })
+      expect(phoneRule(tip, 'grid-template-columns')?.value).toBe('repeat(2, minmax(0, 1fr))')
+      expect(phoneRule(tip, 'font-size')?.value).toBe('12px')
+      // hidden again, no rule shows it
+      tip.style.display = ''
+      expect(phoneRule(tip, 'display')).toBeUndefined()
     } finally {
       main.remove()
     }
@@ -1469,7 +1467,7 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     }
   })
 
-  test("Vol Surface and OI Profile's plots leave the page room to scroll, against their inline 700 px (V1, O2)", () => {
+  test("Vol Surface's plot leaves the page room to scroll, against its inline 700 px (V1)", () => {
     const plotIn = (tool: string, files: string[]) => {
       removeCss = phoneCss('phone.css', ...files)
       document.documentElement.dataset.oaTool = tool
@@ -1486,10 +1484,6 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     }
     expect(plotIn('volsurface', ['volsurface.phone.css'])).toEqual({
       value: 'clamp(300px, calc(var(--oa-vh, 7.8px) * 55), 520px)',
-      priority: 'important',
-    })
-    expect(plotIn('oiprofile', ['options.phone.css'])).toEqual({
-      value: 'clamp(400px, calc(var(--oa-vh, 7.8px) * 68), 640px)',
       priority: 'important',
     })
     removeCss = () => {}
@@ -1691,58 +1685,31 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     }
   }
 
-  test("Straddle PnL's three inputs stay 44 px fields: the toolbars' 9em basis never becomes their height (CS2)", () => {
-    // CustomStraddle.tsx:711-750, whose inputs carry the width words phone.css gives a 9em basis
-    const field = (label: string, width: string) =>
-      `<div class="flex items-center gap-1.5"><label class="text-xs text-muted-foreground whitespace-nowrap">${label}</label><input data-slot="input" type="number" class="${width} h-9"></div>`
+  test('a crosshair readout never breaks a number: each value keeps its width, its label gives way; only the backtester wraps its mono text (ST2)', () => {
+    // StraddleChart.tsx:308-333, shown after a crosshair move
+    const row = (label: string, value: string) =>
+      `<div class="flex justify-between gap-4"><span class="text-muted-foreground">${label}</span><span>${value}</span></div>`
     asPhone(
-      'straddlepnl',
+      'straddle',
       ['series.phone.css'],
-      `<div class="flex flex-wrap items-center gap-3 mb-4">${field('Lot Size', 'w-[80px]')}${field('Lots', 'w-[70px]')}${field('Adj Points', 'w-[80px]')}<div class="text-xs text-muted-foreground">Qty: <span>65</span></div><button data-slot="button" data-size="sm">Simulate</button></div>`,
+      `<div data-testid="straddle-tooltip" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border px-3 py-2 font-mono text-xs" style="display: block; left: 212px; top: 140px">${row('Synthetic Fut', '24,194.05')}${row('Spot Price', '23,750.00')}</div>`,
       (main) => {
-        const inputs = [...main.querySelectorAll('[data-slot="input"]')]
-        expect(inputs).toHaveLength(3)
-        for (const input of inputs) {
-          // the label above the field: a column, in which a 9em basis would be the height
-          expect(getComputedStyle(input.parentElement as Element).flexDirection).toBe('column')
-          const css = getComputedStyle(input)
-          expect([css.flexGrow, css.flexShrink, css.flexBasis]).toEqual(['0', '0', 'auto'])
-          expect(css.minHeight).toBe('44px')
+        const tip = main.firstElementChild as Element
+        // phone.css's backtester rule (overflow-wrap: anywhere on .font-mono) broke "24,194.05"
+        // as "24,194." over "05" on every tool page
+        expect(phoneRule(tip, 'overflow-wrap')).toBeUndefined()
+        // the page's sans with #oa-tool's tabular figures: a pair fits a 141 px column
+        expect(phoneRule(tip, 'font-family')?.value).toBe('inherit')
+        for (const pair of tip.children) {
+          const [label, value] = pair.children as unknown as [Element, Element]
+          expect(getComputedStyle(value).whiteSpace).toBe('nowrap')
+          expect(getComputedStyle(value).flexShrink).toBe('0')
+          expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
+          expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+          expect(getComputedStyle(label).minWidth).toBe('0')
         }
       },
     )
-  })
-
-  test('a crosshair readout never breaks a number: each value keeps its width, its label gives way; only the backtester wraps its mono text (ST2, CS5)', () => {
-    // StraddleChart.tsx:308-333 and CustomStraddle.tsx:366-401, shown after a crosshair move
-    const row = (label: string, value: string) =>
-      `<div class="flex justify-between gap-4"><span class="text-muted-foreground">${label}</span><span>${value}</span></div>`
-    for (const [tool, id] of [
-      ['straddle', 'straddle-tooltip'],
-      ['straddlepnl', 'straddle-pnl-tooltip'],
-    ] as const) {
-      asPhone(
-        tool,
-        ['series.phone.css'],
-        `<div data-testid="${id}" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border px-3 py-2 font-mono text-xs" style="display: block; left: 212px; top: 140px">${row('Synthetic Fut', '24,194.05')}${row('Spot Price', '23,750.00')}</div>`,
-        (main) => {
-          const tip = main.firstElementChild as Element
-          // phone.css's backtester rule (overflow-wrap: anywhere on .font-mono) broke "24,194.05"
-          // as "24,194." over "05" on every tool page
-          expect(phoneRule(tip, 'overflow-wrap')).toBeUndefined()
-          // the page's sans with #oa-tool's tabular figures: a pair fits a 141 px column
-          expect(phoneRule(tip, 'font-family')?.value).toBe('inherit')
-          for (const pair of tip.children) {
-            const [label, value] = pair.children as unknown as [Element, Element]
-            expect(getComputedStyle(value).whiteSpace).toBe('nowrap')
-            expect(getComputedStyle(value).flexShrink).toBe('0')
-            expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
-            expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
-            expect(getComputedStyle(label).minWidth).toBe('0')
-          }
-        },
-      )
-    }
     asPhone('portfolio-backtester', [], '<span class="font-mono">x</span>', (main) => {
       expect(phoneRule(main.firstElementChild as Element, 'overflow-wrap')?.value).toBe('anywhere')
     })

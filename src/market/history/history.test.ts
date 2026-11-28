@@ -160,17 +160,17 @@ describe('fetchHistoryBatch', () => {
     expectLog('warn', /\[history\] NFO:[A-H] dropped 1 rows/)
     const g = gateOf()
     const reqs = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(request)
-    const settled: [number, string][] = []
+    const settled: number[] = []
     const batch = fetchHistoryBatch(api, reqs, {
       gate: g.gate,
-      onSettle: (i, r) => settled.push([i, r instanceof ApiError ? r.kind : `${r.length} rows`]),
+      onProgress: (done) => settled.push(done),
     })
     // A, B and C are out; shut, they come back, and nothing more goes
     await jest.advanceTimersByTimeAsync(100)
     g.shut()
     await jest.advanceTimersByTimeAsync(10_000)
     expect(sent.map((b) => b.symbol)).toEqual(['A', 'B', 'C'])
-    expect(settled).toEqual([0, 1, 2].map((i) => [i, '2 rows']))
+    expect(settled).toEqual([1, 2, 3])
     // open again: the rest go, each once, still at most 3 in flight
     g.open()
     await jest.advanceTimersByTimeAsync(30_000)
@@ -178,7 +178,7 @@ describe('fetchHistoryBatch', () => {
     expect(sent).toEqual(reqs)
     expect(most()).toBe(3)
     expect(out.every(Array.isArray)).toBe(true)
-    expect(settled.map(([i]) => i).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    expect(settled).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
   })
 
   test('an abort while the gate is shut ends the batch at once and sends nothing more', async () => {

@@ -379,21 +379,10 @@ describe('allowlists', () => {
       'device POST /ivchart/api/iv-data',
       'device GET /ivchart/api/intervals',
     ])
-    expect(rows('oiprofile')).toEqual([
-      ...pickers,
-      'device POST /oiprofile/api/profile-data',
-      'device GET /oiprofile/api/intervals',
-    ])
     expect(rows('straddle')).toEqual([
       ...pickers,
       'device POST /straddle/api/straddle-data',
       'device GET /straddle/api/intervals',
-    ])
-    expect(rows('straddlepnl')).toEqual([
-      ...pickers,
-      'device POST /straddlepnl/api/simulate',
-      'device GET /straddlepnl/api/lotsize',
-      'device GET /straddlepnl/api/intervals',
     ])
     const strategy = [
       'device GET /search/api/underlyings',
@@ -428,9 +417,7 @@ describe('allowlists', () => {
       'strikeprofile',
       'volsurface',
       'ivchart',
-      'oiprofile',
       'straddle',
-      'straddlepnl',
       'strategybuilder',
       'strategybuilder-portfolio',
     ]

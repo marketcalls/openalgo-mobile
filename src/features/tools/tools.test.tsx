@@ -74,7 +74,6 @@ import {
   heldQueueLine,
   isToolPage,
   LONG_PASS,
-  OI_LOADED_COPY,
   PORTFOLIO_NOTE,
   pageForPath,
   readHeldOrder,
@@ -632,7 +631,7 @@ describe('the Tools tab', () => {
     expect(tileState('not-a-tool', CAPS)).toEqual({ kind: 'later' })
   })
 
-  test('all 20 tiles open; none is later; Arbitrage opens the native screen', async () => {
+  test('all 18 tiles open; none is later; Arbitrage opens the native screen', async () => {
     expect(Object.values(TOOL_BUILD).filter((b) => b.build === 'later')).toEqual([])
     expect(
       Object.entries(TOOL_BUILD)
@@ -645,13 +644,13 @@ describe('the Tools tab', () => {
     await setup()
     await show(<ToolsTab />)
     const ids = TOOL_GROUPS.flatMap((g) => g.ids)
-    expect(ids).toHaveLength(20)
+    expect(ids).toHaveLength(18)
     expect(screen.queryAllByTestId(/^tool-tile-note-/)).toEqual([])
     for (const id of ids) {
       await press(`tool-tile-${id.toUpperCase()}`)
       expect(mockRouter.push).toHaveBeenLastCalledWith(`/tools/${id}`)
     }
-    expect(mockRouter.push).toHaveBeenCalledTimes(20)
+    expect(mockRouter.push).toHaveBeenCalledTimes(18)
     expect(screen.queryByTestId('toast')).toBeNull()
 
     // Arbitrage's screen is native: its scanner, no DOM page (features/arbitrage's suite); with
@@ -705,6 +704,19 @@ describe('the tool route', () => {
     await press('tool-back')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
 
+    // the two tools the app no longer ships (owner, 2026-11-28) are unknown ids now: an old link
+    // opens the same screen, mounts no page and reads nothing
+    for (const id of ['oiprofile', 'straddlepnl']) {
+      mockParams = { toolId: id }
+      await view?.rerender(tree(services as Services, <ToolRoute />))
+      expect([id, screen.getByTestId('tool-unavailable') !== null]).toEqual([id, true])
+      expect(screen.getByText(TOOL_LINK_INCOMPLETE)).toBeTruthy()
+      expect(mockDom.mounts).toBe(0)
+      expect(isToolPage(id)).toBe(false)
+      expect(TOOL_BUILD[id]).toBeUndefined()
+      expect(pageForPath(`/${id}`)).toBeNull()
+    }
+
     // ToolInit's search, checked before the page is made (^[A-Za-z0-9=&_-]{0,256}$)
     for (const q of ['load=3?x', 'a b', 'x'.repeat(257), 'load=%33']) {
       mockParams = { toolId: 'strategybuilder', q }
@@ -726,12 +738,10 @@ describe('the tool route', () => {
     expect(TOOL_ENTRY.maxpain).toBe(TOOL_ENTRY.gex)
     expect(TOOL_ENTRY['portfolio-analyzer']).toBe(TOOL_ENTRY['sip-backtester'])
     expect(TOOL_ENTRY['sector-rotation']).not.toBe(TOOL_ENTRY.maxpain)
-    // plan F: two more option pages; three series pages on one entry; Vol Surface, the builder
-    // and its portfolio each on their own (rulings 7 and 12)
+    // plan F: one more option page; two series pages on one entry; Vol Surface, the builder and
+    // its portfolio each on their own (rulings 7 and 12)
     expect(TOOL_ENTRY.strikeprofile).toBe(TOOL_ENTRY.gex)
-    expect(TOOL_ENTRY.oiprofile).toBe(TOOL_ENTRY.gex)
     expect(TOOL_ENTRY.straddle).toBe(TOOL_ENTRY.ivchart)
-    expect(TOOL_ENTRY.straddlepnl).toBe(TOOL_ENTRY.ivchart)
     const own = [
       TOOL_ENTRY.gex,
       TOOL_ENTRY.ivchart,
@@ -953,7 +963,6 @@ describe('the tool screen', () => {
       last: null,
       longSince: null,
       progress: null,
-      notice: null,
       capped: 0,
       ...o,
     })
@@ -984,17 +993,11 @@ describe('the tool screen', () => {
         T0,
       ),
     ).toEqual({ text: 'History: 3 of 12', tone: 'muted', progress: 0.25 })
-    // plan F: the page's own way to retry; a finished load's line, said as it comes; the socket's
-    // caps, under a failure and over the rest
+    // plan F: the page's own way to retry; the socket's caps, under a failure and over the rest
     const noMessage = { ok: false as const, at, message: '' }
     expect(toolSubtitle(st({ last: noMessage }), T0, 'Load Surface').text).toBe(
       "Couldn't update · 09:30:05. Tap Load Surface to retry.",
     )
-    expect(toolSubtitle(st({ notice: OI_LOADED_COPY, last: noMessage }), T0)).toEqual({
-      text: OI_LOADED_COPY,
-      tone: 'muted',
-      live: true,
-    })
     expect(toolSubtitle(st({ capped: 1, updating: 1, last: { ok: true, at } }), T0)).toEqual({
       text: 'Live prices paused for 1 contract: a tool streams at most 120.',
       tone: 'warning',
@@ -1494,7 +1497,6 @@ describe('the simulation caption (controller follow-up 3)', () => {
     'portfolio-backtester',
     'sip-backtester',
     'portfolio-analyzer',
-    'straddlepnl',
     'strategybuilder',
     'strategybuilder-portfolio',
   ]
@@ -1538,7 +1540,7 @@ describe('the simulation caption (controller follow-up 3)', () => {
     const others = Object.keys(TOOL_BUILD).filter(
       (id) => TOOL_BUILD[id]?.build === 'dom' && !SIMULATED.includes(id),
     )
-    expect(others).toHaveLength(12)
+    expect(others).toHaveLength(11)
     for (const id of others) {
       await openTool(id)
       expect(screen.getByTestId('tool-screen')).toBeTruthy()
@@ -1572,54 +1574,33 @@ describe('plan F tools', () => {
     handle: async () => replies.shift() ?? { status: 200, body: { status: 'success' } },
   })
 
-  test('OI Profile shows 23 of 82, then the loaded line', async () => {
-    const partial = {
-      status: 'success',
-      message: 'Previous-day OI is still loading: the change shows for 23 of 82 contracts.',
-      oi_change_loaded: 23,
-      oi_change_requested: 82,
-    }
-    const made = fakeRoutes([
-      answering('/oiprofile/api/profile-data', [
-        { status: 200, body: partial },
-        { status: 200, body: { status: 'success' } },
-      ]),
-    ])
+  test('a long load shows its progress until it ends; a bar left short goes once it stops moving (F12-01)', async () => {
+    const made = fakeRoutes([answering('/straddle/api/straddle-data', [])])
     await setup()
-    await openReady('oiprofile')
+    await openReady('straddle')
     const props = host().props
     const deps = made.deps
     if (!deps) throw new Error('no tool routes were made')
-    const progress = (done: number, total = 82) =>
-      act(async () => deps.progress({ label: 'Previous-day OI', done, total }))
+    const progress = (done: number, total = 9) =>
+      act(async () => deps.progress({ label: 'Price history', done, total }))
 
     await progress(0)
     const body = { underlying: 'NIFTY', exchange: 'NFO', expiry_date: '30DEC26' }
-    const r = request('POST', '/oiprofile/api/profile-data', { body })
-    await progress(23)
+    const r = request('POST', '/straddle/api/straddle-data', { body })
+    await progress(5)
+    expect(text('tool-subtitle-text')).toBe('Price history: 5 of 9')
+    expect(screen.getByTestId('tool-progress')).toBeTruthy()
+    await progress(9)
     await pass(20)
     expect(r.reply?.status).toBe(200)
-    // the answer came with the change for 23 legs; the rest go on loading in the line
-    expect(text('tool-subtitle-text')).toBe('Previous-day OI: 23 of 82')
-    expect(screen.getByTestId('tool-progress')).toBeTruthy()
-    await progress(82)
-    expect(text('tool-subtitle-text')).toBe(OI_LOADED_COPY)
-    expect(OI_LOADED_COPY).toBe('Previous-day OI loaded. Tap Refresh to see the change.')
     expect(screen.queryByTestId('tool-progress')).toBeNull()
-    expect(screen.getByTestId('tool-subtitle-text').props.accessibilityLiveRegion).toBe('polite')
-    await pass(9_900)
-    expect(text('tool-subtitle-text')).toBe(OI_LOADED_COPY)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+    // a bar left short (8 of 9) goes once it stops moving
+    await progress(8)
+    expect(text('tool-subtitle-text')).toBe('Price history: 8 of 9')
+    await pass(29_900)
+    expect(text('tool-subtitle-text')).toBe('Price history: 8 of 9')
     await pass(200)
-    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
-
-    // every leg in before the answer: nothing to tap Refresh for
-    await progress(0)
-    await progress(82)
-    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
-    // a bar a refused read leaves short (81 of 82 after a 429) goes once it stops moving
-    await progress(81)
-    expect(text('tool-subtitle-text')).toBe('Previous-day OI: 81 of 82')
-    await pass(30_000)
     expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
     // and the page was never sent anything new for any of it
     expect(host().props).toBe(props)
@@ -1631,7 +1612,6 @@ describe('plan F tools', () => {
     const ok200 = { status: 200, body: { status: 'success' } }
     fakeRoutes([
       answering('/volsurface/api/surface-data', [failed, ok200]),
-      answering('/straddlepnl/api/simulate', [failed]),
       answering('/strikeprofile/api/profile-data', [failed]),
     ])
     await setup()
@@ -1645,11 +1625,6 @@ describe('plan F tools', () => {
     await pass(20)
     expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
 
-    await leave()
-    await openReady('straddlepnl')
-    request('POST', '/straddlepnl/api/simulate', { body: {} })
-    await pass(20)
-    expect(text('tool-subtitle-text')).toMatch(/Tap Simulate to retry\.$/)
     await leave()
     await openReady('strikeprofile')
     request('POST', '/strikeprofile/api/profile-data', { body: {} })
@@ -1976,10 +1951,8 @@ describe('plan F tools', () => {
     const shapes: [string, string][] = [
       ['strikeprofile', 'skeleton-option'],
       ['volsurface', 'skeleton-option'],
-      ['oiprofile', 'skeleton-option'],
       ['ivchart', 'skeleton-series'],
       ['straddle', 'skeleton-series'],
-      ['straddlepnl', 'skeleton-series'],
       ['strategybuilder', 'skeleton-builder'],
       ['strategybuilder-portfolio', 'skeleton-portfolio'],
     ]
@@ -2036,7 +2009,7 @@ describe('plan F tools', () => {
   test('leaving a tool aborts the lifetime signal', async () => {
     const made = jest.spyOn(toolRoutes, 'createToolRoutes')
     await setup()
-    await openReady('oiprofile')
+    await openReady('straddle')
     const deps = made.mock.calls.at(-1)?.[1].deps
     if (!deps) throw new Error('no tool routes were made')
     const life = deps.lifetime

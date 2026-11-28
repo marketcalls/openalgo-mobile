@@ -22,14 +22,12 @@ import { type App, apiCalls, makeApp, PROFILE_IDS, sleep, until } from '../helpe
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type ToolGateway, toolGateway } from '../helpers/toolGateway'
 
-/** The eight pages plan F adds. */
+/** The six pages plan F adds that the app ships. */
 const NEW_PAGES: readonly ToolPageId[] = [
   'strikeprofile',
   'volsurface',
   'ivchart',
-  'oiprofile',
   'straddle',
-  'straddlepnl',
   'strategybuilder',
   'strategybuilder-portfolio',
 ]
@@ -63,7 +61,6 @@ const body = (r: { status: number; body: unknown }) => {
   expect(r.status).toBe(200)
   return r.body as Record<string, unknown>
 }
-const total = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0)
 
 /** A Strategy Builder's expiries: its own /api/v1/expiry read (it has no picker route for them). */
 async function builderExpiries(gw: ToolGateway) {
@@ -91,7 +88,7 @@ async function pickers(gw: ToolGateway) {
 }
 
 describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
-  test('first loads cost the budget table: Strike Profile 1 + 7 chains, Vol Surface 5, Option Greeks 6, OI Profile ≤ 87', async () => {
+  test('first loads cost the budget table: Strike Profile 1 + 7 chains, Vol Surface 5, Option Greeks 6', async () => {
     const run = async (
       page: ToolPageId,
       call: (gw: ToolGateway, expiries: string[]) => Promise<Record<string, unknown>>,
@@ -138,26 +135,6 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
       )
     })
     expect(greeks).toEqual({ intervals: 1, optionchain: 1, history: 3 })
-
-    // OI Profile: intervals, chain 20, the futures expiry, the FUT history and the daily reads
-    const oi = await run('oiprofile', async (gw, e) => {
-      body(await gw.send('GET', '/oiprofile/api/intervals'))
-      return body(
-        await gw.send('POST', '/oiprofile/api/profile-data', {
-          body: { ...q, expiry_date: e[0], interval: '5m', days: 5 },
-        }),
-      )
-    })
-    // the future's candles and one daily read per leg with open interest (at most 82)
-    expect({ ...oi, history: undefined }).toEqual({
-      expiry: 1,
-      intervals: 1,
-      optionchain: 1,
-      history: undefined,
-    })
-    expect(oi.history).toBeGreaterThan(1)
-    expect(oi.history).toBeLessThanOrEqual(83)
-    expect(total(oi) + 1).toBeLessThanOrEqual(87) // + the picker's expiry list
   }, 60_000)
 
   test('Strike Profile and Strategy Builder show Greeks; with_greeks is sent only from 2.0.2.0 (RF 4)', async () => {
@@ -392,6 +369,13 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
       'GET /strategy/api/list',
       'POST /scalping/api/futures',
       'POST /search/api/expiries',
+      // the routes of the two tools the app no longer ships (owner, 2026-11-28): a page that
+      // still asks (Straddle Chart's and the builder's bundles keep the web's api/oi-profile)
+      'POST /oiprofile/api/profile-data',
+      'GET /oiprofile/api/intervals',
+      'POST /straddlepnl/api/simulate',
+      'GET /straddlepnl/api/lotsize',
+      'GET /straddlepnl/api/intervals',
     ]
     const before = await counts(mock)
     const fetchesBefore = app.fetchCalls()

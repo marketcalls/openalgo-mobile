@@ -250,14 +250,12 @@ describe('tool messages', () => {
     expect(ok(event({ name: 'reload', page: 'gex' }))).toBe(false)
   })
 
-  test('the eight new ids parse; an open intent with path /a?b or 65 characters does not', () => {
+  test('the six new ids parse; an open intent with path /a?b or 65 characters does not', () => {
     const PART_F = [
       'strikeprofile',
       'volsurface',
       'ivchart',
-      'oiprofile',
       'straddle',
-      'straddlepnl',
       'strategybuilder',
       'strategybuilder-portfolio',
     ] as const
@@ -266,7 +264,7 @@ describe('tool messages', () => {
       expect(ok(ready({ page, csp: true, webgl: true }))).toBe(true)
       expect(ok(event({ name: 'toolRoute', page }))).toBe(true)
     }
-    expect(TOOL_PAGE_IDS).toHaveLength(18)
+    expect(TOOL_PAGE_IDS).toHaveLength(16)
     expect(ok(event({ name: 'toolRoute', page: 'arbitrage' }))).toBe(false)
     expect(ok(event({ name: 'toolRoute' }))).toBe(false)
     expect(ok(event({ name: 'toolRoute', page: 'gex', path: '/gex' }))).toBe(false)

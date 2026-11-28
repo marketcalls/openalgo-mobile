@@ -1,13 +1,6 @@
 // Plotly on a phone (ux-bar T11-04..06): touch-safe flags for every figure, and below 768 px the
 // phone figure (fonts, margins, legends, a thinned strike axis that keeps the ATM label).
-import {
-  candleTicks,
-  EN_IN,
-  PHONE_MAX_WIDTH,
-  phoneFigure,
-  roundMark,
-  thinTicks,
-} from './phoneFigure'
+import { EN_IN, PHONE_MAX_WIDTH, phoneFigure, thinTicks } from './phoneFigure'
 
 type Obj = Record<string, unknown>
 
@@ -189,6 +182,11 @@ describe('phoneFigure', () => {
     expect(() => phoneFigure(fig, 360)).not.toThrow()
     expect(fig.layout.xaxis.tickangle).toBe(-45)
   })
+
+  test("Vol Surface's figures are its own on a phone (ux-bar V4)", () => {
+    const fig = oiTracker(range(23_000, 47, 50), 24_150)
+    expect(phoneFigure(fig, 360, 'volsurface')).toBe(fig)
+  })
 })
 
 describe('thinTicks', () => {
@@ -218,190 +216,6 @@ describe('en-IN', () => {
     expect(f(123456789)).toBe('12,34,56,789')
     expect(f(999)).toBe('999')
     expect(EN_IN).toEqual(expect.objectContaining({ moduleType: 'locale', name: 'en-IN' }))
-  })
-})
-
-describe('OI Profile below 768 px (ux-bar F11-05)', () => {
-  /** OI Profile's figure (OIProfile.tsx:264-468): candles, then CE/PE OI and their day change on
-   *  two more x axes sharing the strike axis, an ATM line across the paper. */
-  // three sessions of 20 candles, labelled as the page labels them (formatCandleTime: "dd-Mon HH:MM")
-  const times = Array.from(
-    { length: 60 },
-    (_, i) =>
-      `${25 + Math.floor(i / 20)}-Nov ${String(9 + ((i % 20) >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
-  )
-  const strikes = [24300, 24400, 24500, 24600, 24700]
-  const font = (size: number) => ({ color: '#e0e0e0', size })
-  const fig = deepFreeze({
-    data: [
-      {
-        x: times,
-        open: [1],
-        high: [1],
-        low: [1],
-        close: [1],
-        type: 'candlestick',
-        xaxis: 'x',
-        yaxis: 'y',
-      },
-      {
-        y: strikes,
-        x: [1, 2, 3, 2, 1],
-        type: 'bar',
-        orientation: 'h',
-        marker: { color: '#22c55e' },
-        xaxis: 'x2',
-        yaxis: 'y',
-      },
-      {
-        y: strikes,
-        x: [-1, -2, -3, -2, -1],
-        type: 'bar',
-        orientation: 'h',
-        marker: { color: '#ef4444' },
-        xaxis: 'x2',
-        yaxis: 'y',
-      },
-      { y: strikes, x: [1, 0, -1, 0, 1], type: 'bar', orientation: 'h', xaxis: 'x3', yaxis: 'y' },
-    ],
-    layout: {
-      title: { text: 'NIFTY 02DEC26 - Futures with OI Profile', font: font(14) },
-      barmode: 'overlay',
-      showlegend: false,
-      margin: { l: 60, r: 30, t: 50, b: 60 },
-      xaxis: {
-        domain: [0, 0.48],
-        type: 'category',
-        tickmode: 'array',
-        tickvals: times.filter((_, i) => i % 6 === 0),
-        tickfont: font(9),
-        title: { text: 'Time', font: font(11) },
-        rangeslider: { visible: false },
-      },
-      xaxis2: {
-        domain: [0.5, 0.74],
-        anchor: 'y',
-        tickfont: font(9),
-        title: { text: 'CE <-> PE OI', font: font(11) },
-      },
-      xaxis3: {
-        domain: [0.76, 1],
-        anchor: 'y',
-        tickfont: font(9),
-        title: { text: 'CE <-> PE Change (D)', font: font(11) },
-      },
-      yaxis: { title: { text: 'Price / Strike', font: font(11) }, tickfont: font(10) },
-      shapes: [
-        {
-          type: 'line',
-          x0: 0,
-          x1: 1,
-          xref: 'paper',
-          y0: 24500,
-          y1: 24500,
-          line: { color: '#f59e0b', dash: 'dash' },
-        },
-      ],
-      annotations: [
-        { x: 0, xref: 'paper', y: 24500, text: 'ATM 24500', showarrow: false, font: font(11) },
-      ],
-    },
-  })
-
-  test('three columns fit 360 px: no title, tight margins, two short date ticks, two short OI ticks per column, short column titles (F11-05)', () => {
-    const out = phoneFigure(fig, 360, 'oiprofile').layout as Obj
-    const axis = (k: string) => out[k] as Obj
-    expect(out.title).toEqual({ text: '' })
-    expect(out.margin).toEqual({ l: 48, r: 6, t: 12, b: 40 })
-    expect(axis('xaxis').domain).toEqual([0, 0.46])
-    expect(axis('xaxis2').domain).toEqual([0.49, 0.735])
-    expect(axis('xaxis3').domain).toEqual([0.755, 1])
-    // the second and the last session's first candle, named by their day: three 78 px
-    // "25-Nov 09:15" labels once shared the candles' 109 px
-    expect(axis('xaxis').tickvals).toEqual(['26-Nov 09:00', '27-Nov 09:00'])
-    expect(axis('xaxis').ticktext).toEqual(['26 Nov', '27 Nov'])
-    expect(axis('xaxis').tickangle).toBe(0)
-    expect((axis('xaxis2').title as Obj).text).toBe('OI')
-    expect((axis('xaxis3').title as Obj).text).toBe('Day chg')
-    // 0, where PE meets CE, and one round CE-side mark, in SI ("1M", not "1,000,000"): the
-    // "−1,000,000 0 1,000,000" labels of two columns once ran into each other and the dates
-    expect(axis('xaxis2')).toMatchObject({ tickmode: 'array', tickvals: [0, 3], tickformat: '~s' })
-    expect(axis('xaxis3')).toMatchObject({ tickmode: 'array', tickvals: [0, 1], tickformat: '~s' })
-    expect((axis('xaxis2').title as Obj).font).toEqual(font(12))
-    expect(axis('yaxis').title).toBeUndefined()
-    // ticks at 12 px; data, colours and the ATM line as the page drew them
-    expect(axis('xaxis2').tickfont).toEqual(font(12))
-    expect(out.shapes).toBe(fig.layout.shapes)
-    expect(phoneFigure(fig, 360, 'oiprofile').data).toBe(fig.data)
-  })
-
-  test('at 1024 px, and for any other tool, the figure is not OI Profile shaped', () => {
-    expect(phoneFigure(fig, 1024, 'oiprofile')).toBe(fig)
-    const other = phoneFigure(fig, 360, 'gex').layout as Obj
-    expect((other.margin as Obj).r).toBe(8)
-    expect((other.xaxis as Obj).domain).toEqual([0, 0.48])
-  })
-
-  test("Vol Surface's figures are its own on a phone (ux-bar V4)", () => {
-    expect(phoneFigure(fig, 360, 'volsurface')).toBe(fig)
-  })
-
-  test("a column with no CE side keeps two automatic SI ticks; labels that are not the page's keep the first, middle and last", () => {
-    const [candles, ...bars] = fig.data
-    const odd = {
-      ...fig,
-      data: [
-        { ...candles, x: fig.layout.xaxis.tickvals.map((_, i) => `bar ${i}`) },
-        ...bars.map((b) => ({ ...b, x: (b.x as number[]).map((v) => -Math.abs(v)) })),
-      ],
-    }
-    const out = phoneFigure(odd, 360, 'oiprofile').layout as Obj
-    const ticks = fig.layout.xaxis.tickvals
-    expect((out.xaxis as Obj).tickvals).toEqual([
-      ticks[0],
-      ticks[Math.floor((ticks.length - 1) / 2)],
-      ticks.at(-1),
-    ])
-    expect(out.xaxis2).toMatchObject({ nticks: 2, tickformat: '~s' })
-    expect(out.xaxis2).not.toHaveProperty('tickvals')
-  })
-})
-
-describe('candleTicks and roundMark (OI Profile on a phone)', () => {
-  const session = (day: string, n: number) =>
-    Array.from(
-      { length: n },
-      (_, i) =>
-        `${day} ${String(9 + (i >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
-    )
-
-  test('several sessions: where the second and the last start, by day; two: both starts; one: two times', () => {
-    const five = ['23-Nov', '24-Nov', '25-Nov', '26-Nov', '27-Nov'].flatMap((d) => session(d, 8))
-    expect(candleTicks(five)).toEqual({
-      tickvals: ['24-Nov 09:00', '27-Nov 09:00'],
-      ticktext: ['24 Nov', '27 Nov'],
-    })
-    expect(candleTicks([...session('26-Nov', 8), ...session('27-Nov', 8)])).toEqual({
-      tickvals: ['26-Nov 09:00', '27-Nov 09:00'],
-      ticktext: ['26 Nov', '27 Nov'],
-    })
-    // one session of 9 candles: a quarter from each end
-    expect(candleTicks(session('27-Nov', 9))).toEqual({
-      tickvals: ['27-Nov 09:30', '27-Nov 10:30'],
-      ticktext: ['09:30', '10:30'],
-    })
-    expect(candleTicks(['27-Nov 09:15'])).toBeNull()
-    expect(candleTicks(['27-Nov 09:15', 1700000000])).toBeNull()
-  })
-
-  test('roundMark: the largest 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten at or under the value', () => {
-    expect(roundMark(1_451_385)).toBe(1_000_000)
-    expect(roundMark(1_900_000)).toBe(1_500_000)
-    expect(roundMark(2_000_000)).toBe(2_000_000)
-    expect(roundMark(97_000)).toBe(80_000)
-    expect(roundMark(3)).toBe(3)
-    expect(roundMark(0)).toBeNull()
-    expect(roundMark(-5)).toBeNull()
   })
 })
 

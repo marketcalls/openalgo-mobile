@@ -8,7 +8,7 @@ For each test/golden/inputs/<source>-<case>.json it writes the same name under -
   routes      the five session routes the phone answers (body and status);
   legs        calculate_greeks for every priced leg of chain 25 at F = its underlying_ltp;
   withGreeks  calculate_chain_greeks on chain 25, as the optionchain with_greeks mode runs it;
-  routesF     plan F's ten tool services (args, body and status), for an input with a master.
+  routesF     plan F's eight tool services (args, body and status), for an input with a master.
 An input without plan E's chain 25 (a part-F recording alone) has no routes, legs or
 withGreeks. It also writes black76.json, a synthetic opengreeks grid with no recording.
 
@@ -33,7 +33,6 @@ import re
 import socket
 import sys
 import tempfile
-import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from itertools import product
@@ -67,18 +66,13 @@ F_STRADDLE_INTERVAL = "1m"
 F_PROFILE_EXPIRIES = 6
 F_SURFACE_EXPIRIES = 4
 F_SURFACE_STRIKES = 40
-F_DAYS = {"ivchart": 1, "oiprofile": 5, "straddle": 3, "straddlepnl": 1, "strategy": 3}
-F_ADJUSTMENT_POINTS = 50
+F_DAYS = {"ivchart": 1, "straddle": 3, "strategy": 3}
 F_ARBITRAGE_EXCHANGES = ["NFO", "MCX"]
-# Strike Profile's and OI Profile's chain, and the builder's
-F_CHAIN = 20
 F_SERVICES = (
     "strike_profile_service",
     "vol_surface_service",
     "iv_chart_service",
-    "oi_profile_service",
     "straddle_chart_service",
-    "custom_straddle_service",
     "strategy_chart_service",
     "multi_strike_oi_service",
     "strategy_builder_reference_service",
@@ -90,9 +84,7 @@ CLOCK_MODULES = (
     "strike_profile_service",
     "vol_surface_service",
     "iv_chart_service",
-    "oi_profile_service",
     "straddle_chart_service",
-    "custom_straddle_service",
     "strategy_chart_service",
     "multi_strike_oi_service",
     "option_greeks_service",
@@ -101,16 +93,13 @@ CLOCK_MODULES = (
 )
 HISTORY_READERS = (
     "iv_chart_service",
-    "oi_profile_service",
     "straddle_chart_service",
-    "custom_straddle_service",
     "strategy_chart_service",
     "multi_strike_oi_service",
 )
 # These quote the reference as the recording does (fakeApi's quotes, conflict 6)
 RECORDED_QUOTES = (
     "straddle_chart_service",
-    "custom_straddle_service",
     "strategy_chart_service",
     "multi_strike_oi_service",
 )
@@ -119,10 +108,9 @@ REFERENCE_RESOLVERS = (
     "vol_surface_service",
     "iv_chart_service",
     "straddle_chart_service",
-    "custom_straddle_service",
     "strategy_builder_reference_service",
 )
-MASTER_STRIKES = ("iv_chart_service", "straddle_chart_service", "custom_straddle_service")
+MASTER_STRIKES = ("iv_chart_service", "straddle_chart_service")
 GREEK_FIELDS = ("implied_volatility", "delta", "gamma", "theta", "vega")
 NO_SPOT = frozenset({"MCX", "CDS", "BCD", "NCDEX", "NCO"})
 
@@ -308,8 +296,8 @@ class Recording:
         """The chain for `ask` by the superset rule (preflight F 5a with 5c,
         golden-record-f.mjs servedChain), from the recorded chains of the same expiry at a
         strike_count >= the asked: for a plain ask the narrowest of either kind, the plain one
-        on a tie, its Greeks taken out (OI Profile's plain 20 is the with-Greeks 20 whose legs'
-        daily OI is recorded); for a with_greeks ask the narrowest with-Greeks one, else the
+        on a tie, its Greeks taken out (a plain 20 is the with-Greeks 20 the probe recorded);
+        for a with_greeks ask the narrowest with-Greeks one, else the
         narrowest plain one. Its rows cut to strike_count each side of its own atm_strike by
         index (get_strikes_with_labels); server_ts the case instant; the first recorded wins a
         full tie. Returns (reply, whether Greeks were asked of a chain without them: one
@@ -591,8 +579,7 @@ def install_f(svc, rec):
             raise Missing(f"no master strikes for {asked}")
         return list(master["strikes"].get(expiry_date.upper(), []))
 
-    for name in ("strike_profile_service", "oi_profile_service"):
-        svc[name].get_option_chain = get_option_chain
+    svc["strike_profile_service"].get_option_chain = get_option_chain
     for name in HISTORY_READERS:
         svc[name].get_history = get_history
     for name in RECORDED_QUOTES:
@@ -603,11 +590,6 @@ def install_f(svc, rec):
     for name in REFERENCE_RESOLVERS:
         svc[name].resolve_underlying_quote = resolve
     install_master(svc, master)
-    # Under the development server there is no time budget: the waits between batches of
-    # daily reads change nothing, so they are skipped.
-    svc["oi_profile_service"].time = SimpleNamespace(
-        monotonic=time.monotonic, sleep=lambda _seconds: None
-    )
 
     def chain_ask(expiry, count):
         return {"underlying": u, "exchange": x, "expiry_date": expiry, "strike_count": count}
@@ -655,7 +637,7 @@ def install_f(svc, rec):
 
 
 def run_f(svc, rec):
-    """Plan F's ten routes on the recording, as the pages ask them: {name: args, status, body}."""
+    """Plan F's eight routes on the recording, as the pages ask them: {name: args, status, body}."""
     data = rec.data
     now_ms = data["serverNowMs"]
     u, x = data["underlying"], data["exchange"]
@@ -663,11 +645,6 @@ def run_f(svc, rec):
         f = install_f(svc, rec)
         expiries = rec.expiries()
         e0 = expiries[0]
-        asked = {"underlying": u, "exchange": x, "expiry_date": e0, "strike_count": F_CHAIN}
-        builder = f.served_chain({**asked, "with_greeks": True})
-    legs = [leg for row in builder.get("chain") or [] for leg in (row.get("ce"), row.get("pe"))]
-    # the chain's lot: Straddle PnL's lot_size
-    lot = next((leg["lotsize"] for leg in legs if leg and leg.get("lotsize")), None)
     case = {"underlying": u, "exchange": x}
     profile = {**case, "expiry_dates": expiries[:F_PROFILE_EXPIRIES]}
     surface = {
@@ -678,13 +655,6 @@ def run_f(svc, rec):
     five = {**case, "expiry_date": e0, "interval": F_INTERVAL}
     minute = {**case, "expiry_date": e0, "interval": F_STRADDLE_INTERVAL}
     straddle = {**minute, "days": F_DAYS["straddle"]}
-    simulation = {
-        **minute,
-        "days": F_DAYS["straddlepnl"],
-        "adjustment_points": F_ADJUSTMENT_POINTS,
-        "lot_size": lot,
-        "lots": 1,
-    }
     strategy = {
         **case,
         "legs": data["strategyLegs"],
@@ -697,9 +667,7 @@ def run_f(svc, rec):
         ("get_strike_profile_all", "strike_profile_service", {**profile, "range_pct": None}),
         ("get_vol_surface_data", "vol_surface_service", surface),
         ("get_iv_chart_data", "iv_chart_service", {**five, "days": F_DAYS["ivchart"]}),
-        ("get_oi_profile_data", "oi_profile_service", {**five, "days": F_DAYS["oiprofile"]}),
         ("get_straddle_chart_data", "straddle_chart_service", straddle),
-        ("get_custom_straddle_simulation", "custom_straddle_service", simulation),
         ("get_strategy_chart_data", "strategy_chart_service", strategy),
         ("get_multi_strike_oi_data", "multi_strike_oi_service", strategy),
         ("get_arbitrage_universe", "arbitrage_service", {"exchanges": F_ARBITRAGE_EXCHANGES}),

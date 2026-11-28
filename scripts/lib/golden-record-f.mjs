@@ -1,4 +1,4 @@
-// Plan F's golden recordings (design 9.2): what record-fixtures adds to each case for the ten
+// Plan F's golden recordings (design 9.2): what record-fixtures adds to each case for the eight
 // session routes plan F answers on the phone (Strike Profile through the Arbitrage universe),
 // and the one rule a superset recording answers a read by (preflight 5a). The harness
 // (scripts/golden/harness.py, Recording.chain and Recording.history) serves the server's Python
@@ -20,14 +20,12 @@ export const F_PARAMS = Object.freeze({
   profileExpiries: 6,
   surfaceExpiries: 4,
   surfaceStrikes: 40,
-  days: Object.freeze({ ivchart: 1, oiprofile: 5, straddle: 3, straddlepnl: 1, strategy: 3 }),
+  days: Object.freeze({ ivchart: 1, straddle: 3, strategy: 3 }),
 })
 
-/** strike_profile_service.py DEFAULT_STRIKE_COUNT (its probe, and OI Profile's chain) and MAX. */
+/** strike_profile_service.py DEFAULT_STRIKE_COUNT (its probe, and the builder's chain) and MAX. */
 const PROBE = 20
 const MAX_STRIKES = 40
-/** oi_profile_service.py:159-160: the daily reads run 14 days back to today. */
-const DAILY_DAYS = 14
 const IST_MS = 19_800_000
 const DAY_MS = 86_400_000
 /** The underlyings quoted on an index exchange (iv_chart_service.py:41-53, and its siblings). */
@@ -57,7 +55,6 @@ const CUTOFF = new Map([
 export class NotRecorded extends Error {}
 
 const compact = (d) => d.replaceAll('-', '')
-const dashed = (e) => `${e.slice(0, 2)}-${e.slice(2, 5)}-${e.slice(5)}`
 const byCharCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v)
 
@@ -151,9 +148,8 @@ const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
  * The chain reply for `ask` (an optionchain body), from the recorded chains of the same expiry
  * (and underlying and exchange) at a strike_count ≥ the asked:
  * - a plain ask: the narrowest of either kind, the plain one on a tie, its Greeks taken out
- *   (which leaves the plain reply). So OI Profile's plain 20 is the with-Greeks 20 whose legs'
- *   daily OI is recorded (preflight F 5c), not a wider plain chain recorded in another loop
- *   around another ATM;
+ *   (which leaves the plain reply). So a plain 20 is the with-Greeks 20 the probe recorded
+ *   (preflight F 5c), not a wider plain chain recorded in another loop around another ATM;
  * - a with_greeks ask: the narrowest with-Greeks one, else the narrowest plain one, left
  *   without Greeks (the phone computes them; the harness attaches the server's own).
  * Its rows are cut to strike_count each side of its own atm_strike by index
@@ -350,9 +346,7 @@ export const masterExchanges = (c) => [...new Set(['NFO', 'MCX', c.exchange])]
  * - strikes: per expiry (DDMMMYY), the underlying's CE strikes on its options exchange,
  *   ascending and distinct (option_symbol_service._query_available_strikes);
  * - futures: the FUT rows of NFO, MCX and the case's exchange, in file order, less those past
- *   their expiry instant;
- * - lotRows: the first row of the options exchange whose symbol starts with the underlying and
- *   has a lot (the /straddlepnl/api/lotsize query), or none.
+ *   their expiry instant.
  */
 export function masterOf(c, rows, nowMs) {
   const base = c.underlying.toUpperCase()
@@ -376,8 +370,7 @@ export function masterOf(c, rows, nowMs) {
       return at !== null && at >= nowMs
     }),
   )
-  const lot = own.find((r) => r.symbol.toUpperCase().startsWith(base) && r.lotsize > 0)
-  return { strikes, futures, lotRows: lot ? [lot] : [] }
+  return { strikes, futures }
 }
 
 /**
@@ -416,26 +409,6 @@ export function referenceOf(c, master, nowMs) {
   return { symbol: base, exchange: ex }
 }
 
-/**
- * OI Profile's future (_find_futures_symbol, oi_profile_service.py:71-130): the same-expiry FUT
- * of the master, else the soonest of the first ten by symbol.
- */
-function oiFuture(c, expiry, futures) {
-  const rows = futures
-    .filter(
-      (r) =>
-        r.exchange === c.exchange &&
-        r.underlying === c.underlying.trim().toUpperCase() &&
-        r.symbol.toUpperCase().endsWith('FUT'),
-    )
-    .sort((a, b) => byCharCode(a.symbol, b.symbol))
-  const same = rows.find((r) => r.expiry === dashed(expiry))
-  if (same) return same.symbol
-  // parse_expiry: an unreadable expiry sorts last
-  const day = (r) => expiryDay(r.expiry) ?? '9999-12-31'
-  return rows.slice(0, 10).sort((a, b) => byCharCode(day(a), day(b)))[0]?.symbol ?? null
-}
-
 /** The builder's legs: the ATM straddle of the first expiry's 20-strike chain, sold. */
 export function strategyLegsOf(c, chain20, expiry) {
   const row = (chain20?.chain ?? []).find((r) => r.strike === chain20.atm_strike)
@@ -458,10 +431,9 @@ export function strategyLegsOf(c, chain20, expiry) {
 
 /**
  * What recordedCallsF reads off a recording: the expiry lists, the first expiry's chains (the
- * with-Greeks 20 the Strike Profile probes and the builder reads, chain 1, and the plain 20 OI
- * Profile reads, which the rule serves from that with-Greeks 20 unless a plain 20 was
- * recorded), and the reference's 1-minute candles over the straddle window, each as the rule
- * above serves it, or undefined while not recorded.
+ * with-Greeks 20 the Strike Profile probes and the builder reads, and chain 1), and the
+ * reference's 1-minute candles over the straddle window, each as the rule above serves it, or
+ * undefined while not recorded.
  */
 export function contextF(c, input) {
   const get = (call) => {
@@ -484,7 +456,6 @@ export function contextF(c, input) {
   const e0 = compact(ctx.expiries[0])
   ctx.chain20 = get(chainCall(c, e0, PROBE, { withGreeks: true }))
   ctx.chain1 = get(chainCall(c, e0, 1))
-  ctx.oiChain = get(chainCall(c, e0, PROBE))
   const ref = referenceOf(c, input.master, nowMs)
   if (ref) {
     const window = tradingWindow(F_PARAMS.days.straddle, nowMs)
@@ -503,9 +474,6 @@ export function contextF(c, input) {
  *   for the first 4; chain 1 for the first;
  * - history at 5m over the strategy window (it holds the IV chart's): the reference, the IV
  *   chart's ATM legs (chain 1's and the master strike nearest its LTP) and the builder's;
- * - history at 5m over the OI Profile window: its future (the master's and the futures list's);
- *   'D' over 14 days for every leg with OI of the plain 20 it reads (the chain-20 legs: the
- *   rule serves it from the with-Greeks 20);
  * - history at 1m over the straddle window: the reference; CE and PE of every strike its closes
  *   reach (nearest listed, first on ties), from the first of the 3 dates the straddle keeps.
  *   The server merges the legs at the reference's candles and then keeps the last 3 dates
@@ -516,16 +484,7 @@ export function contextF(c, input) {
  * Without duplicates, in that order.
  */
 export function recordedCallsF(c, ctx) {
-  const {
-    expiries = [],
-    futExpiries = [],
-    chain20,
-    chain1,
-    oiChain,
-    refMinute,
-    master,
-    nowMs,
-  } = ctx
+  const { expiries = [], chain20, chain1, refMinute, master, nowMs } = ctx
   const calls = [{ endpoint: 'intervals', body: {} }, ...expiryCalls(c)]
   if (expiries.length > 0) {
     const list = expiries.map(compact)
@@ -558,23 +517,6 @@ export function recordedCallsF(c, ctx) {
       )
     for (const symbol of legs) calls.push(historyCall(symbol, ox, F_PARAMS.interval, fiveMinutes))
 
-    const oiWindow = tradingWindow(days.oiprofile, nowMs)
-    const listed = futExpiries.map(compact)
-    const futs = [
-      oiFuture(c, e0, master?.futures ?? []),
-      listed.length ? `${c.underlying}${listed.includes(e0) ? e0 : listed[0]}FUT` : null,
-    ]
-    for (const symbol of futs.filter(Boolean)) {
-      calls.push(historyCall(symbol, ox, F_PARAMS.interval, oiWindow))
-    }
-    const today = istDate(nowMs)
-    const daily = { start_date: addDays(today, -DAILY_DAYS), end_date: today }
-    for (const row of oiChain?.chain ?? []) {
-      for (const leg of [row.ce, row.pe]) {
-        if (leg?.symbol && (leg.oi || 0) > 0) calls.push(historyCall(leg.symbol, ox, 'D', daily))
-      }
-    }
-
     if (ref) {
       const minute = F_PARAMS.straddleInterval
       calls.push(historyCall(ref.symbol, ref.exchange, minute, tradingWindow(days.straddle, nowMs)))
@@ -587,7 +529,7 @@ export function recordedCallsF(c, ctx) {
           const k = nearestStrike(row.close, ladder)
           if (k !== null) reached.add(k)
         }
-        const window = { start_date: kept[0], end_date: today }
+        const window = { start_date: kept[0], end_date: istDate(nowMs) }
         for (const k of [...reached].sort((a, b) => a - b)) {
           for (const type of ['CE', 'PE']) {
             calls.push(historyCall(optionSymbol(c.underlying, e0, k, type), ox, minute, window))

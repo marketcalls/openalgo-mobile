@@ -223,15 +223,14 @@ Tools
 - the tool screen: `tool-screen`, `tool-back` *, `tool-title` (a tap scrolls the page to its top;
   it names the page the entry shows), `tool-mode`, `tool-subtitle` (the line under the header,
   with the status badges), `tool-subtitle-text` (also a long load's `{label}: {done} of {total}`:
-  "Previous-day OI", "Expiries" on Strike Profile and Vol Surface, "Price history" on the
-  straddles; then OI Profile's "Previous-day OI loaded. Tap Refresh to see the change." for
-  10 s, and "Live prices paused for {n} contracts: a tool streams at most 120."),
+  "Expiries" on Strike Profile and Vol Surface, "Price history" on Straddle Chart; and "Live
+  prices paused for {n} contracts: a tool streams at most 120."),
   `tool-progress` (the load's bar), `tool-body`, `tool-dom`, `tool-skeleton`, `tool-reload`,
-  `tool-unavailable` (a broken link)
+  `tool-unavailable` (a broken link or an id the app does not ship)
 - Vol Surface's header: `tool-vs-map`, `tool-vs-3d` (Map | 3D, remembered on the device; Map by
   default below 768 dp)
-- the backtests, simulations and payoffs (Portfolio and SIP Backtester, Portfolio Analyzer,
-  Straddle PnL, Strategy Builder and its portfolio): `tool-sim-notice` ("Historical simulation or
+- the backtests and payoffs (Portfolio and SIP Backtester, Portfolio Analyzer, Strategy Builder
+  and its portfolio): `tool-sim-notice` ("Historical simulation or
   projection. Past results do not guarantee future returns. Not investment advice.", one muted
   caption under the header)
 - Strategy Portfolio: `tool-note` ("Strategies saved on the OpenAlgo web don't appear here. This

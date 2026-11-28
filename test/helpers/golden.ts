@@ -42,8 +42,6 @@ export type GoldenMaster = {
   strikes: Record<string, number[]>
   /** The unexpired FUT rows of NFO, MCX and the case's exchange. */
   futures: MasterRow[]
-  /** The first row of the options exchange starting with the underlying and with a lot. */
-  lotRows: MasterRow[]
 }
 
 /** calculate_greeks' reply: a success carries the IV and the Greeks, an error a message. */
@@ -77,9 +75,7 @@ export type GoldenRouteF =
   | 'get_strike_profile_all'
   | 'get_vol_surface_data'
   | 'get_iv_chart_data'
-  | 'get_oi_profile_data'
   | 'get_straddle_chart_data'
-  | 'get_custom_straddle_simulation'
   | 'get_strategy_chart_data'
   | 'get_multi_strike_oi_data'
   | 'get_arbitrage_universe'
@@ -303,8 +299,8 @@ export function fakeApiF(input: GoldenInput): Pick<KeyedApi, 'call' | 'get'> {
 }
 
 /**
- * The master's answers for a plan F route, from the input's: the case's strikes and lot rows
- * (harness.py install_f's patches answer no other), the recorded futures of an exchange.
+ * The master's answers for a plan F route, from the input's: the case's strikes (harness.py
+ * install_f's patches answer no other), the recorded futures of an exchange.
  */
 function goldenMaster(input: GoldenInput): Partial<RouteDeps['master']> {
   const m = input.master
@@ -320,13 +316,6 @@ function goldenMaster(input: GoldenInput): Partial<RouteDeps['master']> {
       return [...(m.strikes[ddmmmyy.toUpperCase()] ?? [])]
     },
     futures: async (exchange) => m.futures.filter((r) => r.exchange === exchange),
-    async lotSizeLike(exchange, prefix) {
-      if (exchange !== own) throw notRecorded(`lot sizes on ${exchange}`)
-      const row = m.lotRows.find(
-        (r) => r.symbol.toUpperCase().startsWith(prefix.toUpperCase()) && r.lotsize > 0,
-      )
-      return row ? row.lotsize : null
-    },
   }
 }
 
@@ -340,8 +329,7 @@ export type GoldenDeps = RouteDeps & {
 /**
  * Plan F's routes over the recording: fakeApiF, the input's master, the server's clock at
  * serverNowMs (every chain's server_ts is that instant, preflight F conflict 8), the Greeks priced
- * on the server, the screen shown, its progress recorded and an empty in-memory previous-day OI
- * cache (testRouteDeps').
+ * on the server, the screen shown and its progress recorded.
  */
 export function goldenDeps(input: GoldenInput): GoldenDeps {
   const fake = fakeApiF(input)

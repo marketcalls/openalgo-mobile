@@ -230,7 +230,7 @@ describe('reference', () => {
 })
 
 describe('intervals', () => {
-  test('one /intervals read serves the oiprofile, intraday and raw replies', async () => {
+  test('one /intervals read serves the intraday and raw replies', async () => {
     const data = {
       seconds: ['5s', '10s'],
       minutes: ['1m', '3m', '5m', '10m', '15m', '30m'],
@@ -252,10 +252,6 @@ describe('intervals', () => {
           gcTime: Number.POSITIVE_INFINITY,
         }),
     })
-    expect(await intervalsReply('oiprofile', d)).toEqual({
-      status: 'success',
-      data: { intervals: ['1m', '5m', '15m'] },
-    })
     expect(await intervalsReply('intraday', d)).toEqual({
       status: 'success',
       data: { seconds: ['5s', '10s'], minutes: data.minutes, hours: ['1h'] },
@@ -268,10 +264,6 @@ describe('intervals', () => {
     expect(await intervalsReply('intraday', few)).toEqual({
       status: 'success',
       data: { seconds: [], minutes: ['15m', '1m', '2m'], hours: [] },
-    })
-    expect(await intervalsReply('oiprofile', few)).toEqual({
-      status: 'success',
-      data: { intervals: ['15m', '1m'] },
     })
   })
 })

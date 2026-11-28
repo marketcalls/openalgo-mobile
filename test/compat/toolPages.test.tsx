@@ -59,9 +59,7 @@ type EPage = Exclude<
   | 'strikeprofile'
   | 'volsurface'
   | 'ivchart'
-  | 'oiprofile'
   | 'straddle'
-  | 'straddlepnl'
   | 'strategybuilder'
   | 'strategybuilder-portfolio'
 >

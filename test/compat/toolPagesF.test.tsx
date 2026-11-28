@@ -1,7 +1,7 @@
 /**
  * @jest-environment <rootDir>/test/helpers/jsdomNodeEnv.js
  */
-// The eight plan F pages in jsdom over the real native gateway and the mock, as toolPages.test.tsx
+// The six plan F pages in jsdom over the real native gateway and the mock, as toolPages.test.tsx
 // holds plan E's ten: the page's own requests go through the in-memory bridge to the router that
 // useToolGateway builds (test/helpers/toolGateway.ts), which answers the session routes on the
 // phone from /api/v1 and the phone's own Strategy Portfolio. jsdom stands in for the WebView
@@ -84,24 +84,20 @@ const ENTRIES = {
   StrategyBuilderDom: require('~/dom/tools/StrategyBuilderDom').default as Entry,
   StrategyPortfolioDom: require('~/dom/tools/StrategyPortfolioDom').default as Entry,
 } satisfies Partial<Record<EntryName, Entry>>
-/** The eight pages plan F adds; plan E's ten have toolPages.test.tsx. */
+/** The six pages plan F adds that the app ships; plan E's ten have toolPages.test.tsx. */
 type FPage = Extract<
   ToolPageId,
   | 'strikeprofile'
   | 'volsurface'
   | 'ivchart'
-  | 'oiprofile'
   | 'straddle'
-  | 'straddlepnl'
   | 'strategybuilder'
   | 'strategybuilder-portfolio'
 >
 const ENTRY_OF: Record<FPage, keyof typeof ENTRIES> = {
   strikeprofile: 'OptionToolsDom',
-  oiprofile: 'OptionToolsDom',
   ivchart: 'SeriesToolsDom',
   straddle: 'SeriesToolsDom',
-  straddlepnl: 'SeriesToolsDom',
   volsurface: 'VolSurfaceDom',
   strategybuilder: 'StrategyBuilderDom',
   'strategybuilder-portfolio': 'StrategyPortfolioDom',
@@ -443,31 +439,6 @@ test('Strategy Builder: Execute is held, the confirmed review sends it once, and
   await unmount()
 }, 120_000)
 
-test('OI Profile renders on the first answer and shows the note as a toast', async () => {
-  const gw = await gatewayFor('oiprofile')
-  // the route answers the whole page: its early answer, whose note says what has not loaded
-  const real = gw.send.bind(gw)
-  const note =
-    'Previous-day OI is still loading: the change shows for 3 of 40 contracts. Tap Refresh when the bar above says it has loaded.'
-  jest.spyOn(gw, 'send').mockImplementation(async (method, path, x) => {
-    const r = await real(method, path, x)
-    if (path !== '/oiprofile/api/profile-data' || r.status !== 200) return r
-    return { ...r, body: { ...(r.body as object), message: note } }
-  })
-  const { paths } = await mountOver('oiprofile')
-  await waitFor(
-    () => /OI Profile|Open Interest/i.test(text()) && q('[data-sonner-toast]'),
-    'the toast',
-    30_000,
-  )
-  expect(paths).toEqual(expect.arrayContaining(['POST /oiprofile/api/profile-data']))
-  const toast = q('[data-sonner-toast]')
-  expect(toast?.getAttribute('data-type')).toBe('warning')
-  expect(toast?.textContent).toContain('Previous-day OI is still loading')
-  // the page itself is drawn, the toast not in its place
-  expect(qa('[data-slot="card"]').length).toBeGreaterThan(0)
-})
-
 // ---------------------------------------------------------------------------------------------
 // T15F-01: the selector contract. Each entry's stylesheets are injected, the page rendered over the
 // gateway in each named state, and every rule tagged `@pages <id>` (G19) must match at least one
@@ -529,10 +500,8 @@ async function pressUntil(label: string, done: () => unknown, what: string, ms =
 /** What each page shows once its first data is in. */
 const READY: Record<FPage, RegExp> = {
   strikeprofile: /C wall [\d,]{5,}/,
-  oiprofile: /Candles/,
   ivchart: /ATM Strike/,
   straddle: /Synthetic Fut/,
-  straddlepnl: /Simulate/,
   volsurface: /Load Surface/,
   strategybuilder: /Lot Size\d+/,
   'strategybuilder-portfolio': /Short straddle/,
@@ -582,16 +551,6 @@ const STATES: Record<FPage, (scan: () => void) => Promise<void>> = {
   strikeprofile: async (scan) => {
     await openLayers(scan)
   },
-  oiprofile: async (scan) => {
-    await waitFor(
-      () => !text().includes('Loading OI Profile data'),
-      'the first answer',
-      40_000,
-      scan,
-    )
-    scan()
-    await openLayers(scan)
-  },
   ivchart: async (scan) => {
     await openLayers(scan)
   },
@@ -601,16 +560,6 @@ const STATES: Record<FPage, (scan: () => void) => Promise<void>> = {
     scan()
     // the crosshair readout shown
     showTooltip('straddle-tooltip')
-    scan()
-    await openLayers(scan)
-  },
-  straddlepnl: async (scan) => {
-    scan()
-    await pressUntil('Simulate', () => q('table'), 'the simulation')
-    await settle(500)
-    scan()
-    // the crosshair readout shown
-    showTooltip('straddle-pnl-tooltip')
     scan()
     await openLayers(scan)
   },

@@ -39,8 +39,8 @@ describe('brokerCaps', () => {
 })
 
 describe('generated registries', () => {
-  test('20 tools, the web underlyings', () => {
-    expect(TOOLS).toHaveLength(20)
+  test("18 tools (the web's 20 less the two the app does not ship), the web underlyings", () => {
+    expect(TOOLS).toHaveLength(18)
     expect(TOOLS[0]?.id).toBe('strategybuilder')
     expect(DEFAULT_UNDERLYINGS.NFO).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'])
   })

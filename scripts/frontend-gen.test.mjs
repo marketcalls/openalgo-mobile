@@ -33,7 +33,11 @@ test('20 tools in the web order, Strategy Builder first, Arbitrage last; ids are
 
 test('the app ships 18 of them: the web order less OI Profile and Straddle PnL (owner, 2026-11-28)', () => {
   assert.deepEqual([...NOT_IN_APP], ['/oiprofile', '/straddlepnl'])
-  for (const href of NOT_IN_APP) assert.ok(tools.some((t) => t.href === href), href)
+  for (const href of NOT_IN_APP)
+    assert.ok(
+      tools.some((t) => t.href === href),
+      href,
+    )
   const shipped = appTools(tools)
   assert.equal(shipped.length, 18)
   assert.deepEqual(

@@ -9,7 +9,6 @@
 // (Strike Profile and Straddle included, which the export check does not open) is told tool.init
 // as native tells it and must say toolReady with no error. Its requests are left unanswered: what
 // is checked is the prelude's stand-in, the stores' seeding and the shell's first render.
-// OI Profile and Straddle PnL are left out: the owner removes both from 0.2.0.
 import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
 import {

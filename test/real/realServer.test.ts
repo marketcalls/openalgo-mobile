@@ -801,8 +801,8 @@ function suite({ url, key, wsUrl }: TestEnv) {
       expect(list).toEqual(expect.arrayContaining(['NIFTY', 'BANKNIFTY']))
     })
 
-    // Plan F (controller-run, market hours): the eight new routes, the arbitrage universes and
-    // an analyzer basket.
+    // Plan F (controller-run, market hours): the new routes of the six pages the app ships, the
+    // arbitrage universes and an analyzer basket.
     test('part F: each new route answers success for NIFTY at the nearest expiry', async () => {
       safe()
       const { options, deps } = toolDeps()
@@ -848,17 +848,8 @@ function suite({ url, key, wsUrl }: TestEnv) {
         await ask('POST', '/ivchart/api/iv-data', {
           body: { ...base, expiry_date, interval: '5m', days: 1 },
         }),
-        await ask('GET', '/oiprofile/api/intervals'),
-        await ask('POST', '/oiprofile/api/profile-data', {
-          body: { ...base, expiry_date, interval: '5m', days: 1 },
-        }),
         await ask('GET', '/straddle/api/intervals'),
         await ask('POST', '/straddle/api/straddle-data', {
-          body: { ...base, expiry_date, interval: '5m', days: 1 },
-        }),
-        await ask('GET', '/straddlepnl/api/intervals'),
-        await ask('GET', '/straddlepnl/api/lotsize', { query: base }),
-        await ask('POST', '/straddlepnl/api/simulate', {
           body: { ...base, expiry_date, interval: '5m', days: 1 },
         }),
         await ask('GET', '/strategybuilder/api/intervals'),

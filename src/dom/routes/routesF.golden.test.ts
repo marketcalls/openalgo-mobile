@@ -5,9 +5,7 @@ import { isRecord } from '~/core/http/errors'
 import type { DomReply, JSONValue } from '~/dom/bridge/protocol'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type GoldenRouteF, goldenCases, goldenDeps } from '../../../test/helpers/golden'
-import { RouteError } from './deps'
-import { createDeviceRoutes, OiProfileQuery, oiProfile } from './index'
-import { parseBody } from './query'
+import { createDeviceRoutes } from './index'
 
 /** How far the flip may sit from the server's: numpy's dot and opengreeks' gamma_array sum and
  *  price in their own order, which moves the interpolated crossing in its last digits. */
@@ -68,7 +66,7 @@ test.each(CASES)(
   },
 )
 
-test.each(CASES)('$id: ivChart and oiProfile equal Python', async ({ input, expected }) => {
+test.each(CASES)('$id: ivChart equals Python', async ({ input, expected }) => {
   const d = goldenDeps(input)
   const want = (name: GoldenRouteF) => {
     const w = expected.routesF?.[name]
@@ -95,54 +93,31 @@ test.each(CASES)('$id: ivChart and oiProfile equal Python', async ({ input, expe
     iv.status,
     iv.body,
   ])
-
-  // every leg's previous-day OI before the answer (preflight F conflict 20)
-  const oi = want('get_oi_profile_data')
-  let reply: { status: number; body: unknown }
-  try {
-    const q = parseBody(OiProfileQuery, oi.args)
-    reply = {
-      status: 200,
-      body: await oiProfile(q, d, { firstAnswerMs: Number.POSITIVE_INFINITY }),
-    }
-  } catch (e) {
-    if (!(e instanceof RouteError)) throw e
-    reply = { status: e.status, body: e.body }
-  }
-  expect(['get_oi_profile_data', reply.status, reply.body]).toEqual([
-    'get_oi_profile_data',
-    oi.status,
-    oi.body,
-  ])
   expect(d.misses).toEqual([])
 })
 
-/** The straddle pages' posts: each service's request, to its route. */
+/** The straddle page's post: the service's request, to its route. */
 const STRADDLE_PATHS: readonly [GoldenRouteF, string][] = [
   ['get_straddle_chart_data', '/straddle/api/straddle-data'],
-  ['get_custom_straddle_simulation', '/straddlepnl/api/simulate'],
 ]
 
-test.each(CASES)(
-  '$id: straddleData and straddleSimulate equal Python',
-  async ({ input, expected }) => {
-    const d = goldenDeps(input)
-    const routes = createDeviceRoutes(d)
-    for (const [name, path] of STRADDLE_PATHS) {
-      const want = expected.routesF?.[name]
-      if (!want) throw new Error(`${input.case}: no ${name} golden`)
-      const route = routes.find((r) => r.method === 'POST' && r.path === path)
-      if (!route) throw new Error(`no route ${path}`)
-      const got: DomReply = await route.handle(
-        { v: 1, kind: 'request', rid: 1, method: 'POST', path, body: want.args as JSONValue },
-        new AbortController().signal,
-      )
-      // exact: every rounded figure, -0 included
-      expect([name, got.status, got.body]).toEqual([name, want.status, want.body])
-    }
-    expect(d.misses).toEqual([])
-  },
-)
+test.each(CASES)('$id: straddleData equals Python', async ({ input, expected }) => {
+  const d = goldenDeps(input)
+  const routes = createDeviceRoutes(d)
+  for (const [name, path] of STRADDLE_PATHS) {
+    const want = expected.routesF?.[name]
+    if (!want) throw new Error(`${input.case}: no ${name} golden`)
+    const route = routes.find((r) => r.method === 'POST' && r.path === path)
+    if (!route) throw new Error(`no route ${path}`)
+    const got: DomReply = await route.handle(
+      { v: 1, kind: 'request', rid: 1, method: 'POST', path, body: want.args as JSONValue },
+      new AbortController().signal,
+    )
+    // exact: every rounded figure, -0 included
+    expect([name, got.status, got.body]).toEqual([name, want.status, want.body])
+  }
+  expect(d.misses).toEqual([])
+})
 
 /** The builder's two chart tabs: each service's request, to its route. */
 const STRATEGY_PATHS: readonly [GoldenRouteF, string][] = [

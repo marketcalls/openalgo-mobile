@@ -49,9 +49,7 @@ const ROUTES_F = [
   'get_strike_profile_all',
   'get_vol_surface_data',
   'get_iv_chart_data',
-  'get_oi_profile_data',
   'get_straddle_chart_data',
-  'get_custom_straddle_simulation',
   'get_strategy_chart_data',
   'get_multi_strike_oi_data',
   'get_arbitrage_universe',
@@ -213,7 +211,7 @@ test('wantedStrikes: spot 24,000, step 50, 5% → 25; null → 40; clamped to 5.
     profileExpiries: 6,
     surfaceExpiries: 4,
     surfaceStrikes: 40,
-    days: { ivchart: 1, oiprofile: 5, straddle: 3, straddlepnl: 1, strategy: 3 },
+    days: { ivchart: 1, straddle: 3, strategy: 3 },
   })
 })
 
@@ -234,7 +232,7 @@ test('the straddle superset holds every ATM strike the 1m closes reach', () => {
     expiries: ['01-DEC-26', '08-DEC-26'],
     futExpiries: ['29-DEC-26'],
     chain20: null,
-    master: { strikes: { '01DEC26': ladder(23800, 50, 9) }, futures: [], lotRows: [] },
+    master: { strikes: { '01DEC26': ladder(23800, 50, 9) }, futures: [] },
     nowMs,
     refMinute,
   }
@@ -303,9 +301,6 @@ test('record-fixtures --mock writes master strikes, NFO and MCX futures with non
     // exactly E's calls and F's superset, which the recording itself completes
     const ctx = contextF(c, input)
     const callsF = recordedCallsF(c, ctx)
-    // OI Profile reads the probe's legs, the ones its daily OI is read for (preflight F 5c)
-    const legs = (chain) => chain.chain.flatMap((row) => [row.ce?.symbol, row.pe?.symbol])
-    assert.deepEqual(legs(ctx.oiChain), legs(ctx.chain20), c.id)
     assert.deepEqual(
       keys,
       [...new Set([...calls, ...callsF].map((x) => requestKey(x.endpoint, x.body)))].sort(),
@@ -313,7 +308,8 @@ test('record-fixtures --mock writes master strikes, NFO and MCX futures with non
     for (const x of callsF)
       assert.equal(input.responses[requestKey(x.endpoint, x.body)].status, 'success')
     // every expiry's strikes the master lists, ascending; the case's first expiry among them
-    const { strikes, futures: masterFutures, lotRows } = input.master
+    const { strikes, futures: masterFutures } = input.master
+    assert.deepEqual(Object.keys(input.master), ['strikes', 'futures'], c.id)
     assert.ok(compact(ctx.expiries[0]) in strikes, c.id)
     for (const list of Object.values(strikes)) {
       assert.ok(list.length > 0 && list.every((k, i) => i === 0 || k > list[i - 1]), c.id)
@@ -326,9 +322,6 @@ test('record-fixtures --mock writes master strikes, NFO and MCX futures with non
       assert.ok(f.itype === 'FUT' && f.symbol.endsWith('FUT'), f.symbol)
       assert.ok(expiryMs(f.expiry, f.exchange) >= input.serverNowMs, f.symbol)
     }
-    assert.equal(lotRows.length, 1)
-    assert.ok(lotRows[0].symbol.startsWith(c.underlying) && lotRows[0].lotsize > 0)
-    assert.equal(lotRows[0].exchange, c.exchange)
     // the builder's legs: the ATM straddle of the first expiry's 20-strike chain, sold
     const atm = ctx.chain20.chain.find((row) => row.strike === ctx.chain20.atm_strike)
     assert.deepEqual(
@@ -641,8 +634,6 @@ function argsF(input) {
       })
     ].data.map(compact)
   const at = { ...c, expiry_date: options[0] }
-  const chain20 = servedChain(input, chainCall(c, options[0], 20, { withGreeks: true }).body)
-  const lot = chain20.chain.flatMap((row) => [row.ce, row.pe]).find((leg) => leg?.lotsize)?.lotsize
   const { days, interval, straddleInterval: minute } = F_PARAMS
   const strategy = { ...c, legs: input.strategyLegs, interval, days: days.strategy }
   return {
@@ -662,16 +653,7 @@ function argsF(input) {
       strike_count: F_PARAMS.surfaceStrikes,
     },
     get_iv_chart_data: { ...at, interval, days: days.ivchart },
-    get_oi_profile_data: { ...at, interval, days: days.oiprofile },
     get_straddle_chart_data: { ...at, interval: minute, days: days.straddle },
-    get_custom_straddle_simulation: {
-      ...at,
-      interval: minute,
-      days: days.straddlepnl,
-      adjustment_points: 50,
-      lot_size: lot,
-      lots: 1,
-    },
     get_strategy_chart_data: strategy,
     get_multi_strike_oi_data: strategy,
     get_arbitrage_universe: { exchanges: ['NFO', 'MCX'] },
@@ -771,13 +753,13 @@ test('the harness and record-fixtures serve a superset recording by one rule (pr
   assert.ok(wanted > 23 && wanted < 30, String(wanted))
   // A plain read takes the narrowest wide-enough chain of either kind, plain on a tie; a
   // with_greeks read the narrowest with-Greeks one, else the narrowest plain one (preflight F
-  // 5a, with 5c: OI Profile's plain 20 is the with-Greeks 20 whose legs' daily OI is recorded).
+  // 5a, with 5c: a plain 20 is the with-Greeks 20 the probe recorded).
   // The first expiry also has E's plain 23, 25 and 45.
   const chains = [
     [chainCall(c, ex(0), 20, { withGreeks: true }).body, `${ex(0)} 20 greeks`], // as asked
     [chainCall(c, ex(1), 30, { withGreeks: true }).body, `${ex(1)} 40 greeks`], // cut to 30 a side
     [chainCall(c, ex(1), 20).body, `${ex(1)} 20 greeks`], // without them, not the plain 40 cut
-    [chainCall(c, ex(0), 20).body, `${ex(0)} 20 greeks`], // OI Profile's: not E's plain 23 cut
+    [chainCall(c, ex(0), 20).body, `${ex(0)} 20 greeks`], // a plain 20: not E's plain 23 cut
     [chainCall(c, ex(0), 22).body, `${ex(0)} 23`], // a plain one when it is the narrowest
     [chainCall(c, ex(1), 30).body, `${ex(1)} 40`], // the plain 40, on a tie with the with-Greeks 40
     [chainCall(c, ex(0), 21, { withGreeks: true }).body, `${ex(0)} ${wanted} greeks`], // not plain 23
@@ -790,9 +772,10 @@ test('the harness and record-fixtures serve a superset recording by one rule (pr
   const lastDay = new Date(input.responses[ref5].data.at(-1).timestamp * 1000 + IST_MS)
     .toISOString()
     .slice(0, 10)
+  // an option leg's 1m read (the straddle's)
   const leg = JSON.parse(
     Object.keys(responses)
-      .find((k) => k.startsWith('history ') && k.includes('"D"'))
+      .find((k) => k.startsWith('history ') && k.includes('"1m"') && k.includes('CE"'))
       .slice(8),
   )
   const histories = [
@@ -865,10 +848,10 @@ test('the harness and record-fixtures serve a superset recording by one rule (pr
     chains.map(([, source]) => source),
   )
   // the slices themselves
-  const [exact, cut, stripped, oi, plain23, tie, narrower, plain45, three] = ours.chains
+  const [exact, cut, stripped, plain20, plain23, tie, narrower, plain45, three] = ours.chains
   assert.equal(exact.chain.length, 41)
   assert.equal(cut.chain.length, 61)
-  for (const chain of [stripped, oi, three]) {
+  for (const chain of [stripped, plain20, three]) {
     assert.ok(
       chain.chain.every(
         (row) => !('delta' in (row.ce ?? {})) && !('implied_volatility' in (row.pe ?? {})),
@@ -876,8 +859,8 @@ test('the harness and record-fixtures serve a superset recording by one rule (pr
     )
     assert.deepEqual([chain.greeks_included, chain.forward_price], [false, null])
   }
-  // the server's ATM ± 20 legs as the probe saw them: exactly those F read daily OI for
-  assert.deepEqual(oi.chain, exact.chain)
+  // the server's ATM ± 20 legs as the probe saw them
+  assert.deepEqual(plain20.chain, exact.chain)
   assert.deepEqual(
     [stripped, plain23, tie, narrower, plain45].map((chain) => chain.chain.length),
     [41, 45, 61, 43, 81],
@@ -1139,12 +1122,13 @@ test('record-fixtures --from with --from-f: an ATM move between the two loops le
   assert.doesNotMatch(r.stdout, /pending/)
   const merged = JSON.parse(readFileSync(join(out, 'real-nifty.json'), 'utf8'))
   assert.ok('master' in merged && 'strategyLegs' in merged)
-  // OI Profile's plain 20 is F's with-Greeks 20 without its Greeks, not E's plain 23 cut to 20:
-  // exactly the legs F read daily OI for
+  // a plain 20 is F's with-Greeks 20 without its Greeks, not E's plain 23 cut to 20 around E's
+  // ATM
   const ctx = contextF(CASES[0], merged)
+  const plain20 = servedChain(merged, chainCall(CASES[0], compact(ctx.expiries[0]), 20).body)
   const legs = (chain) => chain.chain.flatMap((row) => [row.ce?.symbol, row.pe?.symbol])
-  assert.deepEqual(legs(ctx.oiChain), legs(ctx.chain20))
-  assert.equal(ctx.oiChain.atm_strike, ctx.chain20.atm_strike)
+  assert.deepEqual(legs(plain20), legs(ctx.chain20))
+  assert.equal(plain20.atm_strike, ctx.chain20.atm_strike)
 })
 
 test('record-fixtures --from-f refuses a failed read, and a case it cannot serve is part-F pending', async (t) => {
@@ -1163,10 +1147,14 @@ test('record-fixtures --from-f refuses a failed read, and a case it cannot serve
   assert.equal(r1.code, 1, r1.stdout + r1.stderr)
   assert.match(r1.stdout, /sensex: refused, 1 reads did not succeed/)
   assert.deepEqual(readdirSync(out), [])
-  // a daily OI read left out: with E's side the case keeps E's goldens, part F pending
+  // an option leg's history read left out: with E's side the case keeps E's goldens, part F
+  // pending
   const short = structuredClone(rawF)
-  const daily = short.calls.findIndex((x) => x.endpoint === 'history' && x.body.interval === 'D')
-  short.calls.splice(daily, 1)
+  const leg = short.calls.findIndex(
+    (x) => x.endpoint === 'history' && String(x.body.symbol).endsWith('CE'),
+  )
+  assert.ok(leg >= 0)
+  short.calls.splice(leg, 1)
   writeFileSync(join(fdir, 'real-sensex.json'), JSON.stringify(short))
   const edir = tmp(t)
   writeFileSync(

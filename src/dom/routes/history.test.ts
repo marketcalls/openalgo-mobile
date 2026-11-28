@@ -1,24 +1,19 @@
-// The Option Greeks and OI Profile routes on the phone: their history reads through the history
-// lane, OI Profile's early answer and the previous-day OI it loads on into its cache (RF 3), and
-// the per-candle IV and Greeks (the golden test holds their figures to the server's Python).
+// The Option Greeks route on the phone: its history reads through the history lane and the
+// per-candle IV and Greeks (the golden test holds its figures to the server's Python).
 import { QueryClient } from '@tanstack/react-query'
-import { profileStorage } from '~/core/config/storage'
 import { createApi, type FieldGate } from '~/core/http/api'
 import type { HttpClient } from '~/core/http/client'
 import { ApiError } from '~/core/http/errors'
 import { createScheduler } from '~/core/http/scheduler'
 import { createServerClock } from '~/core/http/serverClock'
 import type { DomReply, JSONValue } from '~/dom/bridge/protocol'
-import type { ToolProgress } from '~/dom/routes/deps'
-import { createPrevOiCache } from '~/market/history/prevOi'
 import { rawGreeks, rawIvAny } from '~/market/options/black76'
 import { createOptionsData } from '~/market/options/data'
 import { pyRound } from '~/market/options/pyRound'
 import { chainReply } from '../../../test/helpers/chains'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
-import { memoryKV } from '../../../test/helpers/memoryKV'
 import { testRouteDeps } from '../../../test/helpers/routeDeps'
-import { createDeviceRoutes, OI_BACKGROUND_MS, OI_FIRST_ANSWER_MS, oiPartialNote } from './index'
+import { createDeviceRoutes } from './index'
 
 const IST_OFFSET_MS = 330 * 60_000
 /** An IST wall time on a date, epoch seconds. */
@@ -29,12 +24,8 @@ const istSec = (iso: string, hhmm: string) =>
 const NOW = istSec('2026-11-25', '10:30') * 1000
 const EXPIRY = '01DEC26'
 const SPOT = 24000
-const FUTURES = ['29-DEC-26', '26-JAN-27', '23-FEB-27']
-const PROFILE = '/oiprofile/api/profile-data'
 const IV = '/ivchart/api/iv-data'
 const QUERY = { underlying: 'NIFTY', exchange: 'NFO', expiry_date: EXPIRY }
-/** Every leg's OI on Tuesday 24 Nov, the daily candles' data[-2]. */
-const PREV_OI = 20_000
 const READ_MS = 1_000
 const PASS_THROUGH: FieldGate = { adapt: (_id, body) => body, markUnsupported: () => {} }
 
@@ -42,74 +33,21 @@ type Body = Record<string, unknown>
 /** What the fake server answers: a reply body, or an ApiError to fail with. */
 type Answer = (id: string, body: Body) => unknown
 
-/** The FUT's 5m candles, 09:15 to 15:25 on each of the last 5 sessions and to 10:25 today. */
-function futCandles(): Body[] {
-  const dates = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23', '2026-11-24']
-  const at = (sec: number, i: number) => ({
-    timestamp: sec,
-    open: 24_100 + i,
-    high: 24_110 + i,
-    low: 24_090 + i,
-    close: 24_105 + i,
-    volume: 1_000,
-    oi: 500_000,
-  })
-  const past = dates.flatMap((iso) =>
-    Array.from({ length: 75 }, (_, i) => at(istSec(iso, '09:15') + i * 300, i)),
-  )
-  const today = Array.from({ length: 15 }, (_, i) => at(istSec('2026-11-25', '09:15') + i * 300, i))
-  return [...past, ...today]
-}
-
-/** A leg's daily candles to today, the last still forming: data[-2] is Tuesday's. */
-const dailyRows = (prevOi = PREV_OI) =>
-  ['2026-11-20', '2026-11-23', '2026-11-24', '2026-11-25'].map((iso, i) => ({
-    timestamp: istSec(iso, '00:00'),
-    open: 100,
-    high: 110,
-    low: 90,
-    close: 105,
-    volume: 5_000,
-    oi: iso === '2026-11-24' ? prevOi : 10_000 + i,
-  }))
-
 const ok = (data: unknown) => ({ status: 'success', data })
-
-/** The default server: the chain at 24,000, the FUT list, the FUT's candles and daily legs. */
-const serve: Answer = (id, body) => {
-  if (id === 'optionchain') {
-    return chainReply({
-      expiry: String(body.expiry_date),
-      spot: SPOT,
-      each: Number(body.strike_count),
-      serverTs: Math.floor(Date.now() / 1000),
-    })
-  }
-  if (id === 'expiry') return ok(FUTURES)
-  if (id === 'intervals') return ok({ seconds: [], minutes: ['1m', '5m', '15m'], hours: ['1h'] })
-  if (id === 'history' && String(body.symbol).endsWith('FUT')) return ok(futCandles())
-  if (id === 'history' && body.interval === 'D') return ok(dailyRows())
-  throw new Error(`no reply for ${id} ${JSON.stringify(body)}`)
-}
 
 /**
  * The real api and scheduler (the history lane: 3 in flight, 3 a second) over a server whose
- * history replies take a second and any other 50 ms; the screen shown until the test hides it.
+ * history replies take a second and any other 50 ms; the screen shown.
  */
-function setup(o: { answer?: Answer; storage?: ReturnType<typeof profileStorage> } = {}) {
-  const answer = o.answer ?? serve
+function setup(o: { answer: Answer }) {
+  const { answer } = o
   const sent: Body[] = []
-  let historyOut = 0
-  let mostHistoryOut = 0
   const http: Pick<HttpClient, 'request'> = {
     request: (id, body, schema, opt) =>
       new Promise((resolve, reject) => {
         sent.push({ id, ...body })
-        const history = id === 'history'
-        if (history) mostHistoryOut = Math.max(mostHistoryOut, ++historyOut)
         const timer = setTimeout(
           () => {
-            if (history) historyOut--
             try {
               const r = answer(id, body)
               if (r instanceof Error) reject(r)
@@ -118,11 +56,10 @@ function setup(o: { answer?: Answer; storage?: ReturnType<typeof profileStorage>
               reject(e)
             }
           },
-          history ? READ_MS : 50,
+          id === 'history' ? READ_MS : 50,
         )
         opt?.signal?.addEventListener('abort', () => {
           clearTimeout(timer)
-          if (history) historyOut--
           reject(new ApiError({ kind: 'Network', status: 0, endpoint: id }))
         })
       }),
@@ -131,31 +68,10 @@ function setup(o: { answer?: Answer; storage?: ReturnType<typeof profileStorage>
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const clock = createServerClock(() => Date.now())
   const options = createOptionsData({ api, queryClient, pid: 'p1', clock })
-  const storage = o.storage ?? profileStorage(memoryKV(), 'p1')
-  const prevOi = createPrevOiCache(storage)
-  const progressed: ToolProgress[] = []
-  const screen = { active: true, waiting: [] as (() => void)[] }
 
-  /** One tool screen: its lifetime, and its device routes. */
+  /** One tool screen: its device routes. */
   function open() {
-    const lifetime = new AbortController()
-    const deps = testRouteDeps({
-      options,
-      api,
-      now: clock.now,
-      lifetime: lifetime.signal,
-      progress: (p) => progressed.push(p),
-      active: () => screen.active,
-      untilActive: (signal) =>
-        screen.active
-          ? Promise.resolve()
-          : new Promise<void>((resolve, reject) => {
-              screen.waiting.push(resolve)
-              signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-            }),
-      prevOi,
-    })
-    const routes = createDeviceRoutes(deps)
+    const routes = createDeviceRoutes(testRouteDeps({ options, api, now: clock.now }))
     let rid = 0
     const post = (path: string, body: JSONValue): Promise<DomReply> => {
       const route = routes.find((r) => r.method === 'POST' && r.path === path)
@@ -165,57 +81,10 @@ function setup(o: { answer?: Answer; storage?: ReturnType<typeof profileStorage>
         new AbortController().signal,
       )
     }
-    return { post, close: () => lifetime.abort() }
+    return { post }
   }
 
-  return {
-    sent,
-    open,
-    storage,
-    prevOi,
-    progressed,
-    mostHistoryOut: () => mostHistoryOut,
-    hide: () => {
-      screen.active = false
-    },
-    show: () => {
-      screen.active = true
-      for (const w of screen.waiting) w()
-      screen.waiting = []
-    },
-  }
-}
-
-const daily = (sent: Body[]) => sent.filter((b) => b.id === 'history' && b.interval === 'D')
-const symbolsOf = (bodies: Body[]) => bodies.map((b) => String(b.symbol))
-
-type OiRow = {
-  strike: number
-  ce_oi: number
-  pe_oi: number
-  ce_oi_change: number
-  pe_oi_change: number
-}
-type Profile = {
-  status: string
-  message?: string
-  oi_change_loaded?: number
-  oi_change_requested?: number
-  futures_symbol: string | null
-  lot_size: number
-  candles: { time: number; timestamp: number }[]
-  oi_chain: OiRow[]
-}
-const profileOf = (r: DomReply) => r.body as unknown as Profile
-
-/** The legs whose change shows (OI less the previous day's), and those at 0. */
-function changes(p: Profile) {
-  const shown = p.oi_chain.flatMap((row) => [
-    row.ce_oi_change === row.ce_oi - PREV_OI ? 1 : 0,
-    row.pe_oi_change === row.pe_oi - PREV_OI ? 1 : 0,
-  ])
-  const zero = p.oi_chain.flatMap((row) => [row.ce_oi_change === 0, row.pe_oi_change === 0])
-  return { shown: shown.filter(Boolean).length, zero: zero.filter(Boolean).length }
+  return { sent, open }
 }
 
 /** Waits for `p` while the clock runs, a step at a time; the device ms it settled at. */
@@ -236,295 +105,6 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers()
   jest.restoreAllMocks()
-})
-
-describe('OI Profile', () => {
-  const BODY = { ...QUERY, interval: '5m', days: 5 }
-
-  test('first load: chain 20, futures expiry, FUT history, 82 daily reads with ≤ 3 in flight; progress ends 82 of 82', async () => {
-    const h = setup()
-    const { value: r } = await settle(h.open().post(PROFILE, BODY))
-    expect(r.status).toBe(200)
-    await jest.advanceTimersByTimeAsync(60_000)
-
-    const [chain, expiry, fut, ...rest] = h.sent
-    expect(chain).toEqual({ id: 'optionchain', ...QUERY, strike_count: 20 })
-    expect(expiry).toEqual({
-      id: 'expiry',
-      symbol: 'NIFTY',
-      exchange: 'NFO',
-      instrumenttype: 'futures',
-    })
-    // the nearest FUT (none expires on 01 Dec) at 5m over 5·3 + 2 calendar days to today
-    expect(fut).toEqual({
-      id: 'history',
-      symbol: 'NIFTY29DEC26FUT',
-      exchange: 'NFO',
-      interval: '5m',
-      start_date: '2026-11-08',
-      end_date: '2026-11-25',
-    })
-    expect(rest).toHaveLength(82)
-    expect(new Set(symbolsOf(rest)).size).toBe(82)
-    for (const b of rest) {
-      expect(b).toMatchObject({
-        id: 'history',
-        exchange: 'NFO',
-        interval: 'D',
-        start_date: '2026-11-11',
-        end_date: '2026-11-25',
-      })
-    }
-    expect(h.mostHistoryOut()).toBe(3)
-    expect(h.progressed.every((p) => p.label === 'Previous-day OI' && p.total === 82)).toBe(true)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 82, total: 82 })
-    // every leg is cached under its data[-2] date
-    expect(await h.prevOi.get('NFO', 'NIFTY01DEC2624000CE', '2026-11-24')).toBe(PREV_OI)
-  })
-
-  test('at 8 s the page gets candles, current OI and the note; the rest load on; Refresh then costs 2 calls (RF 3)', async () => {
-    const h = setup()
-    const page = h.open()
-    const started = Date.now()
-    const { value: r, at } = await settle(page.post(PROFILE, BODY))
-    // the chain and the FUT come first; the daily reads then get 8 s
-    expect(at - started).toBeGreaterThanOrEqual(OI_FIRST_ANSWER_MS)
-    expect(at - started).toBeLessThan(OI_FIRST_ANSWER_MS + 2_000)
-
-    const p = profileOf(r)
-    expect(r.status).toBe(200)
-    expect(p.futures_symbol).toBe('NIFTY29DEC26FUT')
-    expect(p.lot_size).toBe(75)
-    // the last 5 dates' candles (18 Nov's are cut), each with its time in seconds
-    expect(p.candles).toHaveLength(4 * 75 + 15)
-    expect(p.candles[0]?.time).toBe(istSec('2026-11-19', '09:15'))
-    expect(p.candles.every((c) => c.time === c.timestamp)).toBe(true)
-    expect(p.oi_chain).toHaveLength(41)
-    expect(p.oi_chain.every((row) => row.ce_oi > 0 && row.pe_oi > 0)).toBe(true)
-    const loaded = p.oi_change_loaded ?? 0
-    expect(loaded).toBeGreaterThan(10)
-    expect(loaded).toBeLessThan(82)
-    expect(p.oi_change_requested).toBe(82)
-    expect(p.message).toBe(oiPartialNote(loaded, 82))
-    // the change shows for the loaded legs only
-    expect(changes(p)).toEqual({ shown: loaded, zero: 82 - loaded })
-
-    // the rest load on, into the cache
-    await jest.advanceTimersByTimeAsync(60_000)
-    expect(daily(h.sent)).toHaveLength(82)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 82, total: 82 })
-
-    // Refresh: the chain and the FUT's candles; the FUT list is still fresh, every leg cached
-    const before = h.sent.length
-    const { value: again } = await settle(page.post(PROFILE, BODY))
-    expect(h.sent.slice(before).map((b) => [b.id, b.symbol ?? b.strike_count])).toEqual([
-      ['optionchain', 20],
-      ['history', 'NIFTY29DEC26FUT'],
-    ])
-    const full = profileOf(again)
-    expect(full.message).toBeUndefined()
-    expect(full.oi_change_loaded).toBeUndefined()
-    expect(full.oi_change_requested).toBeUndefined()
-    expect(changes(full)).toEqual({ shown: 82, zero: 0 })
-  })
-
-  test('closing the tool aborts the background reads; reopening reads only the legs not cached (RF 3)', async () => {
-    const h = setup()
-    const first = h.open()
-    const { value: r } = await settle(first.post(PROFILE, BODY))
-    const loaded = profileOf(r).oi_change_loaded ?? 0
-    expect(loaded).toBeGreaterThan(0)
-    const progressBefore = h.progressed.length
-
-    first.close()
-    await jest.advanceTimersByTimeAsync(60_000)
-    const readFirst = symbolsOf(daily(h.sent))
-    // the cleared progress line is left alone
-    expect(h.progressed).toHaveLength(progressBefore)
-    // what was out is dropped and not cached, and nothing more goes
-    const cached: string[] = []
-    for (const s of readFirst) {
-      if ((await h.prevOi.get('NFO', s, '2026-11-24')) !== null) cached.push(s)
-    }
-    expect(cached.length).toBeGreaterThanOrEqual(loaded)
-    expect(readFirst.length - cached.length).toBeGreaterThanOrEqual(1)
-    expect(readFirst.length - cached.length).toBeLessThanOrEqual(3)
-
-    // the tool opened again on the same storage (a new cache over it) reads the rest only
-    const before = daily(h.sent).length
-    const reopened = setup({ storage: h.storage })
-    const { value: again } = await settle(reopened.open().post(PROFILE, BODY))
-    await jest.advanceTimersByTimeAsync(60_000)
-    const readAgain = symbolsOf(daily(reopened.sent))
-    expect(daily(h.sent)).toHaveLength(before)
-    expect(readAgain).toHaveLength(82 - cached.length)
-    expect(readAgain.filter((s) => cached.includes(s))).toEqual([])
-    expect(profileOf(again).oi_change_loaded ?? 82).toBeGreaterThanOrEqual(cached.length)
-  })
-
-  test('a pushed screen pauses the daily reads; on return they resume and no leg is read twice', async () => {
-    const h = setup()
-    const page = h.open()
-    const reply = page.post(PROFILE, BODY)
-    // the daily reads are under way
-    await jest.advanceTimersByTimeAsync(4_000)
-    const atHide = daily(h.sent).length
-    expect(atHide).toBeGreaterThan(0)
-    h.hide()
-    // what was out comes back; nothing new starts, for longer than the background's budget
-    await jest.advanceTimersByTimeAsync(OI_BACKGROUND_MS + 20_000)
-    expect(daily(h.sent)).toHaveLength(atHide)
-    // the page got its early answer meanwhile
-    const p = profileOf(await reply)
-    expect(p.oi_change_loaded).toBe(atHide)
-
-    h.show()
-    await jest.advanceTimersByTimeAsync(60_000)
-    const read = symbolsOf(daily(h.sent))
-    expect(read).toHaveLength(82)
-    expect(new Set(read).size).toBe(82)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 82, total: 82 })
-  })
-
-  test('another expiry while the first still reads: the progress line follows it, and the first goes on into the cache', async () => {
-    const NEXT = '08DEC26'
-    const h = setup({
-      answer: (id, body) => {
-        const r = serve(id, body)
-        if (id !== 'optionchain' || body.expiry_date !== NEXT) return r
-        // 08 Dec: OI only within 500 of the money, 21 strikes, 42 legs
-        const chain = r as { chain: { strike: number; ce: Body; pe: Body }[] }
-        for (const row of chain.chain) {
-          if (Math.abs(row.strike - SPOT) > 500) {
-            row.ce.oi = 0
-            row.pe.oi = 0
-          }
-        }
-        return chain
-      },
-    })
-    const page = h.open()
-    await settle(page.post(PROFILE, BODY))
-    const switched = h.progressed.length
-    await settle(page.post(PROFILE, { ...BODY, expiry_date: NEXT }))
-    await jest.advanceTimersByTimeAsync(120_000)
-    // from the second load's first report on, the line is its own
-    const next = h.progressed.findIndex((p, i) => i >= switched && p.total === 42)
-    expect(next).toBeGreaterThan(-1)
-    expect(h.progressed.slice(next).every((p) => p.total === 42)).toBe(true)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 42, total: 42 })
-    const read = symbolsOf(daily(h.sent))
-    expect(read.filter((s) => s.startsWith('NIFTY01DEC26'))).toHaveLength(82)
-    expect(read.filter((s) => s.startsWith(`NIFTY${NEXT}`))).toHaveLength(42)
-    expect(await h.prevOi.get('NFO', 'NIFTY01DEC2625000PE', '2026-11-24')).toBe(PREV_OI)
-  })
-
-  test('the same legs again while the first load reads them: no leg is read twice', async () => {
-    const h = setup()
-    const page = h.open()
-    await settle(page.post(PROFILE, BODY))
-    // the page asks again (another interval) while the first load's reads go on
-    const { value: r } = await settle(page.post(PROFILE, { ...BODY, interval: '15m' }))
-    await jest.advanceTimersByTimeAsync(60_000)
-    const read = symbolsOf(daily(h.sent))
-    expect(read).toHaveLength(82)
-    expect(new Set(read).size).toBe(82)
-    expect(profileOf(r).oi_change_requested).toBe(82)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 82, total: 82 })
-  })
-
-  test('a failed daily read shows a change equal to the OI, as the server does', async () => {
-    const FAILED = 'NIFTY01DEC2624000CE'
-    const ONE_ROW = 'NIFTY01DEC2624000PE'
-    const h = setup({
-      answer: (id, body) => {
-        if (id === 'history' && body.symbol === FAILED) {
-          return new ApiError({
-            kind: 'Validation',
-            status: 400,
-            endpoint: 'history',
-            serverMessage: 'No data',
-          })
-        }
-        // a contract listed yesterday: one daily candle, no previous day
-        if (id === 'history' && body.symbol === ONE_ROW) return ok(dailyRows().slice(-1))
-        return serve(id, body)
-      },
-    })
-    const page = h.open()
-    await settle(page.post(PROFILE, BODY))
-    await jest.advanceTimersByTimeAsync(60_000)
-    const { value: again } = await settle(page.post(PROFILE, BODY))
-    const p = profileOf(again)
-    const atm = p.oi_chain.find((row) => row.strike === 24_000)
-    expect(atm?.ce_oi_change).toBe(atm?.ce_oi)
-    expect(atm?.pe_oi_change).toBe(atm?.pe_oi)
-    // both count as loaded, and neither is cached: a Refresh reads them again
-    expect(p.message).toBeUndefined()
-    expect(changes(p).shown).toBe(80)
-    expect(symbolsOf(daily(h.sent)).filter((s) => s === FAILED || s === ONE_ROW)).toEqual([
-      FAILED,
-      ONE_ROW,
-      FAILED,
-      ONE_ROW,
-    ])
-  })
-
-  test('a 429 is not loaded: the change leaves the leg out, the note says so, and Refresh reads it again', async () => {
-    const BUSY = 'NIFTY01DEC2623000CE'
-    let refusals = 2
-    const h = setup({
-      answer: (id, body) => {
-        if (id === 'history' && body.symbol === BUSY && refusals-- > 0) {
-          return new ApiError({ kind: 'RateLimited', status: 429, endpoint: 'history' })
-        }
-        return serve(id, body)
-      },
-    })
-    const page = h.open()
-    await settle(page.post(PROFILE, BODY))
-    await jest.advanceTimersByTimeAsync(60_000)
-    // every other leg is in; the refused one is not cached
-    expect(daily(h.sent)).toHaveLength(82)
-    expect(h.progressed.at(-1)).toEqual({ label: 'Previous-day OI', done: 81, total: 82 })
-    expect(await h.prevOi.get('NFO', BUSY, '2026-11-24')).toBeNull()
-
-    // Refresh reads it, and only it: refused again, the note says 81 of 82
-    const refresh = async () => {
-      const before = daily(h.sent).length
-      const { value } = await settle(page.post(PROFILE, BODY))
-      expect(symbolsOf(daily(h.sent).slice(before))).toEqual([BUSY])
-      return profileOf(value)
-    }
-    const refused = await refresh()
-    expect([refused.message, refused.oi_change_loaded]).toEqual([oiPartialNote(81, 82), 81])
-    expect(refused.oi_chain[0]?.ce_oi_change).toBe(0)
-    expect(changes(refused).shown).toBe(81)
-    // the next one gets it: the change is whole
-    const whole = await refresh()
-    expect(whole.message).toBeUndefined()
-    expect(changes(whole)).toEqual({ shown: 82, zero: 0 })
-  })
-
-  test('the route checks its body as the web route does', async () => {
-    const h = setup()
-    const page = h.open()
-    const cases: [JSONValue, number, string][] = [
-      [{ ...BODY, interval: '1h' }, 400, 'Invalid interval. Allowed: 15m, 1m, 5m'],
-      [{ ...BODY, expiry_date: '' }, 400, 'underlying, exchange, and expiry_date are required'],
-      [{ ...BODY, days: 'five' }, 500, 'An error occurred processing your request'],
-      [{ ...BODY, interval: 5 }, 500, 'An error occurred processing your request'],
-    ]
-    for (const [body, status, message] of cases) {
-      const r = await page.post(PROFILE, body)
-      expect([r.status, r.body]).toEqual([status, { status: 'error', message }])
-    }
-    expect(h.sent).toEqual([])
-    // ' 15m ' is trimmed; days past 30 read 30
-    const { value: r } = await settle(page.post(PROFILE, { ...BODY, interval: ' 15m ', days: 99 }))
-    expect(r.status).toBe(200)
-    expect(h.sent[2]).toMatchObject({ interval: '15m', start_date: '2026-08-25' })
-  })
 })
 
 describe('Option Greeks', () => {
@@ -868,7 +448,7 @@ describe('Option Greeks', () => {
   })
 })
 
-test("the interval routes: OI Profile's 1m, 5m and 15m, Option Greeks' intraday ones", async () => {
+test("the interval route: Option Greeks' intraday ones", async () => {
   const calls: string[] = []
   const deps = testRouteDeps({
     api: {
@@ -889,12 +469,9 @@ test("the interval routes: OI Profile's 1m, 5m and 15m, Option Greeks' intraday 
       new AbortController().signal,
     )
   }
-  expect((await get('/oiprofile/api/intervals')).body).toEqual(
-    ok({ intervals: ['1m', '5m', '15m'] }),
-  )
   expect((await get('/ivchart/api/intervals')).body).toEqual(
     ok({ seconds: ['5s'], minutes: ['1m', '3m', '5m', '15m'], hours: [] }),
   )
-  // each through RouteDeps.intervals, the screen's one query in the app
-  expect(calls).toEqual(['intervals', 'intervals'])
+  // through RouteDeps.intervals, the screen's one query in the app
+  expect(calls).toEqual(['intervals'])
 })
