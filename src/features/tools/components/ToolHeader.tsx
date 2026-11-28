@@ -36,13 +36,10 @@ export type Subtitle = {
   text: string
   tone: 'muted' | 'warning'
   progress?: number
-  /** A line the screen reader says as it comes (a long load that has finished). */
-  live?: boolean
 }
 
 /**
- * What the line says, the first that applies: a load's progress; that it has finished; the last
- * update failed (with the page's own way to retry, `retry`); the socket's caps leave contracts
+ * What the line says, the first that applies: a load's progress; the last update failed (with the page's own way to retry, `retry`); the socket's caps leave contracts
  * without live prices; a long pass or download is working; the figures are updating; when they
  * were last updated.
  */
@@ -55,7 +52,6 @@ export function toolSubtitle(st: ToolStatus, deviceNow: number, retry = 'Refresh
       progress: total > 0 ? done / total : 0,
     }
   }
-  if (st.notice !== null) return { text: st.notice, tone: 'muted', live: true }
   if (st.last && !st.last.ok) {
     // the server's sentence, then the way on, each closed by its own full stop
     const said = st.last.message.replace(/[.!?]+$/, '')
@@ -135,7 +131,6 @@ export function ToolHeader(p: {
           testID="tool-subtitle-text"
           numberOfLines={1}
           maxFontSizeMultiplier={MAX_SCALE}
-          accessibilityLiveRegion={line.live ? 'polite' : 'none'}
           style={[
             styles.lineText,
             { color: line.tone === 'warning' ? tone.warning : c.mutedForeground },

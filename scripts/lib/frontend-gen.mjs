@@ -42,6 +42,16 @@ export function parseTools(src, themeCss) {
   })
 }
 
+/**
+ * The web tools the app does not ship, by href (owner decision 2026-11-28: on a phone their first
+ * load takes too long; the web keeps them). The registry leaves them out, so no tile, link, page
+ * or route of the app names them.
+ */
+export const NOT_IN_APP = Object.freeze(['/oiprofile', '/straddlepnl'])
+
+/** The tools the app ships: the web's, in its order, less NOT_IN_APP. */
+export const appTools = (tools) => tools.filter((t) => !NOT_IN_APP.includes(t.href))
+
 const listOf = (body) => [...body.matchAll(new RegExp(STR, 'g'))].map((m) => unquote(m[2]))
 
 // hooks/useSupportedExchanges.ts: the default underlyings per F&O exchange and the fallback list.
@@ -94,7 +104,7 @@ export function renderToolsRegistry({ tools, underlyings, fallback, ref }) {
   const unders = Object.entries(underlyings)
     .map(([k, v]) => `  ${k}: ${arr(v)},`)
     .join('\n')
-  return `// GENERATED from openalgo ${ref} (frontend/src/lib/tools.ts and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
+  return `// GENERATED from openalgo ${ref} (frontend/src/lib/tools.ts, less the tools the app does not ship, and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
 export type ToolEntry = {
   id: string
   /** The web path the tool opens at (its id is this, less the first slash, with - for /). */

@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  appTools,
   parseBrokers,
   parseExchanges,
   parseTools,
@@ -22,7 +23,7 @@ const read = (rel) => readOpenalgoFile(rel, { repoRoot: root })
 const ref = readRef(root)
 const themeCss = readFileSync(join(root, 'node_modules/tailwindcss/theme.css'), 'utf8')
 
-const tools = parseTools(read('frontend/src/lib/tools.ts'), themeCss)
+const tools = appTools(parseTools(read('frontend/src/lib/tools.ts'), themeCss))
 const { underlyings, fallback } = parseExchanges(
   read('frontend/src/hooks/useSupportedExchanges.ts'),
 )

@@ -4,7 +4,7 @@
 import { z } from 'zod'
 import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
 import { atLeast } from '~/core/config/version'
-import { type JSONValue, TOOL_PAGE_IDS, type ToolPageId } from '~/dom/bridge/protocol'
+import { TOOL_PAGE_IDS, type ToolPageId } from '~/dom/bridge/protocol'
 import { TOOL_SEARCH } from '~/dom/bridge/schemas'
 import { MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { ALL_EXCHANGES, isQuoteOnly } from '~/market/instruments/exchanges'
@@ -16,13 +16,13 @@ export type TileState =
   | { kind: 'later' }
 
 /**
- * How each registry tool is built: Option Chain and Arbitrage natively, the eighteen tool pages as
+ * How each registry tool is built: Option Chain and Arbitrage natively, the sixteen tool pages as
  * DOM pages (the portfolio three and Sector Rotation behind their feature gates). 'later' is a
  * tool this build does not host yet; none is, in this one. `simulation`: what the tool shows is a
  * historical simulation, a backtest or a projected payoff, so its screen carries SIM_NOTICE under
  * the header (controller follow-up 3): the two backtesters, Portfolio Analyzer (the holdings
- * through past drawdowns and crises), Straddle PnL (a simulated intraday straddle) and Strategy
- * Builder and its portfolio (payoffs and what-if P&L). The live analytics carry none.
+ * through past drawdowns and crises) and Strategy Builder and its portfolio (payoffs and what-if
+ * P&L). The live analytics carry none.
  */
 export const TOOL_BUILD: Readonly<
   Record<string, { build: 'native' | 'dom' | 'later'; feature?: FeatureId; simulation?: true }>
@@ -42,10 +42,8 @@ export const TOOL_BUILD: Readonly<
   'strategybuilder-portfolio': { build: 'dom', simulation: true },
   ivchart: { build: 'dom' },
   straddle: { build: 'dom' },
-  straddlepnl: { build: 'dom', simulation: true },
   volsurface: { build: 'dom' },
   strikeprofile: { build: 'dom' },
-  oiprofile: { build: 'dom' },
   arbitrage: { build: 'native' },
 }
 
@@ -67,9 +65,7 @@ export const TOOL_GROUPS: readonly { title: string; ids: readonly string[] }[] =
       'strikeprofile',
       'volsurface',
       'ivchart',
-      'oiprofile',
       'straddle',
-      'straddlepnl',
     ],
   },
   {
@@ -153,9 +149,7 @@ export const PRIMARY_ROUTE: Readonly<Partial<Record<ToolPageId, readonly string[
   strikeprofile: ['/strikeprofile/api/profile-data'],
   volsurface: ['/volsurface/api/surface-data'],
   ivchart: ['/ivchart/api/iv-data'],
-  oiprofile: ['/oiprofile/api/profile-data'],
   straddle: ['/straddle/api/straddle-data'],
-  straddlepnl: ['/straddlepnl/api/simulate'],
   strategybuilder: ['/strategybuilder/api/strategy-chart', '/strategybuilder/api/multi-strike-oi'],
 }
 
@@ -177,25 +171,19 @@ export const LONG_PASS: ReadonlySet<string> = new Set([
 /** The button a page loads its figures again with, which the line's error names; else Refresh. */
 export const RETRY_WORD: Readonly<Partial<Record<ToolPageId, string>>> = {
   volsurface: 'Load Surface',
-  straddlepnl: 'Simulate',
 }
 
 /**
- * The pages whose figures come only when the trader asks (Load Surface, Simulate, the builder's
- * chart tabs): the cover waits for none.
+ * The pages whose figures come only when the trader asks (Load Surface, the builder's chart
+ * tabs): the cover waits for none.
  */
-export const FIGURES_ON_TAP: ReadonlySet<ToolPageId> = new Set([
-  'volsurface',
-  'straddlepnl',
-  'strategybuilder',
-])
+export const FIGURES_ON_TAP: ReadonlySet<ToolPageId> = new Set(['volsurface', 'strategybuilder'])
 
 /** The shape of each page's cover (ux-bar F12-03); an option tool's is the default. */
 export type SkeletonShape = 'option' | 'series' | 'builder' | 'portfolio'
 export const SKELETON: Readonly<Partial<Record<ToolPageId, SkeletonShape>>> = {
   ivchart: 'series',
   straddle: 'series',
-  straddlepnl: 'series',
   strategybuilder: 'builder',
   'strategybuilder-portfolio': 'portfolio',
 }
@@ -216,25 +204,12 @@ export const SIM_NOTICE =
 
 export const PORTFOLIO_NOTE =
   "Strategies saved on the OpenAlgo web don't appear here. This list is kept on this phone and goes into Backup."
-export const OI_LOADED_COPY = 'Previous-day OI loaded. Tap Refresh to see the change.'
-/** How long the loaded line stays (ux-bar F12-01). */
-export const LOADED_LINE_MS = 10_000
 /** A progress line that has not moved for this long is dropped (a read refused with a 429). */
 export const PROGRESS_STALL_MS = 30_000
 
 /** What the line says while the socket's caps leave contracts without live prices (F12-06). */
 export const cappedLine = (n: number): string =>
   `Live prices paused for ${n} ${n === 1 ? 'contract' : 'contracts'}: a tool streams at most ${MAX_TOOL_SYMBOLS}.`
-
-/**
- * Whether a reply answered before every leg's previous-day OI was in (OI Profile's
- * `oi_change_loaded` of `oi_change_requested`): its line then says when the rest have loaded.
- */
-export function answeredInPart(body: JSONValue): boolean {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false
-  const { oi_change_loaded: loaded, oi_change_requested: asked } = body
-  return typeof loaded === 'number' && typeof asked === 'number' && loaded < asked
-}
 
 export const TOOL_READY_TIMEOUT_MS = 20_000
 export const TOOL_TIMEOUT_COPY = "The tool didn't load."

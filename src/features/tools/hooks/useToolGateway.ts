@@ -12,8 +12,8 @@
 // - Under polling the page's sockets are refused (whenPolling 'fail'): the page's MarketDataManager
 //   takes its REST fallback (multiquotes, a pass-through; RF 6). A socket holds MAX_TOOL_SYMBOLS.
 // - `status` is what the tool's header line tells: its last update, a long pass under way (a
-//   backtest's, never a quick read's: LONG_PASS), a route's progress and the line a finished load
-//   leaves, the contracts the socket's caps leave without prices. `net` counts the page's
+//   backtest's, never a quick read's: LONG_PASS), a route's progress, the contracts the socket's
+//   caps leave without prices. `net` counts the page's
 //   market_data frames and multiquotes (the tool-net probe).
 // - The device routes get the screen's focus, its progress line, one /intervals read (plan D's
 //   query), the phone's Strategy Portfolio list and a lifetime: `reset` (the screen goes, or the
@@ -51,20 +51,11 @@ import { createToolRoutes, type RouteDeps, type SavedFile } from '~/dom/gateway/
 import { createWsEmulation, MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { brokerCaps } from '~/market/brokers/seed'
 import { chartIntervalsQuery } from '~/market/chart/queries'
-import { createPrevOiCache } from '~/market/history/prevOi'
 import { currentBroker } from '~/market/session'
 import { useTrading } from '~/market/trading'
 import { toast } from '~/ui/Toast'
 import { writeAndShare } from '../files'
-import {
-  answeredInPart,
-  LOADED_LINE_MS,
-  LONG_PASS,
-  OI_LOADED_COPY,
-  PRIMARY_ROUTE,
-  PROGRESS_STALL_MS,
-  SHARE_FAILED,
-} from '../model'
+import { LONG_PASS, PRIMARY_ROUTE, PROGRESS_STALL_MS, SHARE_FAILED } from '../model'
 
 /** Of the page's figures: the last reply of a primary route, ok or not, with the time. */
 export type LastUpdate = { ok: true; at: number } | { ok: false; at: number; message: string }
@@ -78,8 +69,6 @@ export type ToolStatus = {
   longSince: number | null
   /** A long load's progress, from a route that reports one (RouteDeps.progress), until it ends. */
   progress: { label: string; done: number; total: number } | null
-  /** The line a finished load leaves for a while (OI_LOADED_COPY), else null. */
-  notice: string | null
   /** The contracts the page asked to stream that the socket's caps refuse (ux-bar F12-06). */
   capped: number
 }
@@ -92,7 +81,6 @@ const IDLE: ToolStatus = {
   last: null,
   longSince: null,
   progress: null,
-  notice: null,
   capped: 0,
 }
 const NO_NET: NetCount = { ticks: 0, polls: 0 }
@@ -158,16 +146,8 @@ export function useToolGateway(o: {
   const [held] = useState(createHeldWrites)
   const [status] = useState(() => createStore<ToolStatus>(() => IDLE))
   const [net] = useState(() => createStore<NetCount>(() => NO_NET))
-  /**
-   * The progress line's timers: a bar that stopped moving, and the loaded line. `inPart`: the
-   * page was answered before the load had ended; `ended`: the last report was its end.
-   */
-  const [line] = useState(() => ({
-    stall: null as ReturnType<typeof setTimeout> | null,
-    notice: null as ReturnType<typeof setTimeout> | null,
-    inPart: false,
-    ended: false,
-  }))
+  /** The progress line's timer: a bar that stopped moving. */
+  const [line] = useState(() => ({ stall: null as ReturnType<typeof setTimeout> | null }))
 
   // The emulation and the hidden-period wait read the screen's state when they run.
   const shown = useRef<{
@@ -222,35 +202,18 @@ export function useToolGateway(o: {
 
   const clearLine = useCallback(() => {
     if (line.stall !== null) clearTimeout(line.stall)
-    if (line.notice !== null) clearTimeout(line.notice)
     line.stall = null
-    line.notice = null
-    line.inPart = false
-    line.ended = false
   }, [line])
-  /** The loaded line, for LOADED_LINE_MS. */
-  const showLoaded = useCallback(() => {
-    if (line.notice !== null) clearTimeout(line.notice)
-    status.setState({ notice: OI_LOADED_COPY })
-    line.notice = setTimeout(() => {
-      line.notice = null
-      status.setState({ notice: null })
-    }, LOADED_LINE_MS)
-  }, [line, status])
   /**
-   * A route's progress (RouteDeps.progress). The bar shows until the load ends; then, if the page
-   * was answered before it ended, the loaded line says the rest is in (ux-bar F12-01). A bar that
-   * stops short (a read refused with a 429 is never loaded) goes after PROGRESS_STALL_MS.
+   * A route's progress (RouteDeps.progress). The bar shows until the load ends; one that stops
+   * moving goes after PROGRESS_STALL_MS.
    */
   const onProgress = useCallback(
     (p: NonNullable<ToolStatus['progress']>) => {
       if (line.stall !== null) clearTimeout(line.stall)
       line.stall = null
       if (p.done < p.total) {
-        if (line.notice !== null) clearTimeout(line.notice)
-        line.notice = null
-        line.ended = false
-        status.setState({ progress: p, notice: null })
+        status.setState({ progress: p })
         line.stall = setTimeout(() => {
           line.stall = null
           status.setState({ progress: null })
@@ -258,23 +221,9 @@ export function useToolGateway(o: {
         return
       }
       status.setState({ progress: null })
-      line.ended = true
-      if (!line.inPart) return
-      line.inPart = false
-      showLoaded()
     },
-    [line, status, showLoaded],
+    [line, status],
   )
-  /** The page's figures came before its load had ended: the loaded line once it does. */
-  const onAnsweredInPart = useCallback(() => {
-    if (!line.ended) {
-      line.inPart = true
-      return
-    }
-    // the load ended between the answer and its reply reaching here
-    line.ended = false
-    showLoaded()
-  }, [line, showLoaded])
 
   /** Every request's own abort, while it is out. */
   const [controllers] = useState(() => new Set<AbortController>())
@@ -455,8 +404,6 @@ export function useToolGateway(o: {
           active: () => shown.current.active,
           untilActive: (signal) => untilActive(whenActive, signal),
           intervals: () => s.queryClient.fetchQuery(chartIntervalsQuery(s.api, s.profile.get().id)),
-          // every cache on the profile's storage shares one copy and one write queue
-          prevOi: createPrevOiCache(s.storage),
         },
         save: share,
         greeksOnServer,
@@ -503,7 +450,6 @@ export function useToolGateway(o: {
                   ? { ok: true, at }
                   : { ok: false, at, message: messageOf(reply) },
             })
-            if (reply.status === 200 && answeredInPart(reply.body)) onAnsweredInPart()
           }
           if (r.method === 'POST' && r.path === MULTIQUOTES && reply.status === 200) {
             net.setState((c) => ({ polls: c.polls + 1 }))
@@ -567,7 +513,6 @@ export function useToolGateway(o: {
     lifetime,
     net,
     onProgress,
-    onAnsweredInPart,
   ])
 
   return { handlers, held, reset, status, net }

@@ -6,10 +6,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  appTools,
+  NOT_IN_APP,
   parseBrokers,
   parseExchanges,
   parseTools,
   renderFrontendIndexCss,
+  renderToolsRegistry,
 } from './lib/frontend-gen.mjs'
 import { listOpenalgoDir, readOpenalgoFile, readRef } from './openalgo-src.mjs'
 
@@ -26,6 +29,28 @@ test('20 tools in the web order, Strategy Builder first, Arbitrage last; ids are
   assert.equal(tools[1].href, '/strategybuilder/portfolio')
   assert.equal(tools.at(-1).id, 'arbitrage')
   assert.equal(new Set(tools.map((t) => t.id)).size, 20)
+})
+
+test('the app ships 18 of them: the web order less OI Profile and Straddle PnL (owner, 2026-11-28)', () => {
+  assert.deepEqual([...NOT_IN_APP], ['/oiprofile', '/straddlepnl'])
+  for (const href of NOT_IN_APP) assert.ok(tools.some((t) => t.href === href), href)
+  const shipped = appTools(tools)
+  assert.equal(shipped.length, 18)
+  assert.deepEqual(
+    shipped.map((t) => t.id),
+    tools.map((t) => t.id).filter((id) => !NOT_IN_APP.includes(`/${id}`)),
+  )
+  // the committed registry is the generated one, and names neither page
+  const registry = readFileSync(join(root, 'src/market/tools/registry.ts'), 'utf8')
+  assert.equal(
+    registry,
+    renderToolsRegistry({
+      tools: shipped,
+      ...parseExchanges(read('frontend/src/hooks/useSupportedExchanges.ts')),
+      ref: readRef(root),
+    }),
+  )
+  for (const href of NOT_IN_APP) assert.ok(!registry.includes(`'${href}'`), href)
 })
 
 test('colours are hex and initials match the web tile', () => {

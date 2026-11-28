@@ -7,7 +7,6 @@ export { useToolGateway } from './hooks/useToolGateway'
 export {
   isToolPage,
   isToolSearch,
-  OI_LOADED_COPY,
   PORTFOLIO_NOTE,
   pageForPath,
   type TileState,

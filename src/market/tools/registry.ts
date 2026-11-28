@@ -1,4 +1,4 @@
-// GENERATED from openalgo c8b2896ca8e9cb2d0200be29fbb3e9a162ac5276 (frontend/src/lib/tools.ts and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
+// GENERATED from openalgo c8b2896ca8e9cb2d0200be29fbb3e9a162ac5276 (frontend/src/lib/tools.ts, less the tools the app does not ship, and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
 export type ToolEntry = {
   id: string
   /** The web path the tool opens at (its id is this, less the first slash, with - for /). */
@@ -107,14 +107,6 @@ export const TOOLS: readonly ToolEntry[] = [
     initials: 'SC',
   },
   {
-    id: 'straddlepnl',
-    href: '/straddlepnl',
-    title: 'Straddle PnL',
-    description: 'Simulated intraday ATM straddle P&L with automated N-point adjustments and trade log',
-    color: '#ff6900',
-    initials: 'SP',
-  },
-  {
     id: 'volsurface',
     href: '/volsurface',
     title: 'Vol Surface',
@@ -153,14 +145,6 @@ export const TOOLS: readonly ToolEntry[] = [
     description: 'Implied Volatility smile with Call/Put IV curves, ATM IV, and skew analysis',
     color: '#00b8db',
     initials: 'IS',
-  },
-  {
-    id: 'oiprofile',
-    href: '/oiprofile',
-    title: 'OI Profile',
-    description: 'Futures candlestick with OI butterfly and daily OI change across strikes',
-    color: '#ff6900',
-    initials: 'OP',
   },
   {
     id: 'arbitrage',
