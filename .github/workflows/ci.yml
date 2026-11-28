@@ -513,14 +513,17 @@ jobs:
           run_flow tools-strategy-basket
           reset_mock
           run_flow arbitrage-analyzer
+          # Account > One-tap trading (owner 2026-11-28)
+          reset_mock
+          run_flow account-onetap
           stop_mock
           # a tool with the WS proxy off: its prices arrive by polling (RF 6)
           start_mock off
           run_flow tools-polling
           stop_mock
-          # The phone pass (ux-bar T16-02, T16F-03): the tool flows again at 360 dp (pixel_6's
-          # 1080 px at 480 dpi), dark, font scale 1.3; the screen is put back however the script
-          # ends. Its screenshots are named <shot>-360-dark-1.3x.png.
+          # The phone pass (ux-bar T16-02, T16F-03): the tool flows and One-tap trading again at
+          # 360 dp (pixel_6's 1080 px at 480 dpi), dark, font scale 1.3; the screen is put back
+          # however the script ends. Its screenshots are named <shot>-360-dark-1.3x.png.
           phone_reset() {
             adb shell wm density reset || true
             adb shell cmd uimode night no || true
@@ -543,6 +546,9 @@ jobs:
           run_flow tools-strategy-basket
           reset_mock
           run_flow arbitrage-analyzer
+          # One-tap trading's segment rows at 360 dp and font 1.3 (ux-bar G4, G9)
+          reset_mock
+          run_flow account-onetap
           stop_mock
           phone_reset
           trap - EXIT

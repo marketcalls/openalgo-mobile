@@ -343,3 +343,43 @@ test('arbitrage-analyzer searches for its row, shoots the list and the sheet, an
   const basket = stepAt(steps, ['id: basket-review'], review)
   assert.ok(stepAt(steps, ['- assertVisible:', 'id: basket-confirm'], basket) === basket + 1)
 })
+
+// Owner 2026-11-28 (One-tap trading): the screen is held to the ux-bar's G rules at 360 dp and font
+// 1.3 (G4, G9), which only the phone pass renders. A flow opens it from Account, sees the F&O
+// segment's chips, stepper and unit, and shoots it; CI runs it in the default run and the phone
+// pass, each from a reset mock.
+test('account-onetap opens One-tap trading from Account, and CI runs it in both passes', () => {
+  const text = readFileSync(join(e2e, 'account-onetap.yaml'), 'utf8')
+  assert.ok(!/launchApp/.test(text), 'account-onetap leaves the launch to onboarding-live')
+  const steps = stepsOf('account-onetap')
+  assert.equal(steps[0], '- runFlow: onboarding-live.yaml')
+  const tab = stepAt(steps, ['- tapOn:', 'text: "Account"', 'waitToSettleTimeoutMs: 500'])
+  const link = stepAt(steps, ['- tapOn:', 'id: link-one-tap', 'waitToSettleTimeoutMs: 500'], tab)
+  const screen = stepAt(steps, ['id: onetap-screen'], link)
+  const inc = stepAt(steps, ['- assertVisible:', 'id: onetap-FNO-inc'], screen)
+  stepAt(steps, ['- assertVisible:', 'id: onetap-FNO-NRML'], screen)
+  stepAt(steps, ['- assertVisible:', 'id: onetap-FNO-unit'], screen)
+  assert.ok(stepAt(steps, ['- takeScreenshot: onetap'], inc) > inc)
+  for (const s of steps) {
+    if (/^- (?:tapOn|scrollUntilVisible|swipe)\b/.test(s)) {
+      assert.match(s, /waitToSettleTimeoutMs: 500/, `settles in 500 ms: ${s.split('\n')[0]}`)
+    }
+  }
+
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+  const script = ci.slice(
+    ci.indexOf('cat > "$RUNNER_TEMP/e2e.sh" <<\'SCRIPT\''),
+    ci.indexOf('          SCRIPT\n'),
+  )
+  const pass = script.indexOf('PASS=360-dark-1.3x')
+  const run = 'reset_mock\n          run_flow account-onetap'
+  const first = script.indexOf(run)
+  assert.ok(first > 0 && first < pass, 'the default run has it')
+  const phone = script.indexOf(run, pass)
+  assert.ok(phone > pass, 'the phone pass has it')
+  assert.ok(phone < script.indexOf('phone_reset\n          trap - EXIT', pass))
+  // on the live mock (start_mock 8765), as onboarding-live needs
+  for (const at of [first, phone]) {
+    assert.ok(script.lastIndexOf('start_mock 8765', at) > script.lastIndexOf('stop_mock', at))
+  }
+})

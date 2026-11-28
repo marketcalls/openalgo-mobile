@@ -53,6 +53,7 @@ Writing a flow:
 | `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, a swipe from the payoff's centre scrolls to "What-If Simulator" (ux-bar T16F-01, BR-1, F11-03) |
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
+| `account-onetap.yaml` | `PORT=5000 WS_PORT=8765` | the Account tab's `link-one-tap` opens One-tap trading (`onetap-screen`); below the fold, the F&O segment shows `onetap-FNO-NRML`, `onetap-FNO-inc` and its unit `lot`; one-tap stays off (owner 2026-11-28, ux-bar G4, G9) |
 
 The job runs the flows for `PROFILE` 2.0.3.5: the app needs OpenAlgo 2.0.3.0 or later (owner,
 2026-11-28), so an older profile stops at "Update OpenAlgo" (`gtt-analyzer.yaml` still runs only
@@ -64,11 +65,12 @@ controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/c
 with the release APK installed.
 
 The phone pass (ux-bar T16-02, T16F-03) runs `tools-maxpain`, `optionchain-analyzer`,
-`tools-strategy-basket` and `arbitrage-analyzer` again at 360 dp (`wm density 480`), dark, font
-scale 1.3, each from a reset mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass
-being `default` or `360-dark-1.3x`: the ux-bar's `basket-review-360` is
-`basket-review-360-dark-1.3x.png`, `arb-list-360-fs13` is `arb-list-360-dark-1.3x.png` and
-`arb-trade-sheet-360-fs13` is `arb-trade-sheet-360-dark-1.3x.png`.
+`tools-strategy-basket`, `arbitrage-analyzer` and `account-onetap` again at 360 dp
+(`wm density 480`), dark, font scale 1.3, each from a reset mock. A screenshot is saved as
+`shots/<name>-<pass>.png`, the pass being `default` or `360-dark-1.3x`: the ux-bar's
+`basket-review-360` is `basket-review-360-dark-1.3x.png`, `arb-list-360-fs13` is
+`arb-list-360-dark-1.3x.png`, `arb-trade-sheet-360-fs13` is `arb-trade-sheet-360-dark-1.3x.png`
+and One-tap trading at 360 dp and font 1.3 is `onetap-360-dark-1.3x.png`.
 
 ## Test IDs
 
@@ -330,14 +332,14 @@ Account
   onboarding)
 - `server-save`, `key-save`, `broker-status`, `broker-login`
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
-- `link-one-tap` ("One-tap trading": its own screen), `link-one-tap-state` (On or Off), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
+- `link-one-tap` * ("One-tap trading": its own screen), `link-one-tap-state` (On or Off), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `lock-after-{MS}`, `theme-{MODE}` (no `pref-confirm-live`: live actions ask no biometrics, owner 2026-11-28)
-- One-tap trading (`/account/one-tap`): `onetap-screen`, `pref-chart-onetap` (the chart's one-tap
+- One-tap trading (`/account/one-tap`): `onetap-screen` *, `pref-chart-onetap` (the chart's one-tap
   switch), `pref-chart-onetap-caption` (it sends MARKET orders), `onetap-defaults-caption`, then
   per segment the broker trades `onetap-{SEGMENT}` (`EQUITY`, `FNO`, `CURRENCY`, `COMMODITY`,
-  `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` (CNC or MIS for equity, NRML or MIS
-  elsewhere), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
-  `onetap-{SEGMENT}-inc`, and `onetap-{SEGMENT}-unit` ("shares", "lots")
+  `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` * (CNC or MIS for equity, NRML or MIS
+  elsewhere; 44 px tall), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
+  `onetap-{SEGMENT}-inc` *, and `onetap-{SEGMENT}-unit` * ("share" or "shares", "lot" or "lots")
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
