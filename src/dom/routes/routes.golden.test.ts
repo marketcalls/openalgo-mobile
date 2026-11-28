@@ -12,6 +12,8 @@ import {
   type GoldenInput,
   type GoldenRoute,
   goldenCases,
+  goldenCasesE,
+  withPartE,
 } from '../../../test/helpers/golden'
 import { testRouteDeps } from '../../../test/helpers/routeDeps'
 import {
@@ -119,7 +121,7 @@ function withoutDensities(body: unknown): unknown {
 beforeEach(() => keepExpectedLogs())
 afterEach(() => jest.restoreAllMocks())
 
-test.each(goldenCases())(
+test.each(goldenCasesE())(
   '$id: oiData, maxPain, ivSmile, gexData and gammaDensity equal the Python output',
   async ({ input, expected }) => {
     const { deps, misses, queryClient } = goldenDeps(input)
@@ -142,8 +144,24 @@ test.each(goldenCases())(
   },
 )
 
+// Monday's real recordings may have part F only (record-fixtures mergeRaw with no E raw): its
+// expected file has routesF and none of E's sections, so E's golden tests leave it out.
+test('a recording with part F only is left out of plan E golden tests, and every E case is kept', () => {
+  const [c] = goldenCasesE()
+  if (!c) throw new Error('no golden case recorded')
+  const { routes: _routes, legs: _legs, withGreeks: _withGreeks, ...partF } = c.expected
+  const fOnly = { id: 'real-f-only', input: c.input, expected: partF }
+  expect(withPartE([fOnly, c]).map((x) => x.id)).toEqual([c.id])
+  // on disk today every case has E's sections
+  expect(goldenCasesE().map((x) => x.id)).toEqual(
+    goldenCases()
+      .filter((x) => x.expected.routes && x.expected.legs && x.expected.withGreeks)
+      .map((x) => x.id),
+  )
+})
+
 test('an unknown request key fails the test (the route sent a body the server never got)', async () => {
-  const [c] = goldenCases()
+  const [c] = goldenCasesE()
   if (!c) throw new Error('no golden case recorded')
   const q = {
     underlying: c.input.underlying,

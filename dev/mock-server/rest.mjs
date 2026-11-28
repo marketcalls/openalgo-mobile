@@ -336,10 +336,6 @@ const FUNDS = {
 const thinOf = (state) => ({ thin: state.current.thinToolReplies === true })
 const ok = (data) => [200, { status: 'success', data }]
 const analyzerData = (on) => ({ mode: on ? 'analyze' : 'live', analyze_mode: on, total_logs: 0 })
-const fixed2 = (o) =>
-  Object.fromEntries(
-    Object.entries(o).map(([k, v]) => [k, ['volume', 'oi'].includes(k) ? v : v.toFixed(2)]),
-  )
 
 // Each handler runs after validation and the key checks, and returns [status, body].
 // history, optionchain, multioptiongreeks and the tools have no M1 consumer: their bodies
@@ -394,13 +390,17 @@ const HANDLERS = {
     if (!good.length) {
       return [400, { status: 'error', message: bad[0].error, invalid_symbols: bad }]
     }
-    // Invalid entries come first; prices arrive as strings, as some brokers send them.
+    // Invalid entries come first. The prices are numbers, as /quotes sends them: at openalgo.ref
+    // every broker adapter builds quotes and multiquotes with a numeric ltp (most convert it), and
+    // quotes_service.py passes the broker's dict through, so a tool page reading `.toFixed` on
+    // them works on the server and here (plan F final review, the numeric-string ruling). The
+    // app's own schemas still read numbers sent as strings (core/http/coerce.ts).
     const results = [
       ...bad,
       ...good.map(({ s }) => ({
         symbol: s.symbol,
         exchange: s.exchange,
-        data: fixed2(quote(prices.read(s.symbol, s.exchange))),
+        data: quote(prices.read(s.symbol, s.exchange)),
       })),
     ]
     return [200, { status: 'success', results }]

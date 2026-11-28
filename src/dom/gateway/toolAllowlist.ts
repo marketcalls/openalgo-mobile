@@ -1,5 +1,6 @@
 // What each tool page may call (design 7.7; the plan's tool contract, from each page's API modules
-// at openalgo.ref), matched by method and exact path. Anything else gets plan D's JSON 403, and
+// at openalgo.ref), matched by method and exact path, or by a row's anchored `match` pattern for a
+// path with a parameter (`/api/strategy-portfolio/:id`). Anything else gets plan D's JSON 403, and
 // nothing is sent. No row is an order write: every page has those through the held path
 // (heldWrites.ts), whatever its list. The kinds:
 // - device: a session route ported to the phone (dom/routes), never sent;

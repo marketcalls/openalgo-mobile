@@ -221,13 +221,21 @@ def freeze_clock(svc, now_ms):
 def frozen(svc, now_ms):
     """While a plan F service runs, every clock it reads is `now_ms` (preflight F conflict 9):
     each module's own datetime, and datetime.datetime itself, which vol_surface_service
-    imports inside the function."""
+    imports inside the function. After it, each module has its own datetime back, a throw
+    included, so nothing run later in this process reads a case's instant (ledger L23)."""
     clock = frozen_datetime(now_ms)
-    for name in CLOCK_MODULES:
-        if isinstance(getattr(svc[name], "datetime", None), type):
-            svc[name].datetime = clock
-    with mock.patch("datetime.datetime", clock):
-        yield
+    saved = []
+    try:
+        for name in CLOCK_MODULES:
+            module = svc[name]
+            if isinstance(getattr(module, "datetime", None), type):
+                saved.append((module, module.datetime))
+                module.datetime = clock
+        with mock.patch("datetime.datetime", clock):
+            yield
+    finally:
+        for module, original in saved:
+            module.datetime = original
 
 
 def is_number(v):

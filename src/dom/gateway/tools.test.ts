@@ -23,7 +23,7 @@ import { expiryInstantMs, optionsExchangeOf } from '~/market/options/expiry'
 import { createStrategyStore, type StrategyStore } from '~/market/strategies/store'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route as FetchRoute, scriptedFetch } from '../../../test/helpers/fakeFetch'
-import { type GoldenInput, goldenCases } from '../../../test/helpers/golden'
+import { type GoldenInput, goldenCasesE } from '../../../test/helpers/golden'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { testRouteDeps } from '../../../test/helpers/routeDeps'
 import {
@@ -750,7 +750,7 @@ describe('optionchain', () => {
         }
       : null
 
-  test.each(goldenCases())(
+  test.each(goldenCasesE())(
     '$id: optionchain with_greeks on a 2.0.0.0 server: the field is not sent and the legs come back with the Greeks',
     async (c) => {
       const old = oldServerChain(c.input)
@@ -798,7 +798,7 @@ describe('optionchain', () => {
   )
 
   test('a 2.0.3.5 server that priced the Greeks: with_greeks is sent and the reply passes unchanged', async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     const chain = { ...oldServerChain(c.input), greeks_included: true, forward_price: 1 }
     const g = chainGateway(chain, { version: '2.0.3.5', now: c.input.serverNowMs })
@@ -817,7 +817,7 @@ describe('optionchain', () => {
   })
 
   test('a server that left greeks_included false gets them priced on the phone', async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     const chain = { ...oldServerChain(c.input), greeks_included: false, forward_price: null }
     const g = chainGateway(chain, { version: '2.0.3.5', now: c.input.serverNowMs })
@@ -837,7 +837,7 @@ describe('optionchain', () => {
   })
 
   test("a server's own expiry_ts is kept, and is the instant the phone prices at", async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     const derivedMs = expiryInstantMs(c.input.expiry, optionsExchangeOf(c.input.exchange)) ?? 0
     // a server instant a day before the derived one, and a clock a minute past it
@@ -884,7 +884,7 @@ describe('optionchain', () => {
   })
 
   test('an expired chain (RF 1): greeks_included, the forward, and no leg priced', async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     const old = oldServerChain(c.input)
     const expiryMs = expiryInstantMs(c.input.expiry, optionsExchangeOf(c.input.exchange)) ?? 0
@@ -923,7 +923,7 @@ describe('optionchain', () => {
   })
 
   test("Strategy Builder's optionchain on 2.0.0.0 comes back with Greeks; expiry, quotes, multiquotes and margin pass without the placeholder key (RF 4)", async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     const expiry = { status: 'success', data: ['01-DEC-26', '08-DEC-26'] }
     const quotes = { status: 'success', data: { ltp: 24010.5 } }
@@ -1002,7 +1002,7 @@ describe('optionchain', () => {
   })
 
   test('a page with an optionchain row gets the route; with no gate given the phone prices the Greeks', async () => {
-    const [c] = goldenCases()
+    const [c] = goldenCasesE()
     if (!c) throw new Error('no golden case')
     jest.replaceProperty(TOOL_ALLOWLIST, 'gex', [
       { method: 'POST', path: '/api/v1/optionchain', kind: 'optionchain' },

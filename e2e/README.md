@@ -50,9 +50,9 @@ Writing a flow:
 | `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route and `tool-csp` reads `violations 0` |
 | `optionchain-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the Option Chain tool shows `oc-ce-ATM`, its leg sheet's BUY opens the order ticket, reviewed as ANALYZE and placed, Done returns to `oc-screen` |
-| `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, Short Straddle's Execute reviews 2 legs as ANALYZE with `basket-legging`, and Confirm reads `Sandbox · 2 of 2 legs placed` |
-| `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n above 0 within 30 s |
-| `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's `arb-row-NFO-NIFTY-NEAR-NEXT` opens its trade sheet, `arb-review` shows the basket review as ANALYZE, and Confirm reads `Sandbox · 2 of 2 legs placed` |
+| `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, a swipe from the payoff's centre scrolls to "What-If Simulator" (ux-bar T16F-01, BR-1, F11-03) |
+| `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
+| `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
 
 The job runs the flows for `PROFILE` 2.0.0.0 and 2.0.3.5 (`gtt-analyzer.yaml` only for 2.0.3.5). The trading flows start with the mock
 restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
@@ -60,6 +60,13 @@ restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before ea
 controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with
 `PROFILE=2.0.3.5 npm run mock`, then `maestro test e2e/onboarding-live.yaml` against an emulator
 with the release APK installed.
+
+The phone pass (ux-bar T16-02, T16F-03) runs `tools-maxpain`, `optionchain-analyzer`,
+`tools-strategy-basket` and `arbitrage-analyzer` again at 360 dp (`wm density 480`), dark, font
+scale 1.3, each from a reset mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass
+being `default` or `360-dark-1.3x`: the ux-bar's `basket-review-360` is
+`basket-review-360-dark-1.3x.png`, `arb-list-360-fs13` is `arb-list-360-dark-1.3x.png` and
+`arb-trade-sheet-360-fs13` is `arb-trade-sheet-360-dark-1.3x.png`.
 
 ## Test IDs
 
@@ -146,19 +153,19 @@ a position's close, a tool's held order or basket, one-tap, GTT)
   taps `live-risk-ack` once; ANALYZE never shows it.
 
 Basket review (a tool's held basket, Arbitrage's trade sheet)
-- `basket-review`, `basket-head`, `basket-title`, `basket-meta` ("NFO · NRML · LIMIT", "mixed"
-  where the legs differ), `basket-mode-badge`, `basket-legs` (the legs' scroll)
+- `basket-review` *, `basket-head`, `basket-title`, `basket-meta` ("NFO · NRML · LIMIT", "mixed"
+  where the legs differ), `basket-mode-badge` *, `basket-legs` (the legs' scroll)
 - `basket-leg-{N}` (`{N}` from 1, the legs' order), `basket-leg-side-{N}` (BUY or SELL, in its
   colour)
 - the footer: `basket-footer`, `basket-net` (the option legs' premium, a future counting 0:
   "Net credit ₹…", "Net debit ₹…", "Net credit ≈ ₹… (1 leg at market)" or "Net premium at
-  market (…)"; futures only: "Net spread +₹…"; one future: "No option premium"), `basket-margin`, `basket-legging` (2 or more legs), `basket-notice`,
-  `basket-earlier`, `basket-reason` (why confirm waits), `basket-confirm` ("Place 2 orders"),
+  market (…)"; futures only: "Net spread +₹…"; one future: "No option premium"), `basket-margin`, `basket-legging` * (2 or more legs), `basket-notice`,
+  `basket-earlier`, `basket-reason` (why confirm waits), `basket-confirm` * ("Place 2 orders"),
   `basket-back`
-- once it has gone: `basket-result-text` ("Sandbox · 2 of 2 legs placed"; "1 of 2 legs placed,
+- once it has gone: `basket-result-text` * ("Sandbox · 2 of 2 legs placed"; "1 of 2 legs placed,
   1 unclear. Checking the order book." while an unclear leg is looked for), `basket-wait`,
   `basket-result-leg-{N}` ("Placed · #id", "Failed · …", "Unclear · check the order book" or
-  "Missing · check the order book"), `basket-view-orders`, `basket-action-center`, `basket-done`
+  "Missing · check the order book"), `basket-view-orders`, `basket-action-center`, `basket-done` *
 
 GTT ticket (new and modify)
 - `gtt-screen`, `gtt-ltp`, `gtt-type-{TYPE}` (`SINGLE`, `OCO`; not on a modify), `gtt-side-buy`,
@@ -230,8 +237,8 @@ Tools
   list is kept on this phone and goes into Backup."), `tool-note-text`, `tool-note-dismiss` (its
   ×: the note stays away on this profile until a restore)
 - its probes, each a 1×1 text read by its label: `tool-ready` * (`page {id}`), `tool-csp` *
-  (`violations {n}`), `tool-layout` (`overflow {n}`, once the page has measured itself),
-  `tool-net` (`ticks {n} polls {m}`: the market_data frames the page was sent, and its multiquotes
+  (`violations {n}`), `tool-layout` * (`overflow {n}`, once the page has measured itself),
+  `tool-net` * (`ticks {n} polls {m}`: the market_data frames the page was sent, and its multiquotes
   answered; under polling RF 6 wants `polls` above 0 within 6 s of the page opening)
 - a held order's review: `tool-held-sheet`, `tool-held-scroll`, `tool-held-head`,
   `tool-held-review`, `tool-held-mode`, `tool-held-summary`, `tool-held-notice`,
@@ -276,14 +283,14 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   polling, "NFO closed · showing MCX" after NFO's close), `arb-legend` (the marks' legend at the
   line's end, "Live" by `arb-legend-live` and "Stale" by `arb-legend-stale`; it gives way to
   `badge-http` and `badge-broker`)
-- the filters: `arb-filter-bar`, `arb-search`, `arb-search-clear`, `arb-rerank` ("Re-rank", in
+- the filters: `arb-filter-bar`, `arb-search` *, `arb-search-clear`, `arb-rerank` ("Re-rank", in
   the bar's first row beside `arb-filters` while a snapshot that could not re-rank under the
   reader has a new order), `arb-filters` (opens the
   filters sheet), `arb-filters-count` (how many of its filters are on), `arb-ex-{EXCHANGE}`
   (`ALL`, `NFO`, `MCX`), `arb-type-{TYPE}` (`ALL`, `NEAR-NEXT`, `NEAR-THIRD`); the sheet:
   `arb-filters-sheet`, `arb-min` (minimum spread %), `arb-liquid` ("Two-sided quotes only"),
   `arb-filters-clear`
-- the list: `arb-list`, `arb-row-{EXCHANGE}-{UNDERLYING}-{TYPE}` (such as
+- the list: `arb-list`, `arb-row-{EXCHANGE}-{UNDERLYING}-{TYPE}` * (such as
   `arb-row-NFO-NIFTY-NEAR-NEXT`; a ranked list may not mount a row below the fold: search for it
   first), and in each row `arb-row-fresh-{ID}`, `arb-row-near-{ID}`, `arb-row-far-{ID}` (the mids,
   when the row is wide enough), `arb-row-pct-{ID}` (spread %), `arb-row-net-{ID}` (net per unit),
@@ -292,7 +299,7 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   `arb-no-master` (with `arb-retry`), `arb-snapshot-error` (with Retry), `arb-no-match` (with
   `arb-clear-filters`), `arb-closed` ("NFO is closed (opens 09:15 IST). …")
 - the trade sheet: `arb-trade-sheet`, `arb-trade-sheet-body` (the form's scroll),
-  `arb-trade-sheet-footer` (the pinned `arb-issue` and `arb-review`), `arb-trade-sheet-backdrop`,
+  `arb-trade-sheet-footer` (the pinned `arb-issue` and `arb-review` *), `arb-trade-sheet-backdrop`,
   `arb-trade-title` ("NIFTY calendar spread"), `arb-trade-sub` ("NFO · 26 Nov → 29 Dec"),
   `arb-expiry-note` ("Near month expires in 2 days"), `arb-dir-short`, `arb-dir-long`,
   `arb-limit`, `arb-market`, `arb-nrml`, `arb-mis`, `arb-lots`, `arb-lots-inc`, `arb-lots-dec`

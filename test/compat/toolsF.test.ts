@@ -210,7 +210,7 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
     expect('with_greeks' in sentByBuilder).toBe(onServer)
   })
 
-  test('a Strategy Builder basket reaches the mock once and every leg is matched', async () => {
+  test("a Strategy Builder basket is held, goes to the mock once on the review's confirm, and the page gets the reply", async () => {
     const { mock, app, gw } = await start(profile, 'strategybuilder')
     const expiries = await builderExpiries(gw)
     const chain = body(
@@ -235,15 +235,30 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
         product: 'NRML',
       })),
     }
-    const spec = parseHeldBasket(page)
+    // the page's basketorder is held by the gateway (REVIEWABLE_WRITES, as the app holds it)
+    const before = await counts(mock)
+    const answer = gw.send('POST', '/api/v1/basketorder', { body: page })
+    await until(() => gw.held.getState().current !== null, 3000, 'the held basket')
+    const write = gw.held.getState().current
+    expect(write?.endpoint).toBe('basketorder')
+    if (!write) return
+    // nothing goes while it waits for its review
+    await sleep(200)
+    expect(diff(before, await counts(mock))).toEqual({})
+    // the review's confirm (HeldBasketSheet): the basket read strictly, the send begun, sent once
+    const spec = parseHeldBasket(write.body)
     expect(spec?.legs).toHaveLength(2)
     if (!spec) return
+    expect(gw.held.begin(write.id)).toBe(true)
     const sentAt = Date.now()
-    const before = await counts(mock)
     const reply = await app.api.call('basketorder', basketBody(spec), BasketReplySchema)
     expect(diff(before, await counts(mock))).toEqual({ basketorder: 1 })
     expect(reply.kind).toBe('basket')
     if (reply.kind !== 'basket') return
+    // the page gets the server's reply as it came (HeldBasketSheet replyFor 'placed')
+    gw.held.settle(write.id, { status: 200, body: reply.raw })
+    expect(await answer).toEqual({ status: 200, body: reply.raw })
+    expect(gw.held.getState()).toEqual({ current: null, waiting: 0 })
     expect(matchBasketResults(spec, reply.results).map((l) => l.state)).toEqual([
       'placed',
       'placed',

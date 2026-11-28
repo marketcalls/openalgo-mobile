@@ -10,6 +10,7 @@ import {
   createHeldWrites,
   type HeldWrites,
   type OrderWriteEndpoint,
+  REVIEWABLE_WRITES,
 } from '~/dom/gateway/heldWrites'
 import { createRequestRouter, MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
 import { createStartupRoutes } from '~/dom/gateway/startupRoutes'
@@ -44,7 +45,7 @@ let rid = 0
 export function toolGateway(
   app: App,
   page: ToolPageId,
-  // placeorder alone, as before plan F; a test of a basket holds it too
+  // what the app holds (useToolGateway passes REVIEWABLE_WRITES): an order and a basket
   o: { reviewable?: ReadonlySet<OrderWriteEndpoint> } = {},
 ): ToolGateway {
   const pid = app.profile.get().id
@@ -94,7 +95,7 @@ export function toolGateway(
       // the phone's own Strategy Portfolio list, empty
       portfolio: createStrategyStore(profileStorage(memoryKV(), pid), () => app.clock.now()),
     }),
-    ...createHeldWriteRoutes(held, page, { reviewable: o.reviewable ?? new Set(['placeorder']) }),
+    ...createHeldWriteRoutes(held, page, { reviewable: o.reviewable ?? REVIEWABLE_WRITES }),
   ]
   const router = createRequestRouter(routes, { maxInflight: MAX_TOOL_INFLIGHT })
   return {

@@ -6,7 +6,10 @@
 // The server is logged in to a real broker, and its mode can flip from the web or a strategy at
 // any moment (Review Focus 2), so every write reads the mode just before it goes and refuses in
 // LIVE, and every write reply must carry the sandbox tag: one that does not went to the broker,
-// and is undone at once (the order cancelled, the buy sold back).
+// and is undone at once, once, as far as the broker's own books confirm it (the order cancelled;
+// a buy sold back only as far as its fills and the net show it, never more than the test sent).
+// No write closes a whole position (no placesmartorder), no cleanup failure is swallowed, and a
+// failure says what was undone and what the owner must still check (test/helpers/realBasket.ts).
 import { QueryClient } from '@tanstack/react-query'
 import { WebSocket } from 'ws'
 import { type Capabilities, VERSION_GATES } from '~/core/capabilities/gates'
@@ -54,10 +57,21 @@ import {
   BasketReplySchema,
   type BasketSpec,
   basketBody,
-  matchBasketResults,
 } from '~/market/orders/basket'
 import { reconcileBasket } from '~/market/orders/reconcile'
 import { memoryKV } from '../helpers/memoryKV'
+import {
+  cancelAtBroker,
+  cancelInSandbox,
+  closeBasket,
+  closeExact,
+  legText,
+  mayBeAtBroker,
+  openBasket,
+  ownerMessage,
+  type RealBasketDeps,
+  undoConfirmed,
+} from '../helpers/realBasket'
 import { testRouteDeps } from '../helpers/routeDeps'
 import { loadTestEnv, type TestEnv } from './env'
 
@@ -259,6 +273,30 @@ function suite({ url, key, wsUrl }: TestEnv) {
     const orders = () =>
       createOrderApi({ call: (id, body, schema, o) => http.request(id, body, schema, o) })
 
+    /**
+     * The writes' safety steps over the real client (test/helpers/realBasket.ts): the mode read
+     * now (null when it cannot be read), the three books fresh, and one basketorder per send.
+     */
+    const writeDeps = (): RealBasketDeps => {
+      const book = orders()
+      return {
+        send: (s) => http.request('basketorder', basketBody(s), BasketReplySchema),
+        mode: () =>
+          http.request('analyzer', {}, AnalyzerSchema).then(
+            (a) => {
+              mode = a.mode
+              return a.mode
+            },
+            () => null,
+          ),
+        orders: async () => (await book.orderbook({ fresh: true })).orders,
+        trades: async () => (await book.tradebook({ fresh: true })).rows,
+        positions: async () => (await book.positionbook({ fresh: true })).rows,
+        sleep: wait,
+        now: Date.now,
+      }
+    }
+
     describe('books and metadata', () => {
       test('orderbook, tradebook, positionbook, holdings and funds all parse, none dropped', async () => {
         safe()
@@ -322,22 +360,30 @@ function suite({ url, key, wsUrl }: TestEnv) {
         const { tick, ltp } = await reliance()
         const price = snapTick(ltp * 0.9, tick, ltp)
         await stillAnalyzer()
-        const placed = await api.place({
-          exchange: 'NSE',
-          symbol: 'RELIANCE',
-          action: 'BUY',
-          quantity: 1,
-          pricetype: 'LIMIT',
-          product: 'CNC',
-          price,
-          trigger_price: 0,
-        })
-        if (placed.kind !== 'placed') throw new Error(`place answered ${placed.kind}`)
+        // no reply, no id or queued: no sandbox tag came, so it may be at the broker
+        const order = `BUY 1 NSE:RELIANCE LIMIT ${price} CNC`
+        const placed = await api
+          .place({
+            exchange: 'NSE',
+            symbol: 'RELIANCE',
+            action: 'BUY',
+            quantity: 1,
+            pricetype: 'LIMIT',
+            product: 'CNC',
+            price,
+            trigger_price: 0,
+          })
+          .catch((e: unknown) => {
+            throw new Error(mayBeAtBroker(order, e))
+          })
+        if (placed.kind !== 'placed') throw new Error(mayBeAtBroker(order, placed))
         const id = placed.orderid
+        const what = `order ${id} BUY 1 NSE:RELIANCE LIMIT ${price} CNC`
         if (!placed.analyze) {
-          // a real order at the broker: cancel it before anything else
-          await api.cancel(id).catch(() => {})
-          throw new Error(LIVE_REPLY)
+          // a real order at the broker: cancelled before anything else, once, and said
+          throw new Error(
+            ownerMessage(LIVE_REPLY, await cancelAtBroker(() => api.cancel(id), what)),
+          )
         }
         try {
           const open = await untilOrder(id, (o) => o.status === 'open', 'the order is open')
@@ -361,16 +407,10 @@ function suite({ url, key, wsUrl }: TestEnv) {
           )
           expect(gone.status).toBe('cancelled')
         } catch (e) {
-          // Leave nothing working in the sandbox; in LIVE the order is not the sandbox's to touch.
-          if (
-            await stillAnalyzer().then(
-              () => true,
-              () => false,
-            )
-          ) {
-            await api.cancel(id).catch(() => {})
-          }
-          throw e
+          // Leave nothing working in the sandbox (in LIVE the order is not the sandbox's to
+          // touch); a cleanup that could not is said with the failure.
+          const left = await cancelInSandbox(writeDeps().mode, () => api.cancel(id), what)
+          throw left.length > 0 ? new Error(`${String(e)}\n${left.join('\n')}`) : e
         }
       })
 
@@ -403,13 +443,19 @@ function suite({ url, key, wsUrl }: TestEnv) {
           (await gtt.book({ fresh: true })).rows.find((r) => r.triggerId === id)
 
         await stillAnalyzer()
-        const placed = await gtt.place(spec(at(1.2)))
-        if (placed.kind !== 'ok') throw new Error(`the GTT place answered ${placed.kind}`)
+        const trigger = at(1.2)
+        const order = `GTT SINGLE SELL 1 NSE:RELIANCE CNC, trigger ${trigger}`
+        const placed = await gtt.place(spec(trigger)).catch((e: unknown) => {
+          throw new Error(mayBeAtBroker(order, e))
+        })
+        if (placed.kind !== 'ok') throw new Error(mayBeAtBroker(order, placed))
         const id = placed.triggerId
+        const what = `GTT ${id} SINGLE SELL 1 NSE:RELIANCE CNC`
         if (!placed.analyze) {
-          // a real GTT at the broker: cancel it before anything else
-          await gtt.cancel(id).catch(() => {})
-          throw new Error(LIVE_REPLY)
+          // a real GTT at the broker: cancelled before anything else, once, and said
+          throw new Error(
+            ownerMessage(LIVE_REPLY, await cancelAtBroker(() => gtt.cancel(id), what)),
+          )
         }
         try {
           // The sandbox scans every 5 s: watch for 12 s, so the first scan is in it, and fail
@@ -432,83 +478,101 @@ function suite({ url, key, wsUrl }: TestEnv) {
           expect(c).toMatchObject({ kind: 'ok', analyze: true })
           expect((await row(id))?.status).toBe('cancelled')
         } catch (e) {
-          // Leave nothing active in the sandbox; in LIVE the GTT is not the sandbox's to touch.
-          if (
-            await stillAnalyzer().then(
-              () => true,
-              () => false,
-            )
-          ) {
-            await gtt.cancel(id).catch(() => {})
-          }
-          throw e
+          // Leave nothing active in the sandbox (in LIVE the GTT is not the sandbox's to touch);
+          // a cleanup that could not is said with the failure.
+          const left = await cancelInSandbox(writeDeps().mode, () => gtt.cancel(id), what)
+          throw left.length > 0 ? new Error(`${String(e)}\n${left.join('\n')}`) : e
         }
       }, 60_000)
 
       const whileOpen = isExchangeOpen('NSE', Date.now()) ? test : test.skip
-      whileOpen('MARKET BUY 1 CNC, then smartClose leaves the position flat', async () => {
-        safe()
-        const api = orders()
-        const spec = {
-          exchange: 'NSE',
-          symbol: 'RELIANCE',
-          action: 'BUY' as const,
-          quantity: 1,
-          pricetype: 'MARKET' as const,
-          product: 'CNC' as const,
-          price: 0,
-          trigger_price: 0,
-        }
-        const position = async () =>
-          (await api.positionbook({ fresh: true })).rows.find(
-            (r) => r.symbol === 'RELIANCE' && r.exchange === 'NSE' && r.product === 'CNC',
-          )
-        await stillAnalyzer()
-        const placed = await api.place(spec)
-        if (placed.kind !== 'placed') throw new Error(`place answered ${placed.kind}`)
-        if (!placed.analyze) {
-          // a real buy at the broker: sell exactly that back at once (a smart close would act on
-          // the whole net position, which may hold quantity that is not this test's)
-          await api.place({ ...spec, action: 'SELL' }).catch(() => {})
-          throw new Error(LIVE_REPLY)
-        }
-        let row: Awaited<ReturnType<typeof position>>
-        let closed = false
-        try {
+      // One share is bought and exactly that share sold back, each reply tag-checked. Never
+      // placesmartorder: it closes the whole net, so it would also close what the owner holds, and
+      // in LIVE all of it at the broker.
+      whileOpen(
+        'MARKET BUY 1 CNC, then an exact SELL of that share leaves the position as it was',
+        async () => {
+          safe()
+          const api = orders()
+          const d = writeDeps()
+          const leg: BasketLeg = {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            action: 'BUY',
+            quantity: 1,
+            pricetype: 'MARKET',
+            product: 'CNC',
+            price: 0,
+            trigger_price: 0,
+            disclosed_quantity: 0,
+          }
+          const place = (l: BasketLeg) =>
+            api.place({
+              exchange: l.exchange,
+              symbol: l.symbol,
+              action: l.action,
+              quantity: l.quantity,
+              pricetype: 'MARKET',
+              product: 'CNC',
+              price: 0,
+              trigger_price: 0,
+            })
+          const held = async () =>
+            (await api.positionbook({ fresh: true })).rows.find(
+              (r) => r.symbol === 'RELIANCE' && r.exchange === 'NSE' && r.product === 'CNC',
+            )?.quantity ?? 0
+          // what the owner's sandbox already holds (in LIVE the positionbook is the broker's)
+          await stillAnalyzer()
+          const before = await held()
+          await stillAnalyzer()
+          const placed = await place(leg).catch((e: unknown) => {
+            throw new Error(mayBeAtBroker(legText(leg), e))
+          })
+          if (placed.kind !== 'placed') throw new Error(mayBeAtBroker(legText(leg), placed))
+          if (!placed.analyze) {
+            // a real buy at the broker: sold back only as far as the broker's books confirm it
+            const u = await undoConfirmed(d, 'compat_check', [{ leg, orderid: placed.orderid }], [])
+            throw new Error(ownerMessage(LIVE_REPLY, u))
+          }
+          // the share shows in the sandbox, then exactly it is sold, once
+          let bought = 0
           const end = Date.now() + 15_000
           while (Date.now() < end) {
-            row = await position()
-            if (row && row.quantity > 0) break
+            bought = (await held()) - before
+            if (bought >= 1) break
             await wait(500)
           }
-          if (!row || !(row.quantity > 0)) throw new Error('the position did not open')
-          await stillAnalyzer()
-          const close = await api.smartClose(row)
-          closed = true
-          expect(close).toMatchObject({ kind: 'placed', analyze: true })
+          const quantity = Math.min(Math.max(bought, 0), leg.quantity)
+          if (quantity === 0) {
+            throw new Error(
+              ownerMessage('The bought share never showed in the sandbox positionbook.', {
+                undone: [],
+                left: [`order ${placed.orderid} ${legText(leg)}: check the sandbox`],
+              }),
+            )
+          }
+          const closed = await closeExact(
+            d,
+            place,
+            { ...leg, action: 'SELL', quantity },
+            { of: placed.orderid },
+          )
+          if (closed.live) throw new Error(ownerMessage(LIVE_REPLY, closed))
+          if (closed.left.length > 0) {
+            throw new Error(ownerMessage('The sell-back did not go through.', closed))
+          }
+          // back to what it was
+          let now = before + quantity
           const flatEnd = Date.now() + 15_000
-          let qty = row.quantity
-          while (Date.now() < flatEnd && qty !== 0) {
+          while (Date.now() < flatEnd) {
+            await stillAnalyzer()
+            now = await held()
+            if (now === before) break
             await wait(500)
-            qty = (await position())?.quantity ?? 0
           }
-          expect(qty).toBe(0)
-        } finally {
-          // Leave no sandbox position open: close it if this test did not get to. Only in the
-          // analyzer: in LIVE the close would act on the broker's position instead.
-          const open = await position().catch(() => undefined)
-          if (!closed && open && open.quantity !== 0) {
-            if (
-              await stillAnalyzer().then(
-                () => true,
-                () => false,
-              )
-            ) {
-              await api.smartClose(open).catch(() => {})
-            } else console.warn('the server is in LIVE mode: a sandbox RELIANCE position is left')
-          }
-        }
-      })
+          expect(now).toBe(before)
+        },
+      )
     })
 
     describe('chart', () => {
@@ -661,7 +725,7 @@ function suite({ url, key, wsUrl }: TestEnv) {
       )
     })
 
-    test('tools: the with_greeks mode matches the server on ≥ 98% of legs, the rest within one unit in the last place', async () => {
+    test('tools: the with_greeks mode matches the server on every leg within one unit in the last place', async () => {
       safe()
       if (!atLeast(caps.version, '2.0.2.0')) {
         console.info(`with_greeks needs 2.0.2.0; this server is ${caps.version ?? 'unknown'}`)
@@ -717,10 +781,14 @@ function suite({ url, key, wsUrl }: TestEnv) {
         }
       })
       expect(legs).toBeGreaterThan(10)
+      // The exact share is told, not asserted. The server prices at a sub-second instant that
+      // the whole-second server_ts cuts off, so theta's 4th decimal can flip: against the owner's
+      // server on Sat 28 Nov two runs gave 66/102 and 81/102 legs exact, every other leg one unit
+      // off in the last place (theta 19 legs, vega 2, iv 1) and none beyond it. One unit is the
+      // gate; the golden tests, whose instant is known, stay exact.
       console.info(
-        `with_greeks: ${exact}/${legs} legs exact; beyond one unit: ${misses.join(' ') || 'none'}`,
+        `with_greeks: ${exact}/${legs} legs exact (${((exact / legs) * 100).toFixed(0)}%); beyond one unit: ${misses.join(' ') || 'none'}`,
       )
-      expect(exact / legs).toBeGreaterThanOrEqual(0.98)
       expect(misses).toEqual([])
     })
 
@@ -794,7 +862,10 @@ function suite({ url, key, wsUrl }: TestEnv) {
           body: { ...base, expiry_date, interval: '5m', days: 1 },
         }),
         await ask('GET', '/strategybuilder/api/intervals'),
-        await ask('GET', '/scalping/api/futures', { query: { exchange: 'NFO' } }),
+        // the page always names its underlying (the route, like the server's, answers 400 without)
+        await ask('GET', '/scalping/api/futures', {
+          query: { exchange: 'NFO', underlying: 'NIFTY' },
+        }),
         await ask('POST', '/strategybuilder/api/strategy-chart', { body: chart }),
         await ask('POST', '/strategybuilder/api/multi-strike-oi', { body: chart }),
       ]
@@ -818,9 +889,14 @@ function suite({ url, key, wsUrl }: TestEnv) {
     }, 120_000)
 
     // The two legs are opened with one basketorder and closed with the opposite basketorder of
-    // what this test opened (the positionbook's change since before it opened, per symbol), never
-    // placesmartorder and never the whole net: a position the owner already holds in these
-    // contracts stays as it was. Analyzer mode only.
+    // what this test opened (the positionbook's change since before it opened, per symbol, at most
+    // the quantity it sent), never placesmartorder and never the whole net: a position the owner
+    // already holds in these contracts stays as it was. Analyzer mode only. The server is logged
+    // in to a real broker and its mode can flip at any moment, so each send reads the mode just
+    // before it goes, and a reply without the sandbox tag (the open's or the close's) is undone at
+    // the broker at once, as far as the broker's own books confirm it (fills by order id and the
+    // net, at most what was sent), then the test fails saying what was undone and what is left
+    // (test/helpers/realBasket.ts).
     test('part F: a two-leg analyzer basket (NIFTY near and next FUT, 1 lot) is placed, matched and closed', async () => {
       safe()
       await stillAnalyzer()
@@ -865,26 +941,27 @@ function suite({ url, key, wsUrl }: TestEnv) {
         const pb = await book.positionbook()
         return symbols.map(
           (symbol) =>
-            pb.rows.find((r) => r.symbol === symbol && r.product === 'NRML')?.quantity ?? 0,
+            pb.rows.find((r) => r.symbol === symbol && r.exchange === 'NFO' && r.product === 'NRML')
+              ?.quantity ?? 0,
         )
       }
-      // what the owner's sandbox already holds in these two contracts
+      const deps = writeDeps()
+      // what the owner's sandbox already holds in these two contracts (read in the analyzer: in
+      // LIVE the positionbook is the broker's)
+      await stillAnalyzer()
       const netBefore = await netOf()
-      let sent = false
-      let placed: boolean[] = []
+      const before = await book.orderbook({ fresh: true })
+      const knownIds = new Set(before.orders.map((o) => o.orderid))
+      const sentAt = Date.now()
+      // the mode is read again inside, just before the one send
+      const opened = await openBasket(deps, spec)
+      if (opened.kind === 'refused') throw new Error(LIVE_MODE)
+      // it went to the broker: what its books confirmed was sold back at once
+      if (opened.kind === 'live') throw new Error(ownerMessage(LIVE_REPLY, opened))
+      let failure: unknown = null
       try {
-        const before = await book.orderbook({ fresh: true })
-        const knownIds = new Set(before.orders.map((o) => o.orderid))
-        const sentAt = Date.now()
-        await stillAnalyzer()
-        sent = true
-        const reply = await http.request('basketorder', basketBody(spec), BasketReplySchema)
-        if (reply.kind !== 'basket') throw new Error(`the basket answered ${reply.kind}`)
-        // a reply without the sandbox tag went to the broker (C4)
-        if (!reply.analyze) throw new Error(LIVE_REPLY)
-        const states = matchBasketResults(spec, reply.results).map((l) => l.state)
-        placed = states.map((st) => st === 'placed')
-        expect(states).toEqual(['placed', 'placed'])
+        if (opened.kind === 'unknown') throw new Error(opened.why)
+        expect(opened.states).toEqual(['placed', 'placed'])
         const found = await reconcileBasket({
           fetchOrders: () => book.orderbook({ fresh: true }),
           legs: spec.legs,
@@ -893,61 +970,31 @@ function suite({ url, key, wsUrl }: TestEnv) {
           sleep: wait,
         })
         expect(found.found.map((r) => r !== null)).toEqual([true, true])
-      } finally {
-        if (sent) {
-          // what this test opened: each placed leg's quantity must show in the positionbook,
-          // then the change since before is closed per symbol by the opposite basket
-          const opened = spec.legs.map((l, i) => (placed[i] ? l.quantity : 0))
-          const delta = async () => {
-            const now = await netOf()
-            return now.map((q, i) => q - (netBefore[i] ?? 0))
-          }
-          let change = await delta()
-          const until = Date.now() + 15_000
-          while (
-            Date.now() < until &&
-            !opened.every((q, i) => q === 0 || Math.abs(change[i] ?? 0) >= q)
-          ) {
-            await wait(1000)
-            change = await delta()
-          }
-          const closing = spec.legs.flatMap((l, i) => {
-            const q = change[i] ?? 0
-            return q === 0
-              ? []
-              : [
-                  {
-                    ...l,
-                    action: q > 0 ? ('SELL' as const) : ('BUY' as const),
-                    quantity: Math.abs(q),
-                  },
-                ]
-          })
-          if (
-            closing.length > 0 &&
-            (await stillAnalyzer().then(
-              () => true,
-              () => false,
-            ))
-          ) {
-            await http.request(
-              'basketorder',
-              basketBody({ ...spec, strategy: 'compat_check', legs: closing }),
-              BasketReplySchema,
-            )
-          }
-        }
+      } catch (e) {
+        failure = e
       }
-      // back to what it was for these two symbols ([0, 0] when nothing was held)
+      // A lost reply may still fill: the book is read longer for it before the close.
+      const known =
+        opened.kind === 'sandbox' && opened.states.every((st) => st === 'placed' || st === 'failed')
+      const closed = await closeBasket(deps, spec, opened, netBefore, known ? 15_000 : 30_000)
+      // the close went to the broker: what its books confirmed was bought back there at once
+      if (closed.live) throw new Error(ownerMessage(LIVE_REPLY, closed))
+      if (failure !== null) {
+        throw closed.left.length > 0 ? new Error(ownerMessage(String(failure), closed)) : failure
+      }
+      if (closed.left.length > 0) throw new Error(ownerMessage('The close left something.', closed))
+      // back to what it was for these two symbols ([0, 0] when nothing was held), read in the
+      // analyzer only: in LIVE the positionbook is the broker's
       let back: number[] = []
       const end = Date.now() + 15_000
       while (Date.now() < end) {
+        await stillAnalyzer()
         back = await netOf()
         if (back.every((q, i) => q === netBefore[i])) break
         await wait(1000)
       }
       expect(back).toEqual(netBefore)
-    }, 120_000)
+    }, 300_000)
 
     // Plan B: the checks below arrive with the screens they cover.
     test.todo('tool: portfolio backtest')

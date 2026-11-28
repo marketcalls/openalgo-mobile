@@ -1,4 +1,4 @@
-import { goldenCases } from '../../../test/helpers/golden'
+import { goldenCasesE } from '../../../test/helpers/golden'
 import { spotGreeks, withGreeksChain } from './black76'
 import {
   EXPIRY_CUTOFF_IST,
@@ -128,7 +128,7 @@ test('serverYears floors at 1e-4 before the cut-off and is 0 after it', () => {
 })
 
 test('expiry day after the cut-off: every spot leg is null and withGreeksChain is all null (RF 1)', () => {
-  const [golden] = goldenCases()
+  const [golden] = goldenCasesE()
   if (!golden) throw new Error('no golden case recorded')
   const { input, expected } = golden
   const exchange = optionsExchangeOf(input.exchange)
