@@ -15,10 +15,11 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
+import type { OrderRow } from '~/market/books/schemas'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { type BasketLeg, type BasketSpec, LEGGING_RISK } from '~/market/orders/basket'
 import { CHECKING } from '~/market/orders/outcome'
-import { holdOrder, NEW_ORDER } from '~/market/orders/pending'
+import { holdOrder, NEW_ORDER, otherOrderOut } from '~/market/orders/pending'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
@@ -36,7 +37,7 @@ import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { BasketReview, legLabel } from './components/BasketReview'
 import { OTHER_OUT } from './components/ReviewStep'
-import type { BasketOutcome } from './hooks/useBasketSubmit'
+import { type BasketOutcome, basketLine } from './hooks/useBasketSubmit'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -566,6 +567,116 @@ test('timeout: CHECKING, reconcileBasket with the review knownIds, found legs sh
   expect(screen.getByTestId('basket-view-orders')).toBeTruthy()
   expect(screen.queryByTestId('basket-confirm')).toBeNull()
   expect(requests('basketorder')).toHaveLength(1)
+})
+
+/** utils/httpx_client.py:28 at c8b2896, verbatim: a leg sent to the broker and never answered. */
+const UNANSWERED =
+  'The connection to the broker dropped after the order was sent, so it may have been placed. Check the order book before placing it again.'
+
+test('a 200 reply with a leg the broker never answered: that leg is checked against the book, and NEW_ORDER stays held until the check ends (RF 1)', async () => {
+  let sent = false
+  await setup({
+    // the broker connection drops on leg 2 of the short straddle
+    'POST /api/v1/basketorder': () => {
+      sent = true
+      return sandboxReply([
+        placedLeg(CE, '1001'),
+        { symbol: PE, status: 'error', message: UNANSWERED },
+      ])
+    },
+    // the PE leg reached the broker after all; an identical PE placed before the review is not it
+    'POST /api/v1/orderbook': () =>
+      book(sent ? [row('1001', CE, 40), row('N2', PE, 41), row('OLD2', PE)] : [row('OLD2', PE)]),
+  })
+  const warning = jest.spyOn(haptics, 'notifyWarning')
+  await review()
+  if (!trading) throw new Error('no trading')
+  const t = trading
+  await press('basket-confirm')
+  await pass(50)
+  expect(text('basket-result-text')).toBe(
+    'Sandbox · 1 of 2 legs placed, 1 unclear. Checking the order book.',
+  )
+  expect(text('basket-result-leg-1')).toBe('Placed · #1001')
+  expect(text('basket-result-leg-2')).toBe('Unclear · check the order book')
+  // the server may still be sending it to the broker: the check reads past its 120 s timeout
+  expect(text('basket-wait')).toMatch(/reads the order book for up to 2 minutes/)
+  expect(warning).toHaveBeenCalledTimes(1)
+  // no other order, basket or ticket, can be confirmed while the leg may be working
+  expect(otherOrderOut(t, {}, NEW_ORDER)).toBe(true)
+  expect(outcomes).toHaveLength(1)
+  expect(outcomes[0]).toMatchObject({
+    kind: 'placed',
+    legs: [
+      { leg: 0, state: 'placed', orderid: '1001' },
+      { leg: 1, state: 'unclear' },
+    ],
+    check: { found: null, checked: false, earlier: false, waitSec: 127 },
+  })
+  const booksBefore = requests('orderbook').length
+
+  // the first read, 2 s on, finds it: the check ends there
+  await pass(2_100)
+  expect(requests('orderbook').length).toBe(booksBefore + 1)
+  expect(text('basket-result-leg-2')).toBe('Placed · #N2')
+  expect(text('basket-result-text')).toBe('Sandbox · 2 of 2 legs placed')
+  expect(otherOrderOut(t, {}, NEW_ORDER)).toBe(false)
+  expect(outcomes).toHaveLength(2)
+  expect(outcomes[1]).toMatchObject({ kind: 'placed', check: { checked: true, earlier: false } })
+  expect(screen.queryByTestId('basket-confirm')).toBeNull()
+  await pass(130_000)
+  expect(requests('basketorder')).toHaveLength(1)
+  expect(requests('orderbook').length).toBe(booksBefore + 1)
+})
+
+test('a success with no order id is checked at the reconcile delays; a leg the book never shows reads missing, and the hold lasts until then', async () => {
+  await setup({
+    'POST /api/v1/basketorder': sandboxReply([
+      placedLeg(CE, '1001'),
+      { symbol: PE, exchange: 'NFO', product: 'NRML', status: 'success' },
+    ]),
+  })
+  await review()
+  if (!trading) throw new Error('no trading')
+  const t = trading
+  await press('basket-confirm')
+  await pass(50)
+  expect(text('basket-result-leg-2')).toBe('Unclear · check the order book')
+  // a reply came, so the check reads at 2, 5 and 10 s, with no wait line
+  expect(screen.queryByTestId('basket-wait')).toBeNull()
+  expect(otherOrderOut(t, {}, NEW_ORDER)).toBe(true)
+  await pass(16_000)
+  expect(otherOrderOut(t, {}, NEW_ORDER)).toBe(true)
+  await pass(1_100)
+  expect(otherOrderOut(t, {}, NEW_ORDER)).toBe(false)
+  expect(text('basket-result-leg-2')).toBe('Missing · check the order book')
+  expect(text('basket-result-text')).toBe(
+    'Sandbox · 1 of 2 legs placed, 1 unclear. Check the order book before placing any again.',
+  )
+  expect(screen.getAllByRole('button')[0]?.props.testID).toBe('basket-view-orders')
+  expect(requests('basketorder')).toHaveLength(1)
+})
+
+test('basketLine, the toast once the review has gone, says how many legs are unclear', () => {
+  const legs = [
+    { leg: 0, state: 'placed' as const, orderid: '1001' },
+    { leg: 1, state: 'unclear' as const },
+  ]
+  const placed: BasketOutcome = { kind: 'placed', legs, analyze: true, raw: null }
+  expect(basketLine(placed, 2)).toBe('Sandbox · Basket: 1 of 2 legs placed, 1 unclear')
+  expect(basketLine({ ...placed, check: { found: null, checked: false, earlier: false } }, 2)).toBe(
+    'Sandbox · Basket: 1 of 2 legs placed, 1 unclear. Checking the order book',
+  )
+  const found = { ...row('N2', PE), placedAt: T0, quantity: 75 } as unknown as OrderRow
+  expect(
+    basketLine({ ...placed, check: { found: [null, found], checked: true, earlier: false } }, 2),
+  ).toBe('Sandbox · Basket: 2 of 2 legs placed')
+  expect(
+    basketLine({ ...placed, check: { found: [null, found], checked: true, earlier: true } }, 2),
+  ).toBe('Sandbox · Basket: 1 of 2 legs placed, 1 unclear')
+  expect(basketLine({ ...placed, liveSurprise: true, analyze: false }, 2)).toBe(
+    'LIVE basket: 1 of 2 legs placed, 1 unclear. The server switched to LIVE after your review.',
+  )
 })
 
 test('mode changed after the review: nothing sent, the review shows again', async () => {

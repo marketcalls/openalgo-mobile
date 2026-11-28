@@ -5,8 +5,10 @@
 // that is on, and sends the basket once, never again. The server places the legs one by one and
 // answers per leg, so the outcome is per leg: a reply that may hide placed legs (no reply, a
 // basketorder Server error, a success with no result) is checked against the order book, leg by
-// leg, ignoring every order the book held at the review (Review Focus 1). A reply without the
-// sandbox tag after an ANALYZE review is the LIVE danger notice.
+// leg, ignoring every order the book held at the review (Review Focus 1); so is each leg a reply
+// leaves unclear or missing (the broker never answered it, a success with no id), as a placeorder's
+// MaybePlaced is, and the new-order hold lasts until that check ends. A reply without the sandbox
+// tag after an ANALYZE review is the LIVE danger notice.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { log } from '~/core/log/logger'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
@@ -17,6 +19,7 @@ import type { Orderbook, OrderRow } from '~/market/books/schemas'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import {
+  type BasketLeg,
   type BasketReply,
   BasketReplySchema,
   type BasketSpec,
@@ -40,9 +43,31 @@ const NOT_SENT = 'The basket was not sent.'
 /** After the LIVE kind of a basket the review showed as ANALYZE, the toast's reason. */
 const SWITCHED = 'The server switched to LIVE after your review.'
 
+/**
+ * The legs a reply left unclear or missing, looked for in the order book as a whole basket's
+ * `checking` looks: `found` is null until the check ends, then one row or null per leg of the
+ * basket (null for each leg not sought). `checked`, `earlier` and `waitSec` as `checking`'s.
+ */
+export type LegCheck = {
+  found: Array<OrderRow | null> | null
+  checked: boolean
+  earlier: boolean
+  waitSec?: number
+}
+
 export type BasketOutcome =
-  /** The server answered per leg: each leg's outcome in the legs' order, and its reply as it came. */
-  | { kind: 'placed'; legs: LegOutcome[]; analyze: boolean; liveSurprise?: true; raw: JSONValue }
+  /**
+   * The server answered per leg: each leg's outcome in the legs' order, and its reply as it came.
+   * `check` once a leg is unclear or missing: the book is read for those legs.
+   */
+  | {
+      kind: 'placed'
+      legs: LegOutcome[]
+      analyze: boolean
+      liveSurprise?: true
+      raw: JSONValue
+      check?: LegCheck
+    }
   /** Semi-Auto queued the whole basket for the web Action Center. */
   | { kind: 'queued'; pendingId: string; message: string }
   /**
@@ -74,13 +99,39 @@ type Step =
 
 const orderIds = (b: Orderbook | undefined): string[] => b?.orders.map((o) => o.orderid) ?? []
 
-/** How many of a placed basket's legs went, or of a checked one's the book shows. */
-const placedCount = (o: BasketOutcome): number =>
-  o.kind === 'placed'
-    ? o.legs.filter((l) => l.state === 'placed').length
-    : o.kind === 'checking'
-      ? (o.found ?? []).filter((r) => r !== null).length
-      : 0
+type Placed = Extract<BasketOutcome, { kind: 'placed' }>
+
+/** A leg the reply did not settle: it may be working at the broker. */
+const isOpen = (l: LegOutcome) => l.state === 'unclear' || l.state === 'missing'
+
+/**
+ * The row the check found for leg `i` of a placed basket, once it is sure to be this basket's:
+ * one the review's book could not rule out may be an earlier identical order (ruling 26).
+ */
+export function foundRow(o: Placed, i: number): OrderRow | null {
+  const c = o.check
+  return c?.found && !c.earlier ? (c.found[i] ?? null) : null
+}
+
+/**
+ * How many of a basket's legs went (a placed basket's, with those its check found; a checked
+ * one's the book shows), and how many of a placed basket's are still unclear or missing.
+ */
+export function basketCounts(o: BasketOutcome): { placed: number; unclear: number } {
+  if (o.kind === 'checking') {
+    return { placed: (o.found ?? []).filter((r) => r !== null).length, unclear: 0 }
+  }
+  if (o.kind !== 'placed') return { placed: 0, unclear: 0 }
+  const settled = (l: LegOutcome) => l.state === 'placed' || (isOpen(l) && foundRow(o, l.leg))
+  return {
+    placed: o.legs.filter(settled).length,
+    unclear: o.legs.filter((l) => isOpen(l) && !foundRow(o, l.leg)).length,
+  }
+}
+
+/** How long a check after no reply reads the book, in seconds. */
+const waitSecOf = (delaysMs: readonly number[]) =>
+  Math.round(delaysMs.reduce((a, b) => a + b, 0) / 1000)
 
 /**
  * The outcome in one short line, for the toast once the review has gone while the basket was out
@@ -88,11 +139,14 @@ const placedCount = (o: BasketOutcome): number =>
  * that may be an earlier order says so, and a basket that went LIVE says LIVE first.
  */
 export function basketLine(o: BasketOutcome, legs: number): string {
-  const n = placedCount(o)
+  const { placed: n, unclear } = basketCounts(o)
   switch (o.kind) {
-    case 'placed':
-      if (o.liveSurprise) return `LIVE basket: ${n} of ${legs} legs placed. ${SWITCHED}`
-      return sandboxed(`Basket: ${n} of ${legs} legs placed`, o.analyze)
+    case 'placed': {
+      const counts = `${n} of ${legs} legs placed${unclear > 0 ? `, ${unclear} unclear` : ''}`
+      const checking = o.check?.found === null ? '. Checking the order book' : ''
+      if (o.liveSurprise) return `LIVE basket: ${counts}${checking}. ${SWITCHED}`
+      return sandboxed(`Basket: ${counts}${checking}`, o.analyze)
+    }
     case 'queued':
       return 'Basket queued in the web Action Center'
     case 'checking':
@@ -212,7 +266,7 @@ export function useBasketSubmit(o: {
         found: null,
         checked: false,
         earlier,
-        ...(delaysMs ? { waitSec: Math.round(delaysMs.reduce((a, b) => a + b, 0) / 1000) } : {}),
+        ...(delaysMs ? { waitSec: waitSecOf(delaysMs) } : {}),
       },
       { kind: 'done', mode: shownMode },
     )
@@ -236,6 +290,50 @@ export function useBasketSubmit(o: {
     )
   }
 
+  /**
+   * Legs `open` of a basket the server answered (unclear: the broker never answered it, or a
+   * success with no id; or missing) may be working at the broker, as a placeorder's MaybePlaced
+   * may: each is looked for in the book, ignoring every order the book held at the review, and
+   * nothing is sent again. `send` awaits this, so the new-order hold lasts until the check ends.
+   * `noReply`: the broker never answered a leg, so the check reads on past the server's timeout.
+   */
+  const checkLegs = async (
+    placed: Placed,
+    open: readonly number[],
+    sent: Sent,
+    then: Step,
+    noReply: boolean,
+  ) => {
+    const delaysMs = noReply ? noReplyDelays() : undefined
+    const earlier = !sent.complete
+    shell.checking()
+    land(
+      {
+        ...placed,
+        check: {
+          found: null,
+          checked: false,
+          earlier,
+          ...(delaysMs ? { waitSec: waitSecOf(delaysMs) } : {}),
+        },
+      },
+      then,
+    )
+    const r = await reconcileBasket({
+      fetchOrders: () => trading.orders.orderbook({ fresh: true }),
+      legs: open.map((i) => spec.legs[i] as BasketLeg),
+      sentAt: sent.at,
+      knownIds: sent.knownIds,
+      sleep,
+      delaysMs,
+    }).catch(() => null)
+    const found = spec.legs.map((): OrderRow | null => null)
+    open.forEach((leg, k) => {
+      found[leg] = r?.found[k] ?? null
+    })
+    land({ ...placed, check: { found, checked: r?.checked ?? false, earlier } }, then)
+  }
+
   /** What came of the send (`settle`, rulings 5). */
   const tell = async (out: Outcome<BasketReply>, sent: Sent, shownMode: AnalyzerMode) => {
     const done: Step = { kind: 'done', mode: shownMode }
@@ -257,17 +355,25 @@ export function useBasketSubmit(o: {
         else notifyWarning()
         // No eventWatch.expect: the server emits no order event per basket leg
         // (basket_order_service.py place_single_order), so a wait for one would demote the feed.
-        land(
-          {
-            kind: 'placed',
-            legs,
-            analyze: reply.analyze,
-            raw: reply.raw,
-            ...(r.liveSurprise ? { liveSurprise: true as const } : {}),
-          },
+        const placed: Placed = {
+          kind: 'placed',
+          legs,
+          analyze: reply.analyze,
+          raw: reply.raw,
+          ...(r.liveSurprise ? { liveSurprise: true as const } : {}),
+        }
+        const open = legs.flatMap((l) => (isOpen(l) ? [l.leg] : []))
+        if (open.length === 0) {
+          land(placed, done)
+          return
+        }
+        return checkLegs(
+          placed,
+          open,
+          sent,
           done,
+          reply.results.some((x) => x.maybe),
         )
-        return
       }
       case 'maybe':
         return check(sent, shownMode, r.noReply)

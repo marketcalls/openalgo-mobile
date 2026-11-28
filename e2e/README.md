@@ -119,7 +119,8 @@ Basket review (a tool's held basket, Arbitrage's trade sheet)
   market (…)"; futures only: "Net spread +₹…"; one future: "No option premium"), `basket-margin`, `basket-legging` (2 or more legs), `basket-notice`,
   `basket-earlier`, `basket-reason` (why confirm waits), `basket-confirm` ("Place 2 orders"),
   `basket-back`
-- once it has gone: `basket-result-text` ("Sandbox · 2 of 2 legs placed"), `basket-wait`,
+- once it has gone: `basket-result-text` ("Sandbox · 2 of 2 legs placed"; "1 of 2 legs placed,
+  1 unclear. Checking the order book." while an unclear leg is looked for), `basket-wait`,
   `basket-result-leg-{N}` ("Placed · #id", "Failed · …", "Unclear · check the order book" or
   "Missing · check the order book"), `basket-view-orders`, `basket-action-center`, `basket-done`
 

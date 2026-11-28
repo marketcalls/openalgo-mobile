@@ -35,7 +35,12 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
-import { type BasketOutcome, useBasketSubmit } from '../hooks/useBasketSubmit'
+import {
+  type BasketOutcome,
+  basketCounts,
+  foundRow,
+  useBasketSubmit,
+} from '../hooks/useBasketSubmit'
 import { useBasketMargin } from '../hooks/useMarginPreview'
 import { canConfirm, earlierOutcome, OTHER_OUT } from './ReviewStep'
 
@@ -120,8 +125,15 @@ function resultText(o: BasketOutcome, legs: number): string {
   const total = `${legs} ${legsWord(legs)}`
   switch (o.kind) {
     case 'placed': {
-      const n = o.legs.filter((l) => l.state === 'placed').length
-      return sandboxed(`${n} of ${total} placed`, o.analyze)
+      const { placed: n, unclear } = basketCounts(o)
+      const counts = `${n} of ${total} placed${unclear > 0 ? `, ${unclear} unclear` : ''}`
+      const then =
+        o.check?.found === null
+          ? '. Checking the order book.'
+          : unclear > 0
+            ? '. Check the order book before placing any again.'
+            : ''
+      return sandboxed(`${counts}${then}`, o.analyze)
     }
     case 'checking': {
       if (o.found === null) return CHECKING
@@ -145,6 +157,12 @@ function resultText(o: BasketOutcome, legs: number): string {
   }
 }
 
+/** While the book is read after no reply: how long it may read, in seconds. */
+function waitOf(o: BasketOutcome): number | undefined {
+  const c = o.kind === 'checking' ? o : o.kind === 'placed' ? o.check : undefined
+  return c && c.found === null ? c.waitSec : undefined
+}
+
 type LegLine = { text: string; tone: 'placed' | 'failed' | 'unclear' }
 const UNCLEAR: LegLine = { text: 'Unclear · check the order book', tone: 'unclear' }
 const MISSING: LegLine = { text: 'Missing · check the order book', tone: 'unclear' }
@@ -161,9 +179,15 @@ function legLine(o: BasketOutcome | null, i: number): LegLine | null {
       case 'failed':
         return { text: l.message ? `Failed · ${l.message}` : 'Failed', tone: 'failed' }
       case 'unclear':
-        return UNCLEAR
-      case 'missing':
-        return MISSING
+      case 'missing': {
+        // the book is read for it (`check`): until then, and when it cannot say, still unclear
+        const shown = l.state === 'unclear' ? UNCLEAR : MISSING
+        const c = o.check
+        if (!c || c.found === null) return shown
+        const row = foundRow(o, i)
+        if (row) return { text: `Placed · #${row.orderid}`, tone: 'placed' }
+        return c.found[i] || !c.checked ? UNCLEAR : MISSING
+      }
     }
   }
   if (o?.kind !== 'checking') return null
@@ -222,6 +246,7 @@ export function BasketReview(p: {
   }, [])
 
   const { outcome } = sub
+  const wait = outcome ? waitOf(outcome) : undefined
   const net = netPremium(spec, (key) => ltps.get(key))
   const ready =
     !sub.sending &&
@@ -268,7 +293,7 @@ export function BasketReview(p: {
   const after = (o: BasketOutcome) => {
     switch (o.kind) {
       case 'placed':
-        return o.legs.every((l) => l.state === 'placed')
+        return basketCounts(o).placed === o.legs.length
           ? [done(true), viewOrders(false)]
           : [viewOrders(true), done(false)]
       case 'checking':
@@ -332,9 +357,9 @@ export function BasketReview(p: {
           <Text testID="basket-result-text" style={styles.resultText}>
             {resultText(outcome, legs.length)}
           </Text>
-          {outcome.kind === 'checking' && outcome.found === null && outcome.waitSec ? (
+          {wait ? (
             <Text testID="basket-wait" variant="caption" tone="muted">
-              {waitText(outcome.waitSec)}
+              {waitText(wait)}
             </Text>
           ) : null}
         </View>

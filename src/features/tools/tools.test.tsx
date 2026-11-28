@@ -46,7 +46,7 @@ import { MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
 import { TOOL_ALLOWLIST } from '~/dom/gateway/toolAllowlist'
 import * as toolRoutes from '~/dom/gateway/toolRoutes'
 import { MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
-import { BASKET_STILL_SENDING } from '~/features/order'
+import { BASKET_STILL_SENDING, OTHER_OUT } from '~/features/order'
 import { brokerCaps } from '~/market/brokers/seed'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { CHECKING, NOT_CHECKED } from '~/market/orders/outcome'
@@ -2607,6 +2607,47 @@ describe('held basket review', () => {
     await press('basket-done')
     expect(screen.queryByTestId('tool-held-basket')).toBeNull()
     await pass(10_000)
+    expect(requests('basketorder')).toHaveLength(1)
+  })
+
+  test("a leg the broker never answered holds NEW_ORDER until the book is checked: the page's next basket waits (RF 1)", async () => {
+    // utils/httpx_client.py:28 at c8b2896, on leg 2 of the short straddle inside a 200
+    const UNANSWERED =
+      'The connection to the broker dropped after the order was sent, so it may have been placed. Check the order book before placing it again.'
+    const PARTIAL = {
+      status: 'success',
+      results: [
+        { symbol: CE, exchange: 'NFO', product: 'NRML', status: 'success', orderid: '2001' },
+        { symbol: PE, status: 'error', message: UNANSWERED },
+      ],
+    }
+    await setup({ 'POST /api/v1/basketorder': ok(PARTIAL) })
+    await openReady()
+    const a = await basketorder()
+    await press('basket-confirm')
+    await pass(50)
+    // the page hears the server's reply as it came; the review checks the leg in the book
+    expect(a.reply).toEqual({ status: 200, body: PARTIAL })
+    expect(text('basket-result-text')).toBe(
+      '1 of 2 legs placed, 1 unclear. Checking the order book.',
+    )
+    expect(text('basket-result-leg-2')).toBe('Unclear · check the order book')
+    await press('basket-done')
+    expect(screen.queryByTestId('tool-held-basket')).toBeNull()
+    // ExecuteBasketDialog keeps Execute enabled: the trader sends the basket again
+    const b = await basketorder()
+    expect(screen.getByTestId('tool-held-basket')).toBeTruthy()
+    expect(text('basket-reason')).toBe(OTHER_OUT)
+    expect(disabled('basket-confirm')).toBe(true)
+    await press('basket-confirm')
+    expect(requests('basketorder')).toHaveLength(1)
+    // the check reads past the server's broker timeout and finds nothing; the toast says so,
+    // and the review, its book read afresh, may then go
+    await pass(128_000)
+    expect(text('toast')).toBe('Basket: 1 of 2 legs placed, 1 unclear')
+    expect(screen.queryByTestId('basket-reason')).toBeNull()
+    expect(disabled('basket-confirm')).toBe(false)
+    expect(b.reply).toBeNull()
     expect(requests('basketorder')).toHaveLength(1)
   })
 
