@@ -1,6 +1,8 @@
 // The device-local Strategy Portfolio (design 7.8): the server keeps it in a SQLite table, the
 // phone in one ProfileStorage value, so it is kept per profile and travels in the backup. A
-// write is read, changed and written back in one turn of a queue, so two saves at once both land.
+// write is read, changed and written back in one turn of a queue, so two saves at once both land,
+// and a list waits for the writes already queued: back from the builder, the portfolio's list
+// holds the save it just sent.
 // Ids count up and are never reused. A leg is stored as given, less any key named like the API
 // key (any depth): the backup refuses a file that carries one.
 // It also keeps whether the trader put the portfolio's note away (Strategy Portfolio's tool-note,
@@ -36,7 +38,7 @@ export class StrategyLimitError extends Error {
 }
 
 export type StrategyStore = {
-  /** Newest `updated_at` first. */
+  /** Newest `updated_at` first, once the writes already queued have landed (or failed). */
   list(watchlist?: Watchlist): Promise<PortfolioEntry[]>
   get(id: number): Promise<PortfolioEntry | null>
   /** A new entry, or `id` replaced; null when `id` is not found. Throws StrategyLimitError. */
@@ -96,6 +98,8 @@ export function createStrategyStore(storage: ProfileStorage, now: () => number):
 
   return {
     async list(watchlist) {
+      // `tail` never rejects: a failed write holds no list up
+      await tail
       const { items } = await read()
       return items.filter((e) => !watchlist || e.watchlist === watchlist).sort(byUpdated)
     },

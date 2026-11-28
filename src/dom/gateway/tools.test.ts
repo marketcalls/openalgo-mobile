@@ -402,14 +402,13 @@ describe('allowlists', () => {
       'local DELETE /api/strategy-portfolio/:id',
     ]
     expect(rows('strategybuilder')).toEqual(strategy)
-    // the portfolio is its own entry (ruling 7), linking to the builder through native: its own
-    // list, from its API module (api/strategy-portfolio.ts) and the legs' one multiquotes seed
+    // the portfolio is its own entry (ruling 7), linking to the builder through native: what its
+    // page calls (StrategyPortfolio.tsx:227-228 and 380 through api/strategy-portfolio.ts, and the
+    // legs' one multiquotes seed, :294-298): the list and a delete; a save, an update or one entry
+    // read is the builder's
     expect(rows('strategybuilder-portfolio')).toEqual([
       'pass POST /api/v1/multiquotes',
       'local GET /api/strategy-portfolio',
-      'local GET /api/strategy-portfolio/:id',
-      'local POST /api/strategy-portfolio',
-      'local PUT /api/strategy-portfolio/:id',
       'local DELETE /api/strategy-portfolio/:id',
     ])
 
@@ -443,31 +442,46 @@ describe('allowlists', () => {
     // the list is the phone's: three saved, the third deleted, then gone
     const g = gateway('strategybuilder-portfolio')
     const leg = {
-      segment: 'OPTION',
-      side: 'SELL',
+      segment: 'OPTION' as const,
+      side: 'SELL' as const,
       lots: 1,
       lotSize: 75,
       expiry: '01DEC26',
       strike: 24000,
-      optionType: 'CE',
+      optionType: 'CE' as const,
       price: 120.5,
       symbol: 'NIFTY01DEC2624000CE',
     }
+    // saved by the builder, into the same store
     for (const name of ['One', 'Two', 'Three']) {
-      const made = await g.send(
-        request('POST', '/api/strategy-portfolio', {
-          body: {
-            name,
-            watchlist: 'mytrades',
-            underlying: 'NIFTY',
-            exchange: 'NSE_INDEX',
-            expiry: '01DEC26',
-            legs: [leg],
-          },
-        }),
-      )
-      expect(made.status).toBe(200)
+      const made = await g.portfolio.save({
+        name,
+        watchlist: 'mytrades',
+        underlying: 'NIFTY',
+        exchange: 'NSE_INDEX',
+        expiry: '01DEC26',
+        legs: [leg],
+      })
+      expect(made?.name).toBe(name)
     }
+    expect((await g.send(request('GET', '/api/strategy-portfolio'))).body).toMatchObject({
+      status: 'success',
+      items: [{ name: 'Three' }, { name: 'Two' }, { name: 'One' }],
+    })
+    // the page itself saves, updates and reads one entry never: refused, and nothing is sent
+    for (const [method, path] of [
+      ['POST', '/api/strategy-portfolio'],
+      ['PUT', '/api/strategy-portfolio/3'],
+      ['GET', '/api/strategy-portfolio/3'],
+    ] as const) {
+      const body = method === 'GET' ? {} : { body: { name: 'X', watchlist: 'mytrades' } }
+      expect([method, path, await g.send(request(method, path, body))]).toEqual([
+        method,
+        path,
+        REFUSED,
+      ])
+    }
+    expect((await g.portfolio.list()).map((e) => e.name)).toEqual(['Three', 'Two', 'One'])
     expect(await g.send(request('DELETE', '/api/strategy-portfolio/3'))).toEqual({
       status: 200,
       body: { status: 'success' },

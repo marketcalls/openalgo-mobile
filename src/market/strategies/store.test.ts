@@ -71,6 +71,50 @@ test('ids are not reused after a delete; two saves at once both land', async () 
   expect((await store.all()).map((e) => e.name).sort()).toEqual(['D', 'X', 'Y'])
 })
 
+test("a list waits for the writes already sent, so the builder's save is in it when the portfolio reads", async () => {
+  const kv = memoryKV()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  // the save's write is still out when the portfolio asks for its list
+  const slow = {
+    ...kv,
+    async set(key: string, value: string) {
+      await held
+      await kv.set(key, value)
+    },
+  }
+  const store = createStrategyStore(profileStorage(slow, 'p1'), now)
+  const saved = store.save(save('Just sent'))
+  const listed = store.list('mytrades')
+  let answered = false
+  void listed.then(() => {
+    answered = true
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(answered).toBe(false)
+  release()
+  expect((await listed).map((e) => e.name)).toEqual(['Just sent'])
+  expect((await saved)?.name).toBe('Just sent')
+
+  // a write that fails holds no list up
+  const failing = createStrategyStore(
+    profileStorage(
+      {
+        ...memoryKV(),
+        async set() {
+          throw new Error('disk full')
+        },
+      },
+      'p2',
+    ),
+    now,
+  )
+  await expect(failing.save(save('Lost'))).rejects.toThrow('disk full')
+  await expect(failing.list()).resolves.toEqual([])
+})
+
 test('strategies are kept per profile', async () => {
   const kv = memoryKV()
   const one = make('p1', kv).store

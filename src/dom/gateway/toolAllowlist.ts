@@ -41,13 +41,15 @@ const BENCHMARKS = route('GET', 'lookup', '/api/v1/portfolio/benchmarks')
 const CHARTINK = route('GET', 'device', '/chartink/search')
 const ITEM_PATH = `${PORTFOLIO_PATH}/:id`
 const MULTIQUOTES = route('POST', 'pass', '/api/v1/multiquotes')
+const PORTFOLIO_LIST = route('GET', 'local', PORTFOLIO_PATH)
+const PORTFOLIO_DELETE = route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM)
 /** The saved-strategy list on the phone, as api/strategy-portfolio.ts calls it. */
 const PORTFOLIO_ROUTES: readonly ToolRouteSpec[] = [
-  route('GET', 'local', PORTFOLIO_PATH),
+  PORTFOLIO_LIST,
   route('GET', 'local', ITEM_PATH, PORTFOLIO_ITEM),
   route('POST', 'local', PORTFOLIO_PATH),
   route('PUT', 'local', ITEM_PATH, PORTFOLIO_ITEM),
-  route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  PORTFOLIO_DELETE,
 ]
 /**
  * Strategy Builder's (the tool contract): its underlyings (the picker route, through the web's
@@ -111,9 +113,10 @@ export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[
   // Two entries (plan F ruling 7), each with its own list: they link to each other through
   // native. The portfolio lists and deletes its entries (StrategyPortfolio.tsx:227-228, 380 at
   // c8b2896) from its API module, and seeds its legs' prices with one multiquotes (:294-298),
-  // which is also the market data manager's REST fallback; nothing of the builder's.
+  // which is also the market data manager's REST fallback; nothing of the builder's (an entry's
+  // read, a save and an update are the builder's alone).
   strategybuilder: STRATEGY_ROUTES,
-  'strategybuilder-portfolio': [MULTIQUOTES, ...PORTFOLIO_ROUTES],
+  'strategybuilder-portfolio': [MULTIQUOTES, PORTFOLIO_LIST, PORTFOLIO_DELETE],
 }
 
 /** The server's body on a pass-through: any JSON object with a string `status`, kept whole. */
