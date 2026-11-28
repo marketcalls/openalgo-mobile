@@ -207,6 +207,10 @@ Tools
   `tool-unavailable` (a broken link)
 - Vol Surface's header: `tool-vs-map`, `tool-vs-3d` (Map | 3D, remembered on the device; Map by
   default below 768 dp)
+- the backtests, simulations and payoffs (Portfolio and SIP Backtester, Portfolio Analyzer,
+  Straddle PnL, Strategy Builder and its portfolio): `tool-sim-notice` ("Historical simulation or
+  projection. Past results do not guarantee future returns. Not investment advice.", one muted
+  caption under the header)
 - Strategy Portfolio: `tool-note` ("Strategies saved on the OpenAlgo web don't appear here. This
   list is kept on this phone and goes into Backup."), `tool-note-text`, `tool-note-dismiss` (its
   ×: the note stays away on this profile until a restore)
