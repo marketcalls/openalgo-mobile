@@ -14,7 +14,8 @@ const PrefsSchema = z.object({
     .union([z.literal(60_000), z.literal(300_000), z.literal(900_000)])
     .catch(DEFAULT_LOCK_AFTER_MS),
   hideContentAndroid: z.boolean().catch(false),
-  confirmLiveWrites: z.boolean().catch(false),
+  // 0.1.0's confirmLiveWrites ("Confirm live actions with biometrics") is gone (owner,
+  // 2026-11-28): a stored one is dropped on read, so an install that had it on stops prompting.
   updateCheck: z.boolean().catch(true),
   /** BUY and SELL on the chart place a market order without the review (Account, off by default). */
   chartOneTap: z.boolean().catch(false),
@@ -56,7 +57,6 @@ export const usePrefs = create<PrefsStore>()(
         appLock,
         lockAfterMs,
         hideContentAndroid,
-        confirmLiveWrites,
         updateCheck,
         chartOneTap,
         volSurfaceMode,
@@ -67,7 +67,6 @@ export const usePrefs = create<PrefsStore>()(
         appLock,
         lockAfterMs,
         hideContentAndroid,
-        confirmLiveWrites,
         updateCheck,
         chartOneTap,
         volSurfaceMode,

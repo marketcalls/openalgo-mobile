@@ -400,7 +400,7 @@ beforeEach(() => {
   mockFocus.push = 'returns'
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, chartOneTap: false, liveRiskAck: true })
+  usePrefs.setState({ chartOneTap: false, liveRiskAck: true })
   current = RELIANCE
   ltpNow = 1400
   redraws = 0
@@ -1024,23 +1024,13 @@ describe('one-tap', () => {
     expect(requests('placeorder')).toHaveLength(2)
   })
 
-  test('one-tap live with confirm on asks biometrics; a flip to LIVE sends nothing', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  test('owner 2026-11-28: one-tap live asks no biometrics, with biometrics enrolled; a flip to LIVE sends nothing', async () => {
     auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' })
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' })
     await setup()
     await show(RELIANCE, chartMeta(RELIANCE_META))
     await tap(RELIANCE, 'BUY', 1)
-    expect(auth.authenticateAsync).toHaveBeenCalledWith({
-      promptMessage: 'Confirm live order',
-      disableDeviceFallback: false,
-    })
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(text('write-outcome-text')).toBe('BUY 1 RELIANCE CNC: The order was not sent.')
-
-    auth.authenticateAsync.mockResolvedValueOnce({ success: true })
-    await pass(200)
-    await tap(RELIANCE, 'BUY', 1)
+    expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
 
     // the badge says ANALYZE, the server is now LIVE: nothing goes, and no prompt is asked
@@ -1052,6 +1042,7 @@ describe('one-tap', () => {
       'BUY 1 RELIANCE CNC: The server is now in LIVE mode. Nothing was sent.',
     )
     expect(auth.authenticateAsync).toHaveBeenCalledTimes(prompts)
+    expect(prompts).toBe(0)
     expect(requests('placeorder')).toHaveLength(1)
   })
 

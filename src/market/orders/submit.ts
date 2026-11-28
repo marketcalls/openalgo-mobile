@@ -1,7 +1,8 @@
 // One order write, sent at most once (design 7.10): the analyzer mode is read again and must
 // match the badge the user confirmed (Review Focus 2), the first live write that can open or
 // change a position shows the one-time notice (liveRisk.ts; then the mode is read afresh), a live
-// write may ask for biometrics, and the request goes out once, never retried. A reply that may hide a placed order is
+// write's `confirmLive` hook no longer prompts (owner, 2026-11-28; the hook goes in 0.3.0), and the
+// request goes out once, never retried. A reply that may hide a placed order is
 // `maybe`, which the caller reconciles against the books; it never re-sends. A reply that shows
 // the server went LIVE after an ANALYZE review is `done` with `liveSurprise`, which the caller
 // must show as a danger notice.

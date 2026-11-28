@@ -25,10 +25,8 @@ export const ACCOUNT_COPY = {
   semiAuto:
     'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
   noPasscode: 'Set a device passcode to use app lock',
-  noPasscodeConfirm: 'Set a device passcode to confirm live actions',
   login: 'Log in to your broker',
   hideContent: 'Hide content in screenshots and recent apps',
-  confirmLive: 'Confirm live actions with biometrics',
   updateCheck: 'Check for app updates',
   updateCaption:
     'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
@@ -42,7 +40,7 @@ export const ACCOUNT_COPY = {
 export const ONE_TAP_COPY =
   'BUY and SELL on the chart will place a market order at once, without the review step, in ' +
   "the exchange's default product: CNC (delivery) for shares, NRML for futures, options and " +
-  'commodities. A live order still asks for biometrics when that is on.'
+  'commodities.'
 
 const LOCK_AFTER = [
   { ms: 60_000, label: '1 min' },
@@ -203,21 +201,6 @@ export function AccountScreen() {
           </>
         ) : null}
 
-        <View style={styles.rowBetween}>
-          <Text style={styles.fill}>{ACCOUNT_COPY.confirmLive}</Text>
-          <Switch
-            testID="pref-confirm-live"
-            accessibilityLabel={ACCOUNT_COPY.confirmLive}
-            value={prefs.confirmLiveWrites && lockAvailable}
-            disabled={!lockAvailable}
-            onValueChange={(v) => prefs.setPrefs({ confirmLiveWrites: v })}
-          />
-        </View>
-        {lockAvailable ? null : (
-          <Text variant="caption" tone="muted" testID="confirm-live-unavailable">
-            {ACCOUNT_COPY.noPasscodeConfirm}
-          </Text>
-        )}
         <View style={styles.rowBetween}>
           <Text style={styles.fill}>{ACCOUNT_COPY.oneTap}</Text>
           <Switch

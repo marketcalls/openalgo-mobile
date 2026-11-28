@@ -327,7 +327,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   mockParams = {}
   asked = []
   answer = true
@@ -1844,21 +1844,17 @@ describe('the GTT segment', () => {
       expect(warned).toHaveLength(1)
     })
 
-    test('LIVE with confirmLiveWrites on: a failed biometric check sends nothing', async () => {
-      usePrefs.setState({ confirmLiveWrites: true })
+    test('owner 2026-11-28: a LIVE GTT cancel asks no biometrics, with biometrics enrolled, and goes once', async () => {
       auth.getEnrolledLevelAsync.mockResolvedValue(3)
-      auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
+      auth.authenticateAsync.mockResolvedValue({ success: false, error: 'lockout' })
       await setupGtt('live', { 'POST /api/v1/cancelgttorder': CANCELLED })
       await openGtt()
       await press('gtt-row-1001')
       await press('gtt-cancel')
       expect(asked[0]?.title).toBe('LIVE · Cancel this GTT?')
-      expect(auth.authenticateAsync).toHaveBeenCalledWith({
-        promptMessage: 'Confirm live order',
-        disableDeviceFallback: false,
-      })
-      expect(requests('cancelgttorder')).toHaveLength(0)
-      expect(text('toast')).toBe(CONFIRM_FAILED)
+      expect(auth.authenticateAsync).not.toHaveBeenCalled()
+      expect(requests('cancelgttorder')).toHaveLength(1)
+      expect(text('toast')).not.toBe(CONFIRM_FAILED)
     })
   })
 

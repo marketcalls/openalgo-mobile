@@ -474,7 +474,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   mockActive.on = true
   mockList.start = 0
   mockList.count = 12

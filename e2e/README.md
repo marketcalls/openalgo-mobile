@@ -330,8 +330,8 @@ Account
   onboarding)
 - `server-save`, `key-save`, `broker-status`, `broker-login`
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
-- `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
-  `confirm-live-unavailable`, `lock-after-{MS}`, `theme-{MODE}`
+- `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
+  `lock-after-{MS}`, `theme-{MODE}` (no `pref-confirm-live`: live actions ask no biometrics, owner 2026-11-28)
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,

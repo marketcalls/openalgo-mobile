@@ -39,7 +39,7 @@ import { createTrading, TradingProvider } from '~/market/trading'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { ANALYZER_COPY, CONFIRM_FAILED, LIVE_PROMPT, useAnalyzer, useToggleAnalyzer } from './api'
+import { ANALYZER_COPY, useAnalyzer, useToggleAnalyzer } from './api'
 import { ONE_TAP_COPY } from './screens/AccountScreen'
 import { LOST_PHONE_STEPS } from './screens/LostPhoneScreen'
 import { SIGN_OUT_COPY } from './screens/SignOutScreen'
@@ -202,7 +202,7 @@ const confirmAlert = async (spy: jest.SpyInstance) => {
 beforeEach(() => {
   useSession.setState({ status: 'ready', profileId: PID })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false, updateCheck: true, chartOneTap: false })
+  usePrefs.setState({ updateCheck: true, chartOneTap: false })
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   for (const m of ['debug', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, m).mockImplementation(() => {})
@@ -306,43 +306,11 @@ describe('useToggleAnalyzer', () => {
     expect(calls('/analyzer/toggle')).toHaveLength(0)
   })
 
-  test('a failed biometric check stops a switch to LIVE and says why', async () => {
+  test('owner 2026-11-28: the switch to LIVE asks no biometrics, even with a passcode and enrolled biometrics', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    usePrefs.setState({ confirmLiveWrites: true })
-    await setup()
-    mockDeps.lock.confirm = jest.fn(async () => 'failed' as const)
-    const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
-    await act(async () => {
-      void result.current.toggle('live')
-    })
-    await confirmAlert(alert)
-    // ruling 5: the prompt names the live write, not the unlock
-    expect(mockDeps.lock.confirm).toHaveBeenCalledWith(LIVE_PROMPT)
-    expect(LIVE_PROMPT).toBe('Switch to LIVE trading')
-    expect(mockDeps.lock.authenticate).not.toHaveBeenCalled()
-    expect(calls('/analyzer/toggle')).toHaveLength(0)
-    await waitFor(() => expect(result.current.error).toBe(CONFIRM_FAILED))
-  })
-
-  test('a cancelled biometric prompt stops a switch to LIVE without an error', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    usePrefs.setState({ confirmLiveWrites: true })
-    await setup()
-    mockDeps.lock.confirm = jest.fn(async () => 'cancelled' as const)
-    const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
-    await act(async () => {
-      void result.current.toggle('live')
-    })
-    await confirmAlert(alert)
-    expect(calls('/analyzer/toggle')).toHaveLength(0)
-    expect(result.current.error).toBeNull()
-  })
-
-  test('with no passcode or biometrics, the switch to LIVE goes ahead with no prompt', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    usePrefs.setState({ confirmLiveWrites: true })
     await setup({ 'POST /api/v1/analyzer/toggle': analyzer('live') })
-    mockDeps.lock.available = async () => false
+    mockDeps.lock.available = async () => true
+    mockDeps.lock.confirm = jest.fn(async () => 'failed' as const)
     const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
     let done: Promise<void> = Promise.resolve()
     await act(async () => {
@@ -351,7 +319,9 @@ describe('useToggleAnalyzer', () => {
     await confirmAlert(alert)
     await act(async () => done)
     expect(mockDeps.lock.confirm).not.toHaveBeenCalled()
+    expect(mockDeps.lock.authenticate).not.toHaveBeenCalled()
     expect(calls('/analyzer/toggle')).toHaveLength(1)
+    expect(result.current.error).toBeNull()
   })
 
   test("a 409 shows the server's message", async () => {
@@ -462,17 +432,18 @@ describe('account screen', () => {
     expect(Linking.openURL).toHaveBeenCalledWith(`${ORIGIN}/login`)
   })
 
-  test('with no passcode or biometrics, the confirm-live switch is off and disabled, with a note', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  test('owner 2026-11-28: no "Confirm live actions with biometrics" row; App Lock stays, on by default', async () => {
+    usePrefs.setState({ appLock: true, lockAfterMs: 300_000 })
     await setup()
-    mockDeps.lock.available = async () => false
     await renderRouter(ROUTES, { initialUrl: '/' })
-    expect(await screen.findByTestId('confirm-live-unavailable')).toHaveTextContent(
-      'Set a device passcode to confirm live actions',
-    )
-    const sw = screen.getByTestId('pref-confirm-live')
-    expect(sw.props.value).toBe(false)
-    expect(sw.props.disabled).toBe(true)
+    const lock = await screen.findByTestId('pref-app-lock')
+    expect(lock.props.value).toBe(true)
+    expect(screen.getByTestId('lock-after-60000')).toBeOnTheScreen()
+    expect(screen.getByTestId('lock-after-300000')).toBeOnTheScreen()
+    expect(screen.getByTestId('lock-after-900000')).toBeOnTheScreen()
+    expect(screen.queryByTestId('pref-confirm-live')).toBeNull()
+    expect(screen.queryByTestId('confirm-live-unavailable')).toBeNull()
+    expect(screen.queryByText(/biometrics/i)).toBeNull()
   })
 
   test('the update switch is on by default, saves its choice, and shows a stored notice', async () => {
@@ -498,7 +469,7 @@ describe('account screen', () => {
     expect(ONE_TAP_COPY).toBe(
       'BUY and SELL on the chart will place a market order at once, without the review step, in ' +
         "the exchange's default product: CNC (delivery) for shares, NRML for futures, options and " +
-        'commodities. A live order still asks for biometrics when that is on.',
+        'commodities.',
     )
     await setup()
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})

@@ -1,8 +1,8 @@
 // A basket's send, behind its review (design 7.10), with the ticket's order safety
 // (useConfirmedReview): the review reads the server's mode and, afresh, the order book; confirm
 // goes inside the submit guard, holds the new-order scope until the outcome is known (the check
-// after an unknown one included), re-reads the mode, asks for biometrics for a live basket when
-// that is on, and sends the basket once, never again. The server places the legs one by one and
+// after an unknown one included), re-reads the mode (no biometrics for a live basket since
+// 2026-11-28), and sends the basket once, never again. The server places the legs one by one and
 // answers per leg, so the outcome is per leg: a reply that may hide placed legs (no reply, a
 // basketorder Server error, a success with no result) is checked against the order book, leg by
 // leg, ignoring every order the book held at the review (Review Focus 1); so is each leg a reply

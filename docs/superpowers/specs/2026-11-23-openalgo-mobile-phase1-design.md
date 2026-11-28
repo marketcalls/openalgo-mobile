@@ -335,7 +335,7 @@ In polling mode, the app retries the live feed on foreground, at most once every
   - It is shown masked, with no length hint.
   - Screenshots are blocked on the screen that shows it.
 - **App lock.** Biometrics or the device passcode on cold start, and after 5 minutes in the background (configurable).
-  - **Optional:** confirm with biometrics before live writes: orders, close, cancel-all, analyzer toggle. Off by default; the setting explains why it exists.
+  - *Removed 2026-11-28 (owner, section 17):* the optional biometric confirm before live writes. The app lock is unchanged.
 - **Privacy.** App content is hidden in the app switcher (iOS blur; on Android, off by default, because the only way to hide it also blocks screenshots). Screenshot blocking is optional and off by default.
 - **Logging.** One redacting logger strips `apikey` and `api_key` everywhere: request bodies, WebSocket frames, errors, the diagnostics export. Request bodies are never logged.
 - **Key only in bodies.** The app uses POST wherever the API offers it. A few routes are GET-only and take `?apikey=`, which puts the key in the user's own server access log; the help text says so. The app sends only these:
@@ -670,7 +670,7 @@ Each on-device route module:
 - **Margin preview.** `/api/v1/margin`, debounced and optional. It is hidden for the session after a 501.
 - **Confirmation.**
   - Every order shows a review step with the LIVE/ANALYZE badge, by default.
-  - If enabled, biometrics are required for live orders.
+  - No biometric prompt before a live order (owner, 2026-11-28; it was optional until then).
   - Chart BUY/SELL can enable a **one-tap mode** in settings. It is off by default and shows a warning, like the web terminal's One-Click mode.
 - **No duplicate sends.**
   - The submit button is disabled while a request is in flight, with a 120 ms cooldown after it.
@@ -689,7 +689,7 @@ Each on-device route module:
 - **Strategy tags:** `strategy:"mobile"` for tickets and `"mobile-chart"` for chart actions.
 - **Baskets from tools** (Strategy Builder Execute, Arbitrage).
   - The gateway holds the `basketorder` request.
-  - Native shows a multi-leg review: each leg, net premium, the LIVE/ANALYZE badge, and biometrics if enabled. The two Arbitrage legs can fill in either order, so the review warns about legging risk.
+  - Native shows a multi-leg review: each leg, net premium and the LIVE/ANALYZE badge. The two Arbitrage legs can fill in either order, so the review warns about legging risk.
   - On confirm, the app sends the request once, with no retry. It reports the per-leg `results[]`, including partial success, and offers "view in order book" rather than resending failed legs.
   - Results come back in completion order, not request order, so they are matched to legs by symbol and action.
 
@@ -712,7 +712,7 @@ Each on-device route module:
 
 | Threat | Mitigation |
 |---|---|
-| A stolen or lost phone | App lock; the key in this-device-only hardware-backed storage; optional biometrics before live orders; lost-phone steps: regenerate the key, then log out of the broker or restart OpenAlgo |
+| A stolen or lost phone | App lock; the key in this-device-only hardware-backed storage; lost-phone steps: regenerate the key, then log out of the broker or restart OpenAlgo |
 | Key capture on the network | https and wss for every public host. http and ws only on home-network addresses, with a persistent warning. A live-feed host that differs from the REST host needs confirmation. The key only in POST bodies, except the few GET-only routes listed in section 7.2 |
 | Malicious or compromised web code inside the app | The DOM never holds the key, the server URL or a socket. Per-tool allowlist gateway. Order writes held for native review. A strict CSP. Typed, validated bridge; no navigation |
 | Key leakage in logs or backups | Redacting logger; no request bodies logged; secure store excluded from backups; screenshots blocked on the key screen |
@@ -881,7 +881,7 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 | Version quirks on older servers | Capability probe, field gating, read-only self-heal, and a compatibility suite at four versions |
 | `/auth/app-info` or `swagger.json` disappears in a future release (neither is official) | Marker probes; never refuse a server that passes the 2.0.3.0 marker; nothing depends on them beyond detection |
 | The live feed is unreachable on many home and tunnel setups | Polling mode with honest badges; setup help with the exact `.env` lines and the cloudflared rule |
-| The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, optional biometrics, lost-phone steps; stated plainly in the app and README |
+| The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, lost-phone steps; stated plainly in the app and README |
 | Shared rate limits or auto-ban hurt the user's other tools | Scheduler budgets, serial history, no retries on 403/404, few probes, ban detection |
 | The instruments download is large (tens of MB of JSON for NFO; unmeasured) | CSV, lazy, F&O exchanges only, daily, off the UI thread, fallback to defaults plus search. Measure in M4 |
 | ~~OI Profile and Straddle PnL are slow on first load (server-wide history pacing; 30–60 s)~~ | ~~Progress UI, 2–3 calls in flight, day caches, trimming to N days before fetching strikes~~ (both removed from 0.2.0, section 17) |
@@ -906,7 +906,7 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 8. **Broker-logout detection** with a single `/api/v1/search` check after a 403.
 9. **Scheduler budgets:** about 5 req/s app-wide, history one at a time, polling 2 s on LAN and 5 s on tunnels.
 10. **The analyzer toggle is hidden once Semi-Auto is seen**, and its confirm says the switch is install-wide.
-11. **A review step before every order by default.** One-tap chart trading and biometrics are opt-in.
+11. **A review step before every order by default.** One-tap chart trading is opt-in (the opt-in biometric confirm was removed on 2026-11-28).
 12. **Native vs DOM split:** Option Chain and Arbitrage native, the other 18 tools in DOM.
 13. **App id `in.openalgo.mobile`, display name "OpenAlgo".** Users of the old app must install the new one; its device-only watchlist does not migrate.
 14. **BUY green and SELL red**, as the web order ticket renders (not the blue and orange of the earlier draft).
@@ -960,6 +960,8 @@ The product owner tested v0.1.0 and asked for 0.2.0 to contain:
 **2026-11-28, owner:** OI Profile and Straddle PnL are removed from 0.2.0. On the owner's server their cold loads at the page defaults took 8.6 s (27 requests) and 12.9 s (42 requests), too long on a phone. The web keeps them; the app's Tools tab lists the other 18 tools (7.8), and an old link to either opens the "This tool link is incomplete." screen. Straddle Chart stays.
 
 **2026-11-28, owner:** the minimum server is OpenAlgo 2.0.3.0 ("openalgo latest version 2.0.3.0 onwards it should support. no need to support older versions"). Onboarding and Server settings show "Update OpenAlgo" below it; with no readable app-info the marker is `sectorrotation` (7.1 step 2). The version gates for older servers stay, harmless, and the compat suite still reads the mock's older profiles at a lower floor; the Android e2e job runs the 2.0.3.5 profile only. An install already set up on an older server keeps working until its server is changed (a re-probe that is not ok keeps the stored caps).
+
+**2026-11-28, owner:** "live action doesnt requires biometrics". The Account row "Confirm live actions with biometrics" is gone, and no order, cancel, close, GTT, basket, held tool order or switch to LIVE asks for biometrics; a stored setting from an older install is dropped on read. The review, the mode re-read and the one-time live notice stay, and the app lock is unchanged (on by default, lock after 1, 5 or 15 min). The order paths keep their unused `confirmLive` hook until 0.3.0.
 
 ### 17.1 Kite-style watchlist (replaces the watchlist layout in 7.3)
 - **List tabs.** The lists appear as a horizontally scrolling tab strip across the top (Watchlist 1, 2, 3 …, or each list's name), with the active list underlined. A trailing button manages lists: add, rename, delete, reorder.

@@ -14,7 +14,6 @@ test('defaults', () => {
     appLock: true,
     lockAfterMs: DEFAULT_LOCK_AFTER_MS,
     hideContentAndroid: false,
-    confirmLiveWrites: false,
     updateCheck: true,
     chartOneTap: false,
     volSurfaceMode: null,
@@ -82,6 +81,20 @@ test('chartOneTap survives a prefs rehydration', async () => {
   await kv.set('oa.prefs.v1', JSON.stringify({ state: { chartOneTap: 'yes' }, version: 0 }))
   await usePrefs.persist.rehydrate()
   expect(usePrefs.getState().chartOneTap).toBe(false)
+})
+
+test('owner 2026-11-28: a stored confirmLiveWrites from an older install is dropped on read and never written back', async () => {
+  await kv.set(
+    'oa.prefs.v1',
+    JSON.stringify({ state: { theme: 'dark', confirmLiveWrites: true }, version: 0 }),
+  )
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().theme).toBe('dark')
+  expect('confirmLiveWrites' in usePrefs.getState()).toBe(false)
+  usePrefs.getState().setPrefs({ theme: 'light' })
+  const stored = JSON.parse((await kv.get('oa.prefs.v1')) ?? '{}')
+  expect(stored.state.theme).toBe('light')
+  expect('confirmLiveWrites' in stored.state).toBe(false)
 })
 
 test('a stored pref without updateCheck loads as on', async () => {

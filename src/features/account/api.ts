@@ -2,14 +2,11 @@
 // with a confirmation. The mode is install-wide, so the web app and strategies change with it.
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { usePrefs } from '~/core/config/prefs'
-import { confirmLiveWrite } from '~/core/credentials/lock'
 import { ApiError, userMessage } from '~/core/http/errors'
 import { AnalyzerSchema } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
 import { qk } from '~/core/query/keys'
 import { useConnection } from '~/core/services/connection'
-import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
 import { confirm } from '~/ui/confirm'
 
@@ -31,9 +28,6 @@ export const ANALYZER_COPY = {
 } as const
 
 export const TOGGLE_FAILED = 'Could not switch the mode. Try again.'
-/** The biometric prompt's title for the LIVE switch (ruling 5). */
-export const LIVE_PROMPT = 'Switch to LIVE trading'
-export const CONFIRM_FAILED = 'Could not confirm with biometrics. Try again.'
 
 /** A native confirm: true when the user taps the confirm button. */
 export function confirmAction(o: {
@@ -83,18 +77,9 @@ export function useToggleAnalyzer(): {
       setError(null)
       try {
         const c = ANALYZER_COPY[to]
+        // The confirm is the whole check: no biometrics for LIVE either (owner, 2026-11-28).
         if (!(await confirmAction({ title: c.title, message: c.message, confirmLabel: c.confirm })))
           return
-        if (to === 'live') {
-          const confirmed = await confirmLiveWrite({
-            enabled: usePrefs.getState().confirmLiveWrites,
-            available: defaultDeps.lock.available,
-            prompt: () => defaultDeps.lock.confirm(LIVE_PROMPT),
-          })
-          // The user's own cancel needs no word; a lockout or a failed check does.
-          if (confirmed === 'failed') setError(CONFIRM_FAILED)
-          if (confirmed !== 'ok') return
-        }
         setPending(true)
         try {
           await s.api.call('analyzer/toggle', { mode: to === 'analyze' }, AnalyzerSchema)

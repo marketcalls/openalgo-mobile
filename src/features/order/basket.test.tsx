@@ -265,7 +265,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   outcomes.length = 0
   keepExpectedLogs(HARNESS_LOGS)
 })
@@ -483,31 +483,17 @@ test('confirm sends basketorder once after a mode read; a second tap or Back whi
   expect(requests('basketorder')).toHaveLength(1)
 })
 
-test('LIVE with confirmLiveWrites asks biometrics; declined → cancelled and nothing sent', async () => {
-  usePrefs.setState({ confirmLiveWrites: true })
+test('owner 2026-11-28: a LIVE basket asks no biometrics, with biometrics enrolled, and goes once', async () => {
   auth.getEnrolledLevelAsync.mockResolvedValue(3)
-  auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' })
+  auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' })
   await setup({ 'POST /api/v1/analyzer': analyzer('live') })
   await review()
   expect(text('basket-mode-badge')).toBe('LIVE')
   await press('basket-confirm')
   await pass(50)
-  expect(auth.authenticateAsync).toHaveBeenCalledWith({
-    promptMessage: 'Confirm live order',
-    disableDeviceFallback: false,
-  })
-  expect(outcomes).toEqual([{ kind: 'cancelled' }])
-  expect(requests('basketorder')).toHaveLength(0)
-  // the review shows again, to confirm or go back, once the guard's cooldown is over
-  await pass(200)
-  expect(disabled('basket-confirm')).toBe(false)
-
-  // a check that fails, rather than the trader, says why
-  auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
-  await press('basket-confirm')
-  await pass(50)
-  expect(text('basket-notice')).toBe('Could not confirm with biometrics. Try again.')
-  expect(requests('basketorder')).toHaveLength(0)
+  expect(auth.authenticateAsync).not.toHaveBeenCalled()
+  expect(requests('basketorder')).toHaveLength(1)
+  expect(outcomes).not.toContainEqual({ kind: 'cancelled' })
 })
 
 test('partial success lists placed and failed legs and offers View in order book, never a resend (RF 1)', async () => {

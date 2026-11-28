@@ -1,7 +1,7 @@
 // A tool page's order, held for review (design 7.7, 7.10): the page's placeorder waits in the
 // gateway until this sheet settles it, with the ticket's safety. The order is read strictly, so
 // the review shows it as it will go; the server's mode is read for the review and again before
-// the send; a live order asks for biometrics when that is on; one confirm at a time, held on the
+// the send; no biometrics for a live order (owner, 2026-11-28); one confirm at a time, held on the
 // new-order scope until its outcome is known (another ticket's order waits for it, and it for
 // theirs); sent once, never again. An outcome that may hide a placed order is checked against
 // the order book, never re-sent. The page gets the server's own reply shape.

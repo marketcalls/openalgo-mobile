@@ -290,7 +290,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   mockParams = {}
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   keepExpectedLogs(HARNESS_LOGS)
@@ -780,24 +780,21 @@ describe('a GTT write that outlives its sheet', () => {
 })
 
 describe('biometrics', () => {
-  test('live with confirmLiveWrites on: a failed check sends nothing and says so', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  test('owner 2026-11-28: a live GTT asks no biometrics, with biometrics enrolled, and goes once', async () => {
     auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'lockout' })
     await setup({
       'POST /api/v1/analyzer': analyzer('live'),
       'POST /api/v1/gttorderbook': gttBook([], { analyze: false }),
+      'POST /api/v1/placegttorder': ok({ status: 'success', trigger_id: '1001' }),
     })
     await reviewSell()
     expect(text('gtt-mode-badge')).toBe('LIVE')
     await press('gtt-confirm')
-    expect(auth.authenticateAsync).toHaveBeenCalledWith({
-      promptMessage: 'Confirm live order',
-      disableDeviceFallback: false,
-    })
-    expect(requests('placegttorder')).toHaveLength(0)
-    expect(screen.getByText(CONFIRM_FAILED)).toBeTruthy()
-    expect(screen.getByTestId('gtt-confirm')).toBeTruthy()
+    await pass(50)
+    expect(auth.authenticateAsync).not.toHaveBeenCalled()
+    expect(requests('placegttorder')).toHaveLength(1)
+    expect(screen.queryByText(CONFIRM_FAILED)).toBeNull()
   })
 })
 

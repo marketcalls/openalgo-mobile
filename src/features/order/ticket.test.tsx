@@ -317,7 +317,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order; the notice's own tests below clear it
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   mockParams = {}
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   keepExpectedLogs(HARNESS_LOGS)
@@ -928,35 +928,19 @@ describe('review and send', () => {
 })
 
 describe('biometrics', () => {
-  test('live with confirmLiveWrites on asks "Confirm live order"; a failure sends nothing', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  test('owner 2026-11-28: a live order asks no biometrics, with biometrics enrolled, and goes once', async () => {
     auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' })
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' })
     await setup()
     await open(RELIANCE)
     await toReview()
     await confirm()
-    expect(auth.authenticateAsync).toHaveBeenCalledWith({
-      promptMessage: 'Confirm live order',
-      disableDeviceFallback: false,
-    })
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.getByTestId('ticket-confirm')).toBeTruthy()
-
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
-    await pass(200)
-    await confirm()
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.getByText('Could not confirm with biometrics. Try again.')).toBeTruthy()
-
-    auth.authenticateAsync.mockResolvedValueOnce({ success: true })
-    await pass(200)
-    await confirm()
+    expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.queryByText('Could not confirm with biometrics. Try again.')).toBeNull()
   })
 
   test('in analyzer mode there is no prompt', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
     await setup({
       'POST /api/v1/analyzer': analyzer('analyze'),
       // the sandbox's reply (C4)

@@ -543,7 +543,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null, liveRiskAck: true })
+  usePrefs.setState({ volSurfaceMode: null, liveRiskAck: true })
   mockFocus.on = true
   mockParams = {}
   mockNavState = { index: 0, routes: [] }
@@ -2250,63 +2250,20 @@ describe('held order review', () => {
     expect(requests('placeorder')).toHaveLength(1)
   })
 
-  test('held placeorder in LIVE with confirmLiveWrites asks biometrics; declined answers cancelled', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  // The page giving up mid-confirm is the live notice's test below ("the page gives up while it
+  // is open"): with no biometric prompt (owner, 2026-11-28) that is the only wait before the send.
+  test('owner 2026-11-28: held placeorder in LIVE asks no biometrics, with biometrics enrolled, and goes once', async () => {
     auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' })
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' })
     await setup()
     await openReady()
     const r = await placeorder()
     await pass(200)
     await press('tool-held-confirm')
     await pass(50)
-    expect(auth.authenticateAsync).toHaveBeenCalledWith({
-      promptMessage: 'Confirm live order',
-      disableDeviceFallback: false,
-    })
-    expect(r.reply).toEqual({ status: 400, body: { status: 'error', message: CANCELLED_COPY } })
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.queryByTestId('tool-held-sheet')).toBeNull()
-
-    // a check that fails, rather than the trader: the review stays, to try again
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
-    const again = await placeorder()
-    await pass(200)
-    await press('tool-held-confirm')
-    await pass(50)
-    expect(text('tool-held-notice')).toBe('Could not confirm with biometrics. Try again.')
-    expect(again.reply).toBeNull()
-    auth.authenticateAsync.mockResolvedValueOnce({ success: true })
-    await pass(200)
-    await press('tool-held-confirm')
-    await pass(50)
+    expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
-    expect(again.reply?.status).toBe(200)
-  })
-
-  test('the page gives up during the live confirm: it hears cancelled, and the yes sends nothing', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
-    auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    let yes: (r: { success: boolean }) => void = () => {}
-    auth.authenticateAsync.mockReturnValueOnce(
-      new Promise((resolve) => {
-        yes = resolve
-      }),
-    )
-    await setup()
-    await openReady()
-    const r = await placeorder()
-    await pass(200)
-    await press('tool-held-confirm')
-    expect(auth.authenticateAsync).toHaveBeenCalledTimes(1)
-    r.abort()
-    await pass(20)
-    expect(r.reply).toEqual({ status: 400, body: { status: 'error', message: CANCELLED_COPY } })
-    await act(async () => yes({ success: true }))
-    await pass(50)
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.queryByTestId('tool-held-sheet')).toBeNull()
-    expect(text('toast')).toBe(WITHDRAWN)
+    expect(r.reply?.status).toBe(200)
   })
 
   test('held placeorder waits while a ticket order is out, and holds NEW_ORDER while it sends', async () => {
