@@ -52,8 +52,8 @@ async function readJson(req) {
  * Starts the mock. `wsPort: 'off'` runs no WS proxy (wsUrl is null), and port 0 picks a
  * free port. A wildcard host is reported as 127.0.0.1, which the app accepts in __DEV__.
  * `broker` is the start value of the broker control, which /__mock/reset restores. `now` is the
- * clock of device sign-in's lifetimes (codes, tokens, the retry grace, the feed's sweep), for
- * tests; main.mjs never sets it.
+ * clock of device sign-in's lifetimes (codes, tokens, the retry grace, the feed's sweep), and
+ * `sweepMs` how often the feed's sweep runs (1000), both for tests; main.mjs sets neither.
  */
 export async function startMockServer(o = {}) {
   const {
@@ -66,6 +66,7 @@ export async function startMockServer(o = {}) {
     authGraceMs = 15_000,
     broker = DEFAULT_BROKER,
     now = Date.now,
+    sweepMs,
   } = o
   const state = createState({ profile, broker })
   const prices = createPriceBook()
@@ -126,7 +127,7 @@ export async function startMockServer(o = {}) {
   let feed = null
   let feedServer = null
   if (wsPort !== 'off') {
-    feed = createFeed({ state, prices, apiKey, rate, authGraceMs, device })
+    feed = createFeed({ state, prices, apiKey, rate, authGraceMs, device, sweepMs })
     orders.onUpdate((u) => feed.orderUpdate(u))
     feedServer = http.createServer((_req, res) => {
       res.writeHead(426, { 'Content-Type': 'text/plain' })
