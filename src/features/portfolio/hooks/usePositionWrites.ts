@@ -1,23 +1,21 @@
-// The portfolio's writes (design 7.10): close one position and close all, each behind a native
-// confirm that names the server's mode, sent once through the order safety of T10 and one at a
-// time. Any 5xx or an unreadable reply on a close may hide it (about 28 adapters answer a flat
-// close with "No OpenPosition Found" as a 500), so it is checked against the positionbook, never
-// sent again. A write the server took LIVE after an ANALYZE confirm is told as a danger notice.
+// The portfolio's writes (design 7.10). Close all: behind a native confirm that names the server's
+// mode, sent once through the order safety of T10 and one at a time. Any 5xx or an unreadable
+// reply may hide it, so it is checked against the positionbook, never sent again. A write the
+// server took LIVE after an ANALYZE confirm is told as a danger notice.
 //
-// A close the positionbook still shows open is not an invitation to close again (rulings 5): a
-// closing order may be working unfilled (a circuit, an illiquid option, a queued order), and the
-// server sizes a second close from the position the first has not yet closed, so both would fill
-// and reverse it. The check then reads the orderbook for a working closing order, and the line
-// points to the order book. The position's Close waits (`onPosition`) until the check ends, here
-// and on any other screen: a close the session holds elsewhere (the Positions tab's, the chart's,
-// close all) is never sent again from this one.
+// A position's Close is no market order sent from here (controller ruling 2026-11-28): it opens
+// the order ticket for the exit, which starts on LIMIT at the LTP with MARKET one tap away, and
+// sends with the ticket's safety. It opens only while no close of the position (or close all) is
+// out on another screen and the order book shows no order already working to close it: a second
+// exit on a resting one would reverse the position when both fill (rulings 5). The position's
+// Close waits (`onPosition`) for close all, here and on any other screen.
 import { useState } from 'react'
 import type { EndpointId } from '~/core/http/endpoints'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
 import { useServices } from '~/core/services/services'
-import { isWorking, type PositionRow } from '~/market/books/schemas'
+import type { PositionRow } from '~/market/books/schemas'
 import type { WriteOutcome } from '~/market/components/OutcomeLine'
-import { QUEUED_COPY } from '~/market/components/SessionBanners'
+import { ticketHref } from '~/market/links'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { confirmInMode } from '~/market/orders/confirmWrite'
 import { useSubmitGuard } from '~/market/orders/guard'
@@ -32,23 +30,14 @@ import {
   otherScopeOut,
   type PendingScope,
 } from '~/market/orders/pending'
-import {
-  findWorkingExit,
-  noReplyDelays,
-  RECONCILE_DELAYS_MS,
-  reconcileClose,
-} from '~/market/orders/reconcile'
+import { findWorkingExit, noReplyDelays, RECONCILE_DELAYS_MS } from '~/market/orders/reconcile'
 import { type ActionKind, liveSurpriseText, submitOrderAction } from '~/market/orders/submit'
 import { useFreshBook, useFreshPositions } from '~/market/orders/useFreshBook'
 import { useTrading } from '~/market/trading'
-import type { Strategy } from '~/market/types'
+import { PRODUCTS } from '~/market/types'
 import { toast } from '~/ui/Toast'
 
 export const NOT_READ = "The positions can't be read right now."
-export const CLOSE_SENT = 'Close order sent'
-export const ALREADY_FLAT = 'Already flat'
-export const CLOSE_CHECKING = 'Close may have gone through: checking positions.'
-export const POSITION_CLOSED = 'Position is closed'
 export const ALL_CLOSED = 'All positions are closed'
 export const CLOSE_UNCHECKED =
   "Couldn't check the positions. Check the order book before closing again."
@@ -58,20 +47,9 @@ export const CLOSE_OUT = 'A close of this position is on its way. Close waits fo
 export const CLOSE_ALL_OUT = 'A close is on its way. Close all waits for it.'
 export const CLOSE_ALL_BODY =
   'This closes every open position in the account at market, across all strategies and the web.'
-export const closeOneBody = (row: Pick<PositionRow, 'symbol' | 'product' | 'quantity'>) =>
-  `This closes the whole net position (${row.quantity}) for ${row.symbol} ${row.product} at market, including quantity opened by strategies or the web.`
 /** The book shows an order working to close it: closing again would close twice. */
 export const exitWorking = (status: string) =>
   `A closing order is working (${status || '--'}). Check the order book before closing again.`
-/** Still open, and the orderbook could not say whether a closing order is working. */
-export const stillOpen = (qty: number) =>
-  `Still open: ${qty}. A closing order may still be working. Check the order book before closing again.`
-/** Still open, and the orderbook shows no closing order working. */
-export const stillOpenNoExit = (qty: number) =>
-  `Still open: ${qty}. No closing order is working in the order book. Check it before closing again.`
-/** The close order the server placed is in the book, no longer working (rejected, cancelled). */
-export const exitEnded = (status: string, qty: number) =>
-  `The closing order was ${status}. Still open: ${qty}.`
 const positions = (n: number) => `${n} ${n === 1 ? 'position' : 'positions'}`
 
 type Line = WriteOutcome
@@ -185,7 +163,7 @@ export function usePositionWrites() {
           }
           case 'maybe':
             notifyWarning()
-            tell(warn(w.kind === 'closeOne' ? CLOSE_CHECKING : CHECKING))
+            tell(warn(CHECKING))
             tell(await w.check({ noReply: r.noReply }))
             return
           case 'refused':
@@ -210,97 +188,44 @@ export function usePositionWrites() {
     })
 
   /**
-   * After a close, the books say what came of it: the positionbook after each delay until it
-   * shows the position closed; if it still shows it open, the orderbook, for an order working to
-   * close it (the close order itself when its id is known). Never an invitation to close again.
+   * A position's Close: the ticket for its exit, the closing side and the net quantity (units; the
+   * ticket makes lots) in the row's product, with no type, so it opens on LIMIT at the LTP. `go`
+   * opens a route (the chart's is its own); `source: 'chart'` sends it as 'mobile-chart'. Not
+   * while another screen's close of it (or close all) is out, or a working order already closes
+   * it; a book that cannot be read does not hold it, since the ticket's review reads it again.
    */
-  const closeCheck = async (
-    row: PositionRow,
-    o: { delaysMs: readonly number[]; sentAt: number; orderid?: string },
-  ): Promise<Line> => {
-    let qty = row.quantity
-    const r = await reconcileClose({
-      fetchPositions: async () => {
-        const b = await readPositions()
-        qty =
-          b.rows.find(
-            (p) =>
-              p.symbol === row.symbol && p.exchange === row.exchange && p.product === row.product,
-          )?.quantity ?? 0
-        return b
-      },
-      row,
-      sleep,
-      delaysMs: o.delaysMs,
-    }).catch(() => 'unknown' as const)
-    if (r === 'closed') return ok(POSITION_CLOSED)
-    if (r === 'unknown') return warn(CLOSE_UNCHECKED)
-    if (o.orderid !== undefined) {
-      const mine = await readOrders()
-        .then((b) => b.orders.find((x) => x.orderid === o.orderid))
-        .catch(() => undefined)
-      if (mine && isWorking(mine)) return warn(exitWorking(mine.status))
-      if (mine && (mine.status === 'rejected' || mine.status === 'cancelled')) {
-        return warn(exitEnded(mine.status, qty))
+  const exit = (row: PositionRow, go: (href: string) => void, o?: { source?: 'chart' }) =>
+    void guard.run(async () => {
+      setSemiBlocked(null)
+      setLiveSurprise(null)
+      setOutcome(null)
+      const scope = onPosition(row)
+      if (heldElsewhere(scope)) return
+      const action = row.quantity > 0 ? 'SELL' : 'BUY'
+      const working = await findWorkingExit({
+        fetchOrders: readOrders,
+        row,
+        side: action,
+        sentAt: Number.NEGATIVE_INFINITY,
+      })
+      if (working.found) {
+        notifyWarning()
+        tell(warn(exitWorking(working.found.status)))
+        return
       }
-    }
-    const exit = await findWorkingExit({
-      fetchOrders: readOrders,
-      row,
-      side: qty > 0 ? 'SELL' : 'BUY',
-      sentAt: o.sentAt,
-    })
-    if (exit.found) return warn(exitWorking(exit.found.status))
-    return warn(exit.checked ? stillOpenNoExit(qty) : stillOpen(qty))
-  }
-
-  /** A close from the chart is 'mobile-chart'. */
-  const closeOne = (row: PositionRow, o?: { strategy?: Strategy }) => {
-    let sentAt = Date.now()
-    return write({
-      kind: 'closeOne',
-      endpoint: 'placesmartorder',
-      scope: onPosition(row),
-      confirm: {
-        title: `Close ${row.symbol} ${row.product}?`,
-        body: closeOneBody(row),
-        ok: 'Close position',
-        cancel: 'Keep position',
-      },
-      send: () => {
-        sentAt = Date.now()
-        return trading.orders.smartClose(row, { strategy: o?.strategy })
-      },
-      unknown: (reply) => reply.kind === 'no_id',
-      done: (reply) => {
-        if (reply.kind === 'queued') return { line: ok(QUEUED_COPY), ok: true }
-        if (reply.kind === 'flat') {
-          return { line: ok(sandboxed(ALREADY_FLAT, reply.analyze)), ok: true }
-        }
-        // no_id never gets here (`unknown`): it is checked like a maybe
-        if (reply.kind !== 'placed') return { line: ok(CLOSE_SENT), ok: true }
-        const mark = (l: Line): Line => ({ ...l, text: sandboxed(l.text, reply.analyze) })
-        return {
-          line: ok(sandboxed(CLOSE_SENT, reply.analyze)),
-          ok: true,
-          // The row's Close waits until the positionbook shows it closed or this check ends.
-          follow: async () =>
-            mark(
-              await closeCheck(row, {
-                delaysMs: RECONCILE_DELAYS_MS,
-                sentAt,
-                orderid: reply.orderid,
-              }),
-            ),
-        }
-      },
-      check: ({ noReply }) =>
-        closeCheck(row, {
-          delaysMs: noReply ? noReplyDelays() : RECONCILE_DELAYS_MS,
-          sentAt,
+      // and once more: another screen's close may have gone while the book was read
+      if (heldElsewhere(scope)) return
+      go(
+        ticketHref({
+          exchange: row.exchange,
+          symbol: row.symbol,
+          action,
+          product: PRODUCTS.find((p) => p === row.product),
+          quantity: Math.abs(row.quantity),
+          source: o?.source,
         }),
+      )
     })
-  }
 
   /** `n` is the count of open positions the book shows, which the confirm names. */
   const closeAll = (n: number) =>
@@ -342,7 +267,7 @@ export function usePositionWrites() {
     })
 
   return {
-    closeOne,
+    exit,
     closeAll,
     busy: guard.busy(),
     semiBlocked,

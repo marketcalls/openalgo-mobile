@@ -206,7 +206,7 @@ export function PortfolioScreen() {
                 closeDisabled={
                   blocked || writes.busy || out.has(onPosition(row)) || out.has(ALL_POSITIONS)
                 }
-                onClose={() => writes.closeOne(row)}
+                onClose={() => writes.exit(row, go)}
                 onChart={() => go(chartHref(row.exchange, row.symbol))}
               />
             )}
@@ -234,7 +234,6 @@ export function PortfolioScreen() {
                       symbol: row.symbol,
                       action: 'SELL',
                       product: 'CNC',
-                      pricetype: 'MARKET',
                       quantity: row.quantity,
                     }),
                   )

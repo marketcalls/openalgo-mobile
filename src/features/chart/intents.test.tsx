@@ -22,6 +22,7 @@ import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
 import { SemiAutoBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
 import type { InstrumentMeta } from '~/market/instruments/meta'
+import { ticketHref } from '~/market/links'
 import {
   ALL_POSITIONS,
   holdOrder,
@@ -428,18 +429,18 @@ afterEach(async () => {
 })
 
 describe('intents', () => {
-  test('BUY opens the ticket at market with lots in units and source chart', async () => {
+  test('BUY opens the ticket with no type (LIMIT at the LTP), lots in units and source chart', async () => {
     await setup()
     await show(RELIANCE, chartMeta(RELIANCE_META))
     await send({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 3 })
     expect(mockRouter.push).toHaveBeenLastCalledWith(
-      '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&pricetype=MARKET&quantity=3&source=chart',
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=3&source=chart',
     )
     // a derivative's lots go as units: 2 lots of 65
     await show(NIFTY_FUT, chartMeta(FUT_META))
     await send({ inst: NIFTY_FUT, type: 'trade', side: 'SELL', lots: 2 })
     expect(mockRouter.push).toHaveBeenLastCalledWith(
-      `/order/new?exchange=NFO&symbol=${FUT}&action=SELL&pricetype=MARKET&quantity=130&source=chart`,
+      `/order/new?exchange=NFO&symbol=${FUT}&action=SELL&quantity=130&source=chart`,
     )
     // the depth button opens the depth screen
     await send({ inst: NIFTY_FUT, type: 'depth' })
@@ -601,53 +602,59 @@ describe('intents', () => {
     expect(toast()).toBe(NO_POSITION)
     expect(redraws).toBe(2)
 
+    // the position's close opens the ticket for its exit (controller ruling 2026-11-28): the
+    // closing side and the net quantity, no type (LIMIT at the LTP), sent as mobile-chart
+    const asks = asked.length
     await send({ inst: NIFTY_FUT, type: 'close', product: 'NRML' })
-    expect(asked.at(-1)).toMatchObject({
-      title: `LIVE · Close ${FUT} NRML?`,
-      ok: 'Close position',
-    })
-    expect(bodyOf('placesmartorder')).toMatchObject({
-      symbol: FUT,
-      exchange: 'NFO',
-      product: 'NRML',
-      strategy: 'mobile-chart',
-    })
-    // the notices are the last write's: the close's line now
-    expect(text('write-outcome-text')).toBe('Close order sent')
-    await pass(2_100)
-    expect(text('write-outcome-text')).toBe('Position is closed')
+    // the book is read first, for an order already closing it
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({
+        exchange: 'NFO',
+        symbol: FUT,
+        action: 'SELL',
+        product: 'NRML',
+        quantity: 130,
+        source: 'chart',
+      }),
+    )
+    expect(asked).toHaveLength(asks)
+    expect(requests('placesmartorder')).toHaveLength(0)
     expect(requests('placeorder')).toHaveLength(0)
   })
 
   // The duplicate close that reverses a position (rulings 5): the Positions tab's Close waits for
   // the session's hold, and so does the chart's, which no button state guards.
-  test("a chart close while another screen's close of the position, or close all, is out sends nothing", async () => {
+  test("a chart close while another screen's close of the position, or close all, is out opens nothing", async () => {
+    let tab: object = {}
+    const scope = onPosition({ exchange: 'NSE', symbol: 'RELIANCE', product: 'CNC' })
+    let holdOnRead = false
+    let release = () => {}
     await setup({
       'POST /api/v1/positionbook': positions([position()]),
-      'POST /api/v1/placesmartorder': ok({ status: 'success', orderid: 'P1' }),
+      'POST /api/v1/orderbook': () => {
+        // another screen's close goes while the chart reads the book for a working exit
+        if (holdOnRead) release = holdOrder(trading as Trading, tab, scope)
+        return book([])
+      },
     })
     await show(RELIANCE, chartMeta(RELIANCE_META))
-    const tab = {}
-    const scope = onPosition({ exchange: 'NSE', symbol: 'RELIANCE', product: 'CNC' })
     for (const held of [scope, ALL_POSITIONS]) {
-      const release = holdOrder(trading as Trading, tab, held)
+      const off = holdOrder(trading as Trading, tab, held)
       await send({ inst: RELIANCE, type: 'close', product: 'CNC' })
       await pass(300)
       expect(toast()).toBe(CLOSE_OUT)
-      release()
+      off()
     }
-    expect(asked).toHaveLength(0)
+    expect(mockRouter.push).not.toHaveBeenCalled()
 
-    // the tab's close goes while the chart's confirm is up: the chart's still sends nothing
-    let release = () => {}
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons?: AlertButton[]) => {
-      release = holdOrder(trading as Trading, tab, scope)
-      buttons?.find((x) => x.style !== 'cancel')?.onPress?.()
-    })
+    tab = {}
+    holdOnRead = true
     await send({ inst: RELIANCE, type: 'close', product: 'CNC' })
     await pass(300)
     expect(toast()).toBe(CLOSE_OUT)
-    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(asked).toHaveLength(0)
     release()
   })
 

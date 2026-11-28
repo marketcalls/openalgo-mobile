@@ -34,8 +34,13 @@ appId: in.openalgo.mobile
 - tapOn: "Chart buy"
 - assertVisible:
     id: ticket-screen
+# the ticket opens on LIMIT at the LTP: Review waits until the price is there
+- assertVisible:
+    id: ticket-type-LIMIT
+    selected: true
 - tapOn:
     id: ticket-review
+    enabled: true
 - assertVisible:
     id: review-mode-badge
     text: ANALYZE

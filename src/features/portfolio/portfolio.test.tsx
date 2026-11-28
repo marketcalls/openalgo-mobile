@@ -6,7 +6,6 @@ import PortfolioTab from '~/app/(app)/(tabs)/portfolio'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
-import { qk } from '~/core/query/keys'
 import { LiveContext } from '~/core/realtime/useLive'
 import { TickStoreContext } from '~/core/realtime/useQuote'
 import { useConnection } from '~/core/services/connection'
@@ -24,11 +23,11 @@ import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import holdings from '../../../test/fixtures/openalgo-docs/holdings.json'
-import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
+import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { CLOSE_ALL_OUT, CLOSE_OUT, usePositionWrites } from './index'
+import { CLOSE_OUT, usePositionWrites } from './index'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -166,7 +165,7 @@ function ChartClose() {
     <>
       <Pressable
         testID="chart-close"
-        onPress={() => w.closeOne(row, { strategy: 'mobile-chart' })}
+        onPress={() => w.exit(row, (href) => mockRouter.push(href), { source: 'chart' })}
       />
       <Pressable testID="other-close-all" onPress={() => w.closeAll(1)} />
     </>
@@ -308,104 +307,96 @@ describe('positions', () => {
   })
 })
 
-describe('close one', () => {
-  const placed = ok({ status: 'success', orderid: '250408000989443' })
-
-  test('the confirm names the position; the body follows C3 with the row product', async () => {
-    await setup({ 'POST /api/v1/placesmartorder': placed })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(asked).toEqual([
-      {
-        title: 'LIVE · Close RELIANCE CNC?',
-        body: 'This closes the whole net position (10) for RELIANCE CNC at market, including quantity opened by strategies or the web.',
-        ok: 'Close position',
-        keep: 'Keep position',
-      },
-    ])
-    expect(bodyOf('placesmartorder')).toEqual({
-      apikey: KEY,
-      strategy: 'mobile',
+describe('close one: the ticket for the exit (controller ruling 2026-11-28)', () => {
+  const exitHref = (o: Record<string, unknown> = {}) =>
+    ticketHref({
       exchange: 'NSE',
       symbol: 'RELIANCE',
-      product: 'CNC',
       action: 'SELL',
-      quantity: '0',
-      position_size: '0',
-      pricetype: 'MARKET',
-      price: '0',
-      trigger_price: '0',
-      disclosed_quantity: '0',
+      product: 'CNC',
+      quantity: 10,
+      ...o,
     })
-    expect(text('toast')).toBe('Close order sent')
-  })
 
-  test('the first LIVE close asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
-    usePrefs.setState({ liveRiskAck: false })
-    await setup({ 'POST /api/v1/placesmartorder': placed })
+  test("Close opens the ticket for the exit: the closing side, the net quantity, the row's product, no type (LIMIT at the LTP)", async () => {
+    await setup()
     await show()
     await press('pos-close-NSE-RELIANCE-CNC')
-    expect(asked).toHaveLength(1)
-    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
-    expect(requests('placesmartorder')).toHaveLength(0)
-    await press('live-risk-cancel')
-    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
-    expect(requests('placesmartorder')).toHaveLength(0)
-    expect(usePrefs.getState().liveRiskAck).toBe(false)
-
-    await pass(200)
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
-    await press('live-risk-ack')
     await pass(50)
-    expect(requests('placesmartorder')).toHaveLength(1)
-    expect(text('toast')).toBe('Close order sent')
-    expect(usePrefs.getState().liveRiskAck).toBe(true)
+    expect(mockRouter.push).toHaveBeenCalledTimes(1)
+    expect(mockRouter.push).toHaveBeenCalledWith(exitHref())
+    // nothing is asked or sent from the tab: the ticket reviews it, MARKET one tap away there
+    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(requests('placeorder')).toHaveLength(0)
   })
 
-  test('a chart close sends mobile-chart, behind the same confirm', async () => {
-    await setup({ 'POST /api/v1/placesmartorder': placed })
-    await show({ chart: true })
-    await press('chart-close')
-    expect(asked.map((a) => a.title)).toEqual(['LIVE · Close RELIANCE CNC?'])
-    expect(requests('placesmartorder')).toHaveLength(1)
-    expect(bodyOf('placesmartorder')).toMatchObject({ strategy: 'mobile-chart', product: 'CNC' })
-  })
-
-  // The duplicate close that reverses a position (rulings 5): the session's hold, not the buttons.
-  test("the tab's close still out: a chart close of that position sends nothing and asks nothing", async () => {
-    let reply: (r: ScriptedReply) => void = () => {}
+  test('a short position closes with a BUY of its size; a derivative goes in units and the ticket makes lots', async () => {
+    const FUT = 'NIFTY30DEC26FUT'
     await setup({
-      'POST /api/v1/placesmartorder': () =>
-        new Promise<ScriptedReply>((resolve) => {
-          reply = resolve
-        }),
+      'POST /api/v1/positionbook': posBook([
+        pos({ symbol: FUT, exchange: 'NFO', product: 'NRML', quantity: '-130' }),
+      ]),
     })
-    await show({ chart: true })
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(asked).toHaveLength(1)
-    expect(requests('placesmartorder')).toHaveLength(1)
-
-    await press('chart-close')
-    expect(asked).toHaveLength(1)
-    expect(requests('placesmartorder')).toHaveLength(1)
-    expect(text('toast')).toBe(CLOSE_OUT)
-    // close all from another screen waits for it too
-    await pass(200)
-    await press('other-close-all')
-    expect(asked).toHaveLength(1)
-    expect(requests('closeposition')).toHaveLength(0)
-    expect(text('toast')).toBe(CLOSE_ALL_OUT)
-
-    // its outcome known once the check after it ends, the chart's close may go
-    await act(async () => reply(placed))
-    await pass(30_000)
-    await press('chart-close')
-    expect(asked).toHaveLength(2)
-    expect(requests('placesmartorder')).toHaveLength(2)
+    await show()
+    await press(`pos-close-NFO-${FUT}-NRML`)
+    await pass(50)
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      ticketHref({ exchange: 'NFO', symbol: FUT, action: 'BUY', product: 'NRML', quantity: 130 }),
+    )
   })
 
-  test("a close all still out: the chart's close sends nothing", async () => {
+  // A second exit on a resting one would reverse the position once both fill (rulings 5).
+  test('an order already working to close it: no second ticket; the line says so and points to the book', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([order({ pricetype: 'LIMIT', price: 102 })]),
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(50)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(text('write-outcome-text')).toBe(
+      'A closing order is working (open). Check the order book before closing again.',
+    )
+    expect(text('toast')).toBe(
+      'A closing order is working (open). Check the order book before closing again.',
+    )
+  })
+
+  test('orders that do not close it (the other side, another product, a filled one) do not hold it', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([
+        order({ orderid: 'X1', action: 'BUY' }),
+        order({ orderid: 'X2', product: 'MIS' }),
+        order({ orderid: 'X3', order_status: 'complete' }),
+      ]),
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(50)
+    expect(mockRouter.push).toHaveBeenCalledWith(exitHref())
+  })
+
+  test('a book that cannot be read does not hold the exit: the ticket opens, and its review reads the book', async () => {
+    await setup({
+      'POST /api/v1/orderbook': { status: 500, body: { status: 'error', message: 'x' } },
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(10_000)
+    expect(mockRouter.push).toHaveBeenCalledWith(exitHref())
+  })
+
+  test("a chart close opens the same ticket, as the chart's (source chart: sent as mobile-chart)", async () => {
+    await setup()
+    await show({ chart: true })
+    await press('chart-close')
+    await pass(50)
+    expect(mockRouter.push).toHaveBeenCalledWith(exitHref({ source: 'chart' }))
+    expect(asked).toHaveLength(0)
+  })
+
+  test('a close all still out: Close says so and opens nothing, on the tab and from the chart', async () => {
     let reply: (r: ScriptedReply) => void = () => {}
     await setup({
       'POST /api/v1/closeposition': () =>
@@ -417,276 +408,22 @@ describe('close one', () => {
     await press('pf-close-all')
     expect(requests('closeposition')).toHaveLength(1)
     await press('chart-close')
-    expect(asked).toHaveLength(1)
-    expect(requests('placesmartorder')).toHaveLength(0)
+    await pass(50)
     expect(text('toast')).toBe(CLOSE_OUT)
+    expect(mockRouter.push).not.toHaveBeenCalled()
     await act(async () =>
       reply(ok({ status: 'success', message: 'All Open Positions Squared Off' })),
     )
   })
 
-  test('a flat reply says "Already flat"', async () => {
-    await setup({
-      'POST /api/v1/placesmartorder': ok({
-        status: 'success',
-        message: 'Positions Already Matched. No Action needed.',
-      }),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(text('toast')).toBe('Already flat')
-  })
-
-  test('a queued reply says it is queued', async () => {
-    await setup({
-      'POST /api/v1/placesmartorder': ok({
-        status: 'success',
-        message: 'Order queued for approval in Action Center',
-        mode: 'semi_auto',
-        pending_order_id: 12,
-      }),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(text('toast')).toBe('Queued for approval in the web Action Center')
-  })
-
-  test('a 500 is checked against the positionbook: closed', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/positionbook': () => posBook([pos({ quantity: sent ? '0' : '10' })]),
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return { status: 500, body: { status: 'error', message: 'No OpenPosition Found' } }
-      },
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(text('toast')).toBe('Close may have gone through: checking positions.')
-    await pass(2_100)
-    expect(text('toast')).toBe('Position is closed')
-    expect(requests('placesmartorder')).toHaveLength(1)
-  })
-
-  test('a 502, the position still open and a closing order working: never "try Close again"', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return { status: 502, contentType: 'text/html', body: 'Bad Gateway' }
-      },
-      // the exit was accepted but does not fill (a circuit): the position stays at 10
-      'POST /api/v1/orderbook': () => orderBook(sent ? [order()] : []),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    // no reply: the server may still be sending it, so the check reads on past 120 s
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe('Close may have gone through: checking positions.')
-    // the row's Close waits for the check
-    expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
-    expect(screen.getByTestId('pf-close-all')).toBeDisabled()
-    await pass(NO_REPLY_CHECK_MS - 17_500)
-    expect(text('write-outcome-text')).toBe(
-      'A closing order is working (open). Check the order book before closing again.',
-    )
-    expect(screen.queryByText(/try Close again/)).toBeNull()
-    expect(requests('placesmartorder')).toHaveLength(1)
-    // the line stays once the toast has gone, and links to the order book
-    await pass(5_000)
-    expect(screen.queryByTestId('toast')).toBeNull()
-    await press('write-outcome-orderbook')
-    expect(mockRouter.push).toHaveBeenCalledWith('/orders?segment=all')
-    await press('write-outcome-dismiss')
-    expect(screen.queryByTestId('write-outcome')).toBeNull()
-  })
-
-  test('a 500, still open and no closing order in the book: says so, and points to the book', async () => {
-    await setup({
-      'POST /api/v1/placesmartorder': { status: 500, body: { status: 'error', message: 'boom' } },
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe(
-      'Still open: 10. No closing order is working in the order book. Check it before closing again.',
-    )
-    expect(screen.getByTestId('write-outcome-orderbook')).toBeTruthy()
-  })
-
-  test('the orderbook unreadable as well: a closing order may still be working', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return { status: 500, body: { status: 'error', message: 'boom' } }
-      },
-      'POST /api/v1/orderbook': () => (sent ? 'throw' : orderBook([])),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe(
-      'Still open: 10. A closing order may still be working. Check the order book before closing again.',
-    )
-  })
-
-  test('a positionbook with an unreadable row and the position missing is not "closed"', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/positionbook': () => posBook(sent ? [pos({ symbol: undefined })] : [pos()]),
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return { status: 500, body: { status: 'error', message: 'boom' } }
-      },
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe(
-      "Couldn't check the positions. Check the order book before closing again.",
-    )
-    expect(screen.queryByText('Position is closed')).toBeNull()
-  })
-
-  test('"Close order sent": the row\'s Close waits until the positionbook shows it closed', async () => {
-    let sent = false
-    let filled = false
-    await setup({
-      'POST /api/v1/positionbook': () => posBook([pos({ quantity: filled ? '0' : '10' })]),
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return placed
-      },
-      'POST /api/v1/orderbook': () =>
-        orderBook(sent ? [order({ orderid: '250408000989443', order_status: 'open' })] : []),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(text('toast')).toBe('Close order sent')
-    expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
-    // still 10 after every read: the close order is working, so Close stays a pointer to the book
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe(
-      'A closing order is working (open). Check the order book before closing again.',
-    )
-    expect(requests('placesmartorder')).toHaveLength(1)
-    // a fill the positionbook shows ends it at the next close's first read
-    filled = true
-  })
-
-  test('the close order rejected: says so, with what is still open', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return placed
-      },
-      'POST /api/v1/orderbook': () =>
-        orderBook(sent ? [order({ orderid: '250408000989443', order_status: 'rejected' })] : []),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    await pass(17_500)
-    expect(text('write-outcome-text')).toBe('The closing order was rejected. Still open: 10.')
-    expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).not.toBeDisabled()
-  })
-
-  test('confirmed as ANALYZE, closed LIVE: the danger notice, never a success', async () => {
-    let mode: 'live' | 'analyze' = 'analyze'
-    await setup({
-      'POST /api/v1/analyzer': () => analyzer(mode),
-      // no mode:'analyze': the broker took it (C4)
-      'POST /api/v1/placesmartorder': () => {
-        mode = 'live'
-        return placed
-      },
-    })
-    const warned = expectLog(
-      'warn',
-      /\[orders\] closeOne: the review showed ANALYZE, but the server answered LIVE$/,
-    )
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(asked[0]?.title).toMatch(/^ANALYZE/)
-    expect(warned).toHaveLength(1)
-    expect(text('live-surprise')).toContain(
-      'This closing order was placed in LIVE mode. The server switched to LIVE after your review.',
-    )
-    await press('live-surprise-dismiss')
-    expect(screen.queryByTestId('live-surprise')).toBeNull()
-  })
-
-  test('in analyzer mode the outcome carries the sandbox mark', async () => {
-    await setup({
-      'POST /api/v1/analyzer': analyzer('analyze'),
-      'POST /api/v1/placesmartorder': ok({
-        status: 'success',
-        message: 'No OpenPosition Found. Not placing Exit order.',
-        mode: 'analyze',
-      }),
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(text('toast')).toBe('Sandbox · Already flat')
-  })
-
-  test('the server flipped mode since the book was read: nothing is asked or sent, and the books are read again', async () => {
-    let mode: 'live' | 'analyze' = 'live'
-    await setup({ 'POST /api/v1/analyzer': () => analyzer(mode) })
-    await show()
-    // the header badge read the mode when the live book showed
-    services?.queryClient.setQueryData(qk.analyzer(PID), {
-      mode: 'live',
-      analyze_mode: false,
-      total_logs: 0,
-    })
-    await pass(6_000)
-    mode = 'analyze'
-    const reads = requests('positionbook').length
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(asked).toEqual([])
-    expect(requests('placesmartorder')).toHaveLength(0)
-    expect(text('write-outcome-text')).toBe('The server is now in ANALYZE mode. Nothing was sent.')
-    await pass(100)
-    expect(requests('positionbook').length).toBeGreaterThan(reads)
-  })
-
-  test('a check that cannot read the book says so', async () => {
-    let sent = false
-    await setup({
-      'POST /api/v1/positionbook': () => (sent ? 'throw' : posBook([pos()])),
-      'POST /api/v1/placesmartorder': () => {
-        sent = true
-        return { status: 500, body: { status: 'error', message: 'boom' } }
-      },
-    })
-    await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
-    await pass(17_500)
-    expect(text('toast')).toBe(
-      "Couldn't check the positions. Check the order book before closing again.",
-    )
-  })
-
-  test('a double tap sends one call', async () => {
-    await setup({ 'POST /api/v1/placesmartorder': placed })
+  test('a double tap opens one ticket', async () => {
+    await setup()
     await show()
     const b = screen.getByTestId('pos-close-NSE-RELIANCE-CNC')
     await fireEvent.press(b)
     await fireEvent.press(b)
-    await pass(10)
-    expect(requests('placesmartorder')).toHaveLength(1)
-  })
-
-  test('declining the confirm sends nothing', async () => {
-    await setup()
-    await show()
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons?: AlertButton[]) => {
-      buttons?.find((x) => x.style === 'cancel')?.onPress?.()
-    })
-    await press('pos-close-NSE-RELIANCE-CNC')
-    expect(requests('placesmartorder')).toHaveLength(0)
+    await pass(50)
+    expect(mockRouter.push).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -760,6 +497,29 @@ describe('close all', () => {
     await pass(2_500)
     expect(text('write-outcome-text')).toBe('All positions are closed')
   })
+
+  test('the first LIVE close all asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    const closed = ok({ status: 'success', message: 'All Open Positions Squared Off' })
+    await setup({ 'POST /api/v1/closeposition': closed })
+    await show()
+    await press('pf-close-all')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('closeposition')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('closeposition')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pf-close-all')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(50)
+    expect(requests('closeposition')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+  })
 })
 
 describe('holdings', () => {
@@ -780,7 +540,6 @@ describe('holdings', () => {
         symbol: 'CANBK',
         action: 'SELL',
         product: 'CNC',
-        pricetype: 'MARKET',
         quantity: 5,
       }),
     )

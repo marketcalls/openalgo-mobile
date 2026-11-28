@@ -140,7 +140,10 @@ export function useChartIntents(o: {
     return null
   }
 
-  /** BUY or SELL: the ticket at market, or with one-tap on, the order itself. */
+  /**
+   * BUY or SELL: the ticket, with no type (LIMIT at the LTP, MARKET one tap away; controller
+   * ruling 2026-11-28), or with one-tap on, the order itself (MARKET, opt-in).
+   */
   const trade = (inst: Inst, meta: ChartMeta, side: Side, lots: number) => {
     if (usePrefs.getState().chartOneTap) {
       setLast('oneTap')
@@ -151,7 +154,6 @@ export function useChartIntents(o: {
     const href = ticketHref({
       ...inst,
       action: side,
-      pricetype: 'MARKET',
       quantity,
       source: 'chart',
     })
@@ -222,7 +224,7 @@ export function useChartIntents(o: {
             return
           }
           setLast('positions')
-          positions.closeOne(row, { strategy: 'mobile-chart' })
+          positions.exit(row, go, { source: 'chart' })
         })
         return
       case 'depth':
