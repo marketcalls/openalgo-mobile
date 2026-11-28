@@ -86,6 +86,8 @@ const Entry = z.looseObject({
 
 export type Inbound =
   | { t: 'auth_ok'; broker?: string }
+  /** A device socket's renewed token was taken on the open socket (device sign-in design 9). */
+  | { t: 'reauth_ok' }
   | { t: 'error'; code: string; message: string }
   | { t: 'sub_ack'; entries: { symbol: string; exchange: string; ok: boolean; depth?: number }[] }
   | { t: 'unsub_ack'; status: string }
@@ -110,9 +112,11 @@ export const parseInbound = (raw: string): Inbound | null => {
   const m = f.data
   switch (m.type) {
     case 'auth':
-      return m.status === 'success' || m.status === undefined
-        ? { t: 'auth_ok', ...(typeof m.broker === 'string' ? { broker: m.broker } : {}) }
-        : { t: 'error', code: asString(m.code), message: asString(m.message) }
+      if (m.status !== 'success' && m.status !== undefined) {
+        return { t: 'error', code: asString(m.code), message: asString(m.message) }
+      }
+      if (m.reauthenticated === true) return { t: 'reauth_ok' }
+      return { t: 'auth_ok', ...(typeof m.broker === 'string' ? { broker: m.broker } : {}) }
     case 'subscribe': {
       const list = Array.isArray(m.subscriptions) ? m.subscriptions : []
       const entries: Extract<Inbound, { t: 'sub_ack' }>['entries'] = []
@@ -166,6 +170,10 @@ export type SymbolPair = { symbol: string; exchange: string }
 
 export const authMsg = (apiKey: string): string =>
   JSON.stringify({ action: 'authenticate', api_key: apiKey })
+
+/** A device profile's frame (PRD "Authenticating"): the access token, never a key. */
+export const tokenAuthMsg = (accessToken: string): string =>
+  JSON.stringify({ action: 'authenticate', access_token: accessToken })
 
 export const subscribeMsg = (pairs: SymbolPair[], mode: Mode, depth?: DepthLevels): string =>
   JSON.stringify({
