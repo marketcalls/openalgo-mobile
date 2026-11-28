@@ -48,6 +48,7 @@ import {
 import { COPY, DISCLOSURE_LINES, wsHostDiffers } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
+import * as Toast from '~/ui/Toast'
 import { ToastHost } from '~/ui/Toast'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
@@ -1235,5 +1236,132 @@ describe('the 0.1.0 migration offer (design 13)', () => {
     await renderRouter(ROUTES, { initialUrl: '/' })
     await screen.findByTestId('account-signin')
     expect(screen.queryByTestId('account-device-check')).toBeNull()
+  })
+})
+
+describe('use an API key on a device (design 12.3)', () => {
+  const clipboard: { getStringAsync: jest.Mock; setStringAsync: jest.Mock } =
+    jest.requireMock('expo-clipboard')
+
+  /** A promise the test settles, for a step that must not be seen before it resolves. */
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
+  test('the screen says what switching does, and blocks screenshots', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    expect(
+      await screen.findByText(
+        "This phone will use your API key instead of its device sign-in, and 'Pixel 8' will be signed out on OpenAlgo.",
+      ),
+    ).toBeOnTheScreen()
+    expect(screen.queryByText(`The new API key from ${ORIGIN}.`)).toBeNull()
+    expect(usePreventScreenCapture).toHaveBeenCalled()
+  })
+
+  test.each([
+    ['revoked', "This phone now uses your API key. 'Pixel 8' was signed out on OpenAlgo."],
+    [
+      'unreachable',
+      "This phone now uses your API key, but could not reach OpenAlgo to sign 'Pixel 8' out: remove it on the web's Connected devices page.",
+    ],
+  ] as const)(
+    'a checked key is adopted; %s is told as a toast once it resolves',
+    async (revoked, text) => {
+      const s = await setup({}, PROFILE, false, deviceState())
+      const replace = jest.spyOn(s.vault, 'replace')
+      // the toast store outlives a test, so the calls tell when it was shown
+      const told = jest.spyOn(Toast, 'toast')
+      const adopted = deferred<{ revoked: 'revoked' | 'unreachable' }>()
+      auth.control.adoptApiKey.mockImplementationOnce(async (key) => {
+        auth.order.push(`adoptApiKey ${key === KEY2 ? 'KEY2' : 'other'}`)
+        return adopted.promise
+      })
+      await renderRouter(ROUTES, { initialUrl: '/account/key' })
+      await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+      await userEvent.press(screen.getByTestId('key-save'))
+      // keyStep ran first, unchanged: the key alone, then the broker and its name
+      await waitFor(() => expect(auth.order).toEqual(['adoptApiKey KEY2']))
+      expect(calls('/search').at(-1)?.body).toMatchObject({ apikey: KEY2 })
+      expect(calls('/funds')).toHaveLength(1)
+      expect(calls('/ping')).toHaveLength(1)
+      expect(told).not.toHaveBeenCalled()
+
+      await act(async () => adopted.resolve({ revoked }))
+      expect(told.mock.calls).toEqual([[text]])
+      expect(await screen.findByTestId('toast')).toHaveTextContent(text)
+      // the switch is the control's: the vault is not touched, and the screen stays put for the
+      // app group's restart (design 19.3)
+      expect(replace).not.toHaveBeenCalled()
+      expect(screen).toHavePathname('/account/key')
+      expect(screen.getByTestId('key-save')).toBeDisabled()
+    },
+  )
+
+  test('a pasted key leaves the clipboard once adopted, as on the API key path', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    clipboard.getStringAsync.mockResolvedValue(KEY2)
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    await waitFor(() => expect(clipboard.setStringAsync).toHaveBeenCalledWith(''))
+    expect(auth.control.adoptApiKey).toHaveBeenCalledWith(KEY2)
+    clipboard.getStringAsync.mockResolvedValue('')
+  })
+
+  test('a malformed or refused key is never adopted', async () => {
+    await setup(
+      {
+        'POST /api/v1/search': {
+          status: 403,
+          body: { status: 'error', message: 'Invalid openalgo apikey' },
+        },
+      },
+      PROFILE,
+      false,
+      deviceState(),
+    )
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), 'nope')
+    await userEvent.press(screen.getByTestId('key-save'))
+    expect(await screen.findByTestId('key-error')).toBeOnTheScreen()
+    expect(fetchFake.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+
+    await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    await waitFor(() =>
+      expect(screen.getByTestId('key-error')).toHaveTextContent(
+        'This server does not accept that key. Copy it again from its API key page.',
+      ),
+    )
+    expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
+  })
+
+  test('a failed switch says so and can be tried again', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    const told = jest.spyOn(Toast, 'toast')
+    auth.control.adoptApiKey.mockRejectedValueOnce(new Error('secure store unavailable'))
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
+    expect(told).not.toHaveBeenCalled()
+    expect(screen.getByTestId('key-save')).toBeEnabled()
+  })
+
+  test("an API key profile keeps today's screen: vault.replace, no adoptApiKey", async () => {
+    const s = await setup()
+    const replace = jest.spyOn(s.vault, 'replace')
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    expect(await screen.findByText(`The new API key from ${ORIGIN}.`)).toBeOnTheScreen()
+    await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(KEY2))
+    expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
   })
 })
