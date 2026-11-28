@@ -54,9 +54,21 @@ body {
   user-select: none;
 }
 
-/* No text below 12 px (G6). */
-/* @pages gammadensity portfolio-backtester sip-backtester portfolio-analyzer */
+/* No text below 12 px (G6), in the page and in what it portals to <body> (its dialogs, alert
+   dialogs and popovers). */
+/* @pages gammadensity portfolio-backtester sip-backtester portfolio-analyzer strategybuilder strategybuilder-portfolio */
 #oa-tool :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"]) {
+  font-size: 12px;
+}
+/* @pages strategybuilder */
+/* biome-ignore lint/style/noDescendingSpecificity: a portal's text, never the page's own */
+html[data-oa-tool]
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="popover-content"]
+  )
+  :is([class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[11px]"]) {
   font-size: 12px;
 }
 
@@ -134,7 +146,7 @@ html[data-oa-tool] [data-oa-tip] {
   /* A picker opens as a bottom sheet: the popper's geometry is inline, hence !important. dvh
      shrinks with the keyboard and --oa-vh does not, so a search field at the top stays on
      screen (T11-11). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
   html[data-oa-tool] [data-radix-popper-content-wrapper]:has(> [data-slot="popover-content"]) {
     /* biome-ignore lint/complexity/noImportantStyles: the popper's inline position */
     position: fixed !important;
@@ -145,7 +157,7 @@ html[data-oa-tool] [data-oa-tip] {
     /* biome-ignore lint/complexity/noImportantStyles: the popper's inline max-content */
     min-width: 0 !important;
   }
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
   html[data-oa-tool] [data-radix-popper-content-wrapper] > [data-slot="popover-content"] {
     width: 100%;
     max-height: min(calc(var(--oa-vh, 7.8px) * 70), calc(100dvh - 24px));
@@ -156,14 +168,14 @@ html[data-oa-tool] [data-oa-tip] {
   }
   /* The tap that closes the sheet never lands on a page control. Popovers only: a tooltip must
      never freeze the page. */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
   body:has([data-radix-popper-content-wrapper] > [data-slot="popover-content"][data-state="open"])
     #oa-tool {
     pointer-events: none;
   }
 
   /* Dialogs and alert dialogs open as bottom sheets (T11-13). */
-  /* @pages sector-rotation */
+  /* @pages sector-rotation strategybuilder */
   html[data-oa-tool] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
     top: auto;
     bottom: 0;
@@ -177,7 +189,7 @@ html[data-oa-tool] [data-oa-tip] {
     border-radius: 16px 16px 0 0;
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
-  /* @pages sector-rotation */
+  /* @pages sector-rotation strategybuilder */
   html[data-oa-tool] [data-slot="dialog-close"] {
     top: 6px;
     right: 6px;
@@ -187,11 +199,11 @@ html[data-oa-tool] [data-oa-tip] {
     height: 44px;
   }
   /* A row of equal buttons, the primary (last) on the right. */
-  /* @pages none */
+  /* @pages strategybuilder */
   html[data-oa-tool] :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
     flex-direction: row;
   }
-  /* @pages none */
+  /* @pages strategybuilder */
   /* biome-ignore lint/style/noDescendingSpecificity: a dialog's buttons, not the page root */
   html[data-oa-tool] :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) > * {
     flex: 1 1 0;
@@ -223,12 +235,12 @@ html[data-oa-tool] [data-oa-tip] {
     white-space: nowrap;
   }
   /* Picker rows at 44 px and a readable 15 px; a 16 px search field (no zoom on focus) (T11-11). */
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity portfolio-backtester sip-backtester portfolio-analyzer sector-rotation strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
   html[data-oa-tool] :is([data-slot="select-item"], [data-slot="command-item"]) {
     min-height: 44px;
     font-size: 15px;
   }
-  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity strikeprofile volsurface oiprofile ivchart straddle straddlepnl */
   html[data-oa-tool] [cmdk-input] {
     font-size: 16px;
   }

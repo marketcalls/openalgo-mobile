@@ -1772,6 +1772,18 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   })
 
+  test('no text in a dialog, alert dialog or popover is under 12 px either (G6)', () => {
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '',
+      (_, portal) => {
+        for (const small of portal.querySelectorAll('span'))
+          expect(getComputedStyle(small).fontSize).toBe('12px')
+      },
+      '<div data-slot="dialog-content"><span class="text-[9px]">CE</span><span class="text-[10px]">Lot size: 65</span><span class="text-[11px]">Expiry</span></div><div data-slot="alert-dialog-content"><span class="text-[11px]">x</span></div><div data-radix-popper-content-wrapper><div data-slot="popover-content"><span class="text-[10px]">y</span></div></div>',
+    )
+  })
 })
 
 describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
