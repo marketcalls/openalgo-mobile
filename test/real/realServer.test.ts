@@ -54,10 +54,10 @@ import {
   BasketReplySchema,
   type BasketSpec,
   basketBody,
-  matchBasketResults,
 } from '~/market/orders/basket'
 import { reconcileBasket } from '~/market/orders/reconcile'
 import { memoryKV } from '../helpers/memoryKV'
+import { closeBasket, mayHaveOpened, openBasket, type RealBasketDeps } from '../helpers/realBasket'
 import { testRouteDeps } from '../helpers/routeDeps'
 import { loadTestEnv, type TestEnv } from './env'
 
@@ -818,9 +818,12 @@ function suite({ url, key, wsUrl }: TestEnv) {
     }, 120_000)
 
     // The two legs are opened with one basketorder and closed with the opposite basketorder of
-    // what this test opened (the positionbook's change since before it opened, per symbol), never
-    // placesmartorder and never the whole net: a position the owner already holds in these
-    // contracts stays as it was. Analyzer mode only.
+    // what this test opened (the positionbook's change since before it opened, per symbol, at most
+    // the quantity it sent), never placesmartorder and never the whole net: a position the owner
+    // already holds in these contracts stays as it was. Analyzer mode only. The server is logged
+    // in to a real broker and its mode can flip at any moment, so each send reads the mode just
+    // before it goes, and a reply without the sandbox tag (the open's or the close's) is undone at
+    // the broker at once, then the test fails (test/helpers/realBasket.ts).
     test('part F: a two-leg analyzer basket (NIFTY near and next FUT, 1 lot) is placed, matched and closed', async () => {
       safe()
       await stillAnalyzer()
@@ -868,23 +871,33 @@ function suite({ url, key, wsUrl }: TestEnv) {
             pb.rows.find((r) => r.symbol === symbol && r.product === 'NRML')?.quantity ?? 0,
         )
       }
-      // what the owner's sandbox already holds in these two contracts
+      const deps: RealBasketDeps = {
+        send: (s) => http.request('basketorder', basketBody(s), BasketReplySchema),
+        isAnalyzer: () =>
+          stillAnalyzer().then(
+            () => true,
+            () => false,
+          ),
+        net: netOf,
+        sleep: wait,
+        now: Date.now,
+      }
+      // what the owner's sandbox already holds in these two contracts (read in the analyzer: in
+      // LIVE the positionbook is the broker's)
+      await stillAnalyzer()
       const netBefore = await netOf()
-      let sent = false
-      let placed: boolean[] = []
+      const before = await book.orderbook({ fresh: true })
+      const knownIds = new Set(before.orders.map((o) => o.orderid))
+      const sentAt = Date.now()
+      // the mode is read again inside, just before the one send
+      const opened = await openBasket(deps, spec)
+      if (opened.kind === 'refused') throw new Error(LIVE_MODE)
+      // it went to the broker: what it placed there was sold back at once
+      if (opened.kind === 'live') throw new Error([LIVE_REPLY, ...opened.left].join('\n'))
+      let failure: unknown = null
       try {
-        const before = await book.orderbook({ fresh: true })
-        const knownIds = new Set(before.orders.map((o) => o.orderid))
-        const sentAt = Date.now()
-        await stillAnalyzer()
-        sent = true
-        const reply = await http.request('basketorder', basketBody(spec), BasketReplySchema)
-        if (reply.kind !== 'basket') throw new Error(`the basket answered ${reply.kind}`)
-        // a reply without the sandbox tag went to the broker (C4)
-        if (!reply.analyze) throw new Error(LIVE_REPLY)
-        const states = matchBasketResults(spec, reply.results).map((l) => l.state)
-        placed = states.map((st) => st === 'placed')
-        expect(states).toEqual(['placed', 'placed'])
+        if (opened.kind === 'unknown') throw new Error(opened.why)
+        expect(opened.states).toEqual(['placed', 'placed'])
         const found = await reconcileBasket({
           fetchOrders: () => book.orderbook({ fresh: true }),
           legs: spec.legs,
@@ -893,61 +906,36 @@ function suite({ url, key, wsUrl }: TestEnv) {
           sleep: wait,
         })
         expect(found.found.map((r) => r !== null)).toEqual([true, true])
-      } finally {
-        if (sent) {
-          // what this test opened: each placed leg's quantity must show in the positionbook,
-          // then the change since before is closed per symbol by the opposite basket
-          const opened = spec.legs.map((l, i) => (placed[i] ? l.quantity : 0))
-          const delta = async () => {
-            const now = await netOf()
-            return now.map((q, i) => q - (netBefore[i] ?? 0))
-          }
-          let change = await delta()
-          const until = Date.now() + 15_000
-          while (
-            Date.now() < until &&
-            !opened.every((q, i) => q === 0 || Math.abs(change[i] ?? 0) >= q)
-          ) {
-            await wait(1000)
-            change = await delta()
-          }
-          const closing = spec.legs.flatMap((l, i) => {
-            const q = change[i] ?? 0
-            return q === 0
-              ? []
-              : [
-                  {
-                    ...l,
-                    action: q > 0 ? ('SELL' as const) : ('BUY' as const),
-                    quantity: Math.abs(q),
-                  },
-                ]
-          })
-          if (
-            closing.length > 0 &&
-            (await stillAnalyzer().then(
-              () => true,
-              () => false,
-            ))
-          ) {
-            await http.request(
-              'basketorder',
-              basketBody({ ...spec, strategy: 'compat_check', legs: closing }),
-              BasketReplySchema,
-            )
-          }
-        }
+      } catch (e) {
+        failure = e
       }
-      // back to what it was for these two symbols ([0, 0] when nothing was held)
+      // A lost reply may still fill: the book is read longer for it before the close.
+      const known =
+        opened.kind === 'sandbox' && opened.states.every((st) => st === 'placed' || st === 'failed')
+      const closed = await closeBasket(
+        deps,
+        spec,
+        mayHaveOpened(spec, opened),
+        netBefore,
+        known ? 15_000 : 30_000,
+      )
+      // the close went to the broker: it was bought back there at once
+      if (closed.live) throw new Error([LIVE_REPLY, ...closed.left].join('\n'))
+      if (closed.left.length > 0) console.error(`part F basket: ${closed.left.join('\n')}`)
+      if (failure !== null) throw failure
+      expect(closed.left).toEqual([])
+      // back to what it was for these two symbols ([0, 0] when nothing was held), read in the
+      // analyzer only: in LIVE the positionbook is the broker's
       let back: number[] = []
       const end = Date.now() + 15_000
       while (Date.now() < end) {
+        await stillAnalyzer()
         back = await netOf()
         if (back.every((q, i) => q === netBefore[i])) break
         await wait(1000)
       }
       expect(back).toEqual(netBefore)
-    }, 120_000)
+    }, 300_000)
 
     // Plan B: the checks below arrive with the screens they cover.
     test.todo('tool: portfolio backtest')
