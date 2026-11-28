@@ -144,6 +144,44 @@ test('"Forget key and set up again" on the error drops the key and its marker, t
   await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasKey`)).toBeNull())
 })
 
+test('a device profile whose start fails offers to forget the saved sign-in, and it does', async () => {
+  const profile = JSON.parse(PROFILES)
+  profile.profiles[0].auth = {
+    method: 'device',
+    deviceName: 'Pixel 8',
+    deviceId: 'grant-1',
+    scopes: ['read:market', 'read:account', 'write:orders'],
+    endpoints: {
+      origin: 'https://algo.example.com',
+      authorization: 'https://algo.example.com/oauth/device/code',
+      token: 'https://algo.example.com/oauth/device/token',
+      revocation: 'https://algo.example.com/oauth/device/revoke',
+      verification: 'https://algo.example.com/device',
+      scopes: ['read:market', 'read:account', 'write:orders'],
+      websocket: { url: null, reachableFromNetwork: true },
+    },
+    signedInAt: 0,
+  }
+  await AsyncStorage.multiRemove([`oa.${PID}.hasKey`])
+  await AsyncStorage.multiSet([
+    ['oa.profiles.v1', JSON.stringify(profile)],
+    [`oa.${PID}.hasDevice`, '1'],
+  ])
+  // the app group cannot read the profile, so only the marker tells it is a device's
+  failAppProfileRead(1)
+  const user = userEvent.setup()
+  await renderRouter(routes, { initialUrl: '/' })
+  await screen.findByText('OpenAlgo could not start')
+  expect(screen.queryByRole('button', { name: 'Forget key and set up again' })).toBeNull()
+
+  await user.press(
+    screen.getByRole('button', { name: 'Forget the saved sign-in and set up again' }),
+  )
+  expect(await screen.findByText('onboarding home')).toBeOnTheScreen()
+  expect(secure.deleteItemAsync).toHaveBeenCalledWith(`oa.${PID}.device`, expect.anything())
+  await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasDevice`)).toBeNull())
+})
+
 /** What the seams handed the app's home. */
 const seen: { kit: boolean; method: string | null } = { kit: false, method: null }
 function Probe() {

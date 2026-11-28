@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
 import { AuthControlContext } from '~/core/auth/contract'
+import { createTokenStore } from '~/core/auth/tokenStore'
 import { createProfileRepo } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
 import { wireQueryManagers } from '~/core/query/wiring'
@@ -78,8 +79,14 @@ function useActiveServices(): Shell {
       made = createServices(profile, defaultDeps)
       setShell({ kind: 'ready', services: made })
     }
-    start().catch((e) => {
+    start().catch(async (e) => {
       log.error(TAG, 'could not start the app', e)
+      // The profile itself could not be read: the device marker boot found names the way out.
+      if (!device && profileId) {
+        device = await createTokenStore(defaultDeps.secureKV, defaultDeps.kv, profileId)
+          .hasDevice()
+          .catch(() => false)
+      }
       if (!live) return
       void SplashScreen.hideAsync()
       setShell({ kind: 'failed', profileId, device })
