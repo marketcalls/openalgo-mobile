@@ -1772,6 +1772,111 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   })
 
+  test("the builder's metrics keep their Spot | Futures, IV | DTE | Lot grid; only the template library is a sideways row (SB-2, SB-10)", () => {
+    // SymbolHeader.tsx:252-255 shares the library's grid words (TemplateGrid.tsx:159)
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '<div data-testid="symbol-metrics" class="grid grid-cols-2 divide-x divide-y overflow-hidden rounded-b-xl sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5"><div><span>Spot</span></div><div><span>Futures</span></div><div><span>ATM IV</span></div></div><div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"><button><h4>Short Straddle</h4></button></div>',
+      (main) => {
+        const [metrics, library] = [...main.children] as Element[]
+        expect(phoneRule(metrics as Element, 'display')).toBeUndefined()
+        expect(phoneRule(metrics as Element, 'overflow-x')).toBeUndefined()
+        expect(phoneRule(metrics as Element, 'grid-template-columns')?.value).toBe(
+          'repeat(6, minmax(0, 1fr))',
+        )
+        expect(phoneRule((metrics as Element).children[2] as Element, 'flex')).toBeUndefined()
+        expect(phoneRule(library as Element, 'display')?.value).toBe('flex')
+        expect(phoneRule((library as Element).firstElementChild as Element, 'flex')?.value).toBe(
+          '0 0 9.5rem',
+        )
+      },
+    )
+  })
+
+  test("the builder's P&L legs give the contract the row's width: side and lots by their own cells, Avg under them, LTP under the P&L (SB-5)", () => {
+    // PnLTab.tsx:268-322: an open leg (its exit a muted dash) and a closed one
+    const leg = (exit: string, closed: string) =>
+      `<tr class="${closed}"><td class="text-center"><span>S</span></td><td class="text-right">1</td><td class="min-w-0"><span class="flex min-w-0 items-center gap-2 truncate"><span>24000CE</span><span>01DEC26</span></span></td><td>₹110.05</td><td>₹110.10</td><td>${exit}</td><td>-₹3.25</td></tr>`
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      `<div id="radix-:r1:-content-pnl"><table><tbody>${leg('<span class="text-muted-foreground">—</span>', '')}${leg('<span class="font-semibold">₹90.00</span>', 'bg-rose-500/5')}</tbody></table></div>`,
+      (main) => {
+        const [open, closed] = [...main.querySelectorAll('tr')] as Element[]
+        expect(phoneRule(open as Element, 'grid-template-columns')?.value).toBe(
+          '2.25rem auto minmax(0, 1fr) auto auto',
+        )
+        expect(phoneRule(open as Element, 'grid-template-areas')?.value.split(/\s*\n\s*/)).toEqual([
+          '"side lots leg leg pnl"',
+          '"avg avg avg ltp exit"',
+        ])
+        const cells = (tr: Element) => [...tr.children] as Element[]
+        // an open leg's LTP takes the exit's place too, at the right edge
+        expect(phoneRule(cells(open as Element)[4] as Element, 'grid-column')?.value).toBe('4 / -1')
+        expect(getComputedStyle(cells(open as Element)[5] as Element).display).toBe('none')
+        // a closed leg shows its exit there instead
+        expect(phoneRule(cells(closed as Element)[4] as Element, 'grid-column')).toBeUndefined()
+        expect(getComputedStyle(cells(closed as Element)[5] as Element).display).not.toBe('none')
+        // the strike, expiry and a Closed tag wrap as words rather than clip
+        expect(
+          getComputedStyle(cells(open as Element)[2]?.firstElementChild as Element).flexWrap,
+        ).toBe('wrap')
+      },
+    )
+  })
+
+  test('the builder\'s P&L head reads as freshness: "Live P&L" in its own case, a neutral Streaming pill and dot (G7, G16)', () => {
+    // PnLTab.tsx:188-201
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '<div id="radix-:r1:-content-pnl"><div class="flex items-center justify-between gap-2 border-b px-4 py-2.5"><div class="flex items-center gap-2"><span class="text-[10px] font-semibold uppercase">Live P&amp;L</span><span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="relative flex h-1.5 w-1.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500"></span></span>Streaming</span></div></div></div>',
+      (main) => {
+        const [label, pill] = [...(main.querySelector('.border-b > .flex') as Element).children]
+        expect(getComputedStyle(label as Element).textTransform).toBe('none')
+        expect(getComputedStyle(pill as Element).textTransform).toBe('none')
+        expect(phoneRule(pill as Element, 'background')?.value).toBe('var(--muted)')
+        expect(phoneRule(pill as Element, 'color')?.value).toBe('var(--muted-foreground)')
+        for (const dot of (pill as Element).querySelectorAll('.rounded-full'))
+          expect(phoneRule(dot, 'background')?.value).toBe('var(--foreground)')
+      },
+    )
+  })
+
+  test("Edit Leg's Delete leads the footer, Close between it and Modify; the template dialog's Add Strategy is a full-width 48 px primary, its pickers 44 px (SB-9, G13, G7, G4)", () => {
+    // EditLegDialog.tsx:441-466 and TemplateDialog.tsx:181-352, portalled to <body>
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '',
+      (_, portal) => {
+        const edit = portal.querySelector('[data-edit]') as Element
+        const box = edit.querySelector('.ml-auto') as Element
+        expect(getComputedStyle(box).display).toBe('contents')
+        const del = edit.querySelector('[aria-label="Delete position"]') as Element
+        expect(getComputedStyle(del).order).toBe('-1')
+        expect(getComputedStyle(del).width).toBe('44px')
+        const template = portal.querySelector('[data-template]') as Element
+        const footer = template.querySelector('[data-slot="dialog-footer"]') as Element
+        expect(getComputedStyle(footer).flexWrap).toBe('wrap')
+        const add = footer.lastElementChild as Element
+        expect(add.textContent).toBe('Add Strategy')
+        expect(phoneRule(add, 'flex')?.value).toBe('1 0 100%')
+        expect(getComputedStyle(add).minHeight).toBe('48px')
+        // the primary's colour, not the page's emerald (BUY's green)
+        expect(phoneRule(add, 'background')?.value).toBe('var(--primary)')
+        expect(phoneRule(add, 'color')?.value).toBe('var(--primary-foreground)')
+        for (const control of template.querySelectorAll(
+          '[data-slot="select-trigger"], [data-stepper]',
+        ))
+          expect(getComputedStyle(control).minHeight).toBe('44px')
+      },
+      '<div data-slot="dialog-content" data-edit><div data-slot="dialog-footer" class="flex-row items-center justify-between gap-2"><button data-slot="button">Close</button><div class="ml-auto flex items-center gap-2"><button data-slot="button">Modify</button><button data-slot="button" aria-label="Delete position" class="h-9 w-9"></button></div></div></div>' +
+        '<div data-slot="dialog-content" data-template><div class="flex items-center gap-2"><button data-slot="select-trigger" aria-label="Strike for sell call leg 1" class="h-8 w-[120px]"></button></div><button data-slot="select-trigger" aria-label="Strategy expiry" class="h-9"></button><div data-stepper class="flex h-9 items-center overflow-hidden rounded-md border"><button aria-label="Decrease strategy lots"></button><input><button aria-label="Increase strategy lots"></button></div><div data-slot="dialog-footer" class="flex-row justify-end gap-2"><button data-slot="button">Cancel</button><button data-slot="button" class="bg-emerald-700 text-white">Add Strategy</button></div></div>',
+    )
+  })
+
   test('no text in a dialog, alert dialog or popover is under 12 px either (G6)', () => {
     asPhone(
       'strategybuilder',

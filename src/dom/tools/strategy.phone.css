@@ -87,9 +87,10 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   }
 
   /* The template library: one sideways row of cards that snaps, a right-edge fade, names on two
-     lines; the direction chips at 40 px; a 44 px search at 16 px (SB-2). */
+     lines; the direction chips at 40 px; a 44 px search at 16 px (SB-2). symbol-metrics shares
+     the library's grid words and keeps its SB-10 grid. */
   /* @pages strategybuilder */
-  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3 {
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) {
     display: flex;
     gap: 8px;
     overflow-x: auto;
@@ -99,13 +100,13 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     scrollbar-width: none;
   }
   /* @pages strategybuilder */
-  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3 > * {
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) > * {
     flex: 0 0 9.5rem;
     min-width: 0;
     scroll-snap-align: start;
   }
   /* @pages strategybuilder */
-  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3 h4 {
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) h4 {
     -webkit-line-clamp: 2;
     line-clamp: 2;
     white-space: normal;
@@ -321,7 +322,9 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   }
 
   /* The P&L table: no head; each leg two lines (side, lots, contract and P&L, then Avg, LTP and
-     Exit), the total as one row (SB-5). */
+     Exit), the total as one row (SB-5). The side and lots columns are sized by their own cells:
+     Avg spans them and the contract's column, LTP and Exit sit under the P&L, so the contract
+     keeps the row's width. */
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] table {
     table-layout: auto;
@@ -333,10 +336,10 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] tbody tr:has(> td:nth-child(7)) {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: 2.25rem auto minmax(0, 1fr) auto auto;
     grid-template-areas:
-      "side lots leg pnl"
-      "avg ltp exit exit";
+      "side lots leg leg pnl"
+      "avg avg avg ltp exit";
     align-items: baseline;
     gap: 2px 8px;
     padding: 8px 12px;
@@ -362,6 +365,12 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The strike and type, the expiry and a Closed tag wrap as words rather than clip. */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(3) > span {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(4) {
     grid-area: avg;
@@ -369,10 +378,21 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(5) {
     grid-area: ltp;
+    justify-self: end;
+  }
+  /* An open leg has no exit (its cell is hidden below): its LTP takes the exit's place too. */
+  /* @pages strategybuilder */
+  #oa-tool
+    [id$="-content-pnl"]
+    tbody
+    tr:has(> td:nth-child(6) > [class~="text-muted-foreground"])
+    > td:nth-child(5) {
+    grid-column: 4 / -1;
   }
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(6) {
     grid-area: exit;
+    justify-self: end;
   }
   /* @pages strategybuilder */
   #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(7) {
@@ -408,6 +428,29 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   /* biome-ignore lint/style/noDescendingSpecificity: the P&L tab's total cells, not the table rows above */
   #oa-tool [id$="-content-pnl"] tfoot td {
     padding: 0;
+  }
+  /* The P&L card's head is about freshness, not profit or the trading mode: "Live P&L" in its
+     own case, never a second all-caps LIVE beside the mode badge, and the Streaming pill neutral
+     with a neutral dot, as SB-8 has the chain's (G7, G16); phone.css stills its ping under
+     reduced motion. */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] .border-b > .flex > span:first-child {
+    text-transform: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] .border-b > .flex > .rounded-full[class~="bg-emerald-500/15"] {
+    background: var(--muted);
+    color: var(--muted-foreground);
+    text-transform: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    [id$="-content-pnl"]
+    .border-b
+    > .flex
+    > .rounded-full[class~="bg-emerald-500/15"]
+    .rounded-full {
+    background: var(--foreground);
   }
 
   /* Sliders a thumb can hold: a 2rem track to touch and a 1.5rem thumb. The native thumb cannot
@@ -455,6 +498,7 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     box-shadow: 0 0 0 1px var(--border);
   }
   /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: a slider's centre tick, not a P&L contract */
   #oa-tool input[type="range"] + span {
     top: 1rem;
   }
@@ -606,10 +650,18 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
 
   /* Leg dialogs a finger cannot mis-tap: Edit Leg's Delete far left of a wide Modify, 44 px
      footer buttons and Buy/Sell; the template dialog's rows wrap, its price on its own line, its
-     stepper 44 px, Add Strategy full width (SB-9). */
+     stepper and pickers 44 px, Add Strategy full width (SB-9). Delete and Modify share a box on
+     the page: the box goes, so Delete leads the footer, Close between it and Modify. */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-footer"]:has([aria-label="Delete position"])
+    > .ml-auto {
+    display: contents;
+  }
   /* @pages strategybuilder */
   html[data-oa-tool="strategybuilder"] [data-slot="dialog-footer"] [aria-label="Delete position"] {
     order: -1;
+    width: 44px;
     margin-right: auto;
   }
   /* @pages strategybuilder */
@@ -638,13 +690,30 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     min-width: 44px;
     min-height: 44px;
   }
+  /* Add Strategy is the dialog's one primary: a full-width 48 px bar under Cancel, in the
+     primary colour, not BUY's green (it adds a SELL straddle as readily; G7, G13). */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    [data-slot="dialog-footer"] {
+    flex-wrap: wrap;
+  }
   /* @pages strategybuilder */
   /* biome-ignore lint/style/noDescendingSpecificity: the template dialog's footer, not a form's last field */
   html[data-oa-tool="strategybuilder"]
     [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
     [data-slot="dialog-footer"]
     > :last-child {
-    flex: 1;
+    flex: 1 0 100%;
+    min-height: 48px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 15px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    :is([data-slot="select-trigger"], :has(> [aria-label="Decrease strategy lots"])) {
     min-height: 44px;
   }
   /* @pages strategybuilder */
