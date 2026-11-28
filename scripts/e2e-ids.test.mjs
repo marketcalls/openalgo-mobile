@@ -171,3 +171,29 @@ test('CI runs the phone pass: both tool flows again at 360 dp, dark, font 1.3, r
   assert.match(script, /mv "\$shot" "\$DEBUG\/shots\//)
   assert.match(ci, /- name: Upload the e2e debug output\n\s+if: always\(\)/)
 })
+
+test('the part F tool flows set analyzer before onboarding, never launch twice, and CI runs them', () => {
+  for (const f of ['tools-strategy-basket', 'arbitrage-analyzer']) {
+    const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
+    assert.ok(!/launchApp/.test(text), `${f} leaves the launch to onboarding-live`)
+    assert.ok(
+      text.indexOf('"analyzer":true') >= 0 &&
+        text.indexOf('"analyzer":true') < text.indexOf('runFlow: onboarding-live.yaml'),
+      `${f} sets analyzer before onboarding`,
+    )
+    assert.match(text, /Sandbox · 2 of 2 legs placed/)
+  }
+  const polling = readFileSync(join(e2e, 'tools-polling.yaml'), 'utf8')
+  assert.match(polling, /ticks 0 polls \[1-9\]/)
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+  const at = (s, from = 0) => {
+    const i = ci.indexOf(s, from)
+    assert.ok(i >= 0, `ci has ${s}`)
+    return i
+  }
+  const oc = at('run_flow optionchain-analyzer')
+  const sb = at('run_flow tools-strategy-basket', oc)
+  const arb = at('run_flow arbitrage-analyzer', sb)
+  const off = at('start_mock off', arb)
+  assert.ok(at('run_flow tools-polling', off) > off)
+})

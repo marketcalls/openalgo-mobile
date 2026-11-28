@@ -1,0 +1,58 @@
+# Strategy Builder's basket in analyzer mode (CI job e2e-android): the web page runs on the
+# device with live ticks through the shim (tool-net counts them), Short Straddle's two legs go to
+# the native basket review as ANALYZE with the legging warning, and Confirm places both in the
+# sandbox. Needs the mock started with PORT=5000 WS_PORT=8765 and reset before the flow. If the
+# WebView text is not found, read e2e-debug-<PROFILE> first.
+appId: in.openalgo.mobile
+---
+# Analyzer mode before onboarding, so the first mode the app reads is ANALYZE. No app launch
+# before it: onboarding-live launches with a cleared state, and a second clear-state launch lets
+# Android kill the relaunched app (the CI run clears the app before each flow).
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"analyzer":true}'
+- runFlow: onboarding-live.yaml
+
+- tapOn: "Tools"
+- scrollUntilVisible:
+    element:
+      id: tool-tile-STRATEGYBUILDER
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: tool-tile-STRATEGYBUILDER
+- extendedWaitUntil:
+    visible:
+      id: tool-ready
+    timeout: 20000
+# live ticks reach the page through the shim
+- extendedWaitUntil:
+    visible:
+      id: tool-net
+      text: "ticks [1-9]\\d*.*"
+    timeout: 20000
+- takeScreenshot: tools-strategy-builder
+- tapOn: "Short Straddle"
+- tapOn: "Execute"
+- tapOn: "Execute \\(2\\)"
+- extendedWaitUntil:
+    visible:
+      id: basket-review
+    timeout: 15000
+- assertVisible:
+    id: basket-mode-badge
+    text: ANALYZE
+- assertVisible:
+    id: basket-legging
+- takeScreenshot: tools-strategy-basket
+# Confirm stays disabled until the review has read the mode and the order book
+- tapOn:
+    id: basket-confirm
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: basket-result-text
+      text: "Sandbox · 2 of 2 legs placed"
+    timeout: 20000
+- takeScreenshot: tools-strategy-basket-placed

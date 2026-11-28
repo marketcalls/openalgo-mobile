@@ -500,6 +500,14 @@ jobs:
           run_flow tools-maxpain
           reset_mock
           run_flow optionchain-analyzer
+          reset_mock
+          run_flow tools-strategy-basket
+          reset_mock
+          run_flow arbitrage-analyzer
+          stop_mock
+          # a tool with the WS proxy off: its prices arrive by polling (RF 6)
+          start_mock off
+          run_flow tools-polling
           stop_mock
           # The phone pass (ux-bar T16-02): the tool flows again at 360 dp (pixel_6's 1080 px at
           # 480 dpi), dark, font scale 1.3; the screen is put back however the script ends.

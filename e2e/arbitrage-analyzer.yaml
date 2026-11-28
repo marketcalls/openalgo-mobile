@@ -1,0 +1,57 @@
+# Arbitrage's calendar-spread basket in analyzer mode (CI job e2e-android): the NIFTY near-next
+# row opens its trade sheet, Review shows the native basket review as ANALYZE, and Confirm
+# places both legs in the sandbox. Needs the mock started with PORT=5000 WS_PORT=8765 and reset
+# before the flow. If a row or text is not found, read e2e-debug-<PROFILE> first.
+appId: in.openalgo.mobile
+---
+# Analyzer mode before onboarding (no app launch before it: see tools-strategy-basket.yaml)
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"analyzer":true}'
+- runFlow: onboarding-live.yaml
+
+- tapOn: "Tools"
+- scrollUntilVisible:
+    element:
+      id: tool-tile-ARBITRAGE
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: tool-tile-ARBITRAGE
+# the ranked list may not mount the row below the fold: search for it
+- extendedWaitUntil:
+    visible:
+      id: arb-search
+    timeout: 30000
+- tapOn:
+    id: arb-search
+- inputText: NIFTY
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: arb-row-NFO-NIFTY-NEAR-NEXT
+    timeout: 60000
+- takeScreenshot: arbitrage-list
+- tapOn:
+    id: arb-row-NFO-NIFTY-NEAR-NEXT
+- tapOn:
+    id: arb-review
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: basket-review
+    timeout: 15000
+- assertVisible:
+    id: basket-mode-badge
+    text: ANALYZE
+- takeScreenshot: arbitrage-basket
+- tapOn:
+    id: basket-confirm
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: basket-result-text
+      text: "Sandbox · 2 of 2 legs placed"
+    timeout: 20000
+- takeScreenshot: arbitrage-basket-placed
