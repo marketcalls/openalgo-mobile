@@ -1448,3 +1448,131 @@ describe('sign out of this device (design 12.4)', () => {
     expect(useSession.getState().status).toBe('onboarding')
   })
 })
+
+describe('server settings with a sign-in (design 12.5)', () => {
+  const NEW = 'https://algo2.example.com'
+  const NOT_THIS =
+    'This address is a different OpenAlgo server, or it does not know this phone. Check the address.'
+  const NO_DEVICE =
+    'This address does not offer device sign-in. Use the address you signed in with, or switch to an API key first.'
+
+  /** Types the new address and saves it. */
+  async function saveNew() {
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('server-url'), NEW)
+    await userEvent.press(screen.getByTestId('server-save'))
+  }
+  const probedNew = () => fetchFake.calls.some((c) => c.url === `${NEW}/auth/app-info`)
+
+  test('the server step runs first, as today, then moveTo; an ok address is saved', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    let probedFirst = false
+    auth.control.moveTo.mockImplementationOnce(async (origin) => {
+      probedFirst = probedNew()
+      auth.order.push(`moveTo ${origin}`)
+      return 'ok'
+    })
+    await saveNew()
+    await waitFor(async () => expect((await createProfileRepo(kv).load())?.restOrigin).toBe(NEW))
+    expect(probedFirst).toBe(true)
+    expect(auth.order).toEqual([`moveTo ${NEW}`])
+    await waitFor(() => expect(useSession.getState().status).toBe('ready'))
+  })
+
+  test.each([
+    ['not_this_server', 'server-not-this', NOT_THIS],
+    ['no_device_sign_in', 'server-no-device', NO_DEVICE],
+  ] as const)('%s is refused with %s, and nothing is saved', async (answer, id, text) => {
+    await setup({}, PROFILE, false, deviceState())
+    auth.control.moveTo.mockResolvedValueOnce(answer)
+    const status = jest.fn()
+    const unsub = useSession.subscribe((st) => status(st.status))
+    try {
+      await saveNew()
+      expect(await screen.findByTestId(id)).toHaveTextContent(text)
+      expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+      expect(kv.data.get(`oa.${PID}.caps`)).toBeUndefined()
+      // no restart of the app group
+      expect(status).not.toHaveBeenCalled()
+    } finally {
+      unsub()
+    }
+    // a new address clears it
+    await fireEvent.changeText(screen.getByTestId('server-url'), ORIGIN)
+    expect(screen.queryByTestId(id)).toBeNull()
+  })
+
+  test('an unreachable new address reads as today, and is not saved', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    auth.control.moveTo.mockResolvedValueOnce('unreachable')
+    await saveNew()
+    expect(await screen.findByText(COPY.unreachable)).toBeOnTheScreen()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+  })
+
+  test('a moveTo that throws says something went wrong, and is not saved', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    auth.control.moveTo.mockRejectedValueOnce(new Error('boom'))
+    await saveNew()
+    expect(await screen.findByText(COPY.failed)).toBeOnTheScreen()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+  })
+
+  test('an API key profile asks moveTo too (it answers ok at once) and saves as today', async () => {
+    await setup()
+    await saveNew()
+    await waitFor(async () => expect((await createProfileRepo(kv).load())?.restOrigin).toBe(NEW))
+    expect(auth.control.moveTo).toHaveBeenCalledWith(NEW)
+  })
+
+  test.each([
+    [{ ok: true, broker: 'zerodha', ping: true }, 'live'],
+    [{ ok: false, reason: 'broker_error' }, 'live'],
+    [{ ok: false, reason: 'auth_error' }, 'polling'],
+    [{ ok: false, reason: 'timeout' }, 'polling'],
+  ] as const)('a device tests the feed through auth.testFeed: %o saves %s', async (r, mode) => {
+    await setup({}, PROFILE, false, deviceState())
+    let socketsDuringTest = -1
+    auth.control.testFeed.mockImplementationOnce(async () => {
+      socketsDuringTest = sockets.sockets.length
+      return r
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://algo.example.com/ws2')
+    await userEvent.press(screen.getByTestId('feed-test'))
+    await waitFor(async () =>
+      expect((await createProfileRepo(kv).load())?.wsUrl).toBe('wss://algo.example.com/ws2'),
+    )
+    expect(auth.control.testFeed).toHaveBeenCalledWith('wss://algo.example.com/ws2')
+    // the control tests with the sign-in: the screen ran no handshake of its own (a socket after
+    // it is the feed restarting on the saved address)
+    expect(socketsDuringTest).toBe(0)
+    expect(sockets.sockets.flatMap((ws) => ws.sent)).toEqual([])
+    expect((await createProfileRepo(kv).load())?.feedMode).toBe(mode)
+    if (mode === 'live') expect(await screen.findByText(COPY.feedLive)).toBeOnTheScreen()
+    else expect(await screen.findByText(COPY.feedFailed)).toBeOnTheScreen()
+  })
+
+  test('a device is told its sign-in, not an API key, goes to a different feed host', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://feed.example.net/ws')
+    await userEvent.press(screen.getByTestId('feed-test'))
+    expect(
+      screen.getByText(
+        'The live feed is on feed.example.net, not algo.example.com. Your sign-in will be sent there. Continue?',
+      ),
+    ).toBeOnTheScreen()
+    expect(screen.queryByText(/Your API key will be sent there/)).toBeNull()
+    expect(auth.control.testFeed).not.toHaveBeenCalled()
+  })
+
+  test('an API key profile tests the feed through auth.testFeed too', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://algo.example.com/ws')
+    await userEvent.press(screen.getByTestId('feed-test'))
+    await waitFor(() => expect(sockets.sockets.length).toBeGreaterThan(0))
+    expect(auth.control.testFeed).toHaveBeenCalledWith('wss://algo.example.com/ws')
+  })
+})

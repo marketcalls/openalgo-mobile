@@ -1,14 +1,15 @@
 // Server settings (design 7.2): the server address and the live-feed address. Each runs the
-// onboarding check again; the profile id, watchlists and key stay.
+// onboarding check again; the profile id, watchlists and key stay. A new address must also take
+// this phone's sign-in (device sign-in design 12.5), and the feed is tested with it.
 import { useState } from 'react'
 import { Platform, ScrollView, StyleSheet, View } from 'react-native'
+import { useAuthControl, useAuthState } from '~/core/auth/contract'
 import { checkWsUrl, normalizeServerUrl, sameHost } from '~/core/config/urlRules'
 import { log } from '~/core/log/logger'
 import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
 import {
   COPY,
-  feedStep,
   serverErrorLines,
   serverStep,
   UrlField,
@@ -21,10 +22,25 @@ import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { ScreenHeader } from '../components/ScreenHeader'
-import { applyFeed, applyServerUrl } from '../serverChange'
+import { applyFeed, applyServerUrl, feedModeOf } from '../serverChange'
+
+export const MOVE_COPY = {
+  notThisServer:
+    'This address is a different OpenAlgo server, or it does not know this phone. Check the address.',
+  noDeviceSignIn:
+    'This address does not offer device sign-in. Use the address you signed in with, or switch to an API key first.',
+} as const
+
+/** A device sends its sign-in, not a key, to the live feed (design 5.5 item 4). */
+const signInSentThere = (wsHost: string, restHost: string) =>
+  `The live feed is on ${wsHost}, not ${restHost}. Your sign-in will be sent there. Continue?`
+
+type MoveError = { testID: 'server-not-this' | 'server-no-device'; text: string }
 
 export function ServerSettingsScreen() {
   const s = useServices()
+  const auth = useAuthControl()
+  const isDevice = useAuthState().method === 'device'
   const { c } = useTheme()
   const profile = s.profile.get()
 
@@ -32,6 +48,7 @@ export function ServerSettingsScreen() {
   const [askAck, setAskAck] = useState(false)
   const [urlBusy, setUrlBusy] = useState(false)
   const [urlErrors, setUrlErrors] = useState<string[]>([])
+  const [moveError, setMoveError] = useState<MoveError | null>(null)
 
   const [ws, setWs] = useState(profile.wsUrl ?? '')
   const [confirm, setConfirm] = useState<{ url: string; text: string } | null>(null)
@@ -43,6 +60,7 @@ export function ServerSettingsScreen() {
 
   const saveUrl = async (acked: boolean) => {
     setUrlErrors([])
+    setMoveError(null)
     if (!urlCheck.ok) {
       setUrlErrors([urlErrorText(urlCheck.reason)])
       return
@@ -57,6 +75,22 @@ export function ServerSettingsScreen() {
     try {
       const r = await serverStep(url, defaultDeps)
       if (r.kind === 'ok') {
+        // the API key path answers ok at once; a device's access token must work there
+        const moved = await auth.moveTo(r.url)
+        if (moved === 'not_this_server') {
+          setMoveError({ testID: 'server-not-this', text: MOVE_COPY.notThisServer })
+          return
+        }
+        if (moved === 'no_device_sign_in') {
+          setMoveError({ testID: 'server-no-device', text: MOVE_COPY.noDeviceSignIn })
+          return
+        }
+        if (moved === 'unreachable') {
+          setUrlErrors(
+            serverErrorLines({ kind: 'unreachable' }, { home, ios: Platform.OS === 'ios' }),
+          )
+          return
+        }
         if (!profile.httpWarningAcked && urlCheck.scheme === 'http') {
           await s.profile.update({ httpWarningAcked: true })
         }
@@ -78,11 +112,10 @@ export function ServerSettingsScreen() {
     setFeedBusy(true)
     setFeedResult(null)
     try {
-      const r = await feedStep(target, s.vault.get(), {
-        WebSocketImpl: defaultDeps.WebSocketImpl,
-      })
-      await applyFeed(s, { wsUrl: target, mode: r.mode, now: defaultDeps.now() })
-      setFeedResult(r.mode)
+      // with this profile's credential, key or token: the screen never holds either
+      const mode = feedModeOf(await auth.testFeed(target))
+      await applyFeed(s, { wsUrl: target, mode, now: defaultDeps.now() })
+      setFeedResult(mode)
     } catch (e) {
       log.warn('account', 'live feed test failed', e)
       setFeedError(COPY.failed)
@@ -100,9 +133,12 @@ export function ServerSettingsScreen() {
     }
     const rest = normalizeServerUrl(profile.restOrigin, { allowDevHosts: true })
     if (!sameHost(check.url, profile.restOrigin)) {
+      const restHost = rest.ok ? rest.host : profile.restOrigin
       setConfirm({
         url: check.url,
-        text: wsHostDiffers(check.host, rest.ok ? rest.host : profile.restOrigin),
+        text: isDevice
+          ? signInSentThere(check.host, restHost)
+          : wsHostDiffers(check.host, restHost),
       })
       return
     }
@@ -123,6 +159,7 @@ export function ServerSettingsScreen() {
           setUrl(next)
           setAskAck(false)
           setUrlErrors([])
+          setMoveError(null)
         }}
       />
       {urlCheck.ok && urlCheck.stripped ? (
@@ -135,6 +172,11 @@ export function ServerSettingsScreen() {
           {line}
         </Text>
       ))}
+      {moveError ? (
+        <Text testID={moveError.testID} style={{ color: c.destructive }}>
+          {moveError.text}
+        </Text>
+      ) : null}
       {askAck ? (
         <>
           <Banner tone="warning" text={COPY.httpWarning} />

@@ -326,7 +326,9 @@ Account
 - `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
-- `server-save`, `key-save`, `broker-status`, `broker-login`
+- `server-save`, `key-save`, `broker-status`, `broker-login`; a new address that does not take
+  this device's sign-in: `server-not-this` (another server, or one that does not know this phone),
+  `server-no-device` (no device sign-in there); nothing is saved
 - the Sign-in group (device sign-in design 12.1): `account-signin`, `account-signin-method`
   ("This device" or "API key"); a device's `account-device-name` ("'Pixel 8'"),
   `account-device-scopes` ("Permissions: Market data · Account · Trading"),
