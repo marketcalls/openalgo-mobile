@@ -80,9 +80,34 @@ Onboarding
   saved profile)
 - `server-url` *, `server-using`, `server-continue` *, `http-ack` *
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
+- `key-device-note` (why the key screen shows on a server whose discovery did not offer device
+  sign-in: turned off, not ready, newer than the app, links on another address, no Market data
+  and Account for devices, or "This server no longer offers device sign-in."),
+  `key-device-retry` ("Couldn't check for device sign-in. Try again": discovery got no answer)
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
+- after a device sign-in: `feed-ws-hint` (the server's live feed listens only on its own
+  computer), `device-viewonly-note` ("View only: Trading was not ticked. …")
 - `update-back`, `start-retry`, `start-forget`
+- `help-device` (Setup help's "Device sign-in" item)
+
+Device sign-in (onboarding's `/device`, the signed-out screen, and Account's switch from the API key)
+- `device-screen` * (onboarding's screen)
+- the code panel: `device-intro`, `device-scopes` (what it asks for, or "This server lets devices
+  watch only …"), `device-code` * (`XXXX-XXXX` from `BCDFGHJKLMNPQRSTVWXZ`, one line),
+  `device-open` * ("Open approval page"), `device-qr` * (not drawn past QR version 10),
+  `device-link`, `device-status` ("Waiting for approval…", "Can't reach the server. Still
+  trying…", "Approved. Checking the sign-in…"), `device-expiry` ("Code expires in 9:12"),
+  `device-cancel`, `device-use-key`
+- its other states: `device-error` (a code refused or not sent, or "Sign-in failed: …"),
+  `device-retry` ("Try again", or "Start again" after a denial or an error), `device-denied`,
+  `device-expired`, `device-restart` ("Get a new code"), `device-scopes-missing` (Market data or
+  Account left out: the sign-in is revoked, never saved), `device-signin-again`
+- after the approval, on onboarding's screen: `device-broker` (the broker is logged out),
+  `device-continue`
+- the signed-out screen: `signedout-screen` * ("This device was signed out"), `signedout-reason` *,
+  `signedout-signin` * ("Sign in again": the saved address's server step, then `device-screen`),
+  `signedout-use-key` ("Use an API key instead")
 
 Watchlist
 - `watch-row-{ID}` *, `watch-ltp-{ID}` *, `watch-ex-{ID}`, `watch-held-{ID}` *, `watch-flash-{ID}`,
