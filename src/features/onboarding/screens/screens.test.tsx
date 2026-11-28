@@ -20,6 +20,7 @@ import ServerRoute from '~/app/(onboarding)/server'
 import SignedOutRoute from '~/app/(onboarding)/signed-out'
 import UpdateRoute from '~/app/(onboarding)/update'
 import {
+  DEVICE_PATHS,
   type DeviceAuthorization,
   type DeviceEndpoints,
   type DeviceKit,
@@ -1010,6 +1011,34 @@ describe('device sign-in', () => {
       expect(v).not.toContain(ACCESS)
       expect(v).not.toContain(REFRESH)
     }
+  })
+
+  // Remote MCP is not affected (device sign-in design 11, owner decision 11): onboarding reads
+  // only device sign-in's own discovery and routes, through the kit, at the endpoints discovery
+  // gave; the app's own requests never reach an OAuth or MCP route.
+  test('a whole device onboarding never touches a Remote MCP route', async () => {
+    const kit = answering({ kind: 'approved', tokens: tokens() })
+    const { env } = await approve(kit)
+    await userEvent.press(screen.getByTestId('feed-test'))
+    await userEvent.press(await screen.findByTestId('onboarding-save'))
+    await waitFor(() => expect(useSession.getState().status).toBe('ready'))
+    const paths = env.fetch.calls.map((c) => c.url.replace(/^https?:\/\/[^/]+/, ''))
+    expect(paths).toEqual(['/auth/app-info', '/api/v1/swagger.json'])
+    for (const p of paths) expect(p).not.toMatch(/^\/(oauth|mcp|\.well-known)/)
+    // every device call went to the validated endpoints, whose paths are device sign-in's own
+    const used = [
+      ...kit.start.mock.calls.map((c) => c[0]),
+      ...kit.poll.mock.calls.map((c) => c[0]),
+      ...kit.save.mock.calls.map((c) => c[1].endpoints),
+    ]
+    expect(used.length).toBeGreaterThan(2)
+    for (const e of used) {
+      expect(e).toBe(LAN_ENDPOINTS)
+      expect(
+        [e.authorization, e.token, e.revocation, e.verification].map((u) => new URL(u).pathname),
+      ).toEqual(Object.values(DEVICE_PATHS))
+    }
+    expect(kit.check.mock.calls.map((c) => c[0])).toEqual([LAN])
   })
 
   test('a live feed on another host asks first: the sign-in will be sent there', async () => {
