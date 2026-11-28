@@ -1279,8 +1279,9 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
       }
     }
     for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules)
+    // a selector the formatter broke over lines is matched as one line (nwsapi misreads some)
     const hit = rules.filter(
-      (r) => r.style.getPropertyValue(property) && el.matches(r.selectorText),
+      (r) => r.style.getPropertyValue(property) && el.matches(r.selectorText.replace(/\s+/g, ' ')),
     )
     const rule = hit.at(-1)
     return (
@@ -1662,6 +1663,115 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     expect(await shown(17)).toEqual(['2001', '2005', '2009', '2013', '2017'])
     expect(await shown(26)).toEqual(['2002', '2006', '2010', '2014', '2018', '2022', '2026'])
   })
+
+  /** `html` as tool `tool` renders it in the page (inside #oa-tool), and `portal` as it portals
+   *  to <body>; both removed after `check`. jsdom has no layout: these read the cascade, and the
+   *  final review's Chrome measurements at 360 and 412 px are in the fix report. */
+  function asPhone(
+    tool: string,
+    files: string[],
+    html: string,
+    check: (main: HTMLElement, portal: HTMLElement) => void,
+    portalHtml = '',
+  ) {
+    removeCss = phoneCss('phone.css', ...files)
+    document.documentElement.dataset.oaTool = tool
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    main.innerHTML = html
+    const portal = document.createElement('div')
+    portal.innerHTML = portalHtml
+    document.body.append(main, portal)
+    try {
+      check(main, portal)
+    } finally {
+      main.remove()
+      portal.remove()
+      delete document.documentElement.dataset.oaTool
+    }
+  }
+
+  test("Straddle PnL's three inputs stay 44 px fields: the toolbars' 9em basis never becomes their height (CS2)", () => {
+    // CustomStraddle.tsx:711-750, whose inputs carry the width words phone.css gives a 9em basis
+    const field = (label: string, width: string) =>
+      `<div class="flex items-center gap-1.5"><label class="text-xs text-muted-foreground whitespace-nowrap">${label}</label><input data-slot="input" type="number" class="${width} h-9"></div>`
+    asPhone(
+      'straddlepnl',
+      ['series.phone.css'],
+      `<div class="flex flex-wrap items-center gap-3 mb-4">${field('Lot Size', 'w-[80px]')}${field('Lots', 'w-[70px]')}${field('Adj Points', 'w-[80px]')}<div class="text-xs text-muted-foreground">Qty: <span>65</span></div><button data-slot="button" data-size="sm">Simulate</button></div>`,
+      (main) => {
+        const inputs = [...main.querySelectorAll('[data-slot="input"]')]
+        expect(inputs).toHaveLength(3)
+        for (const input of inputs) {
+          // the label above the field: a column, in which a 9em basis would be the height
+          expect(getComputedStyle(input.parentElement as Element).flexDirection).toBe('column')
+          const css = getComputedStyle(input)
+          expect([css.flexGrow, css.flexShrink, css.flexBasis]).toEqual(['0', '0', 'auto'])
+          expect(css.minHeight).toBe('44px')
+        }
+      },
+    )
+  })
+
+  test('a crosshair readout never breaks a number: each value keeps its width, its label gives way; only the backtester wraps its mono text (ST2, CS5)', () => {
+    // StraddleChart.tsx:308-333 and CustomStraddle.tsx:366-401, shown after a crosshair move
+    const row = (label: string, value: string) =>
+      `<div class="flex justify-between gap-4"><span class="text-muted-foreground">${label}</span><span>${value}</span></div>`
+    for (const [tool, id] of [
+      ['straddle', 'straddle-tooltip'],
+      ['straddlepnl', 'straddle-pnl-tooltip'],
+    ] as const) {
+      asPhone(
+        tool,
+        ['series.phone.css'],
+        `<div data-testid="${id}" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border px-3 py-2 font-mono text-xs" style="display: block; left: 212px; top: 140px">${row('Synthetic Fut', '24,194.05')}${row('Spot Price', '23,750.00')}</div>`,
+        (main) => {
+          const tip = main.firstElementChild as Element
+          // phone.css's backtester rule (overflow-wrap: anywhere on .font-mono) broke "24,194.05"
+          // as "24,194." over "05" on every tool page
+          expect(phoneRule(tip, 'overflow-wrap')).toBeUndefined()
+          // the page's sans with #oa-tool's tabular figures: a pair fits a 141 px column
+          expect(phoneRule(tip, 'font-family')?.value).toBe('inherit')
+          for (const pair of tip.children) {
+            const [label, value] = pair.children as unknown as [Element, Element]
+            expect(getComputedStyle(value).whiteSpace).toBe('nowrap')
+            expect(getComputedStyle(value).flexShrink).toBe('0')
+            expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
+            expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+            expect(getComputedStyle(label).minWidth).toBe('0')
+          }
+        },
+      )
+    }
+    asPhone('portfolio-backtester', [], '<span class="font-mono">x</span>', (main) => {
+      expect(phoneRule(main.firstElementChild as Element, 'overflow-wrap')?.value).toBe('anywhere')
+    })
+  })
+
+  test("Option Greeks' CE and PE cells take the full width, the symbol ellipsizing before the IV (I3, G1)", () => {
+    // IVChart.tsx:519-544
+    const leg = (side: string, dot: string) =>
+      `<div class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-full ${dot}"></span><span class="text-muted-foreground">${side}: </span><span class="font-medium">NIFTY01DEC2624000${side}</span><span class="font-medium ml-1">23.25%</span></div>`
+    asPhone(
+      'ivchart',
+      ['series.phone.css'],
+      `<div data-slot="card-content"><div class="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm"><div><span class="text-muted-foreground">ATM Strike: </span><span class="font-medium">24000</span></div><div><span class="text-muted-foreground">LTP: </span><span class="font-medium">24010.75</span></div>${leg('CE', 'bg-green-500')}${leg('PE', 'bg-red-500')}</div></div>`,
+      (main) => {
+        const [atm, ltp, ce, pe] = [...(main.querySelector('.gap-x-6') as Element).children]
+        for (const cell of [atm, ltp])
+          expect(phoneRule(cell as Element, 'grid-column')).toBeUndefined()
+        for (const cell of [ce, pe] as Element[]) {
+          expect(phoneRule(cell, 'grid-column')?.value).toBe('1 / -1')
+          const [dot, side, symbol, iv] = cell.children as unknown as Element[]
+          for (const keep of [dot, side, iv] as Element[])
+            expect(getComputedStyle(keep).flexShrink).toBe('0')
+          const css = getComputedStyle(symbol as Element)
+          expect([css.flexShrink, css.minWidth, css.textOverflow]).toEqual(['1', '0', 'ellipsis'])
+        }
+      },
+    )
+  })
+
 })
 
 describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {

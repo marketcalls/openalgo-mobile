@@ -102,8 +102,10 @@ html[data-oa-tool] [data-oa-tip] {
   #oa-tool [data-slot="card-content"]:has(> table) {
     overflow-x: auto;
   }
+  /* The backtester's long mono values wrap rather than run off; on that page only, never inside
+     another page's numbers (a straddle readout broke "463.55" as "463.5" over "5"). */
   /* @pages portfolio-backtester */
-  #oa-tool .font-mono {
+  html[data-oa-tool="portfolio-backtester"] #oa-tool .font-mono {
     overflow-wrap: anywhere;
   }
 
