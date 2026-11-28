@@ -7,7 +7,9 @@ import type { Route } from './requests'
 
 /** Any token will do: the bridge carries no headers and the gateway checks none. */
 export const CSRF_REPLY = { csrf_token: 'native' }
-export const TOGGLE_DENIED = "Switch LIVE or ANALYZE in the app's Account screen."
+// Device sign-in design 8.5: a signed-in device switches the mode on the OpenAlgo web.
+export const TOGGLE_DENIED =
+  "Switch LIVE or ANALYZE in the app's Account screen, or on the OpenAlgo web."
 
 const answer = (method: Route['method'], path: string, reply: () => Promise<DomReply>): Route => ({
   method,
