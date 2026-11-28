@@ -692,6 +692,67 @@ describe('two fresh rejections (design 8.3)', () => {
     expect(t3).not.toBe(t2)
     expect(h.session.status()).toBe('ok')
   })
+
+  const limited = () =>
+    new ApiError({ kind: 'RateLimited', status: 429, endpoint: 'device-sign-in' })
+  test.each([
+    ['no reply', (): RefreshResult => ({ kind: 'no_reply', error: network() }), 'Network'],
+    [
+      'a 429',
+      (): RefreshResult => ({ kind: 'rate_limited', retryAfterS: 5, error: limited() }),
+      'RateLimited',
+    ],
+    ['a 5xx', (): RefreshResult => ({ kind: 'server', error: server() }), 'Server'],
+  ])(
+    'one fresh token refused again after its refresh failed (%s) counts once',
+    async (_, failed, kind) => {
+      const h = setup({ answers: [failed()] })
+      await h.session.unlock()
+      const t1 = await h.session.access('read')
+      // fresh: one, and its refresh fails
+      await expect(h.session.rejected(t1)).rejects.toMatchObject({ kind })
+      // a poll sent before that 401 gets its own 401 for the same token
+      await expect(h.session.rejected(t1)).rejects.toMatchObject({ kind })
+      expect(h.session.status()).toBe('ok')
+      expect(h.refresh).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(60 * S)
+      const t2 = await h.session.access('read')
+      expect(t2).not.toBe(t1)
+      expect(h.refresh).toHaveBeenCalledTimes(2)
+      expect(h.session.status()).toBe('ok')
+      expect(getLogLines().join('\n')).not.toMatch(/two fresh tokens/)
+    },
+  )
+
+  test('one fresh token refused again after no reply keeps the automatic retries', async () => {
+    const h = setup({ answers: [{ kind: 'no_reply', error: network() }] })
+    await h.session.unlock()
+    const t1 = await h.session.access('read')
+    await h.session.rejected(t1).catch(() => {})
+    await h.session.rejected(t1).catch(() => {})
+    // the +2 s retry runs on its own, inside the server's 60 s grace
+    await jest.advanceTimersByTimeAsync(2 * S)
+    expect(h.refresh).toHaveBeenCalledTimes(2)
+    expect(h.sent).toEqual([h.stored?.refresh, h.stored?.refresh])
+    expect(h.session.status()).toBe('ok')
+    expect(await h.session.access('read')).not.toBe(t1)
+  })
+
+  test('a token the live feed refused first still counts when REST refuses it', async () => {
+    const h = setup({ answers: [{ kind: 'no_reply', error: network() }] })
+    await h.session.unlock()
+    const t1 = await h.session.access('read')
+    await h.session.socketToken({ after: t1 }).catch(() => {})
+    await h.session.rejected(t1).catch(() => {}) // fresh: one
+    await jest.advanceTimersByTimeAsync(2 * S)
+    const t2 = await h.session.access('read')
+    expect(t2).not.toBe(t1)
+    await expect(h.session.rejected(t2)).rejects.toMatchObject({
+      kind: 'SignInUnavailable',
+      signIn: 'refused',
+    })
+    expect(h.refresh).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the statuses of 10.2 and "Try again"', () => {

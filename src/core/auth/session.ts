@@ -90,6 +90,8 @@ export function createDeviceSession(d: SessionDeps) {
   /** An access token the server refused: never offered again. */
   let refusedAccess: string | null = null
   let freshRejections = 0
+  /** The last token a REST 401 counted as fresh: each token counts once. */
+  let countedAccess: string | null = null
   /** Refreshes in a row that got no answer (no reply, a 5xx, a 429): diagnostics. */
   let failures = 0
   /** On-demand failures since the last success, for the 5 s to 60 s backoff. */
@@ -405,7 +407,10 @@ export function createDeviceSession(d: SessionDeps) {
       return next.access ?? Promise.reject(lockedError())
     }
     const age = d.now() - p.receivedAt
-    if (age >= 0 && age < FRESH_MS) {
+    // Each token counts once: another 401 for it (a request sent before the first one's refresh
+    // failed) is not a second fresh token.
+    if (age >= 0 && age < FRESH_MS && countedAccess !== token) {
+      countedAccess = token
       freshRejections++
       if (freshRejections >= 2) {
         log.warn(TAG, 'the server refused two fresh tokens in a row')
@@ -497,6 +502,7 @@ export function createDeviceSession(d: SessionDeps) {
         return
       }
       freshRejections = 0
+      countedAccess = null
       refusedAccess = null
       blockedUntil = 0
       setStatus('ok')
