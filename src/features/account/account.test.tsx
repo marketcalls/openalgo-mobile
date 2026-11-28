@@ -1576,3 +1576,34 @@ describe('server settings with a sign-in (design 12.5)', () => {
     expect(auth.control.testFeed).toHaveBeenCalledWith('wss://algo.example.com/ws')
   })
 })
+
+describe('lost phone per sign-in method (design 12.6)', () => {
+  const NOTE =
+    'Device sign-in avoids this: a phone signed in with a code can be signed out on its own.'
+
+  test('a device: one step, on the web, that leaves the API key alone', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    expect(await screen.findByTestId('lost-step-1')).toHaveTextContent(
+      "On the OpenAlgo web, open Connected devices and sign out 'Pixel 8'. It stops at once, live feed included. Your API key and other apps are not affected.",
+      { exact: false },
+    )
+    expect(screen.queryByTestId('lost-step-2')).toBeNull()
+    expect(screen.queryByText(new RegExp(LOST_PHONE_STEPS[0].title))).toBeNull()
+    expect(screen.queryByText(NOTE)).toBeNull()
+    // never the web's "Sign out all devices", which also ends Remote MCP's tokens (design 11)
+    expect(screen.getByTestId('lost-step-1')).not.toHaveTextContent(/all devices/i)
+  })
+
+  test('an API key profile: the two steps, then the note on device sign-in', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    expect(await screen.findByTestId('lost-step-1')).toHaveTextContent(
+      new RegExp(LOST_PHONE_STEPS[0].title),
+    )
+    expect(screen.getByTestId('lost-step-2')).toHaveTextContent(
+      new RegExp(LOST_PHONE_STEPS[1].title),
+    )
+    expect(screen.getByText(NOTE)).toBeOnTheScreen()
+  })
+})
