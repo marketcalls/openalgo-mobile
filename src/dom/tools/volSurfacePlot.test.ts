@@ -5,7 +5,12 @@
 // strike × expiry heatmap when 3D is off or WebGL is not there, through a fake Plotly. Plotly
 // itself (and WebGL) is never loaded here.
 import { adaptPlotly, type PlotlyDraw } from './plotlyTouch'
-import { installSurfaceFallback, surfaceAsHeatmap, VOL_SURFACE_3D } from './volSurfacePlot'
+import {
+  installSurfaceFallback,
+  surfaceAsHeatmap,
+  surfaceForPhone,
+  VOL_SURFACE_3D,
+} from './volSurfacePlot'
 
 jest.mock('plotly.js/lib/core', () => ({
   react: jest.fn(),
@@ -134,25 +139,72 @@ test('surfaceAsHeatmap keeps x, y, z, the expiry tick labels, colorscale and hov
     expect(layout[key]).toBe(LAYOUT[key])
 })
 
+/** The colorbar both phone figures draw: under the plot, full width, its text at least 12 px. */
+const PHONE_BAR = {
+  ...TRACE.colorbar,
+  orientation: 'h',
+  y: -0.2,
+  len: 1,
+  thickness: 10,
+  // the page sets a colour only, which Plotly would size from the layout's font
+  tickfont: { color: '#e0e0e0', size: 12 },
+  title: { text: 'IV %', font: titleFont },
+}
+
 test('below 768 px the heatmap puts its colorbar under the plot, with 5 strike ticks and 12 px text (V4)', () => {
   const { data, layout } = surfaceAsHeatmap(SURFACE, LAYOUT, 360)
-  expect(data[0]?.colorbar).toEqual({
-    ...TRACE.colorbar,
-    orientation: 'h',
-    y: -0.2,
-    len: 1,
-    thickness: 10,
-  })
+  expect(data[0]?.colorbar).toEqual(PHONE_BAR)
+  // hover at 13 (G6)
+  expect(layout.hoverlabel).toEqual({ bgcolor: '#1e293b', font: { color: '#e0e0e0', size: 13 } })
   expect(layout.margin).toEqual({ l: 64, r: 8, t: 8, b: 76 })
-  expect(layout.xaxis).toEqual({
-    title: { text: 'Strike Price', font: titleFont },
-    tickfont: { ...axisFont, size: 12 },
-    nticks: 5,
-  })
+  // no strike title: the strikes say what the axis is, and the title would sit on the colorbar
+  expect(layout.xaxis).toEqual({ tickfont: { ...axisFont, size: 12 }, nticks: 5 })
   expect((layout.yaxis as Obj).tickfont).toEqual({ ...axisFont, size: 12 })
   expect((layout.yaxis as Obj).ticktext).toBe(LAYOUT.scene.yaxis.ticktext)
   // the desktop figure is the brief's
   expect(surfaceAsHeatmap(SURFACE, LAYOUT, 768).layout.margin).toEqual({ l: 56, r: 8, t: 8, b: 40 })
+})
+
+test('below 768 px the 3D figure keeps its scene and colours, with 12 px axis text, 5 strike ticks, 13 px hover, the camera stood back and the colorbar under the plot (G6)', () => {
+  const { data, layout } = surfaceForPhone(SURFACE, LAYOUT)
+  // the surface as the page made it, but for its colorbar, which is the map's
+  const [trace] = data
+  expect(trace).toEqual({ ...TRACE, colorbar: PHONE_BAR })
+  expect(trace?.z).toBe(TRACE.z)
+  expect(trace?.customdata).toBe(TRACE.customdata)
+  const scene = layout.scene as Obj
+  const { xaxis, yaxis, zaxis } = LAYOUT.scene
+  expect(scene.xaxis).toEqual({ ...xaxis, tickfont: { ...axisFont, size: 12 }, nticks: 5 })
+  expect(scene.yaxis).toEqual({ ...yaxis, tickfont: { ...axisFont, size: 12 } })
+  expect((scene.yaxis as Obj).ticktext).toBe(yaxis.ticktext)
+  expect(scene.zaxis).toEqual({ ...zaxis, tickfont: { ...axisFont, size: 12 } })
+  // the scene's shape and rotation stay the page's (no dragmode is added); the camera looks the
+  // same way from 1.6 times as far, so every label fits 360 px (Reset camera returns there)
+  for (const key of ['aspectmode', 'aspectratio'] as const)
+    expect(scene[key]).toBe(LAYOUT.scene[key])
+  expect(scene.camera).toEqual({ eye: { x: 2.56, y: -2.56, z: 1.12 } })
+  expect(LAYOUT.scene.camera.eye).toEqual({ x: 1.6, y: -1.6, z: 0.7 })
+  expect(scene).not.toHaveProperty('dragmode')
+  expect(layout).not.toHaveProperty('dragmode')
+  // room under the scene for the colorbar; the page's sides and top
+  expect(layout.margin).toEqual({ l: 0, r: 0, t: 0, b: 76 })
+  expect(layout.hoverlabel).toEqual({ bgcolor: '#1e293b', font: { color: '#e0e0e0', size: 13 } })
+  for (const key of ['paper_bgcolor', 'plot_bgcolor', 'font', 'showlegend'] as const)
+    expect(layout[key]).toBe(LAYOUT[key])
+  // a page with no camera of its own keeps Plotly's default
+  const { camera: _camera, ...noCamera } = LAYOUT.scene
+  expect(surfaceForPhone(SURFACE, { ...LAYOUT, scene: noCamera }).layout.scene).not.toHaveProperty(
+    'camera',
+  )
+  // nothing in the figure is below 12 px
+  const sizes: number[] = []
+  const walk = (x: unknown, key = '') => {
+    if (typeof x === 'number' && key === 'size') sizes.push(x)
+    else if (typeof x === 'object' && x !== null) for (const [k, v] of Object.entries(x)) walk(v, k)
+  }
+  walk({ data, layout })
+  expect(sizes.length).toBeGreaterThan(5)
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
 })
 
 test('without WebGL Plotly.react gets a heatmap; with it the surface; a webglcontextlost replots as a heatmap', () => {
@@ -232,8 +284,8 @@ test('the heatmap figure has dragmode false and scrollZoom false; the 3D figure 
   expect(LAYOUT).not.toHaveProperty('dragmode')
 })
 
-test('a phone keeps the 3D margins the page chose and lays the heatmap out itself (V4)', () => {
-  const { P, react } = fakePlotly()
+test("a phone gets both figures laid out for it, the same objects for the same figure; 768 px and up the page's own (V4, G6)", () => {
+  const { P, react, newPlot } = fakePlotly()
   adaptPlotly(P)
   let heat = true
   installSurfaceFallback(P, () => heat)
@@ -245,7 +297,34 @@ test('a phone keeps the 3D margins the page chose and lays the heatmap out itsel
     expect((figureOf(react).data[0]?.colorbar as Obj | undefined)?.orientation).toBe('h')
     heat = false
     P.react(phone, { data: SURFACE, layout: LAYOUT, config: CONFIG })
-    expect(figureOf(react).layout.margin).toBe(LAYOUT.margin)
+    const surface = figureOf(react)
+    expect(surface.data[0]?.type).toBe('surface')
+    expect(surface.data[0]?.colorbar).toEqual(PHONE_BAR)
+    expect(surface.layout.margin).toEqual({ l: 0, r: 0, t: 0, b: 76 })
+    expect(((surface.layout.scene as Obj).xaxis as Obj).tickfont).toEqual({ ...axisFont, size: 12 })
+    // still the 3D touch settings: rotation, one mode bar button, no scroll zoom
+    expect(surface.layout.dragmode).toBeUndefined()
+    expect((surface.layout.scene as Obj).dragmode).toBeUndefined()
+    expect(surface.config).toMatchObject({
+      scrollZoom: false,
+      displayModeBar: true,
+      modeBarButtons: [['resetCameraDefault3d']],
+    })
+    // the same figure again: the same objects, so Plotly's diff sees nothing new (and a camera
+    // the trader turned stays where it is)
+    P.react(phone, { data: SURFACE, layout: LAYOUT, config: CONFIG })
+    expect(figureOf(react).layout).toBe(surface.layout)
+    expect(figureOf(react).data).toBe(surface.data)
+    // Plotly's positional form gets the same
+    P.newPlot(phone, SURFACE, LAYOUT, CONFIG)
+    const [, data, layout] = newPlot.mock.calls.at(-1) as [unknown, Obj[], Obj]
+    expect(data[0]?.colorbar).toEqual(PHONE_BAR)
+    expect(layout.margin).toEqual({ l: 0, r: 0, t: 0, b: 76 })
+    // a tablet draws the page's own figure
+    const tablet = { clientWidth: 800 }
+    P.react(tablet, { data: SURFACE, layout: LAYOUT, config: CONFIG })
+    expect(figureOf(react).data).toBe(SURFACE)
+    expect(figureOf(react).layout.scene).toBe(LAYOUT.scene)
   } finally {
     delete document.documentElement.dataset.oaTool
   }

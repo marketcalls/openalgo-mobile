@@ -6,13 +6,20 @@
     "chartDom": 2330000,
     "toolDom": 1900000,
     "toolDomPages": {
-      "OptionToolsDom": 2200000
+      "OptionToolsDom": 2200000,
+      "StrategyBuilderDom": 4347344,
+      "VolSurfaceDom": 2529065
     }
   },
   "baseline": {
     "android": 6142849,
     "ios": 6044927,
     "chartDom": 2089573,
-    "toolDom": 1924760
+    "toolDom": 1924760,
+    "toolDomPages": {
+      "OptionToolsDom": 1924760,
+      "PortfolioToolsDom": 1655261,
+      "SectorRotationDom": 1321415
+    }
   }
 }

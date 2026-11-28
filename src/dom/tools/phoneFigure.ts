@@ -114,8 +114,8 @@ export function plotWidth(gd: unknown): number {
   return typeof w === 'number' && w > 0 ? w : window.innerWidth
 }
 
-/** Tools whose figures are laid out for the phone before they get here: Vol Surface's 3D scene
- *  keeps the page's margins, and its heatmap is volSurfacePlot.ts's (ux-bar V4). */
+/** Tools whose figures are laid out for the phone before they get here: Vol Surface's heatmap and
+ *  3D scene are volSurfacePlot.ts's (ux-bar V4, G6), which knows the scene's axes and colorbar. */
 const OWN_LAYOUT = new Set(['volsurface'])
 
 /** OI Profile's three columns at 360 px (ux-bar F11-05): candles, OI and its day change. */

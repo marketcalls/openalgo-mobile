@@ -2,6 +2,9 @@
 // and may never pass its absolute limit. `--update` rewrites the baseline from a fresh export.
 // A passing bundle names its room under the limit, so the growth across PRs is tracked against
 // the limit too, and warns when that room is less than one PR may add.
+// Tool DOM pages are held to a limit each (`limits.toolDomPages` by entry, else `limits.toolDom`).
+// Once the baseline has pages (`baseline.toolDomPages`), each grows against its own; a page the
+// baseline has not seen yet meets its limit only, until a milestone rebaseline adds it.
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +35,54 @@ export function measure(dir) {
   return out
 }
 
+/** `size` against `base` as a signed percentage, and whether it grew past one PR's `growth`. */
+function growthOf(size, base, growth) {
+  const pct = ((size / base - 1) * 100).toFixed(1)
+  const text = `${pct.startsWith('-') ? '' : '+'}${pct}%`
+  return { text, over: size > base + base * growth + 1e-9 }
+}
+
+/** ", N B under the limit", and a warning when one PR could use that room up. */
+function roomOf(limit, size, base, growth) {
+  let room = `, ${limit - size} B under the limit`
+  const onePr = typeof base === 'number' ? Math.round(base * growth) : null
+  if (onePr !== null && limit - size < onePr) {
+    room += `, less than one ${Math.round(growth * 100)}% PR (${onePr} B)`
+  }
+  return room
+}
+
+/** Each tool page against its own limit, and against its own baseline when the baseline has pages. */
+function comparePages(pages, cfg, limit, pageBase) {
+  const lines = []
+  let ok = true
+  for (const [entry, bytes] of Object.entries(pages).sort()) {
+    const own = cfg.limits.toolDomPages?.[entry] ?? limit
+    const problems = []
+    if (bytes > own) problems.push(`over the ${own} byte limit`)
+    const base = pageBase?.[entry]
+    let growth = ''
+    if (typeof base === 'number') {
+      const g = growthOf(bytes, base, cfg.growth)
+      growth = ` (${g.text})`
+      if (g.over) problems.push(`${entry} ${g.text} over the baseline ${base}`)
+    } else if (pageBase) {
+      growth = ' (no baseline)'
+    }
+    if (problems.length) ok = false
+    lines.push(
+      `${entry}: ${bytes}${growth} ${problems.length ? `FAIL, ${problems.join('; ')}` : `ok${roomOf(own, bytes, base, cfg.growth)}`}`,
+    )
+  }
+  // a page the baseline measured and the export no longer has
+  for (const entry of Object.keys(pageBase ?? {}).sort()) {
+    if (entry in pages) continue
+    ok = false
+    lines.push(`${entry}: FAIL, baseline exists but nothing was built`)
+  }
+  return { ok, lines }
+}
+
 /** Compare measured sizes to the config; `lines` is the human-readable report. */
 export function compare(measured, cfg) {
   const lines = []
@@ -55,42 +106,50 @@ export function compare(measured, cfg) {
     }
     const problems = []
     // tool pages are held to a limit each (toolDomPages by entry name, else the toolDom limit);
-    // the toolDom line then tracks growth of the largest page only
+    // the toolDom line then tracks growth of the largest page, unless the baseline has pages,
+    // which then grow each against its own
     const pages = name === 'toolDom' ? measured.toolPages : undefined
+    const pageBase =
+      pages && cfg.baseline.toolDomPages && typeof cfg.baseline.toolDomPages === 'object'
+        ? cfg.baseline.toolDomPages
+        : null
     if (pages) {
-      for (const [entry, bytes] of Object.entries(pages).sort()) {
-        const own = cfg.limits.toolDomPages?.[entry] ?? limit
-        const over = bytes > own
-        if (over) ok = false
-        lines.push(
-          `${entry}: ${bytes} ${over ? `FAIL, over the ${own} byte limit` : `ok, ${own - bytes} B under the limit`}`,
-        )
-      }
+      const r = comparePages(pages, cfg, limit, pageBase)
+      if (!r.ok) ok = false
+      lines.push(...r.lines)
     } else if (size > limit) {
       problems.push(`over the ${limit} byte limit`)
     }
+    if (pageBase) {
+      lines.push(`${name}: ${size} (the largest page), growth checked per page`)
+      continue
+    }
     let growth = ''
     if (typeof base === 'number') {
-      const pct = ((size / base - 1) * 100).toFixed(1)
-      growth = ` (${pct.startsWith('-') ? '' : '+'}${pct}%)`
-      if (size > base + base * cfg.growth + 1e-9) {
-        problems.push(`${name} ${pct.startsWith('-') ? '' : '+'}${pct}% over the baseline ${base}`)
-      }
+      const g = growthOf(size, base, cfg.growth)
+      growth = ` (${g.text})`
+      if (g.over) problems.push(`${name} ${g.text} over the baseline ${base}`)
     }
     if (problems.length) ok = false
-    let room = ''
-    if (!problems.length && !pages) {
-      room = `, ${limit - size} B under the limit`
-      const onePr = typeof base === 'number' ? Math.round(base * cfg.growth) : null
-      if (onePr !== null && limit - size < onePr) {
-        room += `, less than one ${Math.round(cfg.growth * 100)}% PR (${onePr} B)`
-      }
-    }
+    const room = !problems.length && !pages ? roomOf(limit, size, base, cfg.growth) : ''
     lines.push(
       `${name}: ${size}${growth} ${problems.length ? `FAIL, ${problems.join('; ')}` : 'ok'}${room}`,
     )
   }
   return { ok, lines }
+}
+
+/** The config with its baseline taken from a fresh export: every limited bundle, and each tool
+ *  page (null when no tool page was built). The limits are never changed here. */
+export function rebaseline(cfg, measured) {
+  const baseline = { ...cfg.baseline }
+  for (const name of Object.keys(cfg.limits)) {
+    if (name !== 'toolDomPages') baseline[name] = measured[name] ?? null
+  }
+  baseline.toolDomPages = measured.toolPages
+    ? Object.fromEntries(Object.entries(measured.toolPages).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : null
+  return { ...cfg, baseline }
 }
 
 function main(argv) {
@@ -101,14 +160,12 @@ function main(argv) {
   }
   const cfg = JSON.parse(readFileSync(BASELINE, 'utf8'))
   const measured = measure(resolve(dir))
-  if (argv.includes('--update')) {
-    for (const name of Object.keys(cfg.limits).filter((n) => n !== 'toolDomPages')) {
-      cfg.baseline[name] = measured[name] ?? null
-    }
-    writeFileSync(BASELINE, `${JSON.stringify(cfg, null, 2)}\n`)
-    console.log(`baseline updated: ${JSON.stringify(cfg.baseline)}`)
+  const next = argv.includes('--update') ? rebaseline(cfg, measured) : cfg
+  if (next !== cfg) {
+    writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`)
+    console.log(`baseline updated: ${JSON.stringify(next.baseline)}`)
   }
-  const { ok, lines } = compare(measured, cfg)
+  const { ok, lines } = compare(measured, next)
   for (const l of lines) console.log(l)
   console.log(ok ? 'ok' : 'FAILED')
   return ok ? 0 : 1

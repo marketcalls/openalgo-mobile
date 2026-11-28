@@ -1,5 +1,5 @@
 /* Strategy Builder on a phone (plan F ux-bar F11-02, F11-03, SB-2 to SB-5, SB-7 to SB-11, SB-13,
-   G16), after phone.css. The payoff keeps its 440 px height: no rule here sizes a .js-plotly-plot,
+   G7, G16), after phone.css. The payoff keeps its 440 px height: no rule here sizes a .js-plotly-plot,
    since the page derives the payoff's legend offset from that height (F11-03). Dialogs open as
    bottom sheets by phone.css (T11-13). Shared terms and conventions are in phone.css. */
 
@@ -35,9 +35,17 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   animation: none;
 }
 
+/* Futures is a price, not an up move: the foreground, as Spot, where the page tones it green
+   (SB-10, G7). */
+/* @pages strategybuilder */
+#oa-tool [data-testid="symbol-metrics"] [class~="text-emerald-600"] {
+  color: var(--foreground);
+}
+
 @media (max-width: 767.98px) {
   /* A compact head: the breadcrumb goes (the h1 and blurb go by phone.css; the loaded strategy's
-     chip stays); the pickers on one row; Spot and Futures, then IV, DTE and Lot (SB-10). */
+     chip stays); the pickers on one row; Spot and Futures, then IV, DTE and Lot (SB-10; Futures'
+     colour is above, for every width). */
   /* @pages strategybuilder */
   #oa-tool [data-testid="strategy-builder-page"] > .space-y-1\.5 > :first-child {
     display: none;
@@ -245,6 +253,31 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     > :has(.flex.flex-wrap.items-end > div > [aria-label="Trade side"]) {
     order: 1;
   }
+  /* The Positions actions stay in thumb reach while the legs scroll by: a sticky bottom row on
+     the card's colour, Execute the wide primary at 48 px, Save beside it as the outline (SB-11,
+     G13). The panel clips its corners instead of hiding its overflow, which would make it the
+     row's scroller and hold the row inside it (G1). */
+  /* @pages strategybuilder */
+  #oa-tool .rounded-xl.overflow-hidden:has(> .justify-end.border-t > [data-slot="button"]) {
+    overflow: clip;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-end.border-t:has(> [data-slot="button"]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--card);
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the Positions actions, not Add a Position's bar */
+  #oa-tool .justify-end.border-t > [data-slot="button"] {
+    min-height: 48px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-end.border-t > [data-slot="button"][data-variant="default"] {
+    flex: 1 1 auto;
+    font-size: 15px;
+  }
 
   /* The openalgo-charts panes leave room to scroll the page from outside them, against their
      inline 560 / 700 px (F11-02, G11). */
@@ -377,11 +410,63 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     padding: 0;
   }
 
-  /* Sliders with a thumb-sized track, a 40 px Reset; the tabs at 44 px with a right-edge fade
-     (SB-13). */
+  /* Sliders a thumb can hold: a 2rem track to touch and a 1.5rem thumb. The native thumb cannot
+     be sized, so the slider draws its own, in the page's accent for that slider and ringed in the
+     background colour, so it shows on either theme (the page's own custom thumb was invisible in
+     light mode only because Tailwind could not colour it: Simulators.tsx:37-43). The centre tick
+     sits on the track. Both Resets (the legs' and the What-If's) are 40 px. The tabs are 44 px
+     with a right-edge fade; the payoff table's numbers sit right (SB-13). */
   /* @pages strategybuilder */
   #oa-tool input[type="range"] {
+    --oa-thumb: var(--foreground);
+    -webkit-appearance: none;
+    appearance: none;
     height: 2rem;
+    background: transparent;
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-pink-500"] {
+    --oa-thumb: var(--color-pink-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-violet-500"] {
+    --oa-thumb: var(--color-violet-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-blue-500"] {
+    --oa-thumb: var(--color-blue-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"]::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--muted);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: -0.5rem;
+    border: 2px solid var(--background);
+    border-radius: 50%;
+    background: var(--oa-thumb);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"] + span {
+    top: 1rem;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"] {
+    position: relative;
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] table :is(th, td) {
+    text-align: right;
   }
   /* @pages strategybuilder */
   #oa-tool [data-testid="strategy-tabs-scroller"] {
@@ -583,5 +668,16 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   #oa-tool [data-slot="tabs-trigger"] {
     position: relative;
     min-height: 36px;
+  }
+  /* The 40 px Resets take a 44 px hit (SB-13, G4). */
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"] {
+    position: relative;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"]::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
   }
 }

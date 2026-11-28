@@ -1317,6 +1317,157 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     }
   })
 
+  /** A saved two-leg Short Straddle (an expired contract: the page streams nothing for it). */
+  const STRADDLE = {
+    id: 3,
+    watchlist: 'mytrades',
+    name: 'Short Straddle',
+    underlying: 'NIFTY',
+    exchange: 'NFO',
+    expiry: '27NOV25',
+    legs: (['CE', 'PE'] as const).map((optionType) => ({
+      segment: 'OPTION',
+      side: 'SELL',
+      lots: 1,
+      lotSize: 75,
+      expiry: '27NOV25',
+      strike: 24500,
+      optionType,
+      price: 120,
+      symbol: `NIFTY27NOV2524500${optionType}`,
+    })),
+    notes: null,
+    created_at: '2026-11-20 10:00:00',
+    updated_at: '2026-11-20 10:00:00',
+  }
+  /** The builder at 360 with STRADDLE loaded through ?load=3, as the portfolio's View opens it. */
+  async function builderWithLegs() {
+    removeCss = phoneCss('phone.css', 'strategy.phone.css')
+    const page = await mountTool(StrategyBuilderDom, {
+      page: 'strategybuilder',
+      search: 'load=3',
+      answer: (m) =>
+        isReq(m, '/api/strategy-portfolio/3')
+          ? ok({ status: 'success', item: STRADDLE })
+          : undefined,
+    })
+    await page.init()
+    await waitFor(
+      () => document.querySelectorAll('#oa-tool li.group').length === 2 && button('Execute'),
+    )
+    return page
+  }
+  /** The stylesheets' rules for a pseudo-element of `el` (jsdom matches no pseudo-element). */
+  function pseudoRules(el: Element, pseudo: string) {
+    const out: CSSStyleRule[] = []
+    const walk = (list: CSSRuleList) => {
+      for (const r of Array.from(list)) {
+        if ('selectorText' in r) {
+          const rule = r as CSSStyleRule
+          const base = rule.selectorText.endsWith(pseudo)
+            ? rule.selectorText.slice(0, -pseudo.length)
+            : null
+          if (base && el.matches(base)) out.push(rule)
+        } else if ('cssRules' in r && (r as CSSMediaRule).media?.mediaText !== 'print')
+          walk((r as CSSMediaRule).cssRules)
+      }
+    }
+    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules)
+    return out
+  }
+
+  test("the builder's Futures price reads as a price, in the foreground, not green (SB-10, G7)", async () => {
+    await builderWithLegs()
+    const cells = [...document.querySelectorAll('[data-testid="symbol-metrics"] > *')]
+    const value = (label: string) =>
+      cells.find((c) => c.firstElementChild?.textContent === label)?.children[1] as Element
+    // the page tones Futures as a profit (MetricCell tone="profit"): green with no up move in it
+    expect(value('Futures').classList.contains('text-emerald-600')).toBe(true)
+    expect(phoneRule(value('Futures'), 'color')).toEqual({
+      value: 'var(--foreground)',
+      priority: '',
+    })
+    // the other metrics keep the page's own colours (ATM IV's amber is not a direction)
+    expect(phoneRule(value('Spot'), 'color')).toBeUndefined()
+    expect(phoneRule(value('ATM IV'), 'color')).toBeUndefined()
+  })
+
+  test('the Positions actions stay at the bottom in thumb reach: Execute wide at 48 px, Save beside it (SB-11, G13)', async () => {
+    await builderWithLegs()
+    const execute = button('Execute') as HTMLElement
+    const save = button('Update Strategy') as HTMLElement
+    const row = execute.parentElement as HTMLElement
+    expect(save.parentElement).toBe(row)
+    const css = getComputedStyle(row)
+    expect([css.position, css.bottom]).toEqual(['sticky', '0px'])
+    // opaque over the legs it covers, above them
+    expect(phoneRule(row, 'background')?.value).toBe('var(--card)')
+    expect(Number(css.zIndex)).toBeGreaterThan(0)
+    // the panel clips its corners without becoming the row's scroller (overflow hidden would
+    // hold the row inside it, so it would never stick to the screen; G1)
+    const panel = row.parentElement as HTMLElement
+    expect(panel.classList.contains('overflow-hidden')).toBe(true)
+    expect(getComputedStyle(panel).overflow).toBe('clip')
+    for (let el = panel.parentElement; el && el !== document.body; el = el.parentElement)
+      expect([el.tagName, getComputedStyle(el).overflow]).not.toEqual([el.tagName, 'hidden'])
+    // Execute is the primary, the wide one; Save is the outline beside it, no wider than it needs
+    expect(execute.dataset.variant).toBe('default')
+    expect(save.dataset.variant).toBe('outline')
+    expect(getComputedStyle(execute).minHeight).toBe('48px')
+    expect(getComputedStyle(save).minHeight).toBe('48px')
+    expect(getComputedStyle(execute).flexGrow).toBe('1')
+    expect(getComputedStyle(save).flexGrow).not.toBe('1')
+  })
+
+  test("What-If sliders take a thumb, both Resets are 40 px with a 44 px hit, the payoff table's numbers sit right (SB-13)", async () => {
+    await builderWithLegs()
+    const sliders = [...document.querySelectorAll<HTMLInputElement>('#oa-tool input[type="range"]')]
+    expect(sliders.map((s) => s.getAttribute('aria-label'))).toHaveLength(3)
+    for (const slider of sliders) {
+      const css = getComputedStyle(slider)
+      expect(css.height).toBe('2rem')
+      // the native thumb cannot be sized: the slider draws its own
+      expect(phoneRule(slider, 'appearance')?.value).toBe('none')
+      const [thumb] = pseudoRules(slider, '::-webkit-slider-thumb')
+      expect(thumb?.style.getPropertyValue('width')).toBe('1.5rem')
+      expect(thumb?.style.getPropertyValue('height')).toBe('1.5rem')
+      // in the slider's own colour (its accent class), ringed so it shows on either theme
+      expect(thumb?.style.getPropertyValue('background')).toBe('var(--oa-thumb)')
+      expect(thumb?.style.getPropertyValue('border')).toMatch(/var\(--background\)/)
+      const accent = [...slider.classList].find((c) => c.startsWith('accent-'))
+      expect(phoneRule(slider, '--oa-thumb')?.value).toBe(`var(--color-${accent?.slice(7)})`)
+      const [track] = pseudoRules(slider, '::-webkit-slider-runnable-track')
+      expect(track?.style.getPropertyValue('height')).toBe('0.5rem')
+    }
+    // the IV slider's centre tick sits on the track, the middle of the 2rem slider
+    const tick = sliders.map((s) => s.nextElementSibling).find((e) => e?.tagName === 'SPAN')
+    expect(tick && phoneRule(tick, 'top')?.value).toBe('1rem')
+
+    const resets = [...document.querySelectorAll('#oa-tool button')].filter(
+      (b) => b.textContent?.trim() === 'Reset',
+    )
+    expect(resets).toHaveLength(2) // the legs' and the What-If's
+    for (const reset of resets) {
+      expect(getComputedStyle(reset).minHeight).toBe('40px')
+      const [slop] = pseudoRules(reset, '::after')
+      expect(slop?.style.getPropertyValue('inset')).toBe('-2px 0')
+      expect(getComputedStyle(reset).position).toBe('relative')
+    }
+
+    // the payoff table (PayoffChart.tsx:539-581) renders once a chain gives a spot: its markup here
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    main.innerHTML =
+      '<div id="radix-:r1:-content-payoff" role="tabpanel"><table class="w-full table-fixed border-collapse text-left"><thead><tr><th scope="col">Underlying</th><th scope="col">At expiry</th></tr></thead><tbody><tr><th scope="row">₹24,500.00</th><td>₹18,000.00</td></tr></tbody></table></div>'
+    document.body.append(main)
+    try {
+      for (const cell of main.querySelectorAll('th, td'))
+        expect(getComputedStyle(cell).textAlign).toBe('right')
+    } finally {
+      main.remove()
+    }
+  })
+
   test("Vol Surface and OI Profile's plots leave the page room to scroll, against their inline 700 px (V1, O2)", () => {
     const plotIn = (tool: string, files: string[]) => {
       removeCss = phoneCss('phone.css', ...files)
@@ -1675,11 +1826,11 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     await waitFor(() => mockPlotly.react.mock.calls.length > 0)
     const drawn = () => {
       const fig = mockPlotly.react.mock.calls.at(-1)?.[1] as {
-        data: { type: string }[]
+        data: ({ type: string } & Record<string, unknown>)[]
         layout: Record<string, unknown>
         config: Record<string, unknown>
       }
-      return { type: fig.data[0]?.type, layout: fig.layout, config: fig.config }
+      return { type: fig.data[0]?.type, trace: fig.data[0], layout: fig.layout, config: fig.config }
     }
     return { page, drawn }
   }
@@ -1747,6 +1898,21 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
       expect((drawn().layout.margin as Record<string, number>).b).toBe(76)
       await page.push('tool.surfaceMode', '3d')
       expect(drawn().type).toBe('surface')
+      // the page's 3D figure, readable at 360 (G6): its 10 px scene ticks at 12, the colorbar under
+      // the scene, full width, as the map has it; hover at 13; rotation still the scene's
+      type Obj = Record<string, unknown>
+      const scene = drawn().layout.scene as Record<string, Obj>
+      for (const axis of ['xaxis', 'yaxis', 'zaxis'])
+        expect((scene[axis]?.tickfont as Obj | undefined)?.size).toBe(12)
+      expect(drawn().trace?.colorbar).toMatchObject({
+        orientation: 'h',
+        len: 1,
+        tickfont: { size: 12 },
+        title: { text: 'IV %', font: { size: 12 } },
+      })
+      expect((drawn().layout.hoverlabel as Record<string, Obj>).font?.size).toBe(13)
+      expect(drawn().layout.dragmode).toBeUndefined()
+      expect(scene.dragmode).toBeUndefined()
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     }
