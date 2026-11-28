@@ -471,6 +471,24 @@ describe('AuthControl', () => {
     expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
   })
 
+  test('adoptApiKey: the profile is the API key’s before the tokens go, so a failed delete strands nothing', async () => {
+    const h = setup()
+    await h.s.lock.unlock()
+    const del = h.secure.del.bind(h.secure)
+    jest.spyOn(h.secure, 'del').mockImplementation(async (k: string) => {
+      if (k === `oa.${PID}.device`) throw new Error('keystore')
+      return del(k)
+    })
+    expect(await h.s.auth.adoptApiKey(KEY)).toEqual({ revoked: 'revoked' })
+    // the next start is an API key profile with its key, whatever the token delete did
+    expect(h.s.profile.get().auth).toBeUndefined()
+    expect(JSON.parse(h.kv.data.get('oa.profiles.v1') ?? '{}').profiles[0].auth).toBeUndefined()
+    expect(h.secure.data.get(`oa.${PID}.apikey`)).toBe(KEY)
+    expect(h.kv.data.get(`oa.${PID}.hasKey`)).toBe('1')
+    await flush()
+    expect(useSession.getState().status).toBe('loading')
+  })
+
   test('revokeAtServer and wipe: the device path, and the API key path', async () => {
     const h = setup()
     await h.s.lock.unlock()

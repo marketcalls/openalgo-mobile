@@ -176,9 +176,15 @@ export function createAuthControl(d: AuthControlDeps) {
     async adoptApiKey(key) {
       await d.keyStore.save(key)
       const revoked = d.session ? await revoke() : 'revoked'
-      if (d.session) await d.session.wipe()
-      else await d.tokenStore.clear()
+      // The profile is the API key's before the tokens go: a stop in between leaves a working
+      // key profile with stray tokens (forgotten with the key), never a sign-in with no tokens.
       await d.profile.update({ auth: undefined })
+      try {
+        if (d.session) await d.session.wipe()
+        else await d.tokenStore.clear()
+      } catch (e) {
+        log.warn(TAG, 'could not delete the device sign-in after the switch', e)
+      }
       log.info(TAG, `switched to the API key (${revoked})`)
       d.restart()
       return { revoked }
