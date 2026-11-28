@@ -679,6 +679,18 @@ test('gate precedence: an API key anywhere takes today’s path, and the Bearer 
   assert.equal(plain.status, 500)
   assert.equal(plain.headers.get('www-authenticate'), null)
   assert.equal((await lastAuth(m)).funds, 'apikey')
+  // A token is read from the Authorization header only, never from the query or the body.
+  const { access_token: token } = await signIn(m)
+  for (const [path, body] of [
+    [`funds?access_token=${token}`, {}],
+    ['funds', { access_token: token }],
+  ]) {
+    // Today's validation: the key is missing (and a body access_token is an unknown field).
+    const r = await call(m, 'POST', `/api/v1/${path}`, body)
+    assert.equal(r.status, 400, path.slice(0, 5))
+    assert.deepEqual(r.json.message.apikey, MISSING)
+    assert.equal('error' in r.json, false)
+  }
   // A key still works whatever the device controls say.
   await control(m, { deviceAuth: 'off', deviceRefuseTokens: true })
   assert.equal((await bearer(m, 'POST', 'ping', junk, { apikey: KEY })).status, 200)

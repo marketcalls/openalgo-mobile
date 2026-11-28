@@ -116,7 +116,8 @@ const STORED = {
   basketFail: (v) => v === null || typeof v === 'string' || 'must be null or a symbol',
   basketStall: isBool,
   // 'off' unregisters the device endpoints (discovery says turned_off) and the gate and the feed
-  // refuse tokens; 'not_ready' is the same with discovery's server_not_ready (a short pepper).
+  // refuse tokens as turned off; 'not_ready' is the same with discovery's server_not_ready and
+  // the server's "not ready" sentence (a short pepper, or a failed startup).
   deviceAuth: oneOf(['on', 'off', 'not_ready']),
   // false: write:orders is left out of discovery, refused when asked for or approved, and ignored
   // in any token (DEVICE_AUTH_WRITE_ENABLED=False).
