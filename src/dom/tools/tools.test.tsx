@@ -1279,8 +1279,9 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
       }
     }
     for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules)
+    // a selector the formatter broke over lines is matched as one line (nwsapi misreads some)
     const hit = rules.filter(
-      (r) => r.style.getPropertyValue(property) && el.matches(r.selectorText),
+      (r) => r.style.getPropertyValue(property) && el.matches(r.selectorText.replace(/\s+/g, ' ')),
     )
     const rule = hit.at(-1)
     return (
@@ -1662,6 +1663,322 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     expect(await shown(17)).toEqual(['2001', '2005', '2009', '2013', '2017'])
     expect(await shown(26)).toEqual(['2002', '2006', '2010', '2014', '2018', '2022', '2026'])
   })
+
+  /** `html` as tool `tool` renders it in the page (inside #oa-tool), and `portal` as it portals
+   *  to <body>; both removed after `check`. jsdom has no layout: these read the cascade, and the
+   *  final review's Chrome measurements at 360 and 412 px are in the fix report. */
+  function asPhone(
+    tool: string,
+    files: string[],
+    html: string,
+    check: (main: HTMLElement, portal: HTMLElement) => void,
+    portalHtml = '',
+  ) {
+    removeCss = phoneCss('phone.css', ...files)
+    document.documentElement.dataset.oaTool = tool
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    main.innerHTML = html
+    const portal = document.createElement('div')
+    portal.innerHTML = portalHtml
+    document.body.append(main, portal)
+    try {
+      check(main, portal)
+    } finally {
+      main.remove()
+      portal.remove()
+      delete document.documentElement.dataset.oaTool
+    }
+  }
+
+  test("Straddle PnL's three inputs stay 44 px fields: the toolbars' 9em basis never becomes their height (CS2)", () => {
+    // CustomStraddle.tsx:711-750, whose inputs carry the width words phone.css gives a 9em basis
+    const field = (label: string, width: string) =>
+      `<div class="flex items-center gap-1.5"><label class="text-xs text-muted-foreground whitespace-nowrap">${label}</label><input data-slot="input" type="number" class="${width} h-9"></div>`
+    asPhone(
+      'straddlepnl',
+      ['series.phone.css'],
+      `<div class="flex flex-wrap items-center gap-3 mb-4">${field('Lot Size', 'w-[80px]')}${field('Lots', 'w-[70px]')}${field('Adj Points', 'w-[80px]')}<div class="text-xs text-muted-foreground">Qty: <span>65</span></div><button data-slot="button" data-size="sm">Simulate</button></div>`,
+      (main) => {
+        const inputs = [...main.querySelectorAll('[data-slot="input"]')]
+        expect(inputs).toHaveLength(3)
+        for (const input of inputs) {
+          // the label above the field: a column, in which a 9em basis would be the height
+          expect(getComputedStyle(input.parentElement as Element).flexDirection).toBe('column')
+          const css = getComputedStyle(input)
+          expect([css.flexGrow, css.flexShrink, css.flexBasis]).toEqual(['0', '0', 'auto'])
+          expect(css.minHeight).toBe('44px')
+        }
+      },
+    )
+  })
+
+  test('a crosshair readout never breaks a number: each value keeps its width, its label gives way; only the backtester wraps its mono text (ST2, CS5)', () => {
+    // StraddleChart.tsx:308-333 and CustomStraddle.tsx:366-401, shown after a crosshair move
+    const row = (label: string, value: string) =>
+      `<div class="flex justify-between gap-4"><span class="text-muted-foreground">${label}</span><span>${value}</span></div>`
+    for (const [tool, id] of [
+      ['straddle', 'straddle-tooltip'],
+      ['straddlepnl', 'straddle-pnl-tooltip'],
+    ] as const) {
+      asPhone(
+        tool,
+        ['series.phone.css'],
+        `<div data-testid="${id}" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-md border px-3 py-2 font-mono text-xs" style="display: block; left: 212px; top: 140px">${row('Synthetic Fut', '24,194.05')}${row('Spot Price', '23,750.00')}</div>`,
+        (main) => {
+          const tip = main.firstElementChild as Element
+          // phone.css's backtester rule (overflow-wrap: anywhere on .font-mono) broke "24,194.05"
+          // as "24,194." over "05" on every tool page
+          expect(phoneRule(tip, 'overflow-wrap')).toBeUndefined()
+          // the page's sans with #oa-tool's tabular figures: a pair fits a 141 px column
+          expect(phoneRule(tip, 'font-family')?.value).toBe('inherit')
+          for (const pair of tip.children) {
+            const [label, value] = pair.children as unknown as [Element, Element]
+            expect(getComputedStyle(value).whiteSpace).toBe('nowrap')
+            expect(getComputedStyle(value).flexShrink).toBe('0')
+            expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
+            expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+            expect(getComputedStyle(label).minWidth).toBe('0')
+          }
+        },
+      )
+    }
+    asPhone('portfolio-backtester', [], '<span class="font-mono">x</span>', (main) => {
+      expect(phoneRule(main.firstElementChild as Element, 'overflow-wrap')?.value).toBe('anywhere')
+    })
+  })
+
+  test("Option Greeks' CE and PE cells take the full width, the symbol ellipsizing before the IV (I3, G1)", () => {
+    // IVChart.tsx:519-544
+    const leg = (side: string, dot: string) =>
+      `<div class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-full ${dot}"></span><span class="text-muted-foreground">${side}: </span><span class="font-medium">NIFTY01DEC2624000${side}</span><span class="font-medium ml-1">23.25%</span></div>`
+    asPhone(
+      'ivchart',
+      ['series.phone.css'],
+      `<div data-slot="card-content"><div class="flex flex-wrap items-center gap-x-6 gap-y-1 mb-4 text-sm"><div><span class="text-muted-foreground">ATM Strike: </span><span class="font-medium">24000</span></div><div><span class="text-muted-foreground">LTP: </span><span class="font-medium">24010.75</span></div>${leg('CE', 'bg-green-500')}${leg('PE', 'bg-red-500')}</div></div>`,
+      (main) => {
+        const [atm, ltp, ce, pe] = [...(main.querySelector('.gap-x-6') as Element).children]
+        for (const cell of [atm, ltp])
+          expect(phoneRule(cell as Element, 'grid-column')).toBeUndefined()
+        for (const cell of [ce, pe] as Element[]) {
+          expect(phoneRule(cell, 'grid-column')?.value).toBe('1 / -1')
+          const [dot, side, symbol, iv] = cell.children as unknown as Element[]
+          for (const keep of [dot, side, iv] as Element[])
+            expect(getComputedStyle(keep).flexShrink).toBe('0')
+          const css = getComputedStyle(symbol as Element)
+          expect([css.flexShrink, css.minWidth, css.textOverflow]).toEqual(['1', '0', 'ellipsis'])
+        }
+      },
+    )
+  })
+
+  test("the builder's metrics keep their Spot | Futures, IV | DTE | Lot grid; only the template library is a sideways row (SB-2, SB-10)", () => {
+    // SymbolHeader.tsx:252-255 shares the library's grid words (TemplateGrid.tsx:159)
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '<div data-testid="symbol-metrics" class="grid grid-cols-2 divide-x divide-y overflow-hidden rounded-b-xl sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5"><div><span>Spot</span></div><div><span>Futures</span></div><div><span>ATM IV</span></div></div><div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"><button><h4>Short Straddle</h4></button></div>',
+      (main) => {
+        const [metrics, library] = [...main.children] as Element[]
+        expect(phoneRule(metrics as Element, 'display')).toBeUndefined()
+        expect(phoneRule(metrics as Element, 'overflow-x')).toBeUndefined()
+        expect(phoneRule(metrics as Element, 'grid-template-columns')?.value).toBe(
+          'repeat(6, minmax(0, 1fr))',
+        )
+        expect(phoneRule((metrics as Element).children[2] as Element, 'flex')).toBeUndefined()
+        expect(phoneRule(library as Element, 'display')?.value).toBe('flex')
+        expect(phoneRule((library as Element).firstElementChild as Element, 'flex')?.value).toBe(
+          '0 0 9.5rem',
+        )
+      },
+    )
+  })
+
+  test("the builder's P&L legs give the contract the row's width: side and lots by their own cells, Avg under them, LTP under the P&L (SB-5)", () => {
+    // PnLTab.tsx:268-322: an open leg (its exit a muted dash) and a closed one
+    const leg = (exit: string, closed: string) =>
+      `<tr class="${closed}"><td class="text-center"><span>S</span></td><td class="text-right">1</td><td class="min-w-0"><span class="flex min-w-0 items-center gap-2 truncate"><span>24000CE</span><span>01DEC26</span></span></td><td>₹110.05</td><td>₹110.10</td><td>${exit}</td><td>-₹3.25</td></tr>`
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      `<div id="radix-:r1:-content-pnl"><table><tbody>${leg('<span class="text-muted-foreground">—</span>', '')}${leg('<span class="font-semibold">₹90.00</span>', 'bg-rose-500/5')}</tbody></table></div>`,
+      (main) => {
+        const [open, closed] = [...main.querySelectorAll('tr')] as Element[]
+        expect(phoneRule(open as Element, 'grid-template-columns')?.value).toBe(
+          '2.25rem auto minmax(0, 1fr) auto auto',
+        )
+        expect(phoneRule(open as Element, 'grid-template-areas')?.value.split(/\s*\n\s*/)).toEqual([
+          '"side lots leg leg pnl"',
+          '"avg avg avg ltp exit"',
+        ])
+        const cells = (tr: Element) => [...tr.children] as Element[]
+        // an open leg's LTP takes the exit's place too, at the right edge
+        expect(phoneRule(cells(open as Element)[4] as Element, 'grid-column')?.value).toBe('4 / -1')
+        expect(getComputedStyle(cells(open as Element)[5] as Element).display).toBe('none')
+        // a closed leg shows its exit there instead
+        expect(phoneRule(cells(closed as Element)[4] as Element, 'grid-column')).toBeUndefined()
+        expect(getComputedStyle(cells(closed as Element)[5] as Element).display).not.toBe('none')
+        // the strike, expiry and a Closed tag wrap as words rather than clip
+        expect(
+          getComputedStyle(cells(open as Element)[2]?.firstElementChild as Element).flexWrap,
+        ).toBe('wrap')
+      },
+    )
+  })
+
+  test('the builder\'s P&L head reads as freshness: "Live P&L" in its own case, a neutral Streaming pill and dot (G7, G16)', () => {
+    // PnLTab.tsx:188-201
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '<div id="radix-:r1:-content-pnl"><div class="flex items-center justify-between gap-2 border-b px-4 py-2.5"><div class="flex items-center gap-2"><span class="text-[10px] font-semibold uppercase">Live P&amp;L</span><span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="relative flex h-1.5 w-1.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500"></span></span>Streaming</span></div></div></div>',
+      (main) => {
+        const [label, pill] = [...(main.querySelector('.border-b > .flex') as Element).children]
+        expect(getComputedStyle(label as Element).textTransform).toBe('none')
+        expect(getComputedStyle(pill as Element).textTransform).toBe('none')
+        expect(phoneRule(pill as Element, 'background')?.value).toBe('var(--muted)')
+        expect(phoneRule(pill as Element, 'color')?.value).toBe('var(--muted-foreground)')
+        for (const dot of (pill as Element).querySelectorAll('.rounded-full'))
+          expect(phoneRule(dot, 'background')?.value).toBe('var(--foreground)')
+      },
+    )
+  })
+
+  test("Edit Leg's Delete leads the footer, Close between it and Modify; the template dialog's Add Strategy is a full-width 48 px primary, its pickers 44 px (SB-9, G13, G7, G4)", () => {
+    // EditLegDialog.tsx:441-466 and TemplateDialog.tsx:181-352, portalled to <body>
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '',
+      (_, portal) => {
+        const edit = portal.querySelector('[data-edit]') as Element
+        const box = edit.querySelector('.ml-auto') as Element
+        expect(getComputedStyle(box).display).toBe('contents')
+        const del = edit.querySelector('[aria-label="Delete position"]') as Element
+        expect(getComputedStyle(del).order).toBe('-1')
+        expect(getComputedStyle(del).width).toBe('44px')
+        const template = portal.querySelector('[data-template]') as Element
+        const footer = template.querySelector('[data-slot="dialog-footer"]') as Element
+        expect(getComputedStyle(footer).flexWrap).toBe('wrap')
+        const add = footer.lastElementChild as Element
+        expect(add.textContent).toBe('Add Strategy')
+        expect(phoneRule(add, 'flex')?.value).toBe('1 0 100%')
+        expect(getComputedStyle(add).minHeight).toBe('48px')
+        // the primary's colour, not the page's emerald (BUY's green)
+        expect(phoneRule(add, 'background')?.value).toBe('var(--primary)')
+        expect(phoneRule(add, 'color')?.value).toBe('var(--primary-foreground)')
+        for (const control of template.querySelectorAll(
+          '[data-slot="select-trigger"], [data-stepper]',
+        ))
+          expect(getComputedStyle(control).minHeight).toBe('44px')
+      },
+      '<div data-slot="dialog-content" data-edit><div data-slot="dialog-footer" class="flex-row items-center justify-between gap-2"><button data-slot="button">Close</button><div class="ml-auto flex items-center gap-2"><button data-slot="button">Modify</button><button data-slot="button" aria-label="Delete position" class="h-9 w-9"></button></div></div></div>' +
+        '<div data-slot="dialog-content" data-template><div class="flex items-center gap-2"><button data-slot="select-trigger" aria-label="Strike for sell call leg 1" class="h-8 w-[120px]"></button></div><button data-slot="select-trigger" aria-label="Strategy expiry" class="h-9"></button><div data-stepper class="flex h-9 items-center overflow-hidden rounded-md border"><button aria-label="Decrease strategy lots"></button><input><button aria-label="Increase strategy lots"></button></div><div data-slot="dialog-footer" class="flex-row justify-end gap-2"><button data-slot="button">Cancel</button><button data-slot="button" class="bg-emerald-700 text-white">Add Strategy</button></div></div>',
+    )
+  })
+
+  test('no text in a dialog, alert dialog or popover is under 12 px either (G6)', () => {
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '',
+      (_, portal) => {
+        for (const small of portal.querySelectorAll('span'))
+          expect(getComputedStyle(small).fontSize).toBe('12px')
+      },
+      '<div data-slot="dialog-content"><span class="text-[9px]">CE</span><span class="text-[10px]">Lot size: 65</span><span class="text-[11px]">Expiry</span></div><div data-slot="alert-dialog-content"><span class="text-[11px]">x</span></div><div data-radix-popper-content-wrapper><div data-slot="popover-content"><span class="text-[10px]">y</span></div></div>',
+    )
+  })
+
+  test("a saved strategy's row shows its name and P&L on one line, its update line, then Delete far from View (SP-1, G13)", () => {
+    // StrategyPortfolio.tsx:441-452 (the head) and 587-690 (a row)
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<div class="flex items-start gap-3"><button data-slot="button">Back</button><div><div class="flex items-center gap-2"><h1>Strategy Portfolio</h1></div><p data-head>Saved strategies across your two watchlists.</p></div></div>' +
+        '<ul><li><div role="button" aria-expanded="false" class="flex flex-wrap items-start gap-3 p-4"><svg></svg><div class="flex min-w-0 flex-1 flex-col gap-1"><div class="flex items-center gap-2"><span class="truncate text-base font-semibold">NIFTY Short Straddle weekly</span><span class="rounded bg-muted px-2 py-0.5 text-[10px]">NIFTY</span><span class="text-[11px] text-muted-foreground">NFO</span></div><p class="text-[11px] text-muted-foreground">Updated 28 Nov 2026, 03:59 pm · 2 legs · 2 short</p></div><div class="flex items-center gap-3 pr-1"><span class="rounded px-2 py-0.5 text-[10px] bg-emerald-500/15">open</span><span class="min-w-[80px] text-right">-₹20</span></div><div class="flex items-center gap-2"><button data-slot="button" class="h-8 text-xs">View</button><button data-slot="button" aria-label="Delete" class="h-8 w-8"></button></div></div></li></ul>',
+      (main) => {
+        // the head's subtitle goes; the row's update line, which shares its class words, stays
+        expect(getComputedStyle(main.querySelector('[data-head]') as Element).display).toBe('none')
+        const row = main.querySelector('[role="button"]') as Element
+        const info = row.querySelector('.flex-1') as Element
+        const meta = info.querySelector('p') as Element
+        expect(getComputedStyle(meta).display).toBe('inline')
+        expect(getComputedStyle(meta).fontSize).toBe('12px')
+        expect(phoneRule(info, 'grid-column')?.value).toBe('1 / 4')
+        const name = info.querySelector('.truncate') as Element
+        expect([getComputedStyle(name).display, getComputedStyle(name).fontSize]).toEqual([
+          'block',
+          '15px',
+        ])
+        // the P&L on the name's line, at the right
+        const pnl = row.querySelector(':scope > .gap-3 > :last-child') as Element
+        expect([phoneRule(pnl, 'grid-row')?.value, phoneRule(pnl, 'grid-column')?.value]).toEqual([
+          '1',
+          '4',
+        ])
+        // Delete at the far left of the second line, View at the right end
+        const view = row.querySelector(':scope > .gap-2 > :first-child') as Element
+        const del = row.querySelector('[aria-label="Delete"]') as Element
+        expect(getComputedStyle(row.querySelector(':scope > .gap-2') as Element).display).toBe(
+          'contents',
+        )
+        expect(phoneRule(del, 'grid-column')?.value).toBe('1')
+        expect(phoneRule(view, 'grid-column')?.value).toBe('3 / -1')
+        expect(phoneRule(view, 'justify-self')?.value).toBe('end')
+      },
+    )
+  })
+
+  test('the head shares one gutter: Back without an inset, the tab list holding both 44 px tabs (SP-4a)', () => {
+    // StrategyPortfolio.tsx:441-452 (Back) and 489-504 (the tabs); ui/tabs.tsx gives the list h-9
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<div class="flex items-start gap-3"><button data-slot="button" class="has-[>svg]:px-2.5 mt-1">Back</button><div></div></div>' +
+        '<div data-slot="tabs"><div data-slot="tabs-list" class="bg-muted inline-flex h-9 w-fit items-center rounded-lg p-[3px] grid w-full max-w-md grid-cols-2"><button data-slot="tabs-trigger" data-state="active" class="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2">MyTrades<span class="ml-1 rounded-full text-[10px]">1</span></button><button data-slot="tabs-trigger" data-state="inactive" class="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2">Simulation<span class="ml-1 rounded-full text-[10px]">0</span></button></div></div>',
+      (main) => {
+        const back = main.querySelector('.gap-3 > [data-slot="button"]') as Element
+        expect(phoneRule(back, 'padding-left')?.value).toBe('0')
+        expect(getComputedStyle(back).minHeight).toBe('44px')
+        const list = main.querySelector('[data-slot="tabs-list"]') as Element
+        expect(phoneRule(list, 'height')?.value).toBe('auto')
+        expect(phoneRule(list, 'min-height')?.value).toBe('50px')
+        expect(phoneRule(list, 'align-items')?.value).toBe('stretch')
+        for (const tab of main.querySelectorAll('[data-slot="tabs-trigger"]')) {
+          expect(phoneRule(tab, 'height')?.value).toBe('auto')
+          expect(getComputedStyle(tab).minHeight).toBe('44px')
+        }
+      },
+    )
+  })
+
+  test("an open strategy's legs show the whole contract: its CE or PE never clips behind the state (SP-2)", () => {
+    // StrategyPortfolio.tsx:714-793
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<ul><li><div class="border-t"><table><tbody><tr><td><div class="flex flex-col"><span>NIFTY01DEC2624000CE</span><span class="text-[10px]">01DEC26</span></div></td><td><span>SELL</span></td><td>65<span class="text-[10px]">(1×65)</span></td><td>₹110.55</td><td><span>₹110.35</span></td><td>—</td><td>+₹13</td><td><span>Open</span></td></tr></tbody></table></div></li></ul>',
+      (main) => {
+        const tr = main.querySelector('tr') as Element
+        expect(phoneRule(tr, 'grid-template-columns')?.value).toBe('auto minmax(0, 1fr) auto')
+        expect(phoneRule(tr, 'grid-template-areas')?.value.split(/\s*\n\s*/)).toEqual([
+          '"side leg pnl"',
+          '"side leg state"',
+          '"qty entry now"',
+        ])
+        const cells = [...tr.children] as Element[]
+        // the contract wraps, never clips, if it is ever wider than its column
+        const symbol = cells[0]?.querySelector('span') as Element
+        expect(getComputedStyle(symbol).overflowWrap).toBe('anywhere')
+        expect(phoneRule(cells[0] as Element, 'overflow')).toBeUndefined()
+        // the LTP and exit reach over the entry's column, so the P&L's is no wider than it needs
+        for (const now of [cells[4], cells[5]] as Element[])
+          expect(phoneRule(now, 'grid-column')?.value).toBe('2 / -1')
+        expect(phoneRule(cells[3] as Element, 'justify-self')?.value).toBe('start')
+      },
+    )
+  })
 })
 
 describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
@@ -1869,8 +2186,7 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
       answer: (m) => (isReq(m, '/volsurface/api/surface-data') ? reply : undefined),
     })
     await page.init()
-    await waitFor(() => button('Load Surface')?.disabled === false)
-    await click(button('Load Surface'))
+    // the entry presses Load Surface itself (owner request, 28 Nov)
     await waitFor(() => mockPlotly.react.mock.calls.length > 0)
     const drawn = () => {
       const fig = mockPlotly.react.mock.calls.at(-1)?.[1] as {
@@ -1891,7 +2207,7 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     expect(gl.drawn().config).toMatchObject({
       scrollZoom: false,
       displayModeBar: true,
-      modeBarButtons: [['resetCameraDefault3d']],
+      modeBarButtons: [['resetCameraLastSave3d']],
     })
     await waitFor(() => gl.page.named('toolReady').length > 0)
     expect(gl.page.named('toolReady')[0]?.info).toEqual({
@@ -1964,6 +2280,232 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     }
+  })
+
+  describe('Vol Surface draws on open, without a press (owner request, 28 Nov)', () => {
+    const SURFACE = '/volsurface/api/surface-data'
+    const EXPIRIES = '/search/api/expiries'
+    /** Each underlying's own expiries, so a request shows whose it carries. */
+    const EXPIRIES_OF: Record<string, string[]> = {
+      SENSEX: ['04-DEC-26', '11-DEC-26'],
+      BANKEX: ['05-DEC-26', '12-DEC-26'],
+    }
+    /** The page over the test bridge, its surface route answered by `reply` (the golden). */
+    async function openSurface(
+      reply: (m: DomRequest) => DomReply | Promise<DomReply> = () =>
+        goldenF('get_vol_surface_data'),
+      underlyings?: () => Promise<DomReply>,
+    ) {
+      mockPlotly.react.mockClear()
+      const page = await mountTool(VolSurfaceDom, {
+        page: 'volsurface',
+        answer: (m) => {
+          // one guard narrows the other's branch to never: the query read goes through the request
+          const req = m as DomRequest
+          if (isReq(m, SURFACE)) return reply(req)
+          if (underlyings && isReq(req, '/search/api/underlyings')) return underlyings()
+          if (!isReq(req, EXPIRIES)) return undefined
+          return ok({ status: 'success', expiries: EXPIRIES_OF[req.query?.underlying ?? ''] ?? [] })
+        },
+      })
+      await page.init()
+      return page
+    }
+    /** What a surface request asked for. */
+    const asked = (r: DomRequest | undefined) => {
+      const b = r?.body as { underlying?: string; expiry_dates?: string[] } | undefined
+      return { underlying: b?.underlying, expiry_dates: b?.expiry_dates }
+    }
+    /**
+     * The rest of the test on React's own scheduler, as the WebView runs it: under act() the page's
+     * commit and its effects flush in one synchronous pass, which hides what the entry sees between
+     * them (review of ab3038a). Events go straight to the DOM; waits are plain timers.
+     */
+    function realScheduling() {
+      win.IS_REACT_ACT_ENVIRONMENT = false
+      const restore = () => {
+        win.IS_REACT_ACT_ENVIRONMENT = true
+      }
+      const tap = (el: Element | null) => {
+        if (!el) throw new Error('nothing to tap')
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      }
+      const until = async (check: () => unknown, ms = 4000) => {
+        const end = Date.now() + ms
+        while (!check()) {
+          if (Date.now() > end) throw new Error('until timed out')
+          await new Promise((r) => setTimeout(r, 5))
+        }
+      }
+      const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms))
+      const pick = async (u: string) => {
+        tap(q('#oa-tool [data-slot="popover-trigger"]'))
+        await until(() => q(`[cmdk-item][data-value="${u}"]`))
+        tap(q(`[cmdk-item][data-value="${u}"]`))
+      }
+      return { restore, tap, until, pause, pick }
+    }
+    /** Lets the page and the entry run a while: a press that is not due would come within it. */
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 300)))
+    const pickUnderlying = async (u: string) => {
+      await click(q('#oa-tool [data-slot="popover-trigger"]'))
+      await waitFor(() => q(`[cmdk-item][data-value="${u}"]`))
+      await click(q(`[cmdk-item][data-value="${u}"]`))
+    }
+
+    test('open: one surface request and the figure, with no press; an expiry toggled or another strike count asks for none', async () => {
+      const page = await openSurface()
+      await waitFor(() => mockPlotly.react.mock.calls.length > 0)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      expect(page.requests(SURFACE)[0]?.body).toMatchObject({
+        underlying: 'SENSEX',
+        expiry_dates: ['04DEC26', '11DEC26'],
+      })
+      expect(q('#oa-tool [data-slot="badge"]')).not.toBeNull()
+      // an expiry off and on again: the trader's Load Surface would draw them, the entry does not
+      for (let i = 0; i < 2; i++) {
+        await click(
+          [...document.querySelectorAll('#oa-tool button')].find(
+            (b) => b.textContent === '11-DEC-26',
+          ) ?? null,
+        )
+        await settle()
+      }
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      // another strike count: the page keeps its surface, the entry presses nothing
+      const strikes = document.querySelectorAll('#oa-tool [data-slot="select-trigger"]')[1] ?? null
+      expect(strikes?.textContent).toBe('40 Strikes')
+      await act(async () => {
+        strikes?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+      await waitFor(() =>
+        [...document.querySelectorAll('[data-slot="select-item"]')].find(
+          (i) => i.textContent === '20 Strikes',
+        ),
+      )
+      await click(
+        [...document.querySelectorAll('[data-slot="select-item"]')].find(
+          (i) => i.textContent === '20 Strikes',
+        ) ?? null,
+      )
+      await waitFor(() => strikes?.textContent === '20 Strikes')
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      // the trader's own press still loads, with the new count
+      await click(button('Load Surface'))
+      await waitFor(() => page.requests(SURFACE).length === 2)
+      expect(page.requests(SURFACE)[1]?.body).toMatchObject({ strike_count: 20 })
+    })
+
+    test('another underlying: exactly one more surface request, for it', async () => {
+      const page = await openSurface()
+      await waitFor(() => q('#oa-tool [data-slot="badge"]'))
+      await pickUnderlying('BANKEX')
+      await waitFor(() => page.requests(SURFACE).length === 2)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(2)
+      expect(page.requests(SURFACE)[1]?.body).toMatchObject({ underlying: 'BANKEX' })
+      await waitFor(() => q('#oa-tool [data-slot="badge"]'))
+    })
+
+    test('a failed load is not tried again: the button waits for the trader', async () => {
+      const page = await openSurface(() => ({
+        status: 500,
+        body: { status: 'error', message: 'Failed to compute the surface' },
+      }))
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      await settle()
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      expect(q('#oa-tool [data-slot="badge"]')).toBeNull()
+      // the trader taps it: that one goes
+      await click(button('Load Surface'))
+      await waitFor(() => page.requests(SURFACE).length === 2)
+    })
+
+    test("a failed load, then another underlying: the one request that follows carries that underlying's own expiries", async () => {
+      // the page's underlying list comes late and has no SENSEX, so the page moves to BANKEX by
+      // itself after SENSEX's load failed, a render outside any event. (jsdom commits the page's
+      // clearing of the expiries before the entry looks; the WebView's order, the new name first,
+      // is replayed in volSurfaceAutoLoad.test.ts.)
+      let list: (r: DomReply) => void = () => {}
+      const late = new Promise<DomReply>((r) => {
+        list = r
+      })
+      const page = await openSurface(
+        (m) =>
+          (m.body as { underlying?: string }).underlying === 'SENSEX'
+            ? { status: 500, body: { status: 'error', message: 'Failed to compute the surface' } }
+            : goldenF('get_vol_surface_data'),
+        () => late,
+      )
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      const real = realScheduling()
+      try {
+        // SENSEX's expiries are still selected and the button pressable when BANKEX shows
+        list(ok({ status: 'success', underlyings: ['BANKEX'] }))
+        await real.until(() => page.requests(SURFACE).length === 2)
+        await real.pause()
+        expect(page.requests(SURFACE).map(asked)).toEqual([
+          { underlying: 'SENSEX', expiry_dates: ['04DEC26', '11DEC26'] },
+          { underlying: 'BANKEX', expiry_dates: ['05DEC26', '12DEC26'] },
+        ])
+        await real.until(() => q('#oa-tool [data-slot="badge"]'))
+      } finally {
+        real.restore()
+      }
+    })
+
+    test('another underlying while the first load runs: one more request, for it, once that load ends', async () => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => {
+        release = r
+      })
+      const page = await openSurface(async (m) => {
+        if ((m.body as { underlying?: string }).underlying === 'SENSEX') await held
+        return goldenF('get_vol_surface_data')
+      })
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      expect(button('Loading...')).not.toBeNull()
+      const real = realScheduling()
+      try {
+        await real.pick('BANKEX')
+        await real.until(
+          () => q('#oa-tool [data-slot="popover-trigger"]')?.textContent === 'BANKEX',
+        )
+        await real.pause()
+        // nothing more while SENSEX's load is still out
+        expect(page.requests(SURFACE)).toHaveLength(1)
+        release()
+        await real.until(() => page.requests(SURFACE).length === 2)
+        await real.pause()
+        expect(page.requests(SURFACE).map(asked)).toEqual([
+          { underlying: 'SENSEX', expiry_dates: ['04DEC26', '11DEC26'] },
+          { underlying: 'BANKEX', expiry_dates: ['05DEC26', '12DEC26'] },
+        ])
+        await real.until(() => button('Load Surface')?.disabled === false)
+      } finally {
+        real.restore()
+      }
+    })
+
+    test('nothing is pressed while the WebView is hidden; the press comes when it is shown', async () => {
+      const state = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      const page = await openSurface()
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(0)
+      state.mockReturnValue('visible')
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+    })
   })
 
   test("a tap on a titled cell shows its tip; a tap elsewhere or native's back closes it (F11-06)", async () => {

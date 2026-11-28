@@ -27,8 +27,11 @@ const SCENE_AXES = ['xaxis', 'yaxis', 'zaxis'] as const
 /** How far a phone's 3D camera stands back from the page's: at 360 px the page's eye clips the
  *  outer strikes, expiries and both side titles; 1.6 times as far, all of them fit. */
 const PHONE_EYE_SCALE = 1.6
-/** What the 3D figure's mode bar keeps on a phone: the camera reset, which adaptPlotly shows. */
-const SCENE_BUTTONS = [['resetCameraDefault3d']] as const
+/** What the 3D figure's mode bar keeps on a phone: the camera reset, which adaptPlotly shows. It
+ *  returns to the camera the figure was first drawn with (Plotly keeps it as the scene's
+ *  viewInitial), which on a phone is surfaceForPhone's stood-back one. resetCameraDefault3d would
+ *  go to Plotly's own default eye instead, the close view that clips the labels at 360 px. */
+const SCENE_BUTTONS = [['resetCameraLastSave3d']] as const
 const HEATMAP_KEYS = ['x', 'y', 'z', 'customdata', 'colorscale', 'hovertemplate'] as const
 const AXIS_KEYS = ['title', 'tickvals', 'ticktext', 'tickfont'] as const
 
@@ -133,7 +136,8 @@ export function surfaceAsHeatmap(
 /**
  * The page's 3D figure for a phone (below 768 px; G6): the same surface, scene shape and colours,
  * with the axes' ticks and titles at least 12 px and 5 strike ticks, hover at 13 px, the camera
- * stood back so every label fits 360 px (Reset camera returns there), and the colorbar under the
+ * stood back so every label fits 360 px (the one mode bar button, resetCameraLastSave3d, returns
+ * there: it is the camera of the first draw), and the colorbar under the
  * plot as the map's (so a Map | 3D switch keeps it in place), with room for it under the scene.
  * The scene's rotation is left alone: no dragmode is set.
  */

@@ -130,7 +130,7 @@ test('every rule names the pages it is for, and only pages there are (G19)', () 
       const tag = /\/\*\s*@pages ([^*]+?)\s*\*\//.exec(prelude)
       const selector = prelude.replace(/\/\*[\s\S]*?\*\//g, '').trim()
       expect({ f, selector, tagged: tag !== null }).toEqual({ f, selector, tagged: true })
-      // `none`: what no state of T15's contract renders (plan F's dialog footers, Plotly's own
+      // `none`: what no state of T15's contract renders (the cell tip, Plotly's own
       // mode bar under the contract's Plot stub); T15 skips it
       const tagged = (tag?.[1] ?? '').split(/\s+/)
       if (tagged.length === 1 && tagged[0] === 'none') continue

@@ -92,7 +92,10 @@
   }
 
   /* The crosshair readout sits top left, never under the finger: when shown, two columns of
-     three, about 60 px (ST2, CS5). */
+     three, about 60 px (ST2, CS5). Each pair stays on one line and a number never breaks: the
+     value keeps its width, the label gives way (an ellipsis, as a last resort). The page's mono
+     face is too wide for two 140 px columns at 360 px; the page's sans, with the page's tabular
+     figures (#oa-tool), fits "Synthetic Fut 24,194.05". */
   /* @pages straddle straddlepnl */
   #oa-tool :is([data-testid="straddle-tooltip"], [data-testid="straddle-pnl-tooltip"]) {
     /* biome-ignore lint/complexity/noImportantStyles: the readout's inline left, set per move */
@@ -100,6 +103,7 @@
     /* biome-ignore lint/complexity/noImportantStyles: the readout's inline top, set per move */
     top: 6px !important;
     max-width: calc(100% - 12px);
+    font-family: inherit;
     font-size: 12px;
   }
   /* @pages straddle straddlepnl */
@@ -111,8 +115,9 @@
     /* biome-ignore lint/complexity/noImportantStyles: the readout's inline display */
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 12px;
+    column-gap: 10px;
     row-gap: 2px;
+    padding-inline: 8px;
     white-space: normal;
   }
   /* @pages straddle straddlepnl */
@@ -122,6 +127,24 @@
     padding: 0;
     border: 0;
     min-width: 0;
+  }
+  /* @pages straddle straddlepnl */
+  #oa-tool
+    :is([data-testid="straddle-tooltip"], [data-testid="straddle-pnl-tooltip"])
+    > div
+    > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* @pages straddle straddlepnl */
+  #oa-tool
+    :is([data-testid="straddle-tooltip"], [data-testid="straddle-pnl-tooltip"])
+    > div
+    > span:last-child {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   /* The stat line as a three-column block of 15 px values (ST3, CS6); P&L leads on Straddle PnL,
@@ -188,6 +211,38 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The CE and PE cells take the full width, so the contract and its current IV both show (a
+     half-width cell clipped the symbol mid-glyph and hid the IV); a longer symbol ellipsizes
+     before the IV gives way. */
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full) {
+    grid-column: 1 / -1;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full)
+    > span {
+    flex-shrink: 0;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full)
+    > span:nth-child(3) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Its metric tabs: full width, 44 px, pinned at the top as the page scrolls (I2; G1's clip
      keeps sticky working). */
   /* @pages ivchart */
@@ -228,6 +283,9 @@
     #oa-tool
     .flex.flex-wrap:has(> .flex > [data-slot="input"])
     [data-slot="input"] {
+    /* none: phone.css gives these width words a 9em basis for row toolbars, which this column
+       would turn into a 144 px height */
+    flex: none;
     width: 100%;
     min-height: 44px;
     font-size: 16px;

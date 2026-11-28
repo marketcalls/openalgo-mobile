@@ -1,8 +1,11 @@
 // The layout probe (ux-bar T11-03): how far anything on the tool page reaches past the viewport's
 // right edge, or starts before its left edge (a label placed right of a long negative bar ran off
 // the left, E-PR-2), for native's `tool-layout` (T12) and the phone pass's "overflow 0" (T16). An element
-// inside its own sideways scroller (a wide table) does not count: the trader can swipe to it. Never
-// scrollWidth: `overflow-x: clip` on <html> hides an overflow from it, not from the eye.
+// inside its own sideways scroller (a wide table) does not count: the trader can swipe to it. Nor
+// does one inside a box that clips it (overflow hidden or clip, an ellipsized cell): nothing of it
+// shows past that box, and the box itself is measured. <html> and <body> are not such boxes here (G1
+// clips them). Never scrollWidth: `overflow-x: clip` on <html> hides an overflow from it, not from
+// the eye.
 
 /** The probe lets go after this long with no change on the page (ux-bar G18). */
 export const PROBE_IDLE_MS = 10_000
@@ -16,6 +19,8 @@ const SETTLE_MS = 250
 const SCOPE =
   '#oa-tool *, [data-radix-popper-content-wrapper] *, [role="dialog"] *, [role="alertdialog"] *'
 const WATCHED = ['class', 'style', 'hidden', 'data-state']
+/** The sideways overflows that keep what is past them from the screen: a scroller, or a clip. */
+const CONTAINS = new Set(['auto', 'scroll', 'hidden', 'clip'])
 
 export type LayoutProbe = { start(): void; stop(): void }
 
@@ -35,13 +40,14 @@ export function createLayoutProbe(
   function measure(): number {
     const width = win.innerWidth
     const scrolls = new Map<Element, boolean>()
+    /** Inside a box that scrolls or clips sideways. */
     const inScroller = (el: Element): boolean => {
       const parent = el.parentElement
       if (parent === null || parent === doc.body || parent === doc.documentElement) return false
       const known = scrolls.get(parent)
       if (known !== undefined) return known
       const x = win.getComputedStyle(parent).overflowX
-      const hit = x === 'auto' || x === 'scroll' || inScroller(parent)
+      const hit = CONTAINS.has(x) || inScroller(parent)
       scrolls.set(parent, hit)
       return hit
     }
