@@ -1,7 +1,9 @@
 // startMockServer: the REST port, the WS proxy port and the /__mock control routes.
 import http from 'node:http'
+import { createDeviceAuth } from './deviceAuth.mjs'
 import { createFeed } from './feed.mjs'
 import { createGttEngine } from './gtt.mjs'
+import { createMcp } from './mcp.mjs'
 import { createOrderEngine } from './orders.mjs'
 import { createPriceBook } from './prices.mjs'
 import { createRest } from './rest.mjs'
@@ -49,7 +51,9 @@ async function readJson(req) {
 /**
  * Starts the mock. `wsPort: 'off'` runs no WS proxy (wsUrl is null), and port 0 picks a
  * free port. A wildcard host is reported as 127.0.0.1, which the app accepts in __DEV__.
- * `broker` is the start value of the broker control, which /__mock/reset restores.
+ * `broker` is the start value of the broker control, which /__mock/reset restores. `now` is the
+ * clock of device sign-in's lifetimes (codes, tokens, the retry grace, the feed's sweep), for
+ * tests; main.mjs never sets it.
  */
 export async function startMockServer(o = {}) {
   const {
@@ -61,15 +65,22 @@ export async function startMockServer(o = {}) {
     rate = 10,
     authGraceMs = 15_000,
     broker = DEFAULT_BROKER,
+    now = Date.now,
   } = o
   const state = createState({ profile, broker })
   const prices = createPriceBook()
   const orders = createOrderEngine({ state, prices })
   const gtt = createGttEngine({ state, prices })
-  const rest = createRest({ state, prices, apiKey, orders, gtt })
+  let feedPort = null
+  const device = createDeviceAuth({ state, wsPort: () => feedPort, now })
+  const mcp = createMcp({ state, now })
+  const rest = createRest({ state, prices, apiKey, orders, gtt, device, mcp })
   const snapshot = () => {
     const s = state.snapshot()
     s.stats.orders = orders.counts()
+    const { codeRequests, polls, refreshes, revokes, lastAuth, mcpHits } = s.stats.device
+    const { pending, grants } = device.views()
+    s.stats.device = { codeRequests, polls, refreshes, revokes, pending, grants, lastAuth, mcpHits }
     return s
   }
 
@@ -88,6 +99,8 @@ export async function startMockServer(o = {}) {
         prices.reset()
         orders.reset()
         gtt.reset()
+        device.reset()
+        mcp.reset()
         return reply(res, 200, snapshot())
       }
       return reply(res, 404, { error: `no mock route ${req.method} ${pathname}` })
@@ -113,7 +126,7 @@ export async function startMockServer(o = {}) {
   let feed = null
   let feedServer = null
   if (wsPort !== 'off') {
-    feed = createFeed({ state, prices, apiKey, rate, authGraceMs })
+    feed = createFeed({ state, prices, apiKey, rate, authGraceMs, device })
     orders.onUpdate((u) => feed.orderUpdate(u))
     feedServer = http.createServer((_req, res) => {
       res.writeHead(426, { 'Content-Type': 'text/plain' })
@@ -124,7 +137,6 @@ export async function startMockServer(o = {}) {
 
   const shown = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
   let restPort
-  let feedPort = null
   try {
     restPort = await listen(restServer, port, host)
     if (feedServer) feedPort = await listen(feedServer, wsPort, host)

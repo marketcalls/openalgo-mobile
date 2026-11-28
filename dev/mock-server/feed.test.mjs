@@ -12,6 +12,8 @@ const HTML =
   '<!doctype html><html><head><title>OpenAlgo</title></head><body><div id="root"></div></body></html>'
 const RELIANCE = { symbol: 'RELIANCE', exchange: 'NSE' }
 const ALL = Object.keys(PROFILES)
+// 2.0.3.7 is 2.0.3.5 plus device sign-in (the device tests below).
+const FROM_2035 = ['2.0.3.5', '2.0.3.7']
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -148,7 +150,7 @@ test('column 4401: from 2.0.1.6 an unauthenticated socket closes 4401 after the 
     const m = await mock(t, { profile })
     const idle = await open(m.wsUrl)
     const outcome = await idle.outcome(400)
-    if (['2.0.1.6', '2.0.2.0', '2.0.3.5'].includes(profile)) {
+    if (['2.0.1.6', '2.0.2.0', ...FROM_2035].includes(profile)) {
       assert.deepEqual(outcome, { code: 4401, reason: 'auth timeout' }, profile)
     } else assert.equal(outcome, 'open', profile)
   })
@@ -180,14 +182,14 @@ test('column orderStream: subscribe_orders from 2.0.1.6, INVALID_ACTION before',
   })
 })
 
-test('column 1012: a broker logout closes 1012 on 2.0.3.5; older sockets stay open, silent', async (t) => {
+test('column 1012: a broker logout closes 1012 from 2.0.3.5; older sockets stay open, silent', async (t) => {
   await inParallel(ALL, async (profile) => {
     const m = await mock(t, { profile })
     const c = await authed(m)
     await subscribe(c, 1)
     await c.next(isTick)
     await control(m, { brokerLoggedOut: true })
-    if (profile === '2.0.3.5') {
+    if (FROM_2035.includes(profile)) {
       assert.deepEqual(await c.closed(), { code: 1012, reason: 'Broker credentials changed' })
       const again = await open(m.wsUrl)
       again.send({ action: 'authenticate', api_key: KEY })
@@ -205,7 +207,7 @@ test('column 1012: a broker logout closes 1012 on 2.0.3.5; older sockets stay op
   })
 })
 
-test('column omitAbsent: absent tick fields are omitted on 2.0.3.5, sent as 0 before', async (t) => {
+test('column omitAbsent: absent tick fields are omitted from 2.0.3.5, sent as 0 before', async (t) => {
   await inParallel(ALL, async (profile) => {
     const m = await mock(t, { profile })
     await control(m, { absentFields: ['close'] })
@@ -213,7 +215,7 @@ test('column omitAbsent: absent tick fields are omitted on 2.0.3.5, sent as 0 be
     await subscribe(c, 2)
     const { data } = await c.next(isTick)
     assert.ok(data.ltp > 0)
-    if (profile === '2.0.3.5') {
+    if (FROM_2035.includes(profile)) {
       // an equity's oi is absent too
       assert.ok(!('close' in data) && !('oi' in data), JSON.stringify(data))
     } else {
@@ -501,6 +503,16 @@ test('GET /__mock/control returns the state plus request and WS stats', async (t
     wsConnections: 1,
     wsAuthAttempts: 2,
     lastBody: {},
+    device: {
+      codeRequests: 0,
+      polls: 0,
+      refreshes: 0,
+      revokes: 0,
+      pending: [],
+      grants: [],
+      lastAuth: { funds: 'none' },
+      mcpHits: {},
+    },
     orders: {},
   })
 })

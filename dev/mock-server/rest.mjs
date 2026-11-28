@@ -1,7 +1,8 @@
 // The stock server's HTTP side: /auth/app-info, /api/v1/swagger.json and the POST
 // endpoints, with the error shapes of openalgo at c8b2896 (plan contract S2-S9). The trading
 // endpoints' validation and handlers live in orders.mjs, and the GTT endpoints' in gtt.mjs; this
-// file routes them.
+// file routes them, with device sign-in's paths (deviceAuth.mjs), the Remote MCP stubs
+// (mcp.mjs) and, on the 2.0.3.7 profile, the /api/v1 gate for Bearer tokens (gateRequest).
 import { STATUS_CODES } from 'node:http'
 import {
   HISTORY_INTERVALS,
@@ -11,6 +12,7 @@ import {
   MOCK_INTERVALS,
   timingsFor,
 } from './chart.mjs'
+import { SAY } from './deviceAuth.mjs'
 import { GTT_SCHEMAS } from './gtt.mjs'
 import {
   findInstrument,
@@ -580,7 +582,64 @@ function loadBody(schema, body, version) {
   return errors ? { errors } : { data: body }
 }
 
-export function createRest({ state, prices, apiKey, orders, gtt }) {
+/**
+ * Which credential a request carries, by the gate's precedence (PRD "Which path a request
+ * takes"): an API key anywhere (an `apikey` in a JSON body, an `apikey` query parameter or an
+ * X-API-KEY header) wins, then a Bearer Authorization header. The value is never kept.
+ */
+export function credentialOf(req, text, query) {
+  if (query.has('apikey') || req.headers['x-api-key'] !== undefined) return 'apikey'
+  if (isJson(req.headers['content-type'])) {
+    try {
+      const body = JSON.parse(text)
+      if (body && typeof body === 'object' && Object.hasOwn(body, 'apikey')) return 'apikey'
+    } catch {}
+  }
+  return /^bearer(?:\s|$)/i.test(req.headers.authorization ?? '') ? 'bearer' : 'none'
+}
+
+/** The method an /api/v1 route is served with on this profile, or null when it is not served. */
+function servedMethod(id, version, s) {
+  if (id === 'swagger.json') return s.swagger ? 'GET' : null
+  if (GET_ROUTES[id]?.(version)) return 'GET'
+  return endpointsOf(version).includes(id) ? 'POST' : null
+}
+
+export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) {
+  /**
+   * The /api/v1 gate (design section 16), for a request with the route's own method (or HEAD on
+   * a GET route; OPTIONS and a wrong method never reach it): null for today's path (an API key
+   * anywhere, or no Bearer); a refusal; or, once the token is verified and its scope checked, the
+   * request with the account's key substituted into the JSON body (POST) or the query (GET),
+   * so today's handler runs exactly as for the key.
+   */
+  function gateRequest(req, id, method, text, query) {
+    if (credentialOf(req, text, query) !== 'bearer') return null
+    const refused = device.gate(req.headers.authorization, `${req.method} ${id}`)
+    if (refused) return { reply: refused }
+    if (method === 'GET') {
+      const q = new URLSearchParams(query)
+      q.set('apikey', apiKey)
+      return { query: q }
+    }
+    let body = null
+    if (isJson(req.headers['content-type'])) {
+      try {
+        body = JSON.parse(text)
+      } catch {}
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return {
+        reply: jsonReply(400, {
+          status: 'error',
+          message: SAY.notObject,
+          error: 'invalid_request',
+        }),
+      }
+    }
+    return { text: JSON.stringify({ ...body, apikey: apiKey }) }
+  }
+
   function apiCall(id, contentType, text) {
     // Flask 3.1 refuses request.json without a JSON Content-Type, and so does a body that
     // does not parse; each handler's `except Exception` turns that into this 500.
@@ -621,12 +680,33 @@ export function createRest({ state, prices, apiKey, orders, gtt }) {
   }
 
   // The answer to a request that is neither banned nor failed by a control.
-  function route(req, pathname, text) {
+  function route(req, pathname, body) {
     const s = state.current
     const version = state.version
     const id = pathKey(pathname)
     const api = pathname.startsWith('/api/v1/')
-    if (s.rateLimited && api && id !== 'swagger.json') return RATE_LIMITED[s.rateLimited]
+    if (device.isPath(pathname)) {
+      return device.route(req, pathname, body) ?? missingReply(version, pathname)
+    }
+    if (mcp.isPath(pathname))
+      return mcp.route(req, pathname, body) ?? missingReply(version, pathname)
+    const limited = s.rateLimited && api && id !== 'swagger.json'
+    // nginx answers before the app; the restx limiter and the broker's pacing after the gate.
+    if (limited && s.rateLimited === 'nginx') return RATE_LIMITED.nginx
+    let text = body
+    let query = new URL(req.url, 'http://mock').searchParams
+    const method = api ? servedMethod(id, version, s) : null
+    if (
+      method &&
+      version.deviceAuth &&
+      (req.method === method || (req.method === 'HEAD' && method === 'GET'))
+    ) {
+      const g = gateRequest(req, id, method, text, query)
+      if (g?.reply) return g.reply
+      text = g?.text ?? text
+      query = g?.query ?? query
+    }
+    if (limited) return RATE_LIMITED[s.rateLimited]
     if (req.method === 'GET' && pathname === '/auth/app-info' && version.appInfo && s.appInfo) {
       return jsonReply(200, { status: 'success', version: s.profile, name: 'OpenAlgo' })
     }
@@ -646,7 +726,7 @@ export function createRest({ state, prices, apiKey, orders, gtt }) {
       if (req.method !== 'GET') {
         return jsonReply(405, { message: 'The method is not allowed for the requested URL.' })
       }
-      return GET_HANDLERS[id](new URL(req.url, 'http://mock').searchParams, apiKey, version)
+      return GET_HANDLERS[id](query, apiKey, version)
     }
     if (api && endpointsOf(version).includes(id)) {
       if (req.method !== 'POST') {
@@ -659,10 +739,14 @@ export function createRest({ state, prices, apiKey, orders, gtt }) {
 
   return {
     async handle(req, res) {
-      const { pathname } = new URL(req.url, 'http://mock')
+      const { pathname, searchParams } = new URL(req.url, 'http://mock')
       state.countRequest(pathname)
+      mcp.count(pathname)
       // Read first: a request delayed by delayNext may outlive its client.
       const text = await readBody(req)
+      if (pathname.startsWith('/api/v1/')) {
+        state.stats.device.lastAuth[pathKey(pathname)] = credentialOf(req, text, searchParams)
+      }
       if (state.current.banned) return send(res, banReply(state.current.banned))
       // failNext and delayNext: with afterApply the request is carried out first, then its
       // answer is replaced by the failure or sent late.

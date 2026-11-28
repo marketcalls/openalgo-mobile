@@ -1,11 +1,18 @@
 // Stock-server behaviour per OpenAlgo version (plan contract S6 and S10-S12).
 //
-// | id       | app-info | missing  | 4401 | orderStream | 1012 | omitAbsent | with_greeks | portfolio+sip | sectorrotation |
-// | 1.0.0.41 | 404 html | 404 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |
-// | 2.0.0.0  |    ✓     | 200 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |
-// | 2.0.1.6  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      -      |       -       |       -        |
-// | 2.0.2.0  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      ✓      |       ✓       |       -        |
-// | 2.0.3.5  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |
+// | id       | app-info | missing  | 4401 | orderStream | 1012 | omitAbsent | with_greeks | portfolio+sip | sectorrotation | device |
+// | 1.0.0.41 | 404 html | 404 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |   -    |
+// | 2.0.0.0  |    ✓     | 200 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |   -    |
+// | 2.0.1.6  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      -      |       -       |       -        |   -    |
+// | 2.0.2.0  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      ✓      |       ✓       |       -        |   -    |
+// | 2.0.3.5  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   -    |
+// | 2.0.3.7  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   ✓    |
+//
+// device (deviceAuth) is device sign-in (openalgo-deviceauth docs/prd/device-auth.md at c17a4c263;
+// the app's design section 16): discovery at /.well-known/openalgo-device, /oauth/device/code,
+// token and revoke (deviceAuth.mjs), Bearer tokens on /api/v1 (the gate in rest.mjs) and
+// access_token on the live feed (feed.mjs). Every other profile answers discovery and
+// /oauth/device/* as a missing route and has no gate. 2.0.3.7 is otherwise 2.0.3.5.
 //
 // The portfolio+sip column is portfolio/{backtest,tearsheet,holdings} and sip/backtest (POST) and
 // portfolio/benchmarks and sip/frequencies (GET); sectorrotation is POST sectorrotation and GET
@@ -30,6 +37,7 @@
 // | 2.0.1.6  |  ✓  |     -      |     -     | zerodha dhan                                      |
 // | 2.0.2.0  |  ✓  |     ✓      |     -     | zerodha dhan                                      |
 // | 2.0.3.5  |  ✓  |     ✓      |     ✓     | zerodha dhan angel fyers upstox pocketful rupeezy |
+// | 2.0.3.7  |  ✓  |     ✓      |     ✓     | zerodha dhan angel fyers upstox pocketful rupeezy |
 
 // VALID_EXCHANGES in its own order: the 2.0.0.0 set, and the c8b2896 set.
 const EXCHANGES_2_0_0_0 = Object.freeze([
@@ -94,6 +102,7 @@ const V1 = {
   gttBrokers: Object.freeze([]),
   // Before 2.0.2.2 `intervals` lists the broker map's aliases (Zerodha's 60m), which `history` refuses.
   intervalAliases: true,
+  deviceAuth: false,
 }
 const V2_0_0_0 = {
   ...V1,
@@ -125,6 +134,7 @@ const V2_0_3_5 = {
   gttBrokers: GTT_BROKERS_C8B2896,
   intervalAliases: false,
 }
+const V2_0_3_7 = { ...V2_0_3_5, deviceAuth: true }
 
 export const PROFILES = Object.freeze({
   '1.0.0.41': Object.freeze(V1),
@@ -132,6 +142,7 @@ export const PROFILES = Object.freeze({
   '2.0.1.6': Object.freeze(V2_0_1_6),
   '2.0.2.0': Object.freeze(V2_0_2_0),
   '2.0.3.5': Object.freeze(V2_0_3_5),
+  '2.0.3.7': Object.freeze(V2_0_3_7),
 })
 
 const BASE_ENDPOINTS = [
