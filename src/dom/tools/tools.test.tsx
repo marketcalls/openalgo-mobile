@@ -1930,6 +1930,29 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   })
 
+  test('the head shares one gutter: Back without an inset, the tab list holding both 44 px tabs (SP-4a)', () => {
+    // StrategyPortfolio.tsx:441-452 (Back) and 489-504 (the tabs); ui/tabs.tsx gives the list h-9
+    asPhone(
+      'strategybuilder-portfolio',
+      ['strategy-portfolio.phone.css'],
+      '<div class="flex items-start gap-3"><button data-slot="button" class="has-[>svg]:px-2.5 mt-1">Back</button><div></div></div>' +
+        '<div data-slot="tabs"><div data-slot="tabs-list" class="bg-muted inline-flex h-9 w-fit items-center rounded-lg p-[3px] grid w-full max-w-md grid-cols-2"><button data-slot="tabs-trigger" data-state="active" class="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2">MyTrades<span class="ml-1 rounded-full text-[10px]">1</span></button><button data-slot="tabs-trigger" data-state="inactive" class="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2">Simulation<span class="ml-1 rounded-full text-[10px]">0</span></button></div></div>',
+      (main) => {
+        const back = main.querySelector('.gap-3 > [data-slot="button"]') as Element
+        expect(phoneRule(back, 'padding-left')?.value).toBe('0')
+        expect(getComputedStyle(back).minHeight).toBe('44px')
+        const list = main.querySelector('[data-slot="tabs-list"]') as Element
+        expect(phoneRule(list, 'height')?.value).toBe('auto')
+        expect(phoneRule(list, 'min-height')?.value).toBe('50px')
+        expect(phoneRule(list, 'align-items')?.value).toBe('stretch')
+        for (const tab of main.querySelectorAll('[data-slot="tabs-trigger"]')) {
+          expect(phoneRule(tab, 'height')?.value).toBe('auto')
+          expect(getComputedStyle(tab).minHeight).toBe('44px')
+        }
+      },
+    )
+  })
+
   test("an open strategy's legs show the whole contract: its CE or PE never clips behind the state (SP-2)", () => {
     // StrategyPortfolio.tsx:714-793
     asPhone(

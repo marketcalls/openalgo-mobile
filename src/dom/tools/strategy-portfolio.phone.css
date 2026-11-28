@@ -26,15 +26,30 @@
   #oa-tool .flex.items-start.gap-3:not([role="button"]) > div > :is(.flex:has(> h1), p) {
     display: none;
   }
+  /* Back's arrow on the page's 16 px gutter, the native note's and the list's: no inset of its own
+     (the ghost button's 10 px put it at 26 px). */
   /* @pages strategybuilder-portfolio */
   #oa-tool .flex.items-start.gap-3 > [data-slot="button"] {
     min-height: 44px;
     margin-top: 0;
+    padding-left: 0;
   }
   /* @pages strategybuilder-portfolio */
   #oa-tool [data-slot="tabs-trigger"],
   #oa-tool .uppercase.tracking-wide.text-muted-foreground:is(button) {
     min-height: 44px;
+  }
+  /* MyTrades | Simulation: the list holds its two 44 px tabs (its 36 px h-9 let the active one hang
+     11 px out of it), the same height each, the count centred beside the name. */
+  /* @pages strategybuilder-portfolio */
+  #oa-tool [data-slot="tabs-list"] {
+    height: auto;
+    min-height: 50px;
+    align-items: stretch;
+  }
+  /* @pages strategybuilder-portfolio */
+  #oa-tool [data-slot="tabs-list"] > [data-slot="tabs-trigger"] {
+    height: auto;
   }
 
   /* Each saved strategy is a Kite row: the name on the first line with its P&L on the right; the
