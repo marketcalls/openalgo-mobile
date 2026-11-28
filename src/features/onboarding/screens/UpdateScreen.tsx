@@ -1,4 +1,5 @@
-// A server older than 2.0.0.0, or one that shows no 2.0.0.0 marker (design 7.1 step 2).
+// A server older than MIN_SERVER_VERSION (2.0.3.0), or one that shows no 2.0.3.0 marker (design
+// 7.1 step 2).
 import { useRouter } from 'expo-router'
 import { ScrollView, StyleSheet } from 'react-native'
 import { MIN_SERVER_VERSION } from '~/core/config/constants'

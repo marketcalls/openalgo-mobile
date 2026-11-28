@@ -40,7 +40,7 @@ The product owner wants a complete rebuild:
 **Goals (phase 1)**
 1. **One codebase** for Android and iOS: React Native + Expo.
 2. **Works with the servers people already run.**
-   - Any OpenAlgo **2.0.0.0 or later** (released 2026-01-22).
+   - Any OpenAlgo **2.0.3.0 or later** (released 2026-10-29; 2.0.0.0 until the owner raised it on 2026-11-28, section 17).
    - Connected with a server URL and the user's API key, using only `/api/v1` and the WebSocket.
    - Features newer than the server switch off cleanly.
    - Setups without a reachable WebSocket fall back to polling.
@@ -80,7 +80,7 @@ The product owner wants a complete rebuild:
 - ~~GTT orders.~~ Moved into scope for 0.2.0 (section 17).
 - Web pages outside `/tools`: Scalping, Historify, Flow, strategies and admin.
 - Public Play Store and App Store listings. They come after phase 1; phase 1 ships through GitHub Releases and TestFlight.
-- Servers older than 2.0.0.0. The app shows "Update OpenAlgo" and how to do it.
+- Servers older than 2.0.3.0. The app shows "Update OpenAlgo" and how to do it.
 
 **Anti-goals (this would count as a failure even if it "works")**
 - The app only works after the user changes their server.
@@ -105,7 +105,7 @@ The product owner wants a complete rebuild:
 | **The product owner runs the M0 phone test** with the spike APK; chart and tools work waits for the results | 2026-11-23 |
 | **Build on the API existing servers already expose** (`/api/v1` + WebSocket, API key), as the Flutter app did. No server changes. *Supersedes Approach A (OAuth device tokens and server changes) from 2026-11-23* | 2026-11-23 |
 | **http is allowed for home-network addresses only**, with a visible warning; everything else must be https. *Supersedes "https only" from 2026-11-23* | 2026-11-24 |
-| **Minimum server: OpenAlgo 2.0.0.0** (2026-01-22); older servers see "Update OpenAlgo" | 2026-11-24 |
+| **Minimum server: OpenAlgo 2.0.3.0** (2026-10-29); older servers see "Update OpenAlgo". *Supersedes 2.0.0.0 (2026-01-22) from 2026-11-24* | 2026-11-28 |
 | *Withdrawn:* Action Center approvals in phase 1 (approved 2026-11-23). The stock API cannot list or approve queued orders | 2026-11-24 |
 | **User content stays on the phone** (watchlists, saved strategies, drawings), with backup and restore | 2026-11-24 |
 | **Real-data testing uses a local test server** on the development Mac, in analyzer mode, logged in to the owner's broker; never the live trading server | 2026-11-24 |
@@ -238,7 +238,7 @@ These facts shape the design. Each was checked in code, and two reviewers re-che
 └────────────────┬───────────────────────────────┬─────────────────────────┘
       HTTPS (or LAN http) + apikey in body     WSS /ws or ws://host:8765
 ┌────────────────▼───────────────────────────────▼─────────────────────────┐
-│ The user's OpenAlgo server, unchanged (2.0.0.0+)                          │
+│ The user's OpenAlgo server, unchanged (2.0.3.0+)                          │
 │  /api/v1/*  ·  /api/v1/swagger.json  ·  /auth/app-info  ·  WebSocket proxy│
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -271,9 +271,9 @@ These facts shape the design. Each was checked in code, and two reviewers re-che
    - **ngrok.** Requests send `ngrok-skip-browser-warning: 1`, so ngrok's interstitial HTML is never mistaken for a missing endpoint.
 2. **Version check.** `GET /auth/app-info`, accepted only if the reply is JSON with a `version`.
    - Versions are compared segment-wise, treating the mistaken `2.0.1.17` as `2.0.1.7`.
-   - If app-info is missing or not JSON, the app looks for a 2.0.0.0 marker: `multioptiongreeks` in `GET /api/v1/swagger.json`, or a 400 JSON reply to `POST /api/v1/multioptiongreeks {}`.
+   - If app-info is missing or not JSON, the app looks for a 2.0.3.0 marker: `sectorrotation` in `GET /api/v1/swagger.json`, or a 400 JSON reply to `POST /api/v1/sectorrotation {}` (until 2026-11-28 the 2.0.0.0 marker, `multioptiongreeks`).
    - A server that shows a marker is accepted even without app-info, because app-info is not an official API.
-     - The marker is not exact: `main` builds from the week before the 2.0.0.0 bump also pass it. That risk is accepted, because probes cover the gaps.
+     - The marker is not exact: `main` builds from the two days before the 2.0.3.0 bump also pass it (Sector Rotation landed on 2026-10-27). That risk is accepted, because probes cover the gaps.
    - A server with no marker gets "Update OpenAlgo" with the steps for `install/update.sh` or the Docker image.
 3. **API key.** A masked paste field with a show toggle and "Where do I find this?" (the web `/apikey` page).
    - The keyboard's scan-text feature (iOS Live Text, Gboard) works in the field.
@@ -799,7 +799,7 @@ Each on-device route module:
   - Android: a new release keystore, kept so every APK update installs over the previous one;
   - Apple: the distribution certificate and profile (or fastlane match), plus the App Store Connect API key.
 - **TestFlight.** Internal testers (up to 100 App Store Connect users) need no review. External testers go through Apple's beta review, which needs a reachable demo OpenAlgo server in analyzer mode and its login details.
-- **Versioning.** Semver marketing version; the build number comes from the CI run number via `app.config.ts`; the app declares its minimum server version, 2.0.0.0.
+- **Versioning.** Semver marketing version; the build number comes from the CI run number via `app.config.ts`; the app declares its minimum server version, 2.0.3.0.
 - **Renovate** updates dependencies weekly, with Expo SDK packages grouped and checked by `npx expo install --check`.
 
 ### 9.4 Docs
@@ -879,7 +879,7 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 | DOM chart or tools are too slow on budget phones (unmeasured) | The M0 gate comes before any DOM-dependent work. Fallback: native rewrites of the worst pages |
 | On-device routes drift from the server's maths | Golden tests from the server's Python on every ref bump; route outputs typed by the web's own API types |
 | Version quirks on older servers | Capability probe, field gating, read-only self-heal, and a compatibility suite at four versions |
-| `/auth/app-info` or `swagger.json` disappears in a future release (neither is official) | Marker probes; never refuse a server that passes the 2.0.0.0 marker; nothing depends on them beyond detection |
+| `/auth/app-info` or `swagger.json` disappears in a future release (neither is official) | Marker probes; never refuse a server that passes the 2.0.3.0 marker; nothing depends on them beyond detection |
 | The live feed is unreachable on many home and tunnel setups | Polling mode with honest badges; setup help with the exact `.env` lines and the cloudflared rule |
 | The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, optional biometrics, lost-phone steps; stated plainly in the app and README |
 | Shared rate limits or auto-ban hurt the user's other tools | Scheduler budgets, serial history, no retries on 403/404, few probes, ban detection |
@@ -902,7 +902,7 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 4. **Strategy Portfolio is device-local**, with a note that web-saved strategies don't appear. It is included in the backup.
 5. **A daily symbol master from `/api/v1/instruments` (CSV)**, even though it puts the key in the user's own server access log once a day. It is the only complete source for underlyings, futures and the Arbitrage universe.
 6. **The chart uses the openalgo-charts widget directly**, with about 400 lines of ported trading glue. Drawings and preferences stay on the phone, with no `/api/v1/chart` sync in phase 1.
-7. **Version detection** uses `/auth/app-info`, then the swagger path list, then marker probes. Minimum 2.0.0.0, as decided.
+7. **Version detection** uses `/auth/app-info`, then the swagger path list, then marker probes. Minimum 2.0.3.0, as decided (2.0.0.0 until 2026-11-28).
 8. **Broker-logout detection** with a single `/api/v1/search` check after a 403.
 9. **Scheduler budgets:** about 5 req/s app-wide, history one at a time, polling 2 s on LAN and 5 s on tunnels.
 10. **The analyzer toggle is hidden once Semi-Auto is seen**, and its confirm says the switch is install-wide.
@@ -927,7 +927,7 @@ All answered and folded into the sections above:
 | Who runs the M0 phone test? | The product owner, with the spike APK from GitHub Actions (2026-11-23) |
 | Change the server, or work with what people run? | Work with the existing API, as the Flutter app did (2026-11-23) |
 | https only, or also home-network http? | http allowed for home-network addresses only, with a warning (2026-11-24) |
-| Oldest supported server? | 2.0.0.0 (2026-11-24) |
+| Oldest supported server? | 2.0.3.0 (2026-11-28; 2.0.0.0 from 2026-11-24) |
 | Where do watchlists, saved strategies and drawings live? | On the phone only, with backup and restore (2026-11-24) |
 | What does testing against real data use? | A local test server on the development Mac, in analyzer mode, logged in to the owner's broker (2026-11-24) |
 
@@ -958,6 +958,8 @@ The product owner tested v0.1.0 and asked for 0.2.0 to contain:
 0.2.0 therefore delivers M3, M4 and M5, the Kite-style UI, GTT and the in-app update check from M6.
 
 **2026-11-28, owner:** OI Profile and Straddle PnL are removed from 0.2.0. On the owner's server their cold loads at the page defaults took 8.6 s (27 requests) and 12.9 s (42 requests), too long on a phone. The web keeps them; the app's Tools tab lists the other 18 tools (7.8), and an old link to either opens the "This tool link is incomplete." screen. Straddle Chart stays.
+
+**2026-11-28, owner:** the minimum server is OpenAlgo 2.0.3.0 ("openalgo latest version 2.0.3.0 onwards it should support. no need to support older versions"). Onboarding and Server settings show "Update OpenAlgo" below it; with no readable app-info the marker is `sectorrotation` (7.1 step 2). The version gates for older servers stay, harmless, and the compat suite still reads the mock's older profiles at a lower floor; the Android e2e job runs the 2.0.3.5 profile only. An install already set up on an older server keeps working until its server is changed (a re-probe that is not ok keeps the stored caps).
 
 ### 17.1 Kite-style watchlist (replaces the watchlist layout in 7.3)
 - **List tabs.** The lists appear as a horizontally scrolling tab strip across the top (Watchlist 1, 2, 3 …, or each list's name), with the active list underlined. A trailing button manages lists: add, rename, delete, reorder.

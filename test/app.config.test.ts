@@ -73,7 +73,7 @@ describe('app.config', () => {
 
   test('extra and experiments', () => {
     const c = build()
-    expect(c.extra?.minServerVersion).toBe('2.0.0.0')
+    expect(c.extra?.minServerVersion).toBe('2.0.3.0')
     expect(c.experiments?.typedRoutes).toBe(true)
     expect(c.experiments?.reactCompiler).toBe(true)
   })

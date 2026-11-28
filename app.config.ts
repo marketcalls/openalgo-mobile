@@ -75,6 +75,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     web: { favicon: './assets/images/favicon.png' },
     experiments: { typedRoutes: true, reactCompiler: true },
-    extra: { minServerVersion: '2.0.0.0' },
+    extra: { minServerVersion: '2.0.3.0' },
   }
 }

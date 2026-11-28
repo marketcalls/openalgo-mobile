@@ -54,7 +54,9 @@ Writing a flow:
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
 
-The job runs the flows for `PROFILE` 2.0.0.0 and 2.0.3.5 (`gtt-analyzer.yaml` only for 2.0.3.5). The trading flows start with the mock
+The job runs the flows for `PROFILE` 2.0.3.5: the app needs OpenAlgo 2.0.3.0 or later (owner,
+2026-11-28), so an older profile stops at "Update OpenAlgo" (`gtt-analyzer.yaml` still runs only
+for 2.0.3.5). The trading flows start with the mock
 restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
 `depth-levels.yaml` needs the mock started with `BROKER=dhan` as well. A flow sets the mock's
 controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with

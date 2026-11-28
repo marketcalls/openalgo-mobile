@@ -4,6 +4,7 @@ import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
@@ -20,7 +21,7 @@ import { useAnalyzer, useToggleAnalyzer } from '../api'
 import { useStoredUpdate } from '../update'
 
 export const ACCOUNT_COPY = {
-  versionUnknown: 'unknown, 2.0.0.0 or later',
+  versionUnknown: `unknown, ${MIN_SERVER_VERSION} or later`,
   semiAuto:
     'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
   noPasscode: 'Set a device passcode to use app lock',

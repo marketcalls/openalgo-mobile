@@ -24,13 +24,21 @@ export type ProbeOptions = {
   /** Recorded as `Capabilities.probedAt`, in ms. */
   now: number
   maxProbes?: number
+  /**
+   * The oldest version app-info may report, MIN_SERVER_VERSION unless given. Only the compat
+   * suite passes a lower one, to keep the gates of its older mock profiles under test.
+   */
+  minVersion?: string
 }
 
 const TAG = 'caps'
 const APP_INFO = '/auth/app-info'
 const SWAGGER = '/api/v1/swagger.json'
-/** Present from 2.0.0.0 (S10). */
-const MARKER = 'multioptiongreeks'
+/**
+ * With no readable app-info, the endpoint that shows the server is at least 2.0.3.0, the oldest
+ * the app supports (owner, 2026-11-28): Sector Rotation's, added two days before that release.
+ */
+const MARKER = 'sectorrotation'
 /** Probed when swagger.json is missing: the endpoints the tool gates and GTT support read. */
 const TOOL_PROBES: readonly EndpointId[] = [
   'portfolio/backtest',
@@ -67,6 +75,7 @@ export async function probeServer({
   host,
   now,
   maxProbes = 10,
+  minVersion = MIN_SERVER_VERSION,
 }: ProbeOptions): Promise<ProbeOutcome> {
   let used = 0
   const probed: Record<string, boolean> = {}
@@ -92,7 +101,7 @@ export async function probeServer({
 
     let versionSource: Capabilities['versionSource'] = 'app-info'
     if (version !== null) {
-      if (!atLeast(version, MIN_SERVER_VERSION)) return { kind: 'too_old', version }
+      if (!atLeast(version, minVersion)) return { kind: 'too_old', version }
     } else if (endpoints) {
       if (!endpoints.includes(MARKER)) return { kind: 'too_old', version: null }
       versionSource = 'marker'
@@ -104,8 +113,9 @@ export async function probeServer({
       return { kind: 'not_openalgo' }
     }
 
-    // One at a time: these are the only requests outside the scheduler's budget.
-    if (!endpoints) for (const id of TOOL_PROBES) await probe(id)
+    // One at a time: these are the only requests outside the scheduler's budget. The marker
+    // probe has already answered for its own endpoint.
+    if (!endpoints) for (const id of TOOL_PROBES) if (!(id in probed)) await probe(id)
 
     const caps: Capabilities = {
       host,

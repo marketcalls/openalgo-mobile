@@ -6,6 +6,8 @@ import { type ProbeOutcome, probeServer, readAppVersion } from './probe'
 
 const ORIGIN = 'https://algo.example.com'
 const NOW = Date.UTC(2026, 10, 24, 4, 0)
+/** The compat suite's floor, under which the legacy gates of older servers are still read. */
+const LEGACY_FLOOR = '2.0.0.0'
 
 const BASE = [
   'ping',
@@ -143,9 +145,24 @@ describe('a stock server with app-info', () => {
     ])
   })
 
-  test('2.0.1.6: orderStream on, optionchainGreeks off needing 2.0.2.0, portfolioTools off', async () => {
+  test('owner 2026-11-28: below 2.0.3.0 is too_old with its version; 2.0.3.0 itself is ok', async () => {
+    const old = setup(stock({ version: '2.0.2.9', endpoints: ALL_2_0_3_5, json404: true }))
+    expect(await probeServer({ http: old.http, host: ORIGIN, now: NOW })).toEqual({
+      kind: 'too_old',
+      version: '2.0.2.9',
+    })
+    expect(old.posts()).toEqual([])
+    const min = setup(stock({ version: '2.0.3.0', endpoints: ALL_2_0_3_5, json404: true }))
+    expect(okCaps(await probeServer({ http: min.http, host: ORIGIN, now: NOW })).version).toBe(
+      '2.0.3.0',
+    )
+  })
+
+  test('the compat floor: 2.0.1.6 reads orderStream on, optionchainGreeks off needing 2.0.2.0, portfolioTools off', async () => {
     const { http, posts } = setup(stock({ version: '2.0.1.6', endpoints: BASE }))
-    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
+    const caps = okCaps(
+      await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR }),
+    )
     expect(caps.ws).toEqual({ orderStream: null, ping: null, close1012: false, authDeadline: true })
     expect(gate(caps, 'orderStream').on).toBe(true)
     expect(gate(caps, 'optionchainGreeks')).toMatchObject({ on: false, needs: '2.0.2.0' })
@@ -155,12 +172,13 @@ describe('a stock server with app-info', () => {
 
   test("app-info's 2.0.1.17 reads as 2.0.1.7", async () => {
     const { http } = setup(stock({ version: '2.0.1.17', endpoints: BASE }))
-    expect(okCaps(await probeServer({ http, host: ORIGIN, now: NOW })).version).toBe('2.0.1.7')
+    const out = await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR })
+    expect(okCaps(out).version).toBe('2.0.1.7')
   })
 
-  test('app-info below 2.0.0.0 → too_old with its version', async () => {
+  test('app-info below the compat floor is too_old there too', async () => {
     const { http } = setup(stock({ version: '1.9.9.9', endpoints: BASE }))
-    expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
+    expect(await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR })).toEqual({
       kind: 'too_old',
       version: '1.9.9.9',
     })
@@ -174,7 +192,9 @@ describe('a stock server with app-info', () => {
         swagger: false,
       }),
     )
-    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
+    const caps = okCaps(
+      await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR }),
+    )
     expect(caps).toMatchObject({
       version: '2.0.2.0',
       versionSource: 'app-info',
@@ -212,9 +232,9 @@ describe('a stock server with app-info', () => {
   })
 })
 
-describe('no app-info: the 2.0.0.0 marker', () => {
+describe('no app-info: the 2.0.3.0 marker, sectorrotation', () => {
   test('the marker in swagger → ok, version null, versionSource marker, no probes', async () => {
-    const { http, posts } = setup(stock({ endpoints: [...BASE, ...TOOLS] }))
+    const { http, posts } = setup(stock({ endpoints: ALL_2_0_3_5 }))
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps).toMatchObject({ version: null, versionSource: 'marker', probed: {} })
     expect(caps.ws).toEqual({
@@ -231,8 +251,8 @@ describe('no app-info: the 2.0.0.0 marker', () => {
     expect(posts()).toEqual([])
   })
 
-  test('swagger without the marker → too_old(null)', async () => {
-    const { http, posts } = setup(stock({ endpoints: ['ping', 'search', 'funds'] }))
+  test('swagger without the marker → too_old(null): multioptiongreeks alone is a 2.0.2 server', async () => {
+    const { http, posts } = setup(stock({ endpoints: [...BASE, ...TOOLS] }))
     expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
       kind: 'too_old',
       version: null,
@@ -240,9 +260,9 @@ describe('no app-info: the 2.0.0.0 marker', () => {
     expect(posts()).toEqual([])
   })
 
-  test('all HTML, but multioptiongreeks answers 400 JSON → ok, and the tools are probed', async () => {
+  test('all HTML, but sectorrotation answers 400 JSON → ok, and the other tools are probed once each', async () => {
     const routes = everything(html())
-    routes[post('multioptiongreeks')] = MISSING_KEY
+    routes[post('sectorrotation')] = MISSING_KEY
     const { http, posts, posted } = setup(routes)
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps).toMatchObject({
@@ -250,18 +270,16 @@ describe('no app-info: the 2.0.0.0 marker', () => {
       versionSource: 'marker',
       endpoints: null,
       probed: {
-        multioptiongreeks: true,
+        sectorrotation: true,
         'portfolio/backtest': false,
         'sip/backtest': false,
-        sectorrotation: false,
         gttorderbook: false,
       },
     })
     expect(posted()).toEqual([
-      'multioptiongreeks',
+      'sectorrotation',
       'portfolio/backtest',
       'sip/backtest',
-      'sectorrotation',
       'gttorderbook',
     ])
     expect(posts().length).toBeLessThanOrEqual(10)
@@ -272,36 +290,36 @@ describe('no app-info: the 2.0.0.0 marker', () => {
     }
   })
 
-  test('no marker, but ping answers like OpenAlgo → too_old(null)', async () => {
+  test('no marker, but ping answers like OpenAlgo → too_old(null), multioptiongreeks or not', async () => {
     const routes = everything(html(404))
     routes[post('ping')] = MISSING_KEY
+    routes[post('multioptiongreeks')] = MISSING_KEY
     const { http, posted } = setup(routes)
     expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
       kind: 'too_old',
       version: null,
     })
-    expect(posted()).toEqual(['multioptiongreeks', 'ping'])
+    expect(posted()).toEqual(['sectorrotation', 'ping'])
   })
 
   test('maxProbes caps the total', async () => {
     const routes = everything(html())
-    routes[post('multioptiongreeks')] = MISSING_KEY
+    routes[post('sectorrotation')] = MISSING_KEY
     const { http, posted } = setup(routes)
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW, maxProbes: 2 }))
-    expect(posted()).toEqual(['multioptiongreeks', 'portfolio/backtest'])
-    expect(caps.probed).toEqual({ multioptiongreeks: true, 'portfolio/backtest': false })
+    expect(posted()).toEqual(['sectorrotation', 'portfolio/backtest'])
+    expect(caps.probed).toEqual({ sectorrotation: true, 'portfolio/backtest': false })
   })
 
   test('an inconclusive probe is not recorded', async () => {
     const routes = everything(html())
-    routes[post('multioptiongreeks')] = MISSING_KEY
+    routes[post('sectorrotation')] = MISSING_KEY
     routes[post('sip/backtest')] = { status: 500, body: 'An unexpected error occurred' }
     const { http } = setup(routes)
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps.probed).toEqual({
-      multioptiongreeks: true,
+      sectorrotation: true,
       'portfolio/backtest': false,
-      sectorrotation: false,
       gttorderbook: false,
     })
   })
@@ -332,7 +350,7 @@ describe('bans and network errors', () => {
     ['app-info', APP_INFO, 'text', BAN_TEXT],
     ['app-info', APP_INFO, 'json', BAN_JSON],
     ['swagger', SWAGGER, 'json', BAN_JSON],
-    ['the marker probe', post('multioptiongreeks'), 'text', BAN_TEXT],
+    ['the marker probe', post('sectorrotation'), 'text', BAN_TEXT],
   ])('a ban on %s → banned (%s)', async (_name, route, form, reply) => {
     const routes = everything(html())
     routes[route] = reply

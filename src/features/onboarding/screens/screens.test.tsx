@@ -292,6 +292,16 @@ describe('server', () => {
     expect(screen.getByText(/1\.0\.0\.41/)).toBeOnTheScreen()
     expect(screen).toHavePathname('/update')
   })
+
+  test('owner 2026-11-28: a 2.0.2.9 server is told it needs 2.0.3.0 or later', async () => {
+    setup({ 'GET /auth/app-info': { status: 200, body: { version: '2.0.2.9' } } })
+    await open()
+    await submitServer(ORIGIN)
+    expect(
+      await screen.findByText('This server runs OpenAlgo 2.0.2.9. The app needs 2.0.3.0 or later.'),
+    ).toBeOnTheScreen()
+    expect(screen).toHavePathname('/update')
+  })
 })
 
 describe('key', () => {

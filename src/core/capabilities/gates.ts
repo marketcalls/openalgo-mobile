@@ -26,7 +26,7 @@ export type WsCaps = {
 export type Capabilities = {
   /** The server the probe ran against (its REST origin). */
   host: string
-  /** From app-info, normalized; null when only the 2.0.0.0 marker was seen. */
+  /** From app-info, normalized; null when only the 2.0.3.0 marker was seen. */
   version: string | null
   versionSource: 'app-info' | 'marker'
   /** Endpoint ids from swagger.json, or null when it was not served. */

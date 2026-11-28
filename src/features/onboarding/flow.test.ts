@@ -94,7 +94,7 @@ describe('serverStep', () => {
 
   test('localhost is allowed when dev hosts are', async () => {
     const fetch = scriptedFetch({
-      'GET /auth/app-info': APP_INFO('2.0.0.0'),
+      'GET /auth/app-info': APP_INFO('2.0.3.0'),
       'GET /api/v1/swagger.json': SWAGGER,
     })
     const r = await serverStep('localhost', deps(fetch, true))
@@ -107,6 +107,16 @@ describe('serverStep', () => {
       'GET /api/v1/swagger.json': SWAGGER,
     })
     expect(await serverStep(ORIGIN, deps(fetch))).toEqual({ kind: 'too_old', version: '1.0.0.41' })
+  })
+
+  test('owner 2026-11-28: a 2.0.2.9 server is too_old; the compat floor still reads it', async () => {
+    const fetch = scriptedFetch({
+      'GET /auth/app-info': APP_INFO('2.0.2.9'),
+      'GET /api/v1/swagger.json': SWAGGER,
+    })
+    expect(await serverStep(ORIGIN, deps(fetch))).toEqual({ kind: 'too_old', version: '2.0.2.9' })
+    const legacy = await serverStep(ORIGIN, { ...deps(fetch), minVersion: '2.0.0.0' })
+    expect(legacy).toMatchObject({ kind: 'ok', caps: { version: '2.0.2.9' } })
   })
 
   test('no reply is unreachable', async () => {

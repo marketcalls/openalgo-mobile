@@ -1,7 +1,8 @@
 # OpenAlgo Mobile
 
 The OpenAlgo mobile app, built with **React Native + Expo** (SDK 58) for Android and iOS.
-It talks to an unmodified OpenAlgo server over its REST API and WebSocket feed.
+It talks to an unmodified OpenAlgo server over its REST API and WebSocket feed. It needs
+OpenAlgo **2.0.3.0 or later**; an older server gets "Update OpenAlgo" and the steps to update.
 
 **OpenAlgo Desktop** (the Rust/Tauri engine) is not supported yet: it was not tested in M1,
 and it may lack `/auth/app-info` and `swagger.json` or number its versions differently from

@@ -432,11 +432,11 @@ describe('useUpdateNotice', () => {
 })
 
 describe('account screen', () => {
-  test('shows the URL, and "unknown, 2.0.0.0 or later" when the version is not known', async () => {
+  test('shows the URL, and "unknown, 2.0.3.0 or later" when the version is not known', async () => {
     await setup({}, { ...PROFILE, serverVersion: null })
     await renderRouter(ROUTES, { initialUrl: '/' })
     expect(await screen.findByText(ORIGIN)).toBeOnTheScreen()
-    expect(screen.getByText('OpenAlgo unknown, 2.0.0.0 or later')).toBeOnTheScreen()
+    expect(screen.getByText('OpenAlgo unknown, 2.0.3.0 or later')).toBeOnTheScreen()
   })
 
   test('the toggle is replaced by a note once Semi-Auto has been seen', async () => {
@@ -804,6 +804,19 @@ describe('server settings', () => {
     } finally {
       disposeServices(next)
     }
+  })
+
+  test('owner 2026-11-28: a server below 2.0.3.0 says "Update OpenAlgo" and changes nothing', async () => {
+    await setup({
+      'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.2.9' } },
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('server-url'), 'https://algo2.example.com')
+    await userEvent.press(screen.getByTestId('server-save'))
+    expect(
+      await screen.findByText(`${COPY.tooOld}: ${COPY.tooOldNative} ${COPY.tooOldDocker}`),
+    ).toBeOnTheScreen()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
 
   test('ws:// to a public host shows the cleartext_public error and opens no socket', async () => {

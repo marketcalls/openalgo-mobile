@@ -27,6 +27,11 @@ const nodeFetch = globalThis.fetch
 export const KEY = 'ab'.repeat(32)
 export const WRONG_KEY = 'cd'.repeat(32)
 export const PROFILE_IDS = ['2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0.3.5'] as const
+/**
+ * The app needs 2.0.3.0 (owner, 2026-11-28) and says "Update OpenAlgo" below it. The suite still
+ * reads the older mock profiles' caps with this floor, so their harmless gates stay under test.
+ */
+export const LEGACY_FLOOR = '2.0.0.0'
 const PID = 'p0123456789ab'
 
 /** `ws`'s WebSocket, typed as the client's constructor. */
@@ -43,9 +48,14 @@ export async function until(cond: () => boolean, ms: number, what: string): Prom
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** The caps a real probe of the mock gives. */
+/** The caps a real probe of the mock gives, at the compat floor. */
 export async function probeCaps(mock: MockServerProcess): Promise<Capabilities> {
-  const r = await serverStep(mock.origin, { fetch: nodeFetch, allowDevHosts: true, now: Date.now })
+  const r = await serverStep(mock.origin, {
+    fetch: nodeFetch,
+    allowDevHosts: true,
+    now: Date.now,
+    minVersion: LEGACY_FLOOR,
+  })
   if (r.kind !== 'ok') throw new Error(`serverStep gave ${r.kind}`)
   return r.caps
 }

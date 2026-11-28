@@ -1,6 +1,9 @@
 // Onboarding's steps (flow.ts) against the stock-server mock, with Node fetch and ws.
 import { WebSocket } from 'ws'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
+import { atLeast } from '~/core/config/version'
 import { feedStep, keyStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
+import { LEGACY_FLOOR } from '../helpers/compatApp'
 import { memoryKV } from '../helpers/memoryKV'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
@@ -8,6 +11,10 @@ const KEY = 'ab'.repeat(32)
 const UUID = '0123abcd-4567-4890-a123-456789abcdef'
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 const PROFILES = ['2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0.3.5']
+/** The profiles below the app's minimum, which the app sends to "Update OpenAlgo". */
+const OLDER = PROFILES.filter((p) => !atLeast(p, MIN_SERVER_VERSION))
+/** The app's own floor for a supported profile; the compat floor for an older one. */
+const floorFor = (p: string) => (OLDER.includes(p) ? LEGACY_FLOOR : undefined)
 const wsUrlOf = (m: MockServerProcess) => {
   if (!m.wsUrl) throw new Error('the mock runs no WS proxy')
   return m.wsUrl
@@ -24,7 +31,8 @@ describe('onboarding reaches live', () => {
     mock = await startMockServerProcess({ PROFILE: p })
     const now = () => T0
 
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now })
+    const minVersion = floorFor(p)
+    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now, minVersion })
     if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
     expect(server.caps.version).toBe(p)
 
@@ -38,6 +46,17 @@ describe('onboarding reaches live', () => {
 })
 
 describe('a server below the minimum', () => {
+  test('owner 2026-11-28: the older profiles are below it, 2.0.3.5 is not', () => {
+    expect(MIN_SERVER_VERSION).toBe('2.0.3.0')
+    expect(OLDER).toEqual(['2.0.0.0', '2.0.1.6', '2.0.2.0'])
+  })
+
+  test.each(OLDER)('owner 2026-11-28: %s is too_old, with its version', async (p) => {
+    mock = await startMockServerProcess({ PROFILE: p })
+    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now: () => T0 })
+    expect(server).toEqual({ kind: 'too_old', version: p })
+  })
+
   test('1.0.0.41 is too_old', async () => {
     mock = await startMockServerProcess({ PROFILE: '1.0.0.41' })
     const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now: () => T0 })
@@ -68,7 +87,8 @@ describe('the broker logged out', () => {
     if (!wsUrl) throw new Error('the mock runs no WS proxy')
     const now = () => T0
 
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now })
+    const minVersion = floorFor(p)
+    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now, minVersion })
     if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
     const key = await keyStep(server.url, KEY, { fetch })
     expect(key).toEqual({ kind: 'ok', key: KEY, brokerSession: 'logged_out', broker: null })

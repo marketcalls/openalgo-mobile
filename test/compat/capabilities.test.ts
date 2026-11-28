@@ -90,22 +90,30 @@ describe('version detection fallbacks', () => {
     expect(apiCalls((await mock.stats()).requests)).toEqual({})
   })
 
-  test('2.0.2.0 without app-info or swagger.json is found through the probe', async () => {
-    mock = await startMockServerProcess({ PROFILE: '2.0.2.0' })
+  test('2.0.3.5 without app-info or swagger.json is found through the probe', async () => {
+    mock = await startMockServerProcess({ PROFILE: '2.0.3.5' })
     await mock.control({ appInfo: false, swagger: false })
     const r = await step(mock)
     if (r.kind !== 'ok') throw new Error(`serverStep gave ${r.kind}`)
     expect(r.caps).toMatchObject({ version: null, versionSource: 'marker', endpoints: null })
     expect(r.caps.probed).toMatchObject({
-      multioptiongreeks: true,
+      sectorrotation: true,
       'portfolio/backtest': true,
       'sip/backtest': true,
-      sectorrotation: false,
     })
     expect(gate(r.caps, 'portfolioTools').on).toBe(true)
-    expect(gate(r.caps, 'sectorRotation').on).toBe(false)
-    const probes = Object.values(apiCalls((await mock.stats()).requests)).reduce((a, b) => a + b, 0)
+    expect(gate(r.caps, 'sectorRotation').on).toBe(true)
+    const calls = apiCalls((await mock.stats()).requests)
+    // the marker's probe is its own tool probe: sectorrotation is asked once
+    expect(calls.sectorrotation).toBe(1)
+    const probes = Object.values(calls).reduce((a, b) => a + b, 0)
     expect(probes).toBeGreaterThan(0)
     expect(probes).toBeLessThanOrEqual(10)
+  })
+
+  test('owner 2026-11-28: 2.0.2.0 without app-info or swagger.json is too_old, sectorrotation missing', async () => {
+    mock = await startMockServerProcess({ PROFILE: '2.0.2.0' })
+    await mock.control({ appInfo: false, swagger: false })
+    expect(await step(mock)).toEqual({ kind: 'too_old', version: null })
   })
 })

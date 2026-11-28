@@ -355,7 +355,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        PROFILE: ["2.0.0.0", "2.0.3.5"]
+        # The app needs OpenAlgo 2.0.3.0 or later (owner, 2026-11-28): the 2.0.0.0 profile would
+        # stop at "Update OpenAlgo". The compat suite still reads the older mock profiles.
+        PROFILE: ["2.0.3.5"]
     env:
       PROFILE: ${{ matrix.PROFILE }}
       MAESTRO_VERSION: 2.12.1

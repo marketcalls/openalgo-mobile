@@ -61,10 +61,13 @@ const noKey = (): never => {
 
 const isKind = (e: unknown, kind: ApiError['kind']) => e instanceof ApiError && e.kind === kind
 
-/** Normalizes the address (design 7.1 step 1), then probes the version (step 2). Keyless. */
+/**
+ * Normalizes the address (design 7.1 step 1), then probes the version (step 2). Keyless.
+ * `minVersion` is the probe's: only the compat suite lowers it.
+ */
 export async function serverStep(
   input: string,
-  d: { fetch: typeof fetch; allowDevHosts: boolean; now: () => number },
+  d: { fetch: typeof fetch; allowDevHosts: boolean; now: () => number; minVersion?: string },
 ): Promise<ServerStepResult> {
   const check = normalizeServerUrl(input, { allowDevHosts: d.allowDevHosts })
   if (!check.ok) return { kind: 'url_error', reason: check.reason }
@@ -74,7 +77,7 @@ export async function serverStep(
     getKey: noKey,
     resolveAuth403: noKey,
   })
-  const out = await probeServer({ http, host: check.url, now: d.now() })
+  const out = await probeServer({ http, host: check.url, now: d.now(), minVersion: d.minVersion })
   return out.kind === 'ok' ? { kind: 'ok', url: check.url, caps: out.caps } : out
 }
 
