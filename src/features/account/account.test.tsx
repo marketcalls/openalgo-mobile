@@ -1364,8 +1364,9 @@ describe('use an API key on a device (design 12.3)', () => {
   })
 
   test('a failed switch says so and can be tried again', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    const s = await setup({}, PROFILE, false, deviceState())
     const told = jest.spyOn(Toast, 'toast')
+    const feedBefore = s.realtime.status().state
     auth.control.adoptApiKey.mockRejectedValueOnce(new Error('secure store unavailable'))
     await renderRouter(ROUTES, { initialUrl: '/account/key' })
     await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
@@ -1373,17 +1374,88 @@ describe('use an API key on a device (design 12.3)', () => {
     expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
     expect(told).not.toHaveBeenCalled()
     expect(screen.getByTestId('key-save')).toBeEnabled()
+    // a feed that was not running is left as it was
+    expect(s.realtime.status().state).toBe(feedBefore)
+    expect(sockets.sockets).toHaveLength(0)
+  })
+
+  /** The app open on a device sign-in, its live feed live. */
+  async function liveDevice() {
+    const s = await setup({}, PROFILE, true, deviceState())
+    await waitFor(() => expect(sockets.sockets).toHaveLength(1))
+    const ws = sockets.last()
+    await act(async () => {
+      ws.serverOpen()
+      ws.serverSend(AUTH_OK)
+    })
+    expect(s.realtime.status().state).toBe('live')
+    return { s, ws }
+  }
+
+  test("the live feed stops before the switch revokes the device: the server's 4403 close is not heard", async () => {
+    const { s, ws } = await liveDevice()
+    let feedAtSwitch: string | null = null
+    auth.control.adoptApiKey.mockImplementationOnce(async () => {
+      feedAtSwitch = s.realtime.status().state
+      // OpenAlgo ends a revoked device's socket before it answers the revoke; on a device that
+      // close sets off a confirming refresh, whose invalid_grant would sign the phone out under
+      // the switch
+      ws.serverClose(4403)
+      return { revoked: 'revoked' }
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    await waitFor(() => expect(auth.control.adoptApiKey).toHaveBeenCalledTimes(1))
+    expect(feedAtSwitch).toBe('stopped')
+    // the app closed the socket itself, and nothing heard the server's close
+    expect(ws.closeCode).toBe(1000)
+    expect(await screen.findByTestId('toast')).toBeOnTheScreen()
+    expect(s.realtime.status().state).toBe('stopped')
+    expect(sockets.sockets).toHaveLength(1)
+  })
+
+  test('a switch that fails puts the live feed back', async () => {
+    const { s } = await liveDevice()
+    auth.control.adoptApiKey.mockImplementationOnce(async () => {
+      expect(s.realtime.status().state).toBe('stopped')
+      throw new Error('secure store unavailable')
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
+    // the device is still signed in: its feed connects again
+    expect(sockets.sockets).toHaveLength(2)
+    expect(s.realtime.status().state).toBe('connecting')
+  })
+
+  test('a switch that fails while the app is locked leaves the feed to the unlock', async () => {
+    const { s } = await liveDevice()
+    auth.control.adoptApiKey.mockImplementationOnce(async () => {
+      // the app went to the background and locked meanwhile: the unlock starts the feed
+      jest.spyOn(s.lock, 'isLocked').mockReturnValue(true)
+      throw new Error('secure store unavailable')
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
+    expect(sockets.sockets).toHaveLength(1)
+    expect(s.realtime.status().state).toBe('stopped')
   })
 
   test("an API key profile keeps today's screen: vault.replace, no adoptApiKey", async () => {
     const s = await setup()
     const replace = jest.spyOn(s.vault, 'replace')
+    const stop = jest.spyOn(s.realtime, 'stop')
     await renderRouter(ROUTES, { initialUrl: '/account/key' })
     expect(await screen.findByText(`The new API key from ${ORIGIN}.`)).toBeOnTheScreen()
     await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
     await userEvent.press(screen.getByTestId('key-save'))
     await waitFor(() => expect(replace).toHaveBeenCalledWith(KEY2))
     expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
   })
 })
 

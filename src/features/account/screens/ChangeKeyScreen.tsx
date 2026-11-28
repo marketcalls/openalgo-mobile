@@ -6,12 +6,14 @@ import * as Clipboard from 'expo-clipboard'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet } from 'react-native'
-import { useAuthControl, useAuthState } from '~/core/auth/contract'
+import { type AuthControl, useAuthControl, useAuthState } from '~/core/auth/contract'
 import { clearClipboardIfPasted } from '~/core/credentials/clipboard'
 import { log } from '~/core/log/logger'
 import { useSecureScreen } from '~/core/platform/useSecureScreen'
+import type { FeedState } from '~/core/realtime/types'
+import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
-import { useServices } from '~/core/services/services'
+import { type Services, useServices } from '~/core/services/services'
 import { COPY, KeyField, keyErrorText, keyStep } from '~/features/onboarding'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
@@ -30,6 +32,31 @@ export const USE_KEY_COPY = {
   unreachable: (name: string) =>
     `This phone now uses your API key, but could not reach OpenAlgo to sign ${quoted(name)} out: remove it on the web's Connected devices page.`,
 } as const
+
+/** A socket is open or on its way (the feed's own running states). */
+const FEED_RUNNING: ReadonlySet<FeedState> = new Set([
+  'connecting',
+  'authenticating',
+  'live',
+  'reconnecting',
+])
+
+/**
+ * The live feed stops before the switch revokes this device: OpenAlgo closes a revoked device's
+ * socket (4403) before it answers the revoke, and the refresh that close sets off would sign the
+ * phone out under the switch. Returns what starts the feed again when the switch fails, as the
+ * container would: not while locked (the unlock starts it), banned or with the key refused.
+ */
+function stopFeedForSwitch(s: Services, auth: Pick<AuthControl, 'getState'>): () => void {
+  if (!FEED_RUNNING.has(s.realtime.status().state)) return () => {}
+  s.realtime.stop()
+  return () => {
+    const c = useConnection.getState()
+    const talking = c.banned === null && c.keyState !== 'invalid'
+    if (s.realtime.status().state !== 'stopped' || s.lock.isLocked() || !talking) return
+    if (auth.getState().status === 'ok') s.realtime.start()
+  }
+}
 
 export function ChangeKeyScreen() {
   useSecureScreen()
@@ -63,7 +90,12 @@ export function ChangeKeyScreen() {
         await s.storage.setJSON(OFFER_DISMISSED, true).catch((e: unknown) => {
           log.warn('account', 'could not store the device offer choice', e)
         })
-        const { revoked } = await auth.adoptApiKey(r.key)
+        const restartFeed = stopFeedForSwitch(s, auth)
+        const { revoked } = await auth.adoptApiKey(r.key).catch((e: unknown) => {
+          // no switch: the device's feed comes back as it was
+          restartFeed()
+          throw e
+        })
         // the toast outlives the restart (ui/Toast, held while the app is locked)
         toast(revoked === 'revoked' ? USE_KEY_COPY.revoked(name) : USE_KEY_COPY.unreachable(name))
         setSwitched(true)
