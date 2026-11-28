@@ -44,7 +44,13 @@ export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
   }
 
   return {
-    /** Funds checks the broker session as well as the key, so its answer sets both states. */
+    /**
+     * Funds checks the broker session as well as the key, so its answer sets both states. An
+     * answer that tells nothing (no reply, a 5xx, a 429, a 403 whose key check got none) is no
+     * news of a login: a session known to be logged out stays so, with its banner and its blocked
+     * orders, and the services' minute check asks again (owner, 2026-11-28); any other turns
+     * unknown.
+     */
     async check(): Promise<BrokerSession> {
       const set = conn.getState().set
       try {
@@ -59,6 +65,10 @@ export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
         }
         if (e instanceof ApiError && e.kind === 'BrokerLoggedOut') {
           set({ keyState: 'ok', brokerSession: 'logged_out' })
+          return 'logged_out'
+        }
+        if (conn.getState().brokerSession === 'logged_out') {
+          log.warn(TAG, 'broker check inconclusive: still logged out')
           return 'logged_out'
         }
         log.warn(TAG, 'broker check inconclusive')

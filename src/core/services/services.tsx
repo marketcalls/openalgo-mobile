@@ -239,7 +239,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
    * call, whose 403 the 30 s cached search splits. Turning active then starts the feed, names the
    * broker and resumes polling (the connection listener below). Stopped in the background, while
    * locked, banned or with a bad key, once the session is anything but logged_out, and on dispose;
-   * a check still out when the minute comes round is not joined by another.
+   * a check still out when the minute comes round is not joined by another. A check that gets no
+   * answer leaves the session logged_out (broker.check), so the next minute asks again.
    */
   let recheck: ReturnType<typeof setInterval> | null = null
   let rechecking = false

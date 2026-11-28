@@ -940,7 +940,11 @@ describe('services', () => {
       expect(funds(h)).toBe(n + 3)
     })
 
-    test('a check with no reply leaves the session unknown and the checks stop until it is logged out again; dispose stops them', async () => {
+    // A check that learns nothing is no news of a login (finding on fdabd4b: one hung check made
+    // the session unknown, which ended the minute's checks for good while the socket waited in
+    // broker_logged_out). The session stays logged out, so its banner stays, orders stay blocked
+    // and the next minute asks again.
+    test('a check with no reply keeps the session logged out, and the next minute checks again; dispose stops them', async () => {
       const h = setup({ routes: { 'POST /api/v1/funds': BAD_KEY } })
       await h.s.lifecycle.coldStart()
       await h.s.lock.unlock()
@@ -950,20 +954,45 @@ describe('services', () => {
       h.routes['POST /api/v1/funds'] = 'throw'
       await jest.advanceTimersByTimeAsync(60_000)
       expect(funds(h)).toBe(n + 1)
-      expect(conn().brokerSession).toBe('unknown')
-      await jest.advanceTimersByTimeAsync(180_000)
-      expect(funds(h)).toBe(n + 1)
-
-      // the next 403 (a poll, a foreground, "Check again") says logged out: once a minute again
-      h.routes['POST /api/v1/funds'] = BAD_KEY
-      await h.s.broker.check()
       expect(conn().brokerSession).toBe('logged_out')
       await jest.advanceTimersByTimeAsync(60_000)
-      expect(funds(h)).toBe(n + 3)
+      expect(funds(h)).toBe(n + 2)
+      expect(conn().brokerSession).toBe('logged_out')
 
       disposeServices(h.s)
       await jest.advanceTimersByTimeAsync(300_000)
-      expect(funds(h)).toBe(n + 3)
+      expect(funds(h)).toBe(n + 2)
+    })
+
+    test('live feed: a check that hangs to its timeout, then the login is found within the next minute and the feed starts again', async () => {
+      const h = setup()
+      const sock = await ready(h)
+      h.routes['POST /api/v1/funds'] = BAD_KEY
+      sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
+      await flush()
+      expect(conn().brokerSession).toBe('logged_out')
+      expect(h.s.realtime.status().state).toBe('broker_logged_out')
+      const n = funds(h)
+      // the minute's check gets no reply: the client gives up after 15 s
+      h.routes['POST /api/v1/funds'] = () => new Promise<never>(() => {})
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 1)
+      await jest.advanceTimersByTimeAsync(15_000)
+      expect(conn().brokerSession).toBe('logged_out')
+      expect(h.ws.sockets).toHaveLength(1)
+
+      // the trader logs in on the web meanwhile: the next minute's check finds it
+      h.routes['POST /api/v1/funds'] = FUNDS_OK
+      await jest.advanceTimersByTimeAsync(45_000)
+      expect(funds(h)).toBe(n + 2)
+      expect(conn().brokerSession).toBe('active')
+      expect(h.ws.sockets).toHaveLength(2)
+      h.ws.last().serverOpen()
+      h.ws.last().serverSend(AUTH_OK)
+      await flush()
+      expect(h.s.realtime.status().state).toBe('live')
+      await jest.advanceTimersByTimeAsync(120_000)
+      expect(funds(h)).toBe(n + 2)
     })
   })
 

@@ -86,6 +86,55 @@ test('check: anything else is unknown', async () => {
   expect(useConnection.getState()).toMatchObject({ brokerSession: 'unknown', keyState: 'unknown' })
 })
 
+// Owner 2026-11-28: a logged-out broker is checked once a minute while the app is in front. A check
+// that learns nothing (no reply, a 5xx, a 429, a 403 whose key check got no answer) is no news of
+// a login: the session it found logged out stays so, with its banner and blocked orders, and the
+// next minute asks again.
+describe('check: an inconclusive answer leaves a logged-out broker logged out', () => {
+  const loggedOut = () =>
+    useConnection.getState().set({ keyState: 'ok', brokerSession: 'logged_out' })
+  test.each([
+    ['no reply', 'throw' as const],
+    ['a 500', { status: 500, body: 'oops' }],
+    ['a 429', { status: 429, body: { status: 'error', message: 'Rate limit exceeded' } }],
+  ])('%s', async (_name, reply) => {
+    const { status } = setup({ 'POST /api/v1/funds': reply })
+    loggedOut()
+    expect(await status.check()).toBe('logged_out')
+    expect(useConnection.getState()).toMatchObject({ brokerSession: 'logged_out', keyState: 'ok' })
+  })
+
+  test('a funds 403 whose key check gets no reply', async () => {
+    const { status, searches } = setup({
+      'POST /api/v1/funds': BAD_KEY,
+      'POST /api/v1/search': 'throw',
+    })
+    loggedOut()
+    expect(await status.check()).toBe('logged_out')
+    expect(searches()).toHaveLength(1)
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+  })
+
+  test('an active or unknown session still turns unknown', async () => {
+    const { status } = setup({ 'POST /api/v1/funds': 'throw' })
+    useConnection.getState().set({ keyState: 'ok', brokerSession: 'active' })
+    expect(await status.check()).toBe('unknown')
+    expect(useConnection.getState().brokerSession).toBe('unknown')
+    expect(await status.check()).toBe('unknown')
+    expect(useConnection.getState().brokerSession).toBe('unknown')
+  })
+
+  test('a funds 200 after it is active', async () => {
+    const fetch: Record<string, Route> = { 'POST /api/v1/funds': 'throw' }
+    const { status } = setup(fetch)
+    loggedOut()
+    await status.check()
+    fetch['POST /api/v1/funds'] = FUNDS_OK
+    expect(await status.check()).toBe('active')
+    expect(useConnection.getState().brokerSession).toBe('active')
+  })
+})
+
 test('RF 3: 20 concurrent 403s make one search and all reject with the right kind', async () => {
   const { http, searches, fetch } = setup({
     'POST /api/v1/funds': BAD_KEY,
