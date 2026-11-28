@@ -537,3 +537,27 @@ test('no log line holds a token after all of it', async () => {
   expect(all).not.toMatch(/oadr_|eyJ[\w-]+\.eyJ/)
   expect(all).not.toContain(h.grant.access_token)
 })
+
+test('banner-device-off per status: three sentences, a refused one shows the server’s', () => {
+  const lifecycle = { retrySignIn: jest.fn(async () => {}) } as unknown as Services['lifecycle']
+  const nav = { go: jest.fn() }
+  const base = useConnection.getState()
+  const of = (
+    signIn: 'turned_off' | 'not_offered' | 'refused',
+    signInMessage: string | null = null,
+  ) =>
+    shellBanners({ ...base, signIn, signInMessage }, { lifecycle }, nav).find(
+      (b) => b.testID === 'banner-device-off',
+    )
+  expect(of('refused')?.text).toBe(
+    "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+  )
+  expect(of('refused', "Use this server's https address to sign in.")?.text).toBe(
+    "Use this server's https address to sign in.",
+  )
+  of('refused')?.action.onPress()
+  expect(lifecycle.retrySignIn).toHaveBeenCalledTimes(1)
+  expect(of('turned_off')?.action.label).toBe('Try again')
+  expect(of('not_offered')?.action.label).toBe('Use API key')
+  expect(shellBanners({ ...base, signIn: 'ok' }, { lifecycle }, nav)).toEqual([])
+})

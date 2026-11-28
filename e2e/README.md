@@ -316,6 +316,8 @@ Status
 - `badge-http`, `badge-polling` *, `badge-broker`, `mode-badge`
 - `banner-banned`, `banner-key`, `banner-broker`, `banner-polling`, `broker-banner-login`,
   `broker-banner-recheck`
+- `banner-device-off` (a device profile whose sign-in is turned off, no longer offered or
+  refused: "Try again", or "Use API key" when the server no longer offers device sign-in)
 - `banner-semi-auto` *, `banner-semi-auto-blocked`, `blocked-open-action-center`
 
 Lock
