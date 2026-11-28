@@ -93,10 +93,12 @@ export type GoldenExpected = {
   expiry: string
   /** `args` is the page's request body, which the phone's route is called with. */
   routesF?: Record<GoldenRouteF, { args: Record<string, unknown>; status: number; body: unknown }>
-  routes: Record<GoldenRoute, { status: number; body: unknown }>
-  legs: GoldenLeg[]
+  // Plan E's sections. A recording with part F only (record-fixtures mergeRaw with no E raw, so
+  // its base is the F rest) has none of them.
+  routes?: Record<GoldenRoute, { status: number; body: unknown }>
+  legs?: GoldenLeg[]
   /** calculate_chain_greeks on chain 25, as /optionchain with_greeks runs it. */
-  withGreeks: {
+  withGreeks?: {
     forward: number
     years: number
     days: number
@@ -104,10 +106,16 @@ export type GoldenExpected = {
   }
 }
 
+/** An expected file with plan E's sections. */
+export type GoldenExpectedE = GoldenExpected &
+  Required<Pick<GoldenExpected, 'routes' | 'legs' | 'withGreeks'>>
+
+export type GoldenCase = { id: string; input: GoldenInput; expected: GoldenExpected }
+
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 
 /** Every recorded input with its expected file, by file name ('mock-nifty', 'real-sensex'). */
-export function goldenCases(): { id: string; input: GoldenInput; expected: GoldenExpected }[] {
+export function goldenCases(): GoldenCase[] {
   return readdirSync(join(GOLDEN, 'inputs'))
     .filter((f) => f.endsWith('.json'))
     .sort()
@@ -118,6 +126,21 @@ export function goldenCases(): { id: string; input: GoldenInput; expected: Golde
       expected: readJson<GoldenExpected>(join(GOLDEN, 'expected', file)),
     }))
 }
+
+/** The cases that carry plan E's sections: an F-only recording is left out of E's tests. */
+export function withPartE(
+  cases: readonly GoldenCase[],
+): { id: string; input: GoldenInput; expected: GoldenExpectedE }[] {
+  return cases.flatMap((c) => {
+    const { routes, legs, withGreeks } = c.expected
+    return routes && legs && withGreeks
+      ? [{ ...c, expected: { ...c.expected, routes, legs, withGreeks } }]
+      : []
+  })
+}
+
+/** goldenCases() with plan E's sections (the E routes, the priced legs, the with_greeks chain). */
+export const goldenCasesE = () => withPartE(goldenCases())
 
 /** calculate_greeks' Greeks as spotGreeks returns them: null for any error reply. */
 export function greeksOf(leg: Pick<GoldenLeg, 'status' | 'body'>): LegGreeks | null {

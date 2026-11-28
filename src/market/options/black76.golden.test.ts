@@ -9,7 +9,7 @@ import {
   fakeApi,
   type GoldenInput,
   type GreeksBody,
-  goldenCases,
+  goldenCasesE,
   greeksOf,
 } from '../../../test/helpers/golden'
 import {
@@ -282,7 +282,7 @@ function chain25(input: GoldenInput) {
   return fakeApi(input).call('optionchain', body, ChainSchema)
 }
 
-test.each(goldenCases())(
+test.each(goldenCasesE())(
   '$id: spotGreeks equals calculate_greeks on every priced leg',
   async (c) => {
     const chain = await chain25(c.input)
@@ -302,7 +302,7 @@ test.each(goldenCases())(
   },
 )
 
-test.each(goldenCases())('$id: withGreeksChain equals calculate_chain_greeks', async (c) => {
+test.each(goldenCasesE())('$id: withGreeksChain equals calculate_chain_greeks', async (c) => {
   const chain = await chain25(c.input)
   const want = c.expected.withGreeks
   const forward = chainForward(chain.chain, chain.atm_strike, chain.underlying_ltp)
@@ -316,7 +316,7 @@ test.each(goldenCases())('$id: withGreeksChain equals calculate_chain_greeks', a
 })
 
 test('fakeApi answers by request key at the case instant, and an unrecorded request throws', async () => {
-  const [c] = goldenCases()
+  const [c] = goldenCasesE()
   if (!c) throw new Error('no golden case recorded')
   // A chain stamped a few seconds off the case instant is answered at serverNowMs.
   const responses = Object.fromEntries(
