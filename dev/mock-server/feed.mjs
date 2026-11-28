@@ -4,7 +4,7 @@
 // (PRD "WebSocket proxy"): scopes per action, re-auth on the open socket, a 1 s sweep that
 // closes a lapsed device socket 4401, and 4403 as soon as its device is signed out.
 import { WebSocketServer } from 'ws'
-import { SAY } from './deviceAuth.mjs'
+import { SAY, WS_NEEDS } from './deviceAuth.mjs'
 import { findInstrument } from './instruments.mjs'
 import { step, tickData } from './prices.mjs'
 import { banReply, writeRaw } from './rest.mjs'
@@ -308,7 +308,7 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs, device })
     // Checked at dispatch, on the derived action, so the `type` alias cannot step around it.
     const need = ACTION_SCOPE[action]
     if (c.kind === 'device' && need && !c.device.access.scopes.includes(need)) {
-      return error(c, 'NOT_PERMITTED', SAY[need])
+      return error(c, 'NOT_PERMITTED', WS_NEEDS[need])
     }
     switch (action) {
       case 'authenticate':

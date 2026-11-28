@@ -12,7 +12,7 @@ import {
   MOCK_INTERVALS,
   timingsFor,
 } from './chart.mjs'
-import { SAY } from './deviceAuth.mjs'
+import { apiError, SAY } from './deviceAuth.mjs'
 import { GTT_SCHEMAS } from './gtt.mjs'
 import {
   findInstrument,
@@ -589,14 +589,25 @@ function loadBody(schema, body, version) {
  */
 export function credentialOf(req, text, query) {
   if (query.has('apikey') || req.headers['x-api-key'] !== undefined) return 'apikey'
-  if (isJson(req.headers['content-type'])) {
-    try {
-      const body = JSON.parse(text)
-      if (body && typeof body === 'object' && Object.hasOwn(body, 'apikey')) return 'apikey'
-    } catch {}
-  }
-  return /^bearer(?:\s|$)/i.test(req.headers.authorization ?? '') ? 'bearer' : 'none'
+  // The server parses the raw body whatever its Content-Type (api_gate.py _parsed_body).
+  const body = parsedBody(text)
+  if (isObject(body) && Object.hasOwn(body, 'apikey')) return 'apikey'
+  // The scheme is what comes before the first space (guard.py bearer_token).
+  return /^bearer( |$)/i.test(req.headers.authorization ?? '') ? 'bearer' : 'none'
 }
+
+const EMPTY = Symbol('empty')
+const UNPARSEABLE = Symbol('unparseable')
+/** The body as JSON, EMPTY for a blank one, or UNPARSEABLE. */
+function parsedBody(text) {
+  if (!text.trim()) return EMPTY
+  try {
+    return JSON.parse(text)
+  } catch {
+    return UNPARSEABLE
+  }
+}
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The method an /api/v1 route is served with on this profile, or null when it is not served. */
 function servedMethod(id, version, s) {
@@ -610,8 +621,10 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
    * The /api/v1 gate (design section 16), for a request with the route's own method (or HEAD on
    * a GET route; OPTIONS and a wrong method never reach it): null for today's path (an API key
    * anywhere, or no Bearer); a refusal; or, once the token is verified and its scope checked, the
-   * request with the account's key substituted into the JSON body (POST) or the query (GET),
-   * so today's handler runs exactly as for the key.
+   * request with the account's key substituted into the query (GET) or the body (POST: a JSON
+   * object, or an empty body as {}), so today's handler runs exactly as for the key. The server
+   * replaces the request's parsed JSON, which the endpoint then reads whatever the Content-Type
+   * said, so the substituted body goes on as JSON.
    */
   function gateRequest(req, id, method, text, query) {
     if (credentialOf(req, text, query) !== 'bearer') return null
@@ -622,22 +635,10 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
       q.set('apikey', apiKey)
       return { query: q }
     }
-    let body = null
-    if (isJson(req.headers['content-type'])) {
-      try {
-        body = JSON.parse(text)
-      } catch {}
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return {
-        reply: jsonReply(400, {
-          status: 'error',
-          message: SAY.notObject,
-          error: 'invalid_request',
-        }),
-      }
-    }
-    return { text: JSON.stringify({ ...body, apikey: apiKey }) }
+    const parsed = parsedBody(text)
+    const body = parsed === EMPTY ? {} : parsed
+    if (!isObject(body)) return { reply: apiError(400, 'invalid_request', SAY.unreadable) }
+    return { text: JSON.stringify({ ...body, apikey: apiKey }), contentType: 'application/json' }
   }
 
   function apiCall(id, contentType, text) {
@@ -695,6 +696,7 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
     if (limited && s.rateLimited === 'nginx') return RATE_LIMITED.nginx
     let text = body
     let query = new URL(req.url, 'http://mock').searchParams
+    let contentType = req.headers['content-type']
     const method = api ? servedMethod(id, version, s) : null
     if (
       method &&
@@ -705,6 +707,7 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
       if (g?.reply) return g.reply
       text = g?.text ?? text
       query = g?.query ?? query
+      contentType = g?.contentType ?? contentType
     }
     if (limited) return RATE_LIMITED[s.rateLimited]
     if (req.method === 'GET' && pathname === '/auth/app-info' && version.appInfo && s.appInfo) {
@@ -732,7 +735,7 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
       if (req.method !== 'POST') {
         return jsonReply(405, { message: 'The method is not allowed for the requested URL.' })
       }
-      return apiCall(id, req.headers['content-type'], text)
+      return apiCall(id, contentType, text)
     }
     return missingReply(version, pathname)
   }

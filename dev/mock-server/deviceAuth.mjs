@@ -2,7 +2,10 @@
 // c17a4c263, "the PRD"; the app's design section 16): discovery, the RFC 8628 device-code
 // grant, refresh rotation, revocation, the scope map, and the token checks the /api/v1 gate
 // (rest.mjs) and the live feed (feed.mjs) run. It emulates the PRD's wire contract, not
-// OpenAlgo's internals: the sentences are the server's (services/device_auth_service.py).
+// OpenAlgo's internals. Where the PRD gives no sentence or leaves the order of checks open, the
+// mock follows the server being built on feat/device-auth (blueprints/device_oauth.py,
+// services/device_auth_service.py, utils/device_auth/guard.py and api_gate.py,
+// websocket_proxy/device_auth.py).
 //
 // Secrets: device codes, refresh tokens and access tokens are kept only as SHA-256 digests,
 // and nothing here puts one in a snapshot, a log line or an error message. User codes appear
@@ -43,15 +46,18 @@ const NAME_ALLOWED = /^[A-Za-z0-9 \-_.()']+$/
 
 /** The sentences a trader sees, as the server words them. */
 export const SAY = Object.freeze({
+  // The machine endpoints.
   tooMany: 'Too many sign-in requests are waiting. Try again in a few minutes.',
   useTls: "Use this server's https address to sign in.",
+  unreadable: 'The app sent a request this server cannot read. Update the app and try again.',
+  incomplete: "The app's sign-in request is incomplete. Update the app and try again.",
   badClient: 'This app is not one that can sign in here.',
   badScope: 'The app asked for a permission this server does not offer.',
   narrowOnly: 'A refresh can only keep or narrow permissions.',
-  badHost: 'The address this request used is not one this server accepts.',
+  badHost: "This server's address could not be read. Use the address you open OpenAlgo with.",
   pollIncomplete: 'The sign-in request is incomplete.',
   refreshIncomplete: 'The sign-in refresh is incomplete.',
-  badGrantType: 'This server signs devices in with a device code or a refresh token only.',
+  badGrantType: 'This server signs devices in with a code only.',
   codeInvalid: 'This sign-in is no longer valid. Start again.',
   slowDown: 'Polling too often; wait longer between checks.',
   denied: 'The sign-in was denied on the OpenAlgo web.',
@@ -61,14 +67,30 @@ export const SAY = Object.freeze({
   tradingEnded: "This device's Trading period ended. Approve it again on the web.",
   // The gate and the feed (PRD "The device path" and "Authenticating").
   off: 'Device sign-in is turned off on this server.',
+  notReady: 'Device sign-in is not ready on this server. Use your API key for now.',
   signedOut: 'This device was signed out. Sign in again from the app.',
-  lapsedApi: "Your device's sign-in has lapsed. Refresh it and try again.",
+  notValid: "This device's sign-in is not valid. Sign in again from the app.",
+  expiredApi: "This device's sign-in has expired. The app renews it on its own; try again.",
   lapsedWs: "Your device's sign-in has lapsed. Refresh it and connect again.",
-  malformed: 'Send the sign-in as Authorization: Bearer followed by one token.',
+  noSignIn: 'This request did not carry a valid sign-in. Sign in again from the app.',
   unmapped: 'Signed-in devices cannot use this part of the API. Use your API key for it.',
-  notObject: 'The request body must be a JSON object.',
+  tradingOff: 'Trading from signed-in devices is turned off on this server.',
+  nothingGranted: 'This device has no permissions left. Sign it out and sign it in again.',
+  wsNotForDevices: 'Signed-in devices cannot do that on the live feed.',
+})
+/** The gate's 403 insufficient_scope sentence, by the scope a route needs (PRD step 4). */
+export const API_NEEDS = Object.freeze({
   'write:orders':
     'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.',
+  'read:market':
+    'This device was not allowed to read market data. Sign it out and sign it in again with ' +
+    'Market data ticked.',
+  'read:account':
+    'This device was not allowed to see your account. Sign it out and sign it in again with ' +
+    'Account ticked.',
+})
+/** The live feed's NOT_PERMITTED sentence, by the scope an action needs (PRD "Scope per action"). */
+export const WS_NEEDS = Object.freeze({
   'read:market': 'This device was not given market data access.',
   'read:account': 'This device was not given account access.',
 })
@@ -249,10 +271,11 @@ export function requestIsTls(req) {
 }
 
 const JSON_TYPE = 'application/json'
+const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' }
 const reply = (status, obj, headers = {}) => ({
   status,
   contentType: JSON_TYPE,
-  headers: { 'Cache-Control': 'no-store', ...headers },
+  headers: { ...NO_STORE, ...headers },
   body: JSON.stringify(obj),
 })
 const oauthError = (status, error, description, extra = {}, headers = {}) =>
@@ -266,21 +289,20 @@ const METHOD_NOT_ALLOWED = {
 }
 
 /** The /api/v1 gate's refusal: the API's body plus the OAuth fields (RFC 6750 section 3). */
-function apiError(status, error, message, scope) {
+export function apiError(status, error, message, scope) {
   const challenge = `Bearer realm="openalgo", error="${error}"${scope ? `, scope="${scope}"` : ''}`
   return {
     status,
     contentType: JSON_TYPE,
-    headers: { 'WWW-Authenticate': challenge },
+    headers: { 'WWW-Authenticate': challenge, 'Cache-Control': 'no-store' },
     body: JSON.stringify({ status: 'error', message, error }),
   }
 }
 
+/** The form body, or null when the request is not a form (the endpoints then refuse it). */
 function formOf(req, text) {
   const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
-  return type === 'application/x-www-form-urlencoded'
-    ? new URLSearchParams(text)
-    : new URLSearchParams()
+  return type === 'application/x-www-form-urlencoded' ? new URLSearchParams(text) : null
 }
 
 // The b64token of RFC 6750 section 2.1.
@@ -385,15 +407,25 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     }
   }
 
-  function code(req, form) {
-    counters().codeRequests++
-    const b = base(req)
-    if (!b) return oauthError(400, 'invalid_request', SAY.badHost)
+  // The checks every endpoint but revoke runs first, in the server's order: a form body, then
+  // https when deviceRequireTls says so.
+  function refusedUpFront(req, form) {
+    if (!form) return oauthError(400, 'invalid_request', SAY.unreadable)
     if (state.current.deviceRequireTls && !requestIsTls(req)) {
       return oauthError(400, 'invalid_request', SAY.useTls)
     }
+    return null
+  }
+
+  function code(req, form) {
+    counters().codeRequests++
+    const refused = refusedUpFront(req, form)
+    if (refused) return refused
+    const b = base(req)
+    if (!b) return oauthError(400, 'invalid_request', SAY.badHost)
     const clientId = form.get('client_id')
-    const client = Object.hasOwn(CLIENTS, clientId ?? '') ? CLIENTS[clientId] : null
+    if (!clientId) return oauthError(400, 'invalid_request', SAY.incomplete)
+    const client = Object.hasOwn(CLIENTS, clientId) ? CLIENTS[clientId] : null
     if (!client) return oauthError(400, 'invalid_client', SAY.badClient)
     const named = (form.get('scope') ?? '').split(' ').filter(Boolean)
     if (named.some((s) => !DEVICE_SCOPES.includes(s) || !grantable(s))) {
@@ -493,15 +525,8 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     r.grantedScopes = given.length ? given : sortScopes(r.scopesRequested.filter(grantable))
   }
 
-  function poll(form) {
-    const deviceCode = form.get('device_code')
-    const clientId = form.get('client_id')
-    if (!deviceCode || deviceCode.length > 128) {
-      return oauthError(400, 'invalid_request', SAY.pollIncomplete)
-    }
-    if (!Object.hasOwn(CLIENTS, clientId ?? '')) {
-      return oauthError(400, 'invalid_client', SAY.badClient)
-    }
+  function poll(deviceCode, clientId) {
+    if (deviceCode.length > 128) return oauthError(400, 'invalid_request', SAY.pollIncomplete)
     const key = digest(deviceCode)
     const r = requests.find((x) => x.deviceDigest === key)
     if (!r || r.clientId !== clientId || r.status === 'consumed') {
@@ -540,16 +565,8 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     return tokenReply(g, null, scopes)
   }
 
-  function refresh(form) {
-    const presented = form.get('refresh_token')
-    const clientId = form.get('client_id')
-    const scope = form.get('scope')
-    if (!presented || presented.length > 128) {
-      return oauthError(400, 'invalid_request', SAY.refreshIncomplete)
-    }
-    if (!Object.hasOwn(CLIENTS, clientId ?? '')) {
-      return oauthError(400, 'invalid_client', SAY.badClient)
-    }
+  function refresh(presented, clientId, scope) {
+    if (presented.length > 128) return oauthError(400, 'invalid_request', SAY.refreshIncomplete)
     const rt = refreshTokens.get(digest(presented))
     if (!rt) return oauthError(400, 'invalid_grant', SAY.noLongerValid)
     const g = rt.grant
@@ -598,27 +615,42 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     return oauthError(400, 'invalid_grant', SAY.noLongerValid)
   }
 
+  // Each missing parameter is an incomplete request, read in the server's order: the grant
+  // type, then the client, then the grant's own parameter.
   function token(req, form) {
-    const grantType = form.get('grant_type')
+    const grantType = form?.get('grant_type')
     if (grantType === DEVICE_CODE_GRANT) counters().polls++
     if (grantType === 'refresh_token') counters().refreshes++
-    if (state.current.deviceRequireTls && !requestIsTls(req)) {
-      return oauthError(400, 'invalid_request', SAY.useTls)
+    const refused = refusedUpFront(req, form)
+    if (refused) return refused
+    const incomplete = () => oauthError(400, 'invalid_request', SAY.incomplete)
+    if (!grantType) return incomplete()
+    if (grantType !== DEVICE_CODE_GRANT && grantType !== 'refresh_token') {
+      return oauthError(400, 'unsupported_grant_type', SAY.badGrantType)
     }
-    if (!grantType) return oauthError(400, 'invalid_request', SAY.pollIncomplete)
-    if (grantType === DEVICE_CODE_GRANT) return poll(form)
-    if (grantType === 'refresh_token') return refresh(form)
-    return oauthError(400, 'unsupported_grant_type', SAY.badGrantType)
+    const clientId = form.get('client_id')
+    if (!clientId) return incomplete()
+    if (!Object.hasOwn(CLIENTS, clientId)) return oauthError(400, 'invalid_client', SAY.badClient)
+    if (grantType === DEVICE_CODE_GRANT) {
+      const deviceCode = form.get('device_code')
+      return deviceCode ? poll(deviceCode, clientId) : incomplete()
+    }
+    const presented = form.get('refresh_token')
+    return presented ? refresh(presented, clientId, form.get('scope')) : incomplete()
   }
 
   // --- POST /oauth/device/revoke (RFC 7009: always 200) ---------------------------
 
+  // A refresh token signs its device out only with the grant's own client_id.
   function revoke(form) {
     counters().revokes++
+    if (!form) return oauthError(400, 'invalid_request', SAY.unreadable)
     const presented = form.get('token')
-    const rt = presented ? refreshTokens.get(digest(presented)) : undefined
-    const clientId = form.get('client_id')
-    if (rt && (!clientId || clientId === rt.grant.clientId)) signOut(rt.grant, 'device_signed_out')
+    const rt =
+      presented && presented.length <= 128 ? refreshTokens.get(digest(presented)) : undefined
+    if (rt && rt.grant.clientId === (form.get('client_id') ?? '')) {
+      signOut(rt.grant, 'device_signed_out')
+    }
     return reply(200, {})
   }
 
@@ -686,32 +718,52 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     return { kind: 'ok', access }
   }
 
+  // PRD step 4 for the scopes a request holds, write:orders counting for nothing while
+  // deviceWrite is false: null, or the 403.
+  function scopeRefusal(need, held) {
+    const granted = held.filter(grantable)
+    if (need === 'not_for_devices') return apiError(403, 'insufficient_scope', SAY.unmapped)
+    if (need === 'any') {
+      return granted.length ? null : apiError(403, 'insufficient_scope', SAY.nothingGranted)
+    }
+    if (need === 'write:orders' && !grantable(need)) {
+      return apiError(403, 'insufficient_scope', SAY.tradingOff, need)
+    }
+    return granted.includes(need)
+      ? null
+      : apiError(403, 'insufficient_scope', API_NEEDS[need], need)
+  }
+
   /**
    * The /api/v1 gate's device path, steps 1-5 (PRD "The device path"), for a request that
    * carries a Bearer header and no API key. `route` is "<METHOD> <id>". Returns the refusal,
-   * or null to go on to the key substitution.
+   * or null to go on to the key substitution. The scope is checked on the token's scopes, then
+   * the grant must be live, then the scope again on what the grant still holds (a narrowing
+   * refresh limits the older tokens too).
    */
   function gate(authorization, route) {
-    if (state.current.deviceAuth !== 'on') return apiError(401, 'invalid_token', SAY.off)
-    const m = /^bearer(?: +(.*))?$/i.exec(authorization ?? '')
+    const mode = state.current.deviceAuth
+    if (mode !== 'on') {
+      return apiError(401, 'invalid_token', mode === 'off' ? SAY.off : SAY.notReady)
+    }
+    const m = /^bearer(?: (.*))?$/i.exec(authorization ?? '')
     const tokenText = m?.[1]?.trim()
     if (!tokenText || !B64TOKEN.test(tokenText)) {
-      return apiError(401, 'invalid_request', SAY.malformed)
+      return apiError(401, 'invalid_request', SAY.noSignIn)
     }
-    if (state.current.deviceRefuseTokens) return apiError(401, 'invalid_token', SAY.lapsedApi)
+    if (state.current.deviceRefuseTokens) return apiError(401, 'invalid_token', SAY.notValid)
     const verdict = check(tokenText)
-    if (verdict.kind === 'unknown' || verdict.kind === 'expired') {
-      return apiError(401, 'invalid_token', SAY.lapsedApi)
-    }
+    if (verdict.kind === 'unknown') return apiError(401, 'invalid_token', SAY.notValid)
+    if (verdict.kind === 'expired') return apiError(401, 'invalid_token', SAY.expiredApi)
     const need = Object.hasOwn(SCOPE_MAP, route) ? SCOPE_MAP[route] : 'not_for_devices'
-    if (need === 'not_for_devices') return apiError(403, 'insufficient_scope', SAY.unmapped)
-    // write:orders counts for nothing while deviceWrite is false.
-    const held = verdict.access.scopes.filter(grantable)
-    if (need !== 'any' && !held.includes(need)) {
-      return apiError(403, 'insufficient_scope', SAY[need], need)
-    }
+    const { access } = verdict
+    const refused = scopeRefusal(need, access.scopes)
+    if (refused) return refused
     if (verdict.kind === 'revoked') return apiError(401, 'invalid_token', SAY.signedOut)
-    return null
+    return scopeRefusal(
+      need,
+      access.scopes.filter((s) => access.grant.scopes.includes(s)),
+    )
   }
 
   return {

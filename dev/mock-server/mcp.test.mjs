@@ -7,7 +7,8 @@ import { bearer, call, control, mock, postForm, signIn, stats } from './test-hel
 
 const HTML =
   '<!doctype html><html><head><title>OpenAlgo</title></head><body><div id="root"></div></body></html>'
-const LAPSED = "Your device's sign-in has lapsed. Refresh it and try again."
+// An MCP token is no device token: the gate's "not valid" (utils/device_auth/guard.py).
+const NOT_VALID = "This device's sign-in is not valid. Sign in again from the app."
 const decode = (part) => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
 
 async function send(m, method, path, { headers = {}, body } = {}) {
@@ -135,7 +136,11 @@ test('an MCP token works on /mcp and nowhere else: the REST gate refuses it as i
   for (const endpoint of ['funds', 'quotes', 'ping']) {
     const r = await bearer(m, 'POST', endpoint, mcp.access_token, {})
     assert.equal(r.status, 401, endpoint)
-    assert.deepEqual(r.json, { status: 'error', message: LAPSED, error: 'invalid_token' }, endpoint)
+    assert.deepEqual(
+      r.json,
+      { status: 'error', message: NOT_VALID, error: 'invalid_token' },
+      endpoint,
+    )
   }
   assert.equal((await bearer(m, 'GET', 'instruments', mcp.access_token)).status, 401)
   // The device endpoints know none of MCP's tokens.

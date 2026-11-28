@@ -17,6 +17,11 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const ALL_SCOPES = ['read:market', 'read:account', 'write:orders']
 const HTML =
   '<!doctype html><html><head><title>OpenAlgo</title></head><body><div id="root"></div></body></html>'
+// The server's own words where the PRD gives none (blueprints/device_oauth.py on feat/device-auth).
+const INCOMPLETE = "The app's sign-in request is incomplete. Update the app and try again."
+const UNREADABLE = 'The app sent a request this server cannot read. Update the app and try again.'
+const BAD_HOST = "This server's address could not be read. Use the address you open OpenAlgo with."
+const ONLY_CODE = 'This server signs devices in with a code only.'
 
 /** A mock on `profile` (2.0.3.7) with its own clock; `clock.t` moves only when a test moves it. */
 async function mock(t, o = {}) {
@@ -132,6 +137,7 @@ test('discovery on 2.0.3.7: the PRD body, every URL from the Host the device use
   assert.equal(r.status, 200)
   assert.match(r.headers['content-type'], /^application\/json/)
   assert.equal(r.headers['cache-control'], 'no-store')
+  assert.equal(r.headers.pragma, 'no-cache')
   assert.equal(r.headers.vary, 'Host')
   const o = 'http://192.168.1.20:5000'
   assert.deepEqual(r.json, {
@@ -174,8 +180,14 @@ test('discovery refuses a Host that is not a plain host and port, echoing nothin
   for (const host of ['user@192.168.1.20', 'a b', 'host/path', 'h:99999', 'h:1:2', '-x.in']) {
     const r = await discover(m, { Host: host })
     assert.equal(r.status, 400, host)
-    assert.equal(r.json.error, 'invalid_request', host)
+    assert.deepEqual(r.json, oauth('invalid_request', BAD_HOST), host)
+    assert.equal(r.headers['cache-control'], 'no-store', host)
     assert.ok(!r.text.includes(host), host)
+    // The code endpoint builds its links from the Host too.
+    assert.deepEqual(
+      (await codeReq(m, {}, { Host: host })).json,
+      oauth('invalid_request', BAD_HOST),
+    )
   }
 })
 
@@ -300,17 +312,19 @@ test('code: invalid_client, invalid_scope (unknown, reserved, Trading while off)
     'invalid_scope',
     'The app asked for a permission this server does not offer.',
   )
-  for (const fields of [
-    { client_id: '' },
-    { client_id: 'openalgo-web' },
-    { client_id: 'toString' },
-  ]) {
+  for (const fields of [{ client_id: 'openalgo-web' }, { client_id: 'toString' }]) {
     const r = await codeReq(m, fields)
     assert.equal(r.status, 400, JSON.stringify(fields))
     assert.equal(r.headers['cache-control'], 'no-store')
+    assert.equal(r.headers.pragma, 'no-cache')
     assert.deepEqual(r.json, badClient)
   }
-  assert.deepEqual((await form(m, '/oauth/device/code', {})).json, badClient)
+  // No client_id at all is an incomplete request.
+  assert.deepEqual((await codeReq(m, { client_id: '' })).json, oauth('invalid_request', INCOMPLETE))
+  assert.deepEqual(
+    (await form(m, '/oauth/device/code', {})).json,
+    oauth('invalid_request', INCOMPLETE),
+  )
   for (const scope of ['read:everything', 'read:charts', 'write:charts', 'read:market mcp']) {
     const r = await codeReq(m, { scope })
     assert.equal(r.status, 400, scope)
@@ -324,12 +338,18 @@ test('code: invalid_client, invalid_scope (unknown, reserved, Trading while off)
     'read:market',
     'read:account',
   ])
-  // Not a form body: no parameters at all.
-  const json = await raw(m, 'POST', '/oauth/device/code', {
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_id: 'openalgo-mobile' }),
-  })
-  assert.deepEqual(json.json, badClient)
+  // Not a form body: refused before anything is read, on every device endpoint.
+  for (const path of ['/oauth/device/code', '/oauth/device/token', '/oauth/device/revoke']) {
+    for (const headers of [{ 'Content-Type': 'application/json' }, {}]) {
+      const r = await raw(m, 'POST', path, {
+        headers,
+        body: JSON.stringify({ client_id: 'openalgo-mobile' }),
+      })
+      assert.equal(r.status, 400, path)
+      assert.equal(r.headers['cache-control'], 'no-store', path)
+      assert.deepEqual(r.json, oauth('invalid_request', UNREADABLE), path)
+    }
+  }
 })
 
 test('code: 3 pending per address and 20 in all, then 429 with Retry-After 60', async (t) => {
@@ -541,22 +561,35 @@ test('poll refusals: incomplete, unknown client, an unknown or another client’
   const m = await mock(t)
   const { device_code: code } = (await codeReq(m)).json
   const token = (fields) => form(m, '/oauth/device/token', fields)
+  // A missing parameter: incomplete (the grant type, then the client, then the code).
+  const incomplete = oauth('invalid_request', INCOMPLETE)
+  for (const fields of [
+    { client_id: 'openalgo-mobile' },
+    { grant_type: DEVICE_GRANT, device_code: code },
+    { grant_type: DEVICE_GRANT, client_id: 'openalgo-mobile' },
+    { grant_type: 'refresh_token', client_id: 'openalgo-mobile' },
+  ]) {
+    assert.deepEqual((await token(fields)).json, incomplete, JSON.stringify(Object.keys(fields)))
+  }
+  // An over-long device code: the poll's own sentence.
   assert.deepEqual(
-    (await token({ grant_type: DEVICE_GRANT, client_id: 'openalgo-mobile' })).json,
+    (await poll(m, 'x'.repeat(129))).json,
     oauth('invalid_request', 'The sign-in request is incomplete.'),
   )
-  assert.equal((await token({ client_id: 'openalgo-mobile' })).json.error, 'invalid_request')
-  assert.equal(
-    (await token({ grant_type: DEVICE_GRANT, device_code: code, client_id: 'x' })).json.error,
-    'invalid_client',
+  assert.deepEqual(
+    (await token({ grant_type: DEVICE_GRANT, device_code: code, client_id: 'x' })).json,
+    oauth('invalid_client', 'This app is not one that can sign in here.'),
   )
   const invalid = oauth('invalid_grant', 'This sign-in is no longer valid. Start again.')
   assert.deepEqual((await poll(m, `${code}x`)).json, invalid)
   assert.deepEqual((await poll(m, code, 'openalgo-tv')).json, invalid)
+  // The grant type is read before the client.
   for (const grant_type of ['authorization_code', 'client_credentials', 'password']) {
-    const r = await token({ grant_type, client_id: 'openalgo-mobile' })
-    assert.equal(r.status, 400)
-    assert.equal(r.json.error, 'unsupported_grant_type', grant_type)
+    for (const client_id of ['openalgo-mobile', 'x']) {
+      const r = await token({ grant_type, client_id })
+      assert.equal(r.status, 400)
+      assert.deepEqual(r.json, oauth('unsupported_grant_type', ONLY_CODE), grant_type)
+    }
   }
 })
 
@@ -623,9 +656,14 @@ test('refresh: every call rotates; the old token gets one grace within 60 s; reu
 test('refresh refusals, narrowing, another client, and the 30-day and 90-day limits', async (t) => {
   const m = await mock(t)
   const s = await signIn(m)
+  assert.deepEqual((await refresh(m, '')).json, oauth('invalid_request', INCOMPLETE))
   assert.deepEqual(
-    (await refresh(m, '')).json,
+    (await refresh(m, 'r'.repeat(129))).json,
     oauth('invalid_request', 'The sign-in refresh is incomplete.'),
+  )
+  assert.deepEqual(
+    (await refresh(m, s.refresh_token, { client_id: '' })).json,
+    oauth('invalid_request', INCOMPLETE),
   )
   assert.equal(
     (await refresh(m, s.refresh_token, { client_id: 'other' })).json.error,
@@ -715,9 +753,12 @@ test('revoke: always 200; a known refresh token, current or rotated, signs its d
   const b2 = await refresh(m, b.refresh_token)
   await revoke(m, b.refresh_token, { token_type_hint: 'refresh_token' })
   assert.equal((await refresh(m, b2.json.refresh_token)).json.error, 'invalid_grant')
-  // Another client's name revokes nothing.
+  // Another client's name, or none, revokes nothing (and still answers 200).
   const c = await signIn(m)
-  await revoke(m, c.refresh_token, { client_id: 'openalgo-tv' })
+  assert.equal((await revoke(m, c.refresh_token, { client_id: 'openalgo-tv' })).status, 200)
+  const bare = await form(m, '/oauth/device/revoke', { token: c.refresh_token })
+  assert.equal(bare.status, 200)
+  assert.equal(bare.headers.pragma, 'no-cache')
   assert.equal((await refresh(m, c.refresh_token)).status, 200)
   const stats = await deviceStats(m)
   assert.deepEqual(
@@ -728,7 +769,7 @@ test('revoke: always 200; a known refresh token, current or rotated, signs its d
       [false, null],
     ],
   )
-  assert.equal(stats.revokes, 6)
+  assert.equal(stats.revokes, 7)
 })
 
 test('deviceRevoke: every grant, or the one named; an unknown id is refused', async (t) => {
@@ -761,6 +802,8 @@ test('deviceRequireTls: code and token need https from a trusted proxy; discover
   await control(m, { deviceRequireTls: true })
   const useTls = oauth('invalid_request', "Use this server's https address to sign in.")
   assert.deepEqual((await codeReq(m)).json, useTls)
+  // Before the Host is read.
+  assert.deepEqual((await codeReq(m, {}, { Host: 'a b' })).json, useTls)
   assert.deepEqual((await refresh(m, s.refresh_token)).json, useTls)
   assert.deepEqual((await poll(m, 'whatever')).json, useTls)
   const https = { 'X-Forwarded-Proto': 'https' }

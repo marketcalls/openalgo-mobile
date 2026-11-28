@@ -5,7 +5,7 @@ import { SCOPE_MAP } from './deviceAuth.mjs'
 import { optionExpiries } from './options.mjs'
 import { endpointsOf, GET_ROUTES, PROFILES } from './profiles.mjs'
 import { startMockServer } from './server.mjs'
-import { bearer, runMain, signIn } from './test-helpers.mjs'
+import { bearer, postForm, runMain, signIn } from './test-helpers.mjs'
 
 const KEY = 'ab'.repeat(32)
 const WRONG_KEY = 'cd'.repeat(32)
@@ -603,17 +603,33 @@ test('POST /__mock/reset restores the start state and clears the stats', async (
 const device = (t, o = {}) => mock(t, { profile: '2.0.3.7', ...o })
 const challenge = (error, scope) =>
   `Bearer realm="openalgo", error="${error}"${scope ? `, scope="${scope}"` : ''}`
-const LAPSED = "Your device's sign-in has lapsed. Refresh it and try again."
+// The PRD's sentences, and the server's (utils/device_auth/guard.py, api_gate.py) where the
+// PRD gives none.
+const TURNED_OFF = 'Device sign-in is turned off on this server.'
+const NOT_READY = 'Device sign-in is not ready on this server. Use your API key for now.'
+const NO_SIGN_IN = 'This request did not carry a valid sign-in. Sign in again from the app.'
+const NOT_VALID = "This device's sign-in is not valid. Sign in again from the app."
+const EXPIRED = "This device's sign-in has expired. The app renews it on its own; try again."
 const SIGNED_OUT = 'This device was signed out. Sign in again from the app.'
 const UNMAPPED = 'Signed-in devices cannot use this part of the API. Use your API key for it.'
 const NO_TRADING =
   'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.'
+const NO_MARKET =
+  'This device was not allowed to read market data. Sign it out and sign it in again with ' +
+  'Market data ticked.'
+const NO_ACCOUNT =
+  'This device was not allowed to see your account. Sign it out and sign it in again with ' +
+  'Account ticked.'
+const TRADING_OFF = 'Trading from signed-in devices is turned off on this server.'
+const NOTHING_GRANTED = 'This device has no permissions left. Sign it out and sign it in again.'
+const UNREADABLE = 'The app sent a request this server cannot read. Update the app and try again.'
 
-/** A refusal: the API's body with the OAuth error, and the RFC 6750 challenge. */
+/** A refusal: the API's body with the OAuth error, the RFC 6750 challenge, and no-store. */
 function assertRefused(r, status, error, message, scope) {
   assert.equal(r.status, status, r.text)
   assert.deepEqual(r.json, { status: 'error', message, error })
   assert.equal(r.headers.get('www-authenticate'), challenge(error, scope))
+  assert.equal(r.headers.get('cache-control'), 'no-store')
 }
 
 async function lastAuth(m) {
@@ -653,6 +669,16 @@ test('gate precedence: an API key anywhere takes today’s path, and the Bearer 
   })
   assert.equal(other.status, 400)
   assert.deepEqual(await lastAuth(m), { funds: 'none', instruments: 'apikey' })
+  // A key in a body not sent as JSON counts too (the server parses the raw body): today's path,
+  // where Flask refuses request.json without a JSON Content-Type.
+  const plain = await fetch(`${m.origin}/api/v1/funds`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${junk}`, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ apikey: KEY }),
+  })
+  assert.equal(plain.status, 500)
+  assert.equal(plain.headers.get('www-authenticate'), null)
+  assert.equal((await lastAuth(m)).funds, 'apikey')
   // A key still works whatever the device controls say.
   await control(m, { deviceAuth: 'off', deviceRefuseTokens: true })
   assert.equal((await bearer(m, 'POST', 'ping', junk, { apikey: KEY })).status, 200)
@@ -674,14 +700,12 @@ test('gate refusals: off, malformed, unknown, expired, refused, revoked, each wi
   assert.equal((await funds()).status, 200)
   assert.equal((await lastAuth(m)).funds, 'bearer')
 
-  for (const mode of ['off', 'not_ready']) {
+  for (const [mode, sentence] of [
+    ['off', TURNED_OFF],
+    ['not_ready', NOT_READY],
+  ]) {
     await control(m, { deviceAuth: mode })
-    assertRefused(
-      await funds(),
-      401,
-      'invalid_token',
-      'Device sign-in is turned off on this server.',
-    )
+    assertRefused(await funds(), 401, 'invalid_token', sentence)
   }
   await control(m, { deviceAuth: 'on' })
   for (const header of ['Bearer', 'Bearer a b', 'Bearer a,b', 'bearer "quoted"']) {
@@ -690,23 +714,26 @@ test('gate refusals: off, malformed, unknown, expired, refused, revoked, each wi
       headers: { Authorization: header, 'Content-Type': 'application/json' },
       body: '{}',
     })
-    assert.equal(r.status, 401, header)
-    assert.equal((await r.json()).error, 'invalid_request', header)
-    assert.equal(r.headers.get('www-authenticate'), challenge('invalid_request'), header)
+    assertRefused(
+      { status: r.status, headers: r.headers, text: header, json: await r.json() },
+      401,
+      'invalid_request',
+      NO_SIGN_IN,
+    )
   }
-  assertRefused(await funds('abc.def.ghi'), 401, 'invalid_token', LAPSED)
+  assertRefused(await funds('abc.def.ghi'), 401, 'invalid_token', NOT_VALID)
   // The scheme is case-insensitive.
   assert.equal(
     (await funds(undefined, { Authorization: `bearer ${tokens.access_token}` })).status,
     200,
   )
   await control(m, { deviceRefuseTokens: true })
-  assertRefused(await funds(), 401, 'invalid_token', LAPSED)
+  assertRefused(await funds(), 401, 'invalid_token', NOT_VALID)
   await control(m, { deviceRefuseTokens: false })
   assert.equal((await funds()).status, 200)
 
   await control(m, { deviceExpireAccess: true })
-  assertRefused(await funds(), 401, 'invalid_token', LAPSED)
+  assertRefused(await funds(), 401, 'invalid_token', EXPIRED)
   const fresh = await signIn(m)
   assert.equal((await funds(fresh.access_token)).status, 200)
   await control(m, { deviceRevoke: { device_id: fresh.device_id } })
@@ -729,14 +756,14 @@ test('gate scopes: each route needs its scope; Trading counts for nothing while 
     await bearer(m, 'POST', 'funds', market, {}),
     403,
     'insufficient_scope',
-    'This device was not given account access.',
+    NO_ACCOUNT,
     'read:account',
   )
   assertRefused(
     await bearer(m, 'POST', 'quotes', account, BODIES.quotes),
     403,
     'insufficient_scope',
-    'This device was not given market data access.',
+    NO_MARKET,
     'read:market',
   )
   assertRefused(
@@ -750,7 +777,7 @@ test('gate scopes: each route needs its scope; Trading counts for nothing while 
     await bearer(m, 'GET', 'instruments?format=csv', account),
     403,
     'insufficient_scope',
-    'This device was not given market data access.',
+    NO_MARKET,
     'read:market',
   )
   // ping takes any scope.
@@ -770,15 +797,51 @@ test('gate scopes: each route needs its scope; Trading counts for nothing while 
       assert.deepEqual(r.json, { status: 'error', message: UNMAPPED, error: 'insufficient_scope' })
   }
   assert.equal((await call(m, 'GET', '/__mock/control')).json.analyzer, false)
+  // DEVICE_AUTH_WRITE_ENABLED=False: Trading is refused in any token, and a token that held only
+  // Trading holds nothing.
+  const tradingOnly = (await signIn(m, { scopes: ['write:orders'] })).access_token
   await control(m, { deviceWrite: false })
+  for (const token of [all, tradingOnly]) {
+    assertRefused(
+      await bearer(m, 'POST', 'placeorder', token, ORDER),
+      403,
+      'insufficient_scope',
+      TRADING_OFF,
+      'write:orders',
+    )
+  }
+  assert.equal((await bearer(m, 'POST', 'funds', all, {})).status, 200)
   assertRefused(
-    await bearer(m, 'POST', 'placeorder', all, ORDER),
+    await bearer(m, 'POST', 'ping', tradingOnly, {}),
     403,
     'insufficient_scope',
-    NO_TRADING,
-    'write:orders',
+    NOTHING_GRANTED,
   )
-  assert.equal((await bearer(m, 'POST', 'funds', all, {})).status, 200)
+  await control(m, { deviceWrite: true })
+  assert.equal((await bearer(m, 'POST', 'ping', tradingOnly, {})).status, 200)
+})
+
+test('gate scopes follow the grant: a narrowing refresh limits the older access tokens too', async (t) => {
+  const m = await device(t)
+  const wide = await signIn(m)
+  assert.equal((await bearer(m, 'POST', 'funds', wide.access_token, {})).status, 200)
+  const narrow = await postForm(m, '/oauth/device/token', {
+    grant_type: 'refresh_token',
+    refresh_token: wide.refresh_token,
+    client_id: 'openalgo-mobile',
+    scope: 'read:market',
+  })
+  assert.equal(narrow.json.scope, 'read:market')
+  for (const token of [wide.access_token, narrow.json.access_token]) {
+    assertRefused(
+      await bearer(m, 'POST', 'funds', token, {}),
+      403,
+      'insufficient_scope',
+      NO_ACCOUNT,
+      'read:account',
+    )
+    assert.equal((await bearer(m, 'POST', 'quotes', token, BODIES.quotes)).status, 200)
+  }
 })
 
 test('scope map: the PRD’s 77 pairs plus restx’s two, and every route a profile serves is in it', async (t) => {
@@ -839,23 +902,33 @@ test('substitution: today’s handlers answer a token as they answer the key', a
     status: 'error',
     message: "{'extra': ['Unknown field.']}",
   })
-  // A body that is not a JSON object.
+  // A body that is not a JSON object has nowhere to put the key.
+  const funds = (body, headers) =>
+    fetch(`${m.origin}/api/v1/funds`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, ...headers },
+      body,
+    })
   for (const [body, type] of [
     ['[1]', 'application/json'],
     ['not json', 'application/json'],
-    ['{}', 'text/plain'],
+    ['"text"', 'text/plain'],
   ]) {
-    const sent = await fetch(`${m.origin}/api/v1/funds`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': type },
-      body,
-    })
-    assert.equal(sent.status, 400, body)
-    assert.deepEqual(await sent.json(), {
-      status: 'error',
-      message: 'The request body must be a JSON object.',
-      error: 'invalid_request',
-    })
+    const sent = await funds(body, { 'Content-Type': type })
+    const r = { status: sent.status, headers: sent.headers, text: body, json: await sent.json() }
+    assertRefused(r, 400, 'invalid_request', UNREADABLE)
+  }
+  // An object, or no body at all, gets the key whatever the Content-Type says: the gate replaces
+  // the request's parsed JSON, which the endpoint then reads.
+  for (const [body, headers] of [
+    ['{}', { 'Content-Type': 'text/plain' }],
+    ['{}', {}],
+    ['', { 'Content-Type': 'application/json' }],
+    [undefined, {}],
+  ]) {
+    const sent = await funds(body, headers)
+    assert.equal(sent.status, 200, JSON.stringify([body, headers]))
+    assert.equal((await sent.json()).status, 'success')
   }
   const stats = (await call(m, 'GET', '/__mock/control')).json.stats
   assert.equal(stats.device.lastAuth.placeorder, 'bearer')
