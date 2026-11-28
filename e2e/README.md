@@ -86,7 +86,8 @@ Onboarding
 - `disclosure` * (a new install's first screen: what the app is, before the server step),
   `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again, nor to an install with a
   saved profile)
-- `server-url` *, `server-using`, `server-continue` *, `http-ack` *
+- `onboarding-mark` (the OpenAlgo mark above the server step's form), `server-url` *,
+  `server-using`, `server-continue` *, `http-ack` *
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
 - `key-device-note` (why the key screen shows on a server whose discovery did not offer device
   sign-in: turned off, not ready, newer than the app, links on another address, no Market data
