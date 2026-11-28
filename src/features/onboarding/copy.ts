@@ -22,6 +22,8 @@ export const COPY = {
   feedLive: 'Live feed works.',
   feedFailed: 'Live feed unavailable: prices refresh every few seconds',
   setupHelp: 'Setup help',
+  /** The app's Help screen, also opened from Account: setup help, then About. */
+  helpAbout: 'Help & about',
   failed: 'Something went wrong. Try again.',
   saveFailed: 'Could not save this server on the phone. Try again.',
 } as const

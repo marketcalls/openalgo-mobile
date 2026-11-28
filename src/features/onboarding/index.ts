@@ -4,6 +4,7 @@ export { KeyField } from './components/KeyField'
 export { UrlField } from './components/UrlField'
 export {
   COPY,
+  DISCLOSURE_LINES,
   keyErrorText,
   serverErrorLines,
   urlErrorText,

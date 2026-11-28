@@ -32,6 +32,7 @@ export const ACCOUNT_COPY = {
   updateCaption:
     'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
   oneTap: 'One-tap chart trading',
+  help: 'Help & about',
   // the ticket opens on LIMIT (controller follow-up 4); one-tap, opt-in, stays at market
   oneTapCaption: 'BUY and SELL on the chart send a MARKET order at once, with no review.',
 } as const
@@ -271,6 +272,12 @@ export function AccountScreen() {
           testID="link-lost-phone"
           title="Lost phone"
           onPress={() => router.push('/account/lost-phone')}
+        />
+        {/* Help, whose About keeps the disclosure reachable after onboarding (controller ruling) */}
+        <ListRow
+          testID="link-help"
+          title={ACCOUNT_COPY.help}
+          onPress={() => router.push('/help')}
         />
         <ListRow
           testID="sign-out"

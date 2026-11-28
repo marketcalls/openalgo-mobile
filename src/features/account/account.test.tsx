@@ -21,6 +21,7 @@ import KeyRoute from '~/app/(app)/account/key'
 import LostPhoneRoute from '~/app/(app)/account/lost-phone'
 import ServerRoute from '~/app/(app)/account/server'
 import SignOutRoute from '~/app/(app)/account/sign-out'
+import HelpRoute from '~/app/(app)/help'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { useConnection } from '~/core/services/connection'
@@ -32,7 +33,7 @@ import {
   ServicesProvider,
   useSession,
 } from '~/core/services/services'
-import { COPY, wsHostDiffers } from '~/features/onboarding'
+import { COPY, DISCLOSURE_LINES, wsHostDiffers } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
@@ -186,6 +187,7 @@ const ROUTES = {
   'account/lost-phone': LostPhoneRoute,
   'account/sign-out': SignOutRoute,
   'account/backup': BackupRoute,
+  help: HelpRoute,
 }
 
 const calls = (path: string) =>
@@ -559,6 +561,17 @@ describe('account screen', () => {
     await renderRouter(ROUTES, { initialUrl: '/' })
     await userEvent.press(await screen.findByText('Back up and restore'))
     expect(screen).toHavePathname('/account/backup')
+  })
+
+  test('"Help & about" opens Help, whose About shows the disclosure after onboarding (controller ruling)', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const row = await screen.findByTestId('link-help')
+    expect(row).toHaveTextContent('Help & about')
+    await userEvent.press(row)
+    expect(screen).toHavePathname('/help')
+    const about = await screen.findByTestId('help-disclosure')
+    for (const line of DISCLOSURE_LINES) expect(about).toHaveTextContent(line, { exact: false })
   })
 
   test('links to the other screens', async () => {
