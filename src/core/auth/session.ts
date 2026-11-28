@@ -103,6 +103,8 @@ export function createDeviceSession(d: SessionDeps) {
   let lastRefreshAt: number | null = null
   /** The last rotation could not be stored: it is stored again before the next refresh. */
   let unsaved = false
+  /** The lock's last try to store such a rotation; the unlock and a wipe wait for it. */
+  let lockWrite: Promise<void> | null = null
   const listeners = new Set<() => void>()
 
   const emit = () => {
@@ -204,6 +206,8 @@ export function createDeviceSession(d: SessionDeps) {
     // 2. the tokens and the marker go (no revoke: the server already ended it)
     pair = null
     unlocked = false
+    unsaved = false
+    await lockWrite
     try {
       await d.store.forget()
     } catch (e) {
@@ -385,16 +389,36 @@ export function createDeviceSession(d: SessionDeps) {
     async unlock(): Promise<boolean> {
       if (signedOut) return false
       await inflight?.catch(() => {})
+      await lockWrite
       const stored = await d.store.load()
       if (stored === null) {
         await d.store.clear().catch((e) => log.warn(TAG, 'could not drop the marker', e))
         return false
       }
       pair = stored
+      // Memory is what the store holds now.
+      unsaved = false
       unlocked = true
       return true
     },
     lock(): void {
+      // A rotation the store refused is tried once more before it leaves memory: the next unlock
+      // would otherwise present a refresh token the server has already replaced (design 7.4).
+      if (unsaved && pair !== null) {
+        const p = pair
+        const gen = generation
+        lockWrite = d.store
+          .write(p)
+          .then(
+            () => {
+              if (gen === generation) unsaved = false
+            },
+            (e) => log.warn(TAG, 'could not store the renewed sign-in before the lock', e),
+          )
+          .finally(() => {
+            lockWrite = null
+          })
+      }
       unlocked = false
       pair = null
       stopRetries()
@@ -465,7 +489,10 @@ export function createDeviceSession(d: SessionDeps) {
       generation++
       pair = null
       unlocked = false
+      unsaved = false
       stopRetries()
+      // A lock's write still out would put the tokens back after the delete.
+      await lockWrite
       await d.store.clear()
     },
     diagnostics() {

@@ -50,6 +50,8 @@ type Setup = {
   answers?: (RefreshResult | Promise<RefreshResult> | (() => Promise<RefreshResult>))[]
   discovery?: DeviceAvailability
   failWrite?: boolean
+  /** The first n writes fail, the later ones work. */
+  failWrites?: number
 }
 
 function setup(o: Setup = {}) {
@@ -86,9 +88,10 @@ function setup(o: Setup = {}) {
   const writes: StoredTokens[] = []
   const realWrite = store.write
   const order: string[] = []
+  let failsLeft = o.failWrites ?? 0
   store.write = async (t) => {
     order.push('write')
-    if (o.failWrite) throw new Error('keystore')
+    if (o.failWrite || failsLeft-- > 0) throw new Error('keystore')
     writes.push(t)
     await realWrite(t)
   }
@@ -120,6 +123,7 @@ function setup(o: Setup = {}) {
   const session = createDeviceSession(deps)
   return {
     session,
+    store,
     refresh,
     sent,
     writes,
@@ -329,6 +333,53 @@ describe('store first', () => {
     await h.session.access('read')
     // the earlier pair first, then the new one
     expect(h.order).toEqual(['write', 'write', 'write'])
+  })
+})
+
+describe('a rotation the store refused, across a lock', () => {
+  const expired = () => ({
+    refresh: fakeRefreshToken(),
+    access: fakeAccessToken(),
+    expiresInS: 900,
+    receivedAt: T0 - 901 * S,
+  })
+
+  test('is stored at the lock before it leaves memory; the next unlock uses it, no refresh', async () => {
+    const h = setup({ stored: expired(), failWrites: 1 })
+    await h.session.unlock()
+    const token = await h.session.access('read')
+    expect(h.writes).toHaveLength(0)
+    h.session.lock()
+    expect(h.session.has()).toBe(false)
+    await h.session.unlock()
+    // the rotated pair, not the refresh token the server has already replaced
+    expect(await h.session.access('read')).toBe(token)
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    expect(h.writes).toHaveLength(1)
+  })
+
+  test('a wipe right after the lock leaves no tokens behind', async () => {
+    let release: () => void = () => {}
+    const h = setup({ stored: expired(), failWrites: 1 })
+    await h.session.unlock()
+    await h.session.access('read')
+    // the lock's write is slow: the wipe must not be undone by it
+    const realWrite = createTokenStore(h.secure, h.kv, PID).write
+    const slow = jest.fn(
+      (t: StoredTokens) =>
+        new Promise<void>((r) => {
+          release = () => void realWrite(t).then(r)
+        }),
+    )
+    h.store.write = slow
+    h.session.lock()
+    const wiped = h.session.wipe()
+    // the delete would be done by now; only then does the lock's write land
+    await jest.advanceTimersByTimeAsync(0)
+    release()
+    await wiped
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(false)
+    expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
   })
 })
 
