@@ -377,6 +377,6 @@ function installSurfaceFallbackButtons(): unknown[][] {
   const P = { react, newPlot: jest.fn() }
   installSurfaceFallback(P, () => false)
   P.react({ clientWidth: 360 }, { data: SURFACE, layout: LAYOUT, config: {} })
-  const [call] = react.mock.calls
-  return (call?.[1] as { config: { modeBarButtons: unknown[][] } }).config.modeBarButtons
+  const call = react.mock.calls[0] as [unknown, { config: { modeBarButtons: unknown[][] } }]
+  return call[1].config.modeBarButtons
 }
