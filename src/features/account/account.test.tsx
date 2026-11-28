@@ -13,7 +13,7 @@ import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Linking, Text } from 'react-native'
+import { Alert, Linking, StyleSheet, Text } from 'react-native'
 import TabsLayout from '~/app/(app)/(tabs)/_layout'
 import AccountTab from '~/app/(app)/(tabs)/account'
 import BackupRoute from '~/app/(app)/account/backup'
@@ -1036,6 +1036,8 @@ describe('sign-in group (design 12.1)', () => {
     await renderRouter(ROUTES, { initialUrl: '/' })
     const group = await screen.findByTestId('account-signin')
     expect(group).toHaveTextContent(/^Sign-in/)
+    // its rows sit apart from its lines as every Account group's do: the screen's own 20 px gap
+    expect(StyleSheet.flatten(group.props.style)).toMatchObject({ gap: 20 })
     expect(screen.getByTestId('account-signin-method')).toHaveTextContent('API key')
     expect(screen.getByTestId('link-key')).toHaveTextContent('Change API key')
     for (const id of [

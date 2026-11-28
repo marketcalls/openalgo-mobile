@@ -24,7 +24,7 @@ export function SignInGroup() {
   const on = a.availability?.kind === 'on'
 
   return (
-    <View testID="account-signin">
+    <View testID="account-signin" style={styles.signin}>
       <View style={styles.group}>
         <Text variant="heading">{SIGN_IN_COPY.heading}</Text>
         <Text testID="account-signin-method" maxFontSizeMultiplier={MAX_SCALE}>
@@ -178,6 +178,8 @@ function DeviceOffer({ onGo }: { onGo: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  // the Account screen's gap between a group's lines and its rows (AccountScreen `body`)
+  signin: { gap: 20 },
   group: { gap: 8 },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 12, gap: 8 },
   cardTitle: { fontWeight: '600' },
