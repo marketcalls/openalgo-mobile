@@ -203,7 +203,7 @@ test('optionchain-analyzer checks BUY and SELL with no scroll and the chips afte
   assert.ok(at('- assertVisible:\n    id: oc-expiry-0') > swipe)
 })
 
-test('CI runs the phone pass: both tool flows again at 360 dp, dark, font 1.3, reset in a trap', () => {
+test('CI runs the phone pass: the tool flows again at 360 dp, dark, font 1.3, reset in a trap', () => {
   const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
   const script = ci.slice(
     ci.indexOf('cat > "$RUNNER_TEMP/e2e.sh" <<\'SCRIPT\''),
@@ -230,6 +230,12 @@ test('CI runs the phone pass: both tool flows again at 360 dp, dark, font 1.3, r
   const pass = at('PASS=360-dark-1.3x', trap)
   assert.ok(set.every((i) => i < pass))
   assert.ok(at('run_flow tools-maxpain', pass) < at('run_flow optionchain-analyzer', pass))
+  // plan F's two basket flows join it (ux-bar T16F-03), each from a reset mock, before the reset
+  const reset = at('phone_reset\n          trap - EXIT', pass)
+  for (const f of ['tools-strategy-basket', 'arbitrage-analyzer']) {
+    const run = at(`reset_mock\n          run_flow ${f}`, pass)
+    assert.ok(run < reset, `${f} runs in the phone pass`)
+  }
   // after the default run of the same flows
   assert.ok(at('run_flow optionchain-analyzer') < trap)
   // the screenshots reach the artifact on a green run too
@@ -248,8 +254,12 @@ test('the part F tool flows set analyzer before onboarding, never launch twice, 
     )
     assert.match(text, /Sandbox · 2 of 2 legs placed/)
   }
+  // tools-polling waits for a second polled reply, then the page's own feed state (SB-8): tool-net
+  // counts what native passed through, not what the page drew
   const polling = readFileSync(join(e2e, 'tools-polling.yaml'), 'utf8')
-  assert.match(polling, /ticks 0 polls \[1-9\]/)
+  const second = polling.indexOf('text: "ticks 0 polls ([2-9]|[1-9]\\\\d+)"')
+  assert.ok(second > 0, 'tools-polling waits for a second poll')
+  assert.ok(polling.indexOf('visible: "Prices: (Live|Refreshing|Stale)"') > second)
   const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
   const at = (s, from = 0) => {
     const i = ci.indexOf(s, from)
@@ -261,4 +271,75 @@ test('the part F tool flows set analyzer before onboarding, never launch twice, 
   const arb = at('run_flow arbitrage-analyzer', sb)
   const off = at('start_mock off', arb)
   assert.ok(at('run_flow tools-polling', off) > off)
+})
+
+/** The steps of a flow after its onboarding, one string each, as written. */
+function stepsOf(f) {
+  const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
+  return text
+    .slice(text.indexOf('- runFlow: onboarding-'))
+    .split(/\n(?=- )/)
+    .map((s) => s.replace(/\n\s*#.*$/gm, '').trim())
+}
+
+/** The index of the first step at or after `from` that holds every one of `parts`. */
+function stepAt(steps, parts, from = 0) {
+  const i = steps.findIndex((s, k) => k >= from && parts.every((p) => s.includes(p)))
+  assert.ok(i >= 0, `a step with ${parts.join(' and ')} after step ${from}`)
+  return i
+}
+
+// ux-bar T16F-01 against the pinned page: the builder opens on Bullish templates and lists only the
+// chosen direction's, and a template card opens its dialog, whose Add Strategy adds the legs.
+test('tools-strategy-basket reaches Short Straddle through Neutral and its search, adds it, and executes it (T16F-01)', () => {
+  const steps = stepsOf('tools-strategy-basket')
+  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: tool-ready'])
+  // the chain has loaded before a template is picked; the probes read 0 (as tools-maxpain's)
+  const prices = stepAt(steps, ['visible: "Prices: (Live|Stale)"'], ready)
+  const layout = stepAt(steps, ['id: tool-layout', 'text: "overflow 0"'], ready)
+  const csp = stepAt(steps, ['- assertVisible:', 'id: tool-csp', 'text: "violations 0"'], ready)
+  const neutral = stepAt(steps, ['- tapOn:', 'text: "Neutral.*"'], ready)
+  assert.ok(prices < neutral && layout < neutral && csp < neutral)
+  const search = stepAt(steps, ['- tapOn:', 'text: "Search strategy.*"'], neutral)
+  assert.equal(steps[search + 1], '- inputText: Short Straddle')
+  // the card: its text runs past the name, so the search field holding the name is not it
+  const card = stepAt(steps, ['- tapOn:', 'text: ".*Short Straddle.+"'], search)
+  const add = stepAt(steps, ['- tapOn:', 'text: "Add Strategy"', 'enabled: true'], card)
+  const scroll = stepAt(steps, ['- scrollUntilVisible:', 'text: "Execute"'], add)
+  const execute = stepAt(steps, ['- tapOn:', 'text: "Execute"\n'], scroll)
+  const dialog = stepAt(steps, ['- tapOn:', 'text: "Execute \\\\(2\\\\)"'], execute)
+  const review = stepAt(steps, ['- extendedWaitUntil:', 'id: basket-review'], dialog)
+  // BR-1: Confirm in view with no scroll, then the screenshot the phone pass names basket-review
+  const confirm = stepAt(steps, ['- assertVisible:', 'id: basket-confirm'], review)
+  assert.ok(!steps.slice(review, confirm).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
+  const shot = stepAt(steps, ['- takeScreenshot: basket-review'], confirm)
+  const placed = stepAt(steps, ['Sandbox · 2 of 2 legs placed'], shot)
+  assert.ok(stepAt(steps, ['id: basket-done'], placed) > placed)
+})
+
+test('tools-strategy-basket swipes from the payoff and then sees the What-If Simulator (F11-03)', () => {
+  const steps = stepsOf('tools-strategy-basket')
+  const centred = stepAt(steps, [
+    '- scrollUntilVisible:',
+    'text: "Profit / Loss"',
+    'centerElement: true',
+  ])
+  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 50%\n\s+end: 50%, 15%/)
+  assert.match(steps[centred + 2], /visible: "What-If Simulator"/)
+  assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
+})
+
+// ux-bar T16F-02: the ranked list may not mount the row, so the search finds it; Review is pinned
+// in the trade sheet's footer, so nothing scrolls before it is tapped.
+test('arbitrage-analyzer searches for its row, shoots the list and the sheet, and taps Review with no scroll (T16F-02)', () => {
+  const steps = stepsOf('arbitrage-analyzer')
+  const search = stepAt(steps, ['- tapOn:', 'id: arb-search'])
+  assert.equal(steps[search + 1], '- inputText: NIFTY')
+  const list = stepAt(steps, ['- takeScreenshot: arb-list'], search)
+  const row = stepAt(steps, ['- tapOn:', 'id: arb-row-NFO-NIFTY-NEAR-NEXT'], list)
+  const sheet = stepAt(steps, ['- takeScreenshot: arb-trade-sheet'], row)
+  const review = stepAt(steps, ['- tapOn:', 'id: arb-review', 'enabled: true'], sheet)
+  assert.ok(!steps.slice(row, review).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
+  const basket = stepAt(steps, ['id: basket-review'], review)
+  assert.ok(stepAt(steps, ['- assertVisible:', 'id: basket-confirm'], basket) === basket + 1)
 })

@@ -349,7 +349,9 @@ jobs:
     needs: checks
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # Run 46091731232: 16 min to build, 32 min of flows; the phone pass now runs plan F's two
+    # basket flows as well.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -514,8 +516,9 @@ jobs:
           start_mock off
           run_flow tools-polling
           stop_mock
-          # The phone pass (ux-bar T16-02): the tool flows again at 360 dp (pixel_6's 1080 px at
-          # 480 dpi), dark, font scale 1.3; the screen is put back however the script ends.
+          # The phone pass (ux-bar T16-02, T16F-03): the tool flows again at 360 dp (pixel_6's
+          # 1080 px at 480 dpi), dark, font scale 1.3; the screen is put back however the script
+          # ends. Its screenshots are named <shot>-360-dark-1.3x.png.
           phone_reset() {
             adb shell wm density reset || true
             adb shell cmd uimode night no || true
@@ -532,6 +535,12 @@ jobs:
           run_flow tools-maxpain
           reset_mock
           run_flow optionchain-analyzer
+          # plan F's (ux-bar T16F-03): basket-review, arb-list and arb-trade-sheet at 360 dp and
+          # font 1.3, BR-1's Confirm with no scroll, F11-03's payoff swipe
+          reset_mock
+          run_flow tools-strategy-basket
+          reset_mock
+          run_flow arbitrage-analyzer
           stop_mock
           phone_reset
           trap - EXIT
