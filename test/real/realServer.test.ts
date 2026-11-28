@@ -661,7 +661,7 @@ function suite({ url, key, wsUrl }: TestEnv) {
       )
     })
 
-    test('tools: the with_greeks mode matches the server on ≥ 98% of legs, the rest within one unit in the last place', async () => {
+    test('tools: the with_greeks mode matches the server on every leg within one unit in the last place', async () => {
       safe()
       if (!atLeast(caps.version, '2.0.2.0')) {
         console.info(`with_greeks needs 2.0.2.0; this server is ${caps.version ?? 'unknown'}`)
@@ -717,10 +717,14 @@ function suite({ url, key, wsUrl }: TestEnv) {
         }
       })
       expect(legs).toBeGreaterThan(10)
+      // The exact share is told, not asserted. The server prices at a sub-second instant that
+      // the whole-second server_ts cuts off, so theta's 4th decimal can flip: against the owner's
+      // server on Sat 28 Nov two runs gave 66/102 and 81/102 legs exact, every other leg one unit
+      // off in the last place (theta 19 legs, vega 2, iv 1) and none beyond it. One unit is the
+      // gate; the golden tests, whose instant is known, stay exact.
       console.info(
-        `with_greeks: ${exact}/${legs} legs exact; beyond one unit: ${misses.join(' ') || 'none'}`,
+        `with_greeks: ${exact}/${legs} legs exact (${((exact / legs) * 100).toFixed(0)}%); beyond one unit: ${misses.join(' ') || 'none'}`,
       )
-      expect(exact / legs).toBeGreaterThanOrEqual(0.98)
       expect(misses).toEqual([])
     })
 
@@ -794,7 +798,10 @@ function suite({ url, key, wsUrl }: TestEnv) {
           body: { ...base, expiry_date, interval: '5m', days: 1 },
         }),
         await ask('GET', '/strategybuilder/api/intervals'),
-        await ask('GET', '/scalping/api/futures', { query: { exchange: 'NFO' } }),
+        // the page always names its underlying (the route, like the server's, answers 400 without)
+        await ask('GET', '/scalping/api/futures', {
+          query: { exchange: 'NFO', underlying: 'NIFTY' },
+        }),
         await ask('POST', '/strategybuilder/api/strategy-chart', { body: chart }),
         await ask('POST', '/strategybuilder/api/multi-strike-oi', { body: chart }),
       ]
