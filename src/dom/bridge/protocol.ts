@@ -182,14 +182,17 @@ export type ToolInit = { page: ToolPageId; seed: ToolSeed; search?: string }
 export const TOOL_TOPICS = { init: 'tool.init' } as const
 /**
  * Every topic native pushes to a tool page: init, then back (answered by a `back` event), top
- * (scroll to the top) and surfaceMode (Vol Surface's Map or 3D, a SurfaceMode). ChartDom loads this
- * file, so only `init` is a value here; the others are spelled where they are used, typed by this
- * (dom/bridge/schemas.ts for native, dom/tools for the page), so the two sides cannot drift.
+ * (scroll to the top), surfaceMode (Vol Surface's Map or 3D, a SurfaceMode) and refresh (the root
+ * page mounts again, so it loads what it loads on mount: Strategy Portfolio's list, shown again
+ * after a builder over it saved). ChartDom loads this file, so only `init` is a value here; the
+ * others are spelled where they are used, typed by this (dom/bridge/schemas.ts for native,
+ * dom/tools for the page), so the two sides cannot drift.
  */
 export type ToolTopics = typeof TOOL_TOPICS & {
   readonly back: 'tool.back'
   readonly top: 'tool.top'
   readonly surfaceMode: 'tool.surfaceMode'
+  readonly refresh: 'tool.refresh'
 }
 /** What Vol Surface draws (ux-bar F12-07): the strike × expiry map, or the 3D surface. */
 export type SurfaceMode = 'map' | '3d'

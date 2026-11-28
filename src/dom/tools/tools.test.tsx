@@ -1789,6 +1789,54 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     expect(page.named('toolRoute')).toEqual([])
   })
 
+  test("native's tool.refresh mounts Strategy Portfolio again: its list is read anew, with the builder's latest save", async () => {
+    const entry = (id: number, name: string, lots: number) => ({
+      id,
+      watchlist: 'mytrades',
+      name,
+      underlying: 'NIFTY',
+      exchange: 'NFO',
+      expiry: '27NOV25',
+      legs: [
+        {
+          segment: 'OPTION',
+          side: 'SELL',
+          lots,
+          lotSize: 75,
+          expiry: '27NOV25',
+          strike: 24500,
+          optionType: 'CE',
+          price: 120,
+          symbol: 'NIFTY27NOV2524500CE',
+        },
+      ],
+      notes: null,
+      created_at: '2026-11-20 10:00:00',
+      updated_at: '2026-11-20 10:00:00',
+    })
+    let saved = [entry(3, 'Short Straddle', 1)]
+    const page = await mountTool(StrategyPortfolioDom, {
+      page: 'strategybuilder-portfolio',
+      answer: (m) =>
+        isReq(m, '/api/strategy-portfolio')
+          ? ok({ status: 'success', items: m.query?.watchlist === 'mytrades' ? saved : [] })
+          : undefined,
+    })
+    await page.init()
+    await waitFor(() => text().includes('Short Straddle'))
+    const reads = page.requests('/api/strategy-portfolio').length
+    // the builder over it saves a new strategy and updates this one
+    saved = [entry(4, 'Iron Condor', 1), entry(3, 'Short Straddle', 2)]
+    expect(text()).not.toContain('Iron Condor')
+    await page.push('tool.refresh', null)
+    await waitFor(() => text().includes('Iron Condor'))
+    expect(page.requests('/api/strategy-portfolio').length).toBeGreaterThan(reads)
+    // the page loaded again on its own, in place: no reload, no route change, no error
+    expect(page.named('route').map((e) => e.path)).toEqual(['/strategybuilder/portfolio'])
+    expect(page.named('error')).toEqual([])
+    expect(page.named('pageError')).toEqual([])
+  })
+
   test("search 'load=3' reaches the builder's useSearchParams", async () => {
     const page = await mountTool(StrategyBuilderDom, { page: 'strategybuilder', search: 'load=3' })
     await page.init()

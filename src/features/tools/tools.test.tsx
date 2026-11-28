@@ -1861,6 +1861,35 @@ describe('plan F tools', () => {
     ).toEqual(before)
   })
 
+  test("Strategy Portfolio reads its list again when shown after the builder over it goes; the builder's legs are left alone (F12-04)", async () => {
+    await setup()
+    await openReady('strategybuilder-portfolio')
+    expect(pushes('tool.refresh')).toEqual([])
+    // Open in builder: a builder over the portfolio, which goes behind it
+    await openIntent('/strategybuilder', 'load=3')
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/tools/strategybuilder?q=load%3D3')
+    await setFocus(false)
+    expect(pushes('tool.refresh')).toEqual([])
+    // the trader changes the lots, saves, and comes back: the page loads the phone's list anew
+    await setFocus(true)
+    expect(pushes('tool.refresh')).toEqual([null])
+
+    // a builder shown again keeps its page as it was
+    await leave()
+    await openReady('strategybuilder')
+    await setFocus(false)
+    await setFocus(true)
+    expect(pushes('tool.refresh')).toEqual([])
+
+    // a portfolio that is not ready yet loads its list as it opens: no refresh
+    await leave()
+    await openTool('strategybuilder-portfolio')
+    await load()
+    await setFocus(false)
+    await setFocus(true)
+    expect(pushes('tool.refresh')).toEqual([])
+  })
+
   test('each F tool opens on a skeleton shaped like its page', async () => {
     await setup()
     const shapes: [string, string][] = [

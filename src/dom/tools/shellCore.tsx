@@ -14,7 +14,7 @@
 // - The root page stays mounted (keep-alive): a results page opens over it, and back returns to the
 //   builder with its inputs and scroll position.
 // - Native's back and top pushes: back closes an open picker, dialog or tip first, then leaves a
-//   results page; otherwise it is native's.
+//   results page; otherwise it is native's. Its refresh mounts the root page again.
 // - A route that fails to render shows a fallback and reports it; the rest of the page goes on.
 // - A link to another page of the entry shows that page and posts `toolRoute`; a link to a path the
 //   entry does not host (another entry's tool, Option Chain) posts one `open` intent for native and
@@ -267,6 +267,9 @@ function ToolRoutes({
     window.scrollTo(0, isRoot ? (scrolls.current.get(pathname) ?? 0) : 0)
   }, [pathname, isRoot, known])
 
+  // Native's refresh: the root page mounts again, so it loads what it loads on mount (Strategy
+  // Portfolio's list, after a builder over it saved), with no page reload and no change to it.
+  const [rootKey, setRootKey] = useState(0)
   useEffect(() => {
     const offBack = host.onPush(TOOL_PUSH_TOPICS.back, () => {
       let handled = closeOpenLayer(document)
@@ -277,9 +280,11 @@ function ToolRoutes({
       hostRef.current.send({ v: 1, kind: 'event', name: 'back', handled })
     })
     const offTop = host.onPush(TOOL_PUSH_TOPICS.top, () => window.scrollTo(0, 0))
+    const offRefresh = host.onPush(TOOL_PUSH_TOPICS.refresh, () => setRootKey((k) => k + 1))
     return () => {
       offBack()
       offTop()
+      offRefresh()
     }
   }, [host, navigate])
 
@@ -294,7 +299,7 @@ function ToolRoutes({
     <main id="oa-tool" className="w-full min-w-0" data-oa-main={isRoot ? '' : undefined}>
       <div data-oa-route="root" hidden={!isRoot}>
         {Root ? (
-          <RouteBoundary extra={false} {...boundary}>
+          <RouteBoundary key={rootKey} extra={false} {...boundary}>
             <Root />
           </RouteBoundary>
         ) : null}

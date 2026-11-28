@@ -42,6 +42,7 @@ export const TOOL_PUSH_TOPICS: ToolTopics = {
   back: 'tool.back',
   top: 'tool.top',
   surfaceMode: 'tool.surfaceMode',
+  refresh: 'tool.refresh',
 }
 
 /** A web path a page links to that native may open (schemas.ts OPEN_PATH, without zod). */

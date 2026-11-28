@@ -223,6 +223,7 @@ describe('tool messages', () => {
       back: 'tool.back',
       top: 'tool.top',
       surfaceMode: 'tool.surfaceMode',
+      refresh: 'tool.refresh',
     })
 
     for (const overflow of [0, 1, 360, 100_000])

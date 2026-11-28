@@ -14,13 +14,21 @@
 // - Plan F: the page gets its query string (`search`, checked first) with init; the header follows
 //   the page its entry shows (toolRoute); a link to a path the entry does not host (an `open`
 //   intent) opens that screen: Option Chain and Arbitrage, or another tool, in this one's place;
-//   between Strategy Builder and its portfolio, over it, or back to the one below (ux-bar F12-04).
+//   between Strategy Builder and its portfolio, over it, or back to the one below (ux-bar F12-04);
+//   the portfolio, shown again, reads its list anew (tool.refresh).
 //   Vol Surface's Map | 3D sits in the header, remembered on the device (F12-07); Strategy
 //   Portfolio says where its list lives (tool-note), until the trader puts the note away with its
 //   × (kept on the profile; a restore shows it again, F12-05); tool-net counts the page's ticks
 //   and polls.
 
-import { type Href, useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router'
+import {
+  type Href,
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+  useRouter,
+} from 'expo-router'
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
@@ -361,6 +369,22 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
     reloadInFront.current = false
     reload()
   })
+
+  // Strategy Portfolio's list is the phone's, which a builder over it writes (Save, Update), and
+  // the page reads it only as it mounts: shown again once the screen over it goes, a ready page
+  // mounts its root again (tool.refresh), so the list and its P&L are the trader's latest saves.
+  const focused = useIsFocused()
+  const coveredRef = useRef(false)
+  useEffect(() => {
+    if (page !== 'strategybuilder-portfolio') return
+    if (!focused) {
+      coveredRef.current = true
+      return
+    }
+    if (!coveredRef.current) return
+    coveredRef.current = false
+    if (phaseRef.current.kind === 'ready') post(TOOL_PUSH_TOPICS.refresh, null)
+  }, [focused, page, post])
 
   // The timeout counts while the tool is in front: a hidden page's requests wait for it.
   useEffect(() => {
