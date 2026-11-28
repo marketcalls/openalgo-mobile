@@ -764,6 +764,20 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     expect(rowColumns(412, 1.3).mids).toBe(true)
     // the scale stops at 1.3
     expect(rowColumns(412, 2)).toEqual(rowColumns(412, 1.3))
+    // The zones hold what they show (the widths Chrome draws in SF, the wider of SF and Roboto,
+    // measured 2026-11-28): the spread % up to '+999.99%' at 16 sp 600, and the mid line
+    // 'B 1,32,456.00'. At 412 dp a '+225.31%' once read '+225.3…' in a 72 dp zone.
+    const widest = {
+      1: { pct: 81.9, mid: 88.6 },
+      1.3: { pct: 103.9, mid: 110.1 },
+    }
+    for (const [scale, w] of Object.entries(widest)) {
+      for (const width of [360, 412]) {
+        const cols = rowColumns(width, Number(scale))
+        expect(cols.right).toBeGreaterThanOrEqual(w.pct)
+        if (cols.mids) expect(cols.mid).toBeGreaterThanOrEqual(w.mid)
+      }
+    }
   })
 
   test('a snapshot re-ranks only at the top, idle, with no sheet open; otherwise the Re-rank pill (ARB-L3)', async () => {
