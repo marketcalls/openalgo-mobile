@@ -140,22 +140,15 @@ appId: in.openalgo.mobile
       id: pos-close-NSE-ITC-CNC
     direction: DOWN
     timeout: 15000
-# Close is the server-sized smart close, priced LIMIT at the LTP (its confirm names the price).
-# The mock rests a LIMIT until told to fill: the tab says a closing order is working (or, with no
-# quote, the market close is already closed), then the mock fills it.
 - tapOn:
     id: pos-close-NSE-ITC-CNC
 - tapOn: Close position
+# the sandbox fills the close at once; the tab keeps the outcome as a line
 - extendedWaitUntil:
     visible:
       id: write-outcome-text
-      text: "Sandbox · (A closing order is working.*|Position is closed)"
-    # the check reads the positions after 2, 5 and 10 s (RECONCILE_DELAYS_MS) before it says so
-    timeout: 30000
-- runScript:
-    file: scripts/mock.js
-    env:
-      CONTROL: '{"fillWorking":true}'
+      text: "Sandbox · Position is closed"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       id: pos-qty-NSE-ITC-CNC

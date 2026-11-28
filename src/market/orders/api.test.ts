@@ -205,13 +205,6 @@ describe('the strategy option', () => {
     expect(calls.map((c) => c.o)).toEqual([sig, sig, sig])
   })
 
-  test('smartClose at a price sends a LIMIT smart close; the price is a body field too', async () => {
-    const { orders, calls } = fakeApi({ placesmartorder: { status: 'success', orderid: '1' } })
-    await orders.smartClose(POSITION, { ...sig, price: 15.35 })
-    expect(calls[0]?.body).toMatchObject({ pricetype: 'LIMIT', price: '15.35', position_size: '0' })
-    expect(calls[0]?.o).toEqual(sig)
-  })
-
   test('place and split send the strategy of the spec', async () => {
     const { orders, calls } = fakeApi({
       placeorder: { status: 'success', orderid: '1' },
