@@ -2236,15 +2236,66 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
 
   describe('Vol Surface draws on open, without a press (owner request, 28 Nov)', () => {
     const SURFACE = '/volsurface/api/surface-data'
+    const EXPIRIES = '/search/api/expiries'
+    /** Each underlying's own expiries, so a request shows whose it carries. */
+    const EXPIRIES_OF: Record<string, string[]> = {
+      SENSEX: ['04-DEC-26', '11-DEC-26'],
+      BANKEX: ['05-DEC-26', '12-DEC-26'],
+    }
     /** The page over the test bridge, its surface route answered by `reply` (the golden). */
-    async function openSurface(reply: () => DomReply = () => goldenF('get_vol_surface_data')) {
+    async function openSurface(
+      reply: (m: DomRequest) => DomReply | Promise<DomReply> = () =>
+        goldenF('get_vol_surface_data'),
+      underlyings?: () => Promise<DomReply>,
+    ) {
       mockPlotly.react.mockClear()
       const page = await mountTool(VolSurfaceDom, {
         page: 'volsurface',
-        answer: (m) => (isReq(m, SURFACE) ? reply() : undefined),
+        answer: (m) => {
+          // one guard narrows the other's branch to never: the query read goes through the request
+          const req = m as DomRequest
+          if (isReq(m, SURFACE)) return reply(req)
+          if (underlyings && isReq(req, '/search/api/underlyings')) return underlyings()
+          if (!isReq(req, EXPIRIES)) return undefined
+          return ok({ status: 'success', expiries: EXPIRIES_OF[req.query?.underlying ?? ''] ?? [] })
+        },
       })
       await page.init()
       return page
+    }
+    /** What a surface request asked for. */
+    const asked = (r: DomRequest | undefined) => {
+      const b = r?.body as { underlying?: string; expiry_dates?: string[] } | undefined
+      return { underlying: b?.underlying, expiry_dates: b?.expiry_dates }
+    }
+    /**
+     * The rest of the test on React's own scheduler, as the WebView runs it: under act() the page's
+     * commit and its effects flush in one synchronous pass, which hides what the entry sees between
+     * them (review of ab3038a). Events go straight to the DOM; waits are plain timers.
+     */
+    function realScheduling() {
+      win.IS_REACT_ACT_ENVIRONMENT = false
+      const restore = () => {
+        win.IS_REACT_ACT_ENVIRONMENT = true
+      }
+      const tap = (el: Element | null) => {
+        if (!el) throw new Error('nothing to tap')
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      }
+      const until = async (check: () => unknown, ms = 4000) => {
+        const end = Date.now() + ms
+        while (!check()) {
+          if (Date.now() > end) throw new Error('until timed out')
+          await new Promise((r) => setTimeout(r, 5))
+        }
+      }
+      const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms))
+      const pick = async (u: string) => {
+        tap(q('#oa-tool [data-slot="popover-trigger"]'))
+        await until(() => q(`[cmdk-item][data-value="${u}"]`))
+        tap(q(`[cmdk-item][data-value="${u}"]`))
+      }
+      return { restore, tap, until, pause, pick }
     }
     /** Lets the page and the entry run a while: a press that is not due would come within it. */
     const settle = () => act(() => new Promise((r) => setTimeout(r, 300)))
@@ -2254,7 +2305,7 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
       await click(q(`[cmdk-item][data-value="${u}"]`))
     }
 
-    test('open: one surface request and the figure, with no press; an expiry or the strike count asks for none', async () => {
+    test('open: one surface request and the figure, with no press; an expiry toggled or another strike count asks for none', async () => {
       const page = await openSurface()
       await waitFor(() => mockPlotly.react.mock.calls.length > 0)
       await settle()
@@ -2274,9 +2325,29 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
         await settle()
       }
       expect(page.requests(SURFACE)).toHaveLength(1)
-      // the trader's own press still loads
+      // another strike count: the page keeps its surface, the entry presses nothing
+      const strikes = document.querySelectorAll('#oa-tool [data-slot="select-trigger"]')[1] ?? null
+      expect(strikes?.textContent).toBe('40 Strikes')
+      await act(async () => {
+        strikes?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+      await waitFor(() =>
+        [...document.querySelectorAll('[data-slot="select-item"]')].find(
+          (i) => i.textContent === '20 Strikes',
+        ),
+      )
+      await click(
+        [...document.querySelectorAll('[data-slot="select-item"]')].find(
+          (i) => i.textContent === '20 Strikes',
+        ) ?? null,
+      )
+      await waitFor(() => strikes?.textContent === '20 Strikes')
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      // the trader's own press still loads, with the new count
       await click(button('Load Surface'))
       await waitFor(() => page.requests(SURFACE).length === 2)
+      expect(page.requests(SURFACE)[1]?.body).toMatchObject({ strike_count: 20 })
     })
 
     test('another underlying: exactly one more surface request, for it', async () => {
@@ -2304,6 +2375,73 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
       // the trader taps it: that one goes
       await click(button('Load Surface'))
       await waitFor(() => page.requests(SURFACE).length === 2)
+    })
+
+    test("a failed load, then another underlying: the one request that follows carries that underlying's own expiries", async () => {
+      // the page's underlying list comes late and has no SENSEX, so the page moves to BANKEX by
+      // itself after SENSEX's load failed, a render outside any event. (jsdom commits the page's
+      // clearing of the expiries before the entry looks; the WebView's order, the new name first,
+      // is replayed in volSurfaceAutoLoad.test.ts.)
+      let list: (r: DomReply) => void = () => {}
+      const late = new Promise<DomReply>((r) => {
+        list = r
+      })
+      const page = await openSurface(
+        (m) =>
+          (m.body as { underlying?: string }).underlying === 'SENSEX'
+            ? { status: 500, body: { status: 'error', message: 'Failed to compute the surface' } }
+            : goldenF('get_vol_surface_data'),
+        () => late,
+      )
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      const real = realScheduling()
+      try {
+        // SENSEX's expiries are still selected and the button pressable when BANKEX shows
+        list(ok({ status: 'success', underlyings: ['BANKEX'] }))
+        await real.until(() => page.requests(SURFACE).length === 2)
+        await real.pause()
+        expect(page.requests(SURFACE).map(asked)).toEqual([
+          { underlying: 'SENSEX', expiry_dates: ['04DEC26', '11DEC26'] },
+          { underlying: 'BANKEX', expiry_dates: ['05DEC26', '12DEC26'] },
+        ])
+        await real.until(() => q('#oa-tool [data-slot="badge"]'))
+      } finally {
+        real.restore()
+      }
+    })
+
+    test('another underlying while the first load runs: one more request, for it, once that load ends', async () => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => {
+        release = r
+      })
+      const page = await openSurface(async (m) => {
+        if ((m.body as { underlying?: string }).underlying === 'SENSEX') await held
+        return goldenF('get_vol_surface_data')
+      })
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      expect(button('Loading...')).not.toBeNull()
+      const real = realScheduling()
+      try {
+        await real.pick('BANKEX')
+        await real.until(
+          () => q('#oa-tool [data-slot="popover-trigger"]')?.textContent === 'BANKEX',
+        )
+        await real.pause()
+        // nothing more while SENSEX's load is still out
+        expect(page.requests(SURFACE)).toHaveLength(1)
+        release()
+        await real.until(() => page.requests(SURFACE).length === 2)
+        await real.pause()
+        expect(page.requests(SURFACE).map(asked)).toEqual([
+          { underlying: 'SENSEX', expiry_dates: ['04DEC26', '11DEC26'] },
+          { underlying: 'BANKEX', expiry_dates: ['05DEC26', '12DEC26'] },
+        ])
+        await real.until(() => button('Load Surface')?.disabled === false)
+      } finally {
+        real.restore()
+      }
     })
 
     test('nothing is pressed while the WebView is hidden; the press comes when it is shown', async () => {
