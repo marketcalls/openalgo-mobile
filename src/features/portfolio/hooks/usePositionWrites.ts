@@ -1,10 +1,13 @@
 // The portfolio's writes (design 7.10): close one position and close all, each behind a native
 // confirm that names the server's mode, sent once through the order safety of T10 and one at a
-// time. Close one is the server-sized smart close (position_size 0, so it flattens exactly),
-// priced LIMIT at the LTP on the contract's tick, at market only with no quote (controller ruling
-// 2026-11-28); close all is the server's market square-off, the emergency exit. Any 5xx or an unreadable reply on a close may hide it (about 28 adapters answer a flat
-// close with "No OpenPosition Found" as a 500), so it is checked against the positionbook, never
-// sent again. A write the server took LIVE after an ANALYZE confirm is told as a danger notice.
+// time. Close one is the server-sized smart close at market (position_size 0, so it flattens
+// exactly and fills); before its confirm it reads the order book afresh and goes only when the
+// book shows no order working on the closing side, failing closed when it cannot be read
+// (controller rulings 2026-11-28, review I-1). Close all is the server's market square-off, the
+// emergency exit. Any 5xx or an unreadable reply on a close may hide it (about 28 adapters
+// answer a flat close with "No OpenPosition Found" as a 500), so it is checked against the
+// positionbook, never sent again. A write the server took LIVE after an ANALYZE confirm is told
+// as a danger notice.
 //
 // A close the positionbook still shows open is not an invitation to close again (rulings 5): a
 // closing order may be working unfilled (a circuit, an illiquid option, a queued order), and the
@@ -16,12 +19,10 @@
 import { useState } from 'react'
 import type { EndpointId } from '~/core/http/endpoints'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
-import { quoteKey } from '~/core/realtime/protocol'
 import { useServices } from '~/core/services/services'
-import { isWorking, type PositionRow } from '~/market/books/schemas'
+import { isWorking, type OrderRow, type PositionRow } from '~/market/books/schemas'
 import type { WriteOutcome } from '~/market/components/OutcomeLine'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
-import { fmtTick } from '~/market/instruments/tick'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { confirmInMode } from '~/market/orders/confirmWrite'
 import { useSubmitGuard } from '~/market/orders/guard'
@@ -43,10 +44,10 @@ import {
   reconcileClose,
 } from '~/market/orders/reconcile'
 import { type ActionKind, liveSurpriseText, submitOrderAction } from '~/market/orders/submit'
-import { priceAtLtp } from '~/market/orders/ticket'
 import { useFreshBook, useFreshPositions } from '~/market/orders/useFreshBook'
 import { useTrading } from '~/market/trading'
 import type { Strategy } from '~/market/types'
+import { fmtQty } from '~/ui/format'
 import { toast } from '~/ui/Toast'
 
 export const NOT_READ = "The positions can't be read right now."
@@ -63,16 +64,13 @@ export const CLOSE_OUT = 'A close of this position is on its way. Close waits fo
 export const CLOSE_ALL_OUT = 'A close is on its way. Close all waits for it.'
 export const CLOSE_ALL_BODY =
   'This closes every open position in the account at market, across all strategies and the web.'
-/** A close with no LTP to price it: the server's market order. */
-export const AT_MARKET_NO_QUOTE = 'at market (no quote)'
-/** A close whose contract's tick size could not be read, so no price can be put on it. */
-export const AT_MARKET_NO_TICK = 'at market (tick size unknown)'
-/** `at`: "at ₹1,424.45 (limit)", or one of the at-market reasons. */
-export const closeOneBody = (
-  row: Pick<PositionRow, 'symbol' | 'product' | 'quantity'>,
-  at: string,
-) =>
-  `This closes the whole net position (${row.quantity}) for ${row.symbol} ${row.product} ${at}, including quantity opened by strategies or the web.`
+export const closeOneBody = (row: Pick<PositionRow, 'symbol' | 'product' | 'quantity'>) =>
+  `This closes the whole net position (${row.quantity}) for ${row.symbol} ${row.product} at market, including quantity opened by strategies or the web.`
+/** The order book could not be read before a close: a working exit cannot be ruled out. */
+export const ORDERS_UNCHECKED = "Can't check your open orders right now. Try again."
+/** An order working on the closing side would close the position too: both would reverse it. */
+export const workingExitBlocks = (o: OrderRow) =>
+  `A ${[o.action, o.pricetype].filter(Boolean).join(' ')} order for ${fmtQty(o.quantity)} ${o.symbol} is working (#${o.orderid}, ${o.status || '--'}). Check it in the order book before closing this position.`
 /** The book shows an order working to close it: closing again would close twice. */
 export const exitWorking = (status: string) =>
   `A closing order is working (${status || '--'}). Check the order book before closing again.`
@@ -94,13 +92,10 @@ type Write<R> = {
   endpoint: EndpointId
   /** What the write is on, which the session holds until its outcome is known. */
   scope: PendingScope
-  /**
-   * Runs first, in the same single flight, before the confirm: false stops the write (it says
-   * why). A close settles its price here, which its confirm then names.
-   */
+  /** Runs first, in the same single flight, before the confirm: false stops the write (it says why). */
   prepare?: () => Promise<boolean>
   /** `cancel`: the dismiss button, named for what it keeps ("Keep position"). */
-  confirm: Confirm | (() => Confirm)
+  confirm: { title: string; body: string; ok: string; cancel: string }
   send: () => Promise<R>
   unknown?: (reply: R) => boolean
   /** What it says once it went; `follow` is a check to run next, whose line replaces it. */
@@ -112,11 +107,7 @@ type Write<R> = {
   check: (o: { noReply: boolean }) => Promise<Line>
 }
 
-type Confirm = { title: string; body: string; ok: string; cancel: string }
-
 const ok = (text: string): Line => ({ text, tone: 'neutral' })
-const positive = (n: number | undefined): n is number =>
-  n !== undefined && Number.isFinite(n) && n > 0
 const warn = (text: string): Line => ({ text, tone: 'warning', orderbook: true })
 
 /**
@@ -168,8 +159,7 @@ export function usePositionWrites() {
       setOutcome(null)
       if (heldElsewhere(w.scope)) return
       if (w.prepare && !(await w.prepare())) return
-      const confirm = typeof w.confirm === 'function' ? w.confirm() : w.confirm
-      const c = await confirmInMode(trading.analyzer, { ...confirm, destructive: true })
+      const c = await confirmInMode(trading.analyzer, { ...w.confirm, destructive: true })
       if (c.kind === 'error') {
         notifyWarning()
         toast(errorText(c.error))
@@ -278,59 +268,44 @@ export function usePositionWrites() {
     return warn(exit.checked ? stillOpenNoExit(qty) : stillOpen(qty))
   }
 
-  /**
-   * A close's price: the LTP (the live one, else the positionbook's) on the contract's tick, as a
-   * LIMIT; at market when no LTP is known or the tick size cannot be read.
-   */
-  const closePrice = async (row: PositionRow): Promise<{ price?: number; text: string }> => {
-    const live = s.store.get(quoteKey(row.exchange, row.symbol))?.ltp
-    const ltp = positive(live) ? live : row.ltp
-    if (!positive(ltp)) return { text: AT_MARKET_NO_QUOTE }
-    const meta = await trading.instruments
-      .get(row.exchange, row.symbol)
-      .catch(() => 'unknown' as const)
-    const price = meta === 'unknown' ? undefined : priceAtLtp(ltp, meta)
-    if (meta === 'unknown' || price === undefined) return { text: AT_MARKET_NO_TICK }
-    return { price, text: `at ₹${fmtTick(price, meta.tick, price)} (limit)` }
-  }
-
   /** A close from the chart is 'mobile-chart'. */
   const closeOne = (row: PositionRow, o?: { strategy?: Strategy }) => {
     let sentAt = Date.now()
-    let at: { price?: number; text: string } = { text: AT_MARKET_NO_QUOTE }
     return write({
       kind: 'closeOne',
       endpoint: 'placesmartorder',
       scope: onPosition(row),
-      // A LIMIT close may rest: while an order already works to close the position, no second
-      // one goes (both would fill and reverse it). A book that cannot be read does not hold it.
+      // While any order works on the closing side (a resting exit, a protective stop, a target),
+      // no close goes: both would fill and reverse the position. A book that cannot be read, or
+      // that dropped a row, cannot rule one out, so the close fails closed (review I-1).
       prepare: async () => {
-        const [working, price] = await Promise.all([
-          findWorkingExit({
-            fetchOrders: readOrders,
-            row,
-            side: row.quantity > 0 ? 'SELL' : 'BUY',
-            sentAt: Number.NEGATIVE_INFINITY,
-          }),
-          closePrice(row),
-        ])
+        const working = await findWorkingExit({
+          fetchOrders: readOrders,
+          row,
+          side: row.quantity > 0 ? 'SELL' : 'BUY',
+          sentAt: Number.NEGATIVE_INFINITY,
+        })
         if (working.found) {
           notifyWarning()
-          tell(warn(exitWorking(working.found.status)))
+          tell(warn(workingExitBlocks(working.found)))
           return false
         }
-        at = price
+        if (!working.checked) {
+          notifyWarning()
+          tell({ text: ORDERS_UNCHECKED, tone: 'warning' })
+          return false
+        }
         return true
       },
-      confirm: () => ({
+      confirm: {
         title: `Close ${row.symbol} ${row.product}?`,
-        body: closeOneBody(row, at.text),
+        body: closeOneBody(row),
         ok: 'Close position',
         cancel: 'Keep position',
-      }),
+      },
       send: () => {
         sentAt = Date.now()
-        return trading.orders.smartClose(row, { strategy: o?.strategy, price: at.price })
+        return trading.orders.smartClose(row, { strategy: o?.strategy })
       },
       unknown: (reply) => reply.kind === 'no_id',
       done: (reply) => {
