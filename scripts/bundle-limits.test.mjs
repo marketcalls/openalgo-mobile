@@ -15,6 +15,7 @@ test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option to
     // plan F ruling 14 (design 17.6, 2026-11-28): each measured on its T11 shell, plus 5%
     toolDomPages: {
       OptionToolsDom: 2200000,
+      SeriesToolsDom: 2200000,
       StrategyBuilderDom: 4347344,
       VolSurfaceDom: 2529065,
     },
@@ -23,12 +24,16 @@ test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option to
   assert.equal(cfg.limits.toolDomPages.VolSurfaceDom, Math.round(2408633 * 1.05))
 })
 
-test("each M4 tool page grows from its own M4 measurement (0a63aa9), and the largest of them is toolDom's", () => {
-  assert.deepEqual(cfg.baseline.toolDomPages, {
-    OptionToolsDom: 1924760,
-    PortfolioToolsDom: 1655261,
-    SectorRotationDom: 1321415,
-  })
+test("each tool page grows from its own M5 measurement, seven pages in all, and the largest of them is toolDom's", () => {
+  assert.deepEqual(Object.keys(cfg.baseline.toolDomPages), [
+    'OptionToolsDom',
+    'PortfolioToolsDom',
+    'SectorRotationDom',
+    'SeriesToolsDom',
+    'StrategyBuilderDom',
+    'StrategyPortfolioDom',
+    'VolSurfaceDom',
+  ])
   assert.equal(cfg.baseline.toolDom, Math.max(...Object.values(cfg.baseline.toolDomPages)))
 })
 

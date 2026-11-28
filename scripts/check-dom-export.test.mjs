@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -246,4 +246,41 @@ test('toolDom growth over the baseline still fails', () => {
   )
   assert.equal(r.ok, false)
   assert.match(r.lines.join('\n'), /toolDom \+6\.0% over the baseline/)
+})
+
+// Part F (plan F T14): seven tool entries ship; each is found by its marker and held to its own limit.
+const ENTRIES = [
+  'OptionToolsDom',
+  'PortfolioToolsDom',
+  'SectorRotationDom',
+  'SeriesToolsDom',
+  'StrategyBuilderDom',
+  'StrategyPortfolioDom',
+  'VolSurfaceDom',
+]
+
+test('seven toolDom pages are found by their marker, and each is checked against its own limit (1,900,000 unless it has a row)', () => {
+  const dir = exportDir(
+    ENTRIES.map((e, i) => ({ name: `t${i}`, scripts: { [`t${i}.js`]: TOOL(e, i) } })),
+  )
+  writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ fileMetadata: {} }))
+  const m = measure(dir)
+  assert.deepEqual(Object.keys(m.toolPages).sort(), ENTRIES)
+  const cfg = JSON.parse(readFileSync(new URL('../bundle-baseline.json', import.meta.url), 'utf8'))
+  const ok = { android: 1, ios: 1, chartDom: 1 }
+  const limitOf = (e) => cfg.limits.toolDomPages[e] ?? cfg.limits.toolDom
+  assert.equal(limitOf('StrategyPortfolioDom'), 1900000)
+  assert.equal(limitOf('PortfolioToolsDom'), 1900000)
+  assert.equal(limitOf('SeriesToolsDom'), 2200000)
+  const cfgNoBase = { ...cfg, baseline: { ...cfg.baseline, toolDomPages: null, toolDom: null } }
+  for (const e of ENTRIES) {
+    const at = (n) => compare({ ...ok, toolDom: n, toolPages: { [e]: n } }, cfgNoBase)
+    assert.equal(at(limitOf(e)).ok, true, `${e} at its limit`)
+    const over = at(limitOf(e) + 1)
+    assert.equal(over.ok, false, `${e} over its limit`)
+    assert.match(
+      over.lines.join('\n'),
+      new RegExp(`${e}: ${limitOf(e) + 1} FAIL, over the ${limitOf(e)} byte limit`),
+    )
+  }
 })
