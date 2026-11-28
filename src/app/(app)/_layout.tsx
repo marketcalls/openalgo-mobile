@@ -220,6 +220,19 @@ function AppShell({ s }: { s: Services }) {
                   <Stack.Screen name="tools/[toolId]" options={{ headerShown: false }} />
                   {/* The chain draws its own header: only its ladder scrolls. */}
                   <Stack.Screen name="optionchain/[key]" options={{ headerShown: false }} />
+                  {/* The order book over a screen kept alive under it (a tool): its back button
+                      returns there. Only the chevron: the screen under it has no title to show. */}
+                  <Stack.Screen
+                    name="orderbook"
+                    options={{
+                      headerShown: true,
+                      title: 'Orders',
+                      headerBackButtonDisplayMode: 'minimal',
+                      headerStyle: { backgroundColor: c.background },
+                      headerTintColor: c.foreground,
+                      headerShadowVisible: false,
+                    }}
+                  />
                 </Stack>
                 <ToastHost hold={locked} />
               </View>

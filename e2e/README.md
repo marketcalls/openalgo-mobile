@@ -128,6 +128,9 @@ GTT ticket (new and modify)
 - `gtt-result` *, `gtt-result-id`, `gtt-done`, `gtt-view-list` * (also after an unknown outcome)
 
 Orders
+- `orderbook-screen`: the same book as its own screen with a back button (`/orderbook`, no tab
+  bar), which a tool's `tool-held-orderbook` and `basket-view-orders` open over the live tool;
+  Back returns to the tool
 - `orders-screen`, `orders-list`, `orders-stats`, `orders-cancel-all` (not on GTT),
   `orders-seg-{SEGMENT}`, `orders-seg-gtt` ("GTT", while the server serves GTT for the broker in
   this mode), `order-row-{ID}`, `order-status-{ID}`, `order-side-{ID}`, `order-qty-{ID}`,

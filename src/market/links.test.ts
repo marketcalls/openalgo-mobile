@@ -7,6 +7,7 @@ import {
   instrumentHref,
   modifyHref,
   optionChainHref,
+  orderBookHref,
   ordersHref,
   parseGttParams,
   parseKey,
@@ -241,6 +242,9 @@ describe('other links', () => {
     expect(ordersHref()).toBe('/orders')
     expect(ordersHref({ segment: 'all' })).toBe('/orders?segment=all')
     expect(ordersHref({ segment: 'gtt' })).toBe('/orders?segment=gtt')
+    // the same book over a screen that stays alive under it (a tool's "View in order book")
+    expect(orderBookHref()).toBe('/orderbook')
+    expect(orderBookHref({ segment: 'all' })).toBe('/orderbook?segment=all')
     expect(backupHref()).toBe('/account/backup')
   })
 })

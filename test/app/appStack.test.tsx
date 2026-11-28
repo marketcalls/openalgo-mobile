@@ -112,6 +112,22 @@ test('optionchain/[key] has no header', async () => {
   await act(async () => view.unmount())
 })
 
+test('orderbook has a header whose back button returns to the screen under it', async () => {
+  const view = await render(<AppLayout />)
+  await waitFor(() => expect(mockScreens.some((s) => s.name === 'orderbook')).toBe(true))
+  const book = mockScreens.filter((s) => s.name === 'orderbook').at(-1)
+  // a tool under it has no title for the back button to show, so only the chevron
+  expect(book?.options).toEqual({
+    headerShown: true,
+    title: 'Orders',
+    headerBackButtonDisplayMode: 'minimal',
+    headerStyle: { backgroundColor: expect.any(String) },
+    headerTintColor: expect.any(String),
+    headerShadowVisible: false,
+  })
+  await act(async () => view.unmount())
+})
+
 // A link refused at a cold start toasts before the unlock prompt is answered (+native-intent):
 // the host holds it under the lock, so it is not spent behind the overlay.
 test('a toast waits while the app is locked', async () => {

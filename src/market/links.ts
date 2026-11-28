@@ -101,12 +101,20 @@ export function toolHref(toolId: string, o: { u?: string; q?: string } = {}): st
       ])
 }
 
+type OrdersSegment = 'open' | 'all' | 'trades' | 'gtt'
 /**
  * The Orders tab; `segment` 'all' opens All orders, where a filled or rejected order shows, and
  * 'gtt' the GTT list.
  */
-export const ordersHref = (o: { segment?: 'open' | 'all' | 'trades' | 'gtt' } = {}) =>
+export const ordersHref = (o: { segment?: OrdersSegment } = {}) =>
   o.segment === undefined ? '/orders' : `/orders?segment=${o.segment}`
+/**
+ * The same order book as its own stack screen, with a back button, for a screen that stays alive
+ * under it (a tool's "View in order book", ux-bar F12-04). ordersHref pushed from a stack screen
+ * would stack a second tab shell over it, whose Back goes to that shell's Watchlist.
+ */
+export const orderBookHref = (o: { segment?: OrdersSegment } = {}) =>
+  o.segment === undefined ? '/orderbook' : `/orderbook?segment=${o.segment}`
 export const backupHref = () => '/account/backup'
 
 type Raw = Record<string, string | string[] | undefined>

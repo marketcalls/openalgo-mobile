@@ -38,7 +38,7 @@ import type { Orderbook } from '~/market/books/schemas'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { useInstrument } from '~/market/instruments/useInstrument'
-import { ordersHref } from '~/market/links'
+import { orderBookHref } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { CHECKING, modeChanged, NOT_CHECKED, orderTerms } from '~/market/orders/outcome'
@@ -269,10 +269,11 @@ function HeldReview({
     return () => sub.remove()
   }, [])
 
-  // over the tool: Back returns to the live page (ux-bar F12-04)
+  // the book's own stack screen over the tool, not the Orders tab (that would stack a second tab
+  // shell): its Back returns to the live page (ux-bar F12-04)
   const viewOrderbook = () => {
     onDone()
-    router.push(ordersHref({ segment: 'all' }) as Href)
+    router.push(orderBookHref({ segment: 'all' }) as Href)
   }
 
   /**

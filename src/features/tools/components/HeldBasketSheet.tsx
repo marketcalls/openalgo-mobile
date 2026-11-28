@@ -12,8 +12,9 @@
 //   springs back and the page gets the basket's real outcome, never "cancelled".
 // - It sits in the tool screen, under the app's lock cover, on every platform: a confirm never
 //   goes while locked, and a back on the cover cancels nothing.
-// - "View in order book" opens the order book over the tool, so Back returns to the live page
-//   with its legs (ux-bar F12-04).
+// - "View in order book" opens the order book's own stack screen over the tool (not the Orders
+//   tab, which would stack a second tab shell), so Back returns to the live page with its legs
+//   (ux-bar F12-04).
 import { type Href, useRouter } from 'expo-router'
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BackHandler, StyleSheet, View } from 'react-native'
@@ -27,7 +28,7 @@ import {
   heldRefusal,
 } from '~/dom/gateway/heldWrites'
 import { type BasketOutcome, BasketReview } from '~/features/order'
-import { ordersHref } from '~/market/links'
+import { orderBookHref } from '~/market/links'
 import { parseHeldBasket } from '~/market/orders/basket'
 import { CHECKING } from '~/market/orders/outcome'
 import { BottomSheet } from '~/ui/BottomSheet'
@@ -193,7 +194,7 @@ function HeldBasketView({
           onBegin={begin}
           onOutcome={onOutcome}
           onClose={close}
-          onViewOrders={() => router.push(ordersHref({ segment: 'all' }) as Href)}
+          onViewOrders={() => router.push(orderBookHref({ segment: 'all' }) as Href)}
         />
       </BottomSheet>
     </View>

@@ -4,6 +4,7 @@ import { Alert, type AlertButton, BackHandler, Linking, Pressable } from 'react-
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import OrdersTab from '~/app/(app)/(tabs)/orders'
 import ModifyOrderRoute from '~/app/(app)/order/[id]/modify'
+import OrderBookRoute from '~/app/(app)/orderbook'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -218,7 +219,7 @@ function ChartCancel() {
   )
 }
 
-type Shown = 'orders' | 'modify' | 'chart'
+type Shown = 'orders' | 'orderbook' | 'modify' | 'chart'
 
 /** The app shell: the Orders tab under the tabs layout's own broker banner (ruling 9). */
 const tree = (s: Services, shown: readonly Shown[]) => (
@@ -236,6 +237,8 @@ const tree = (s: Services, shown: readonly Shown[]) => (
                   <OrdersTab />
                 </>
               ) : null}
+              {/* the book's own stack screen, with no tabs layout over it */}
+              {shown.includes('orderbook') ? <OrderBookRoute /> : null}
               {shown.includes('modify') ? <ModifyOrderRoute /> : null}
               {shown.includes('chart') ? <ChartCancel /> : null}
               <ToastHost />
@@ -409,6 +412,23 @@ describe('the books', () => {
     await show(['orders'])
     expect(screen.getByTestId('orders-seg-all').props.accessibilityState?.selected).toBe(true)
     expect(rowIds()).toEqual(['T1', 'C1', 'A1'])
+  })
+
+  test("the book's own screen (a tool's View in order book): the linked segment, one mode badge and its own broker banner", async () => {
+    await setup({ 'POST /api/v1/orderbook': BOOK })
+    await act(async () => useConnection.getState().set({ analyzer: 'live' }))
+    mockParams = { segment: 'all' }
+    await show(['orderbook'])
+    expect(screen.getByTestId('orderbook-screen')).toBeTruthy()
+    expect(screen.getByTestId('orders-seg-all').props.accessibilityState?.selected).toBe(true)
+    expect(rowIds()).toEqual(['T1', 'C1', 'A1'])
+    // the tabs layout is not over it, so the badges are its own: LIVE once
+    expect(screen.getAllByTestId('mode-badge')).toHaveLength(1)
+    expect(text('mode-badge')).toBe('LIVE')
+    expect(screen.queryByTestId('banner-broker')).toBeNull()
+    await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
+    expect(screen.getAllByTestId('banner-broker')).toHaveLength(1)
+    expect(screen.getByTestId('badge-broker')).toBeTruthy()
   })
 
   test('Trades lists the tradebook', async () => {
