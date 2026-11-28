@@ -1,6 +1,10 @@
 // The stock server's WebSocket proxy (websocket_proxy/server.py; plan contract S11-S12). Frame
 // shapes are ported from spike/mock-feed/server.mjs and follow the contract where they differ.
+// On the 2.0.3.7 profile a socket may authenticate with a device access token instead of the key
+// (PRD "WebSocket proxy"): scopes per action, re-auth on the open socket, a 1 s sweep that
+// closes a lapsed device socket 4401, and 4403 as soon as its device is signed out.
 import { WebSocketServer } from 'ws'
+import { SAY } from './deviceAuth.mjs'
 import { findInstrument } from './instruments.mjs'
 import { step, tickData } from './prices.mjs'
 import { banReply, writeRaw } from './rest.mjs'
@@ -12,9 +16,23 @@ const MODE_BY_NAME = { LTP: 1, QUOTE: 2, DEPTH: 3 }
 const TITLE_CASE_MODES = { LTP: 1, Quote: 2, Depth: 3 } // before 2.0.1.1
 const CLOSE_REASON = {
   1001: 'server shutting down',
+  1008: 'too many failed sign-ins',
   1012: 'Broker credentials changed',
   4401: 'auth timeout',
+  4403: 'device signed out',
 }
+const SWEEP_MS = 1000
+const AUTH_FAILURES_TO_CLOSE = 3
+// What a device socket needs for each action (PRD "Scope per action"); the others need none.
+const ACTION_SCOPE = {
+  subscribe: 'read:market',
+  unsubscribe: 'read:market',
+  unsubscribe_all: 'read:market',
+  subscribe_orders: 'read:account',
+  unsubscribe_orders: 'read:account',
+}
+const SWITCH = 'This connection is already signed in another way. Open a new connection.'
+const OTHER_DEVICE = 'This connection is signed in for another device. Open a new connection.'
 
 /** websocket_proxy/mode_utils.py normalize_mode: 1-3 or LTP/Quote/Depth in any case. */
 function normalizeMode(v) {
@@ -52,7 +70,8 @@ const DEFAULT_ORDER_UPDATE = {
   rejection_reason: '',
 }
 
-export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
+/** `device` (deviceAuth.mjs) checks access tokens and tells of signed-out devices. */
+export function createFeed({ state, prices, apiKey, rate, authGraceMs, device }) {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false })
   const clients = new Set()
 
@@ -62,20 +81,14 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
   }
   const error = (c, code, message) => send(c, { status: 'error', code, message })
 
-  function close(c, code) {
+  function close(c, code, reason) {
     // 1006 is an abnormal closure, which no close frame can carry: drop the connection.
     if (code === 1006) c.ws.terminate()
-    else c.ws.close(code, CLOSE_REASON[code] ?? '')
+    else c.ws.close(code, reason ?? CLOSE_REASON[code] ?? '')
   }
 
-  function authenticate(c, data) {
-    state.stats.wsAuthAttempts++
-    const key = data.api_key ?? data.apikey
-    if (!key) return error(c, 'AUTHENTICATION_ERROR', 'API key is required')
-    if (key !== apiKey) return error(c, 'AUTHENTICATION_ERROR', 'Invalid API key')
-    // The user is mapped before the broker lookup, so a BROKER_ERROR socket stays open.
-    c.authed = true
-    clearTimeout(c.authTimer)
+  /** The broker step after either sign-in; a BROKER_ERROR leaves the socket authenticated. */
+  function attachAdapter(c, extra) {
     const s = state.current
     if (s.wsBrokerError || s.brokerLoggedOut) {
       c.adapter = false
@@ -88,8 +101,62 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
       message: 'Authentication successful',
       broker: broker(),
       user_id: USER_ID,
+      ...extra,
       supported_features: { ltp: true, quote: true, depth: true },
     })
+  }
+
+  function authenticate(c, data) {
+    state.stats.wsAuthAttempts++
+    const key = data.api_key ?? data.apikey
+    // A message with a key takes today's path whatever else it carries; before 2.0.3.7 an
+    // access_token is not a credential at all.
+    if (key == null && state.version.deviceAuth && data.access_token !== undefined) {
+      return tokenAuth(c, data.access_token)
+    }
+    if (c.kind === 'device') return error(c, 'AUTHENTICATION_ERROR', SWITCH)
+    if (!key) return error(c, 'AUTHENTICATION_ERROR', 'API key is required')
+    if (key !== apiKey) return error(c, 'AUTHENTICATION_ERROR', 'Invalid API key')
+    // The user is mapped before the broker lookup, so a BROKER_ERROR socket stays open.
+    c.authed = true
+    c.kind = 'api_key'
+    clearTimeout(c.authTimer)
+    attachAdapter(c, {})
+  }
+
+  // PRD "Authenticating": verify the token and the device first, and record the socket as a
+  // device socket before the broker step, so a broker error leaves it one.
+  function tokenAuth(c, token) {
+    if (c.kind === 'api_key') return error(c, 'AUTHENTICATION_ERROR', SWITCH)
+    const refuse = (message) => {
+      error(c, 'AUTHENTICATION_ERROR', message)
+      c.authFailures++
+      if (c.authFailures >= AUTH_FAILURES_TO_CLOSE) close(c, 1008)
+    }
+    if (state.current.deviceAuth !== 'on') return refuse(SAY.off)
+    const verdict = device.check(token)
+    if (verdict.kind === 'unknown' || verdict.kind === 'expired') return refuse(SAY.lapsedWs)
+    if (verdict.kind === 'revoked') return refuse(SAY.signedOut)
+    const { access } = verdict
+    if (c.device) {
+      // Re-auth on the open socket: the same device only; the adapter and the subscriptions
+      // stay, less what narrower scopes no longer allow.
+      if (access.grant !== c.device.grant) return refuse(OTHER_DEVICE)
+      c.device.access = access
+      if (!access.scopes.includes('read:market')) c.subs.clear()
+      if (!access.scopes.includes('read:account')) c.orders = false
+      return send(c, {
+        type: 'auth',
+        status: 'success',
+        reauthenticated: true,
+        expires_at: access.exp,
+      })
+    }
+    c.authed = true
+    c.kind = 'device'
+    c.device = { grant: access.grant, access }
+    clearTimeout(c.authTimer)
+    attachAdapter(c, { auth_method: 'device', scopes: [...access.scopes], expires_at: access.exp })
   }
 
   function subscribe(c, data) {
@@ -238,6 +305,11 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
     }
     if (!data || typeof data !== 'object') return error(c, 'INVALID_JSON', 'Invalid JSON message')
     const action = data.action ?? data.type
+    // Checked at dispatch, on the derived action, so the `type` alias cannot step around it.
+    const need = ACTION_SCOPE[action]
+    if (c.kind === 'device' && need && !c.device.access.scopes.includes(need)) {
+      return error(c, 'NOT_PERMITTED', SAY[need])
+    }
     switch (action) {
       case 'authenticate':
       case 'auth':
@@ -262,6 +334,10 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
     const c = {
       ws,
       authed: false,
+      // 'api_key' or 'device' once signed in; a device socket's grant and current token.
+      kind: null,
+      device: null,
+      authFailures: 0,
       adapter: false,
       subs: new Map(),
       orders: false,
@@ -334,6 +410,21 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
     for (const c of clients) if (c.authed && c.orders) send(c, update)
   }
 
+  // PRD "Session lifetime against token expiry", each second instead of each 15 s; the
+  // revocation fallback too (a signed-out device whose notice was missed).
+  const sweep = setInterval(() => {
+    const now = device.now()
+    const grace = state.current.deviceWsGraceMs
+    for (const c of clients) {
+      if (!c.device || c.ws.readyState !== c.ws.OPEN) continue
+      if (c.device.grant.revoked) close(c, 4403)
+      else if (now > c.device.access.exp * 1000 + grace) close(c, 4401, 'sign-in expired')
+    }
+  }, SWEEP_MS)
+  const offRevoke = device.onRevoke((grant) => {
+    for (const c of clients) if (c.device?.grant === grant) close(c, 4403)
+  })
+
   const offPatch = state.onPatch((p, prev) => {
     if (p.closeSockets !== undefined) for (const c of clients) close(c, p.closeSockets)
     if (p.emitOrderUpdate) {
@@ -359,6 +450,8 @@ export function createFeed({ state, prices, apiKey, rate, authGraceMs }) {
     },
     close() {
       clearInterval(ticker)
+      clearInterval(sweep)
+      offRevoke()
       offPatch()
       for (const c of clients) c.ws.terminate()
       wss.close()

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { PROFILES } from './profiles.mjs'
 import { startMockServer } from './server.mjs'
-import { runMain, within } from './test-helpers.mjs'
+import { postForm, runMain, signIn, within } from './test-helpers.mjs'
 
 const KEY = 'ab'.repeat(32)
 const HTML =
@@ -515,6 +515,334 @@ test('GET /__mock/control returns the state plus request and WS stats', async (t
     },
     orders: {},
   })
+})
+
+// --- Device sign-in: access_token on the feed (2.0.3.7; PRD "WebSocket proxy") ------------
+
+const LAPSED = "Your device's sign-in has lapsed. Refresh it and connect again."
+const SIGNED_OUT = 'This device was signed out. Sign in again from the app.'
+const SWITCH = 'This connection is already signed in another way. Open a new connection.'
+const authError = (message) => ({ status: 'error', code: 'AUTHENTICATION_ERROR', message })
+const notPermitted = (message) => ({ status: 'error', code: 'NOT_PERMITTED', message })
+const isAuthReply = (f) => f.type === 'auth' || f.status === 'error'
+
+/** A 2.0.3.7 mock; `clock.t` is device sign-in's clock, moved only by the test. */
+async function deviceMock(t, o = {}) {
+  const clock = { t: Date.now() }
+  const m = await mock(t, { profile: '2.0.3.7', now: () => clock.t, ...o })
+  return Object.assign(m, { clock })
+}
+
+async function tokenSocket(m, token) {
+  const c = await open(m.wsUrl)
+  c.send({ action: 'authenticate', access_token: token })
+  return { c, reply: await c.next(isAuthReply) }
+}
+
+async function deviceSocket(m, token) {
+  const { c, reply } = await tokenSocket(m, token)
+  assert.equal(reply.status, 'success', JSON.stringify(reply))
+  return c
+}
+
+const refreshed = async (m, refreshToken) =>
+  (
+    await postForm(m, '/oauth/device/token', {
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: 'openalgo-mobile',
+    })
+  ).json
+
+test('device auth: the PRD success frame, then subscriptions and order updates as for the key', async (t) => {
+  const m = await deviceMock(t)
+  const tokens = await signIn(m)
+  const { c, reply } = await tokenSocket(m, tokens.access_token)
+  assert.deepEqual(Object.keys(reply), [
+    'type',
+    'status',
+    'message',
+    'broker',
+    'user_id',
+    'auth_method',
+    'scopes',
+    'expires_at',
+    'supported_features',
+  ])
+  const exp = JSON.parse(Buffer.from(tokens.access_token.split('.')[1], 'base64url')).exp
+  assert.deepEqual(reply, {
+    type: 'auth',
+    status: 'success',
+    message: 'Authentication successful',
+    broker: 'zerodha',
+    user_id: 'mock',
+    auth_method: 'device',
+    scopes: ['read:market', 'read:account', 'write:orders'],
+    expires_at: exp,
+    supported_features: { ltp: true, quote: true, depth: true },
+  })
+  const ack = await subscribe(c, 1)
+  assert.equal(ack.status, 'success')
+  await c.next(isTick)
+  c.send({ action: 'subscribe_orders' })
+  await c.next((f) => f.type === 'subscribe_orders' && f.status === 'success')
+  await control(m, { emitOrderUpdate: { orderid: 'D1' } })
+  assert.equal((await c.next((f) => f.type === 'order_update')).orderid, 'D1')
+  // The `auth` alias works, and the socket outlives the auth deadline.
+  const alias = await open(m.wsUrl)
+  alias.send({ type: 'auth', access_token: tokens.access_token })
+  assert.equal((await alias.next(isAuthReply)).auth_method, 'device')
+  await sleep(250)
+  assert.equal(alias.ws.readyState, WebSocket.OPEN)
+  const state = await (await fetch(`${m.origin}/__mock/control`)).json()
+  assert.equal(state.stats.wsAuthAttempts, 2)
+})
+
+test('device auth failures: the PRD sentences, nothing recorded, and the third closes 1008', async (t) => {
+  const m = await deviceMock(t)
+  const stale = await signIn(m)
+  await control(m, { deviceExpireAccess: true })
+  const revoked = await signIn(m)
+  const live = await signIn(m)
+  await control(m, { deviceRevoke: { device_id: revoked.device_id } })
+  const c = await open(m.wsUrl)
+  c.send({ action: 'authenticate', access_token: 'not.a.token' })
+  assert.deepEqual(await c.next(() => true), authError(LAPSED))
+  c.send({ action: 'authenticate', access_token: stale.access_token })
+  assert.deepEqual(await c.next(() => true), authError(LAPSED))
+  c.send({ action: 'subscribe', symbols: [RELIANCE], mode: 1 })
+  assert.equal((await c.next(() => true)).code, 'NOT_AUTHENTICATED')
+  c.send({ action: 'authenticate', access_token: revoked.access_token })
+  assert.deepEqual(await c.next(() => true), authError(SIGNED_OUT))
+  assert.deepEqual(await c.closed(), { code: 1008, reason: 'too many failed sign-ins' })
+
+  // Two failures, then a good token: signed in.
+  const d = await open(m.wsUrl)
+  d.send({ action: 'authenticate', access_token: '' })
+  d.send({ action: 'authenticate', access_token: 42 })
+  d.send({ action: 'authenticate', access_token: live.access_token })
+  assert.deepEqual(await d.next(() => true), authError(LAPSED))
+  assert.deepEqual(await d.next(() => true), authError(LAPSED))
+  assert.equal((await d.next(() => true)).auth_method, 'device')
+
+  await control(m, { deviceAuth: 'off' })
+  const off = await tokenSocket(m, live.access_token)
+  assert.deepEqual(off.reply, authError('Device sign-in is turned off on this server.'))
+})
+
+test('an api_key takes today’s path whatever else the frame carries; before 2.0.3.7 a token is no key', async (t) => {
+  const m = await deviceMock(t)
+  const tokens = await signIn(m)
+  const c = await open(m.wsUrl)
+  c.send({ action: 'authenticate', api_key: KEY, access_token: 'junk' })
+  const ok = await c.next(() => true)
+  assert.equal(ok.status, 'success')
+  assert.equal('auth_method' in ok, false)
+  const wrong = await open(m.wsUrl)
+  wrong.send({ action: 'authenticate', apikey: 'cd'.repeat(32), access_token: tokens.access_token })
+  assert.equal((await wrong.next(() => true)).message, 'Invalid API key')
+  // Key failures never close a socket.
+  for (let i = 0; i < 3; i++) c.send({ action: 'authenticate', api_key: 'x' })
+  for (let i = 0; i < 3; i++) await c.next((f) => f.message === 'Invalid API key')
+  assert.equal(await c.outcome(150), 'open')
+
+  const old = await mock(t, { profile: '2.0.3.5' })
+  const legacy = await open(old.wsUrl)
+  legacy.send({ action: 'authenticate', access_token: tokens.access_token })
+  assert.deepEqual(await legacy.next(() => true), authError('API key is required'))
+})
+
+test('method switch: refused with the PRD sentence; the socket keeps how it signed in', async (t) => {
+  const m = await deviceMock(t)
+  const tokens = await signIn(m)
+  const keyed = await authed(m)
+  await subscribe(keyed, 1)
+  keyed.send({ action: 'authenticate', access_token: tokens.access_token })
+  assert.deepEqual(await keyed.next((f) => f.status === 'error'), authError(SWITCH))
+  await keyed.next(isTick)
+  const dev = await deviceSocket(m, tokens.access_token)
+  dev.send({ action: 'authenticate', api_key: KEY })
+  assert.deepEqual(await dev.next(() => true), authError(SWITCH))
+  // Still a device socket: revoking the device closes it.
+  await control(m, { deviceRevoke: true })
+  assert.equal((await dev.closed()).code, 4403)
+  assert.equal(await keyed.outcome(100), 'open')
+})
+
+test('re-auth on the open socket: the same device keeps its subscriptions; another is refused', async (t) => {
+  const m = await deviceMock(t)
+  const first = await signIn(m)
+  const c = await deviceSocket(m, first.access_token)
+  await subscribe(c, 2)
+  await c.next(isTick)
+  m.clock.t += 600_000
+  const next = await refreshed(m, first.refresh_token)
+  c.send({ action: 'authenticate', access_token: next.access_token })
+  const exp = JSON.parse(Buffer.from(next.access_token.split('.')[1], 'base64url')).exp
+  assert.deepEqual(await c.next((f) => f.type === 'auth'), {
+    type: 'auth',
+    status: 'success',
+    reauthenticated: true,
+    expires_at: exp,
+  })
+  c.buffer.length = 0
+  await c.next(isTick)
+  const other = await signIn(m)
+  c.send({ action: 'authenticate', access_token: other.access_token })
+  assert.deepEqual(
+    await c.next((f) => f.status === 'error'),
+    authError('This connection is signed in for another device. Open a new connection.'),
+  )
+  // Still the first device's socket: signing the other out leaves it open.
+  await control(m, { deviceRevoke: { device_id: other.device_id } })
+  assert.equal(await c.outcome(150), 'open')
+  // A narrower token drops what it no longer allows.
+  const narrow = await refreshed(m, next.refresh_token)
+  const market = (
+    await postForm(m, '/oauth/device/token', {
+      grant_type: 'refresh_token',
+      refresh_token: narrow.refresh_token,
+      client_id: 'openalgo-mobile',
+      scope: 'read:account',
+    })
+  ).json
+  c.send({ action: 'authenticate', access_token: market.access_token })
+  assert.equal((await c.next((f) => f.reauthenticated === true)).status, 'success')
+  await barrier(c)
+  c.buffer.length = 0
+  await sleep(150)
+  assert.equal(c.ticks().length, 0)
+})
+
+test('scopes per action: NOT_PERMITTED with the PRD sentences, checked on the derived action', async (t) => {
+  const m = await deviceMock(t)
+  const market = await signIn(m, { scopes: ['read:market'] })
+  const account = await signIn(m, { scopes: ['read:account'] })
+  const noAccount = notPermitted('This device was not given account access.')
+  const noMarket = notPermitted('This device was not given market data access.')
+  const a = await deviceSocket(m, market.access_token)
+  assert.equal((await subscribe(a, 1)).status, 'success')
+  a.send({ action: 'subscribe_orders' })
+  assert.deepEqual(await a.next((f) => f.status === 'error'), noAccount)
+  a.send({ type: 'unsubscribe_orders' })
+  assert.deepEqual(await a.next((f) => f.status === 'error'), noAccount)
+  const b = await deviceSocket(m, account.access_token)
+  for (const frame of [
+    { action: 'subscribe', symbols: [RELIANCE], mode: 1 },
+    { type: 'subscribe', symbols: [RELIANCE], mode: 1 },
+    { action: 'unsubscribe', symbols: [RELIANCE] },
+    { action: 'unsubscribe_all' },
+  ]) {
+    b.send(frame)
+    assert.deepEqual(await b.next(() => true), noMarket, JSON.stringify(frame))
+  }
+  b.send({ action: 'subscribe_orders' })
+  assert.equal((await b.next(() => true)).type, 'subscribe_orders')
+  b.send({ action: 'ping' })
+  assert.equal((await b.next(() => true)).type, 'pong')
+})
+
+test('the sweep closes a device socket deviceWsGraceMs past exp with 4401; key sockets stay', async (t) => {
+  const m = await deviceMock(t)
+  await control(m, { deviceAccessTtlS: 60 })
+  const tokens = await signIn(m)
+  const dev = await deviceSocket(m, tokens.access_token)
+  const keyed = await authed(m)
+  // 60 s of token and 30 s of grace: not yet at 89 s.
+  m.clock.t += 89_000
+  assert.equal(await dev.outcome(1300), 'open')
+  m.clock.t += 2_000
+  assert.deepEqual(await dev.closed(1500), { code: 4401, reason: 'sign-in expired' })
+  assert.equal(keyed.ws.readyState, WebSocket.OPEN)
+
+  // A re-auth moves the socket's expiry; deviceExpireAccess with no grace closes it at once.
+  await control(m, { deviceWsGraceMs: 0 })
+  const again = await signIn(m)
+  const c = await deviceSocket(m, again.access_token)
+  m.clock.t += 50_000
+  const later = await refreshed(m, again.refresh_token)
+  c.send({ action: 'authenticate', access_token: later.access_token })
+  await c.next((f) => f.reauthenticated === true)
+  m.clock.t += 20_000
+  assert.equal(await c.outcome(1300), 'open')
+  await control(m, { deviceExpireAccess: true })
+  assert.equal((await c.closed(1500)).code, 4401)
+  assert.equal(keyed.ws.readyState, WebSocket.OPEN)
+})
+
+test('signing a device out closes its sockets 4403 at once: the control, revoke, and refresh reuse', async (t) => {
+  const m = await deviceMock(t)
+  const a = await signIn(m)
+  const b = await signIn(m)
+  const c = await signIn(m)
+  const a1 = await deviceSocket(m, a.access_token)
+  const a2 = await deviceSocket(m, a.access_token)
+  const b1 = await deviceSocket(m, b.access_token)
+  const c1 = await deviceSocket(m, c.access_token)
+  const keyed = await authed(m)
+  const started = Date.now()
+  await control(m, { deviceRevoke: { device_id: a.device_id } })
+  for (const s of [a1, a2])
+    assert.deepEqual(await s.closed(), { code: 4403, reason: 'device signed out' })
+  assert.ok(Date.now() - started < 500)
+  assert.equal(await b1.outcome(100), 'open')
+  await postForm(m, '/oauth/device/revoke', {
+    token: b.refresh_token,
+    client_id: 'openalgo-mobile',
+  })
+  assert.equal((await b1.closed()).code, 4403)
+  const c2 = await refreshed(m, c.refresh_token)
+  await refreshed(m, c2.refresh_token)
+  assert.equal(await c1.outcome(100), 'open')
+  // c's first token again, its successor used: reuse.
+  assert.equal((await refreshed(m, c.refresh_token)).error, 'invalid_grant')
+  assert.equal((await c1.closed()).code, 4403)
+  assert.equal(keyed.ws.readyState, WebSocket.OPEN)
+})
+
+test('the broker step answers a device as the key; the socket stays a device socket', async (t) => {
+  const m = await deviceMock(t)
+  const tokens = await signIn(m)
+  await control(m, { wsBrokerError: true })
+  const { c, reply } = await tokenSocket(m, tokens.access_token)
+  assert.deepEqual(reply, {
+    status: 'error',
+    code: 'BROKER_ERROR',
+    message: 'No broker configuration found for user',
+  })
+  assert.deepEqual(await subscribe(c, 1), {
+    status: 'error',
+    code: 'BROKER_ERROR',
+    message: 'Broker adapter not found',
+  })
+  c.send({ action: 'authenticate', access_token: tokens.access_token })
+  assert.equal((await c.next(() => true)).reauthenticated, true)
+  await control(m, { wsBrokerError: false })
+  // The daily logout: 1012 for every socket, then BROKER_ERROR on reconnect, as for the key.
+  const live = await deviceSocket(m, tokens.access_token)
+  await subscribe(live, 1)
+  await control(m, { brokerLoggedOut: true })
+  assert.deepEqual(await live.closed(), { code: 1012, reason: 'Broker credentials changed' })
+  assert.equal((await c.closed()).code, 1012)
+  const after = await tokenSocket(m, tokens.access_token)
+  assert.equal(after.reply.code, 'BROKER_ERROR')
+  await control(m, { deviceRevoke: true })
+  assert.equal((await after.c.closed()).code, 4403)
+  // closeSockets reaches device sockets as well.
+  await control(m, { brokerLoggedOut: false })
+  const again = await signIn(m)
+  const d = await deviceSocket(m, again.access_token)
+  await control(m, { closeSockets: 4000 })
+  assert.equal((await d.closed()).code, 4000)
+})
+
+test('an MCP-shaped token is refused on the feed as a lapsed sign-in', async (t) => {
+  const m = await deviceMock(t)
+  await control(m, { mcp: true })
+  const mcp = await postForm(m, '/oauth/token', { grant_type: 'authorization_code', code: 'x' })
+  assert.equal(mcp.status, 200)
+  const { reply } = await tokenSocket(m, mcp.json.access_token)
+  assert.deepEqual(reply, authError(LAPSED))
 })
 
 test('main.mjs reads AUTH_GRACE_MS', async (t) => {
