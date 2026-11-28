@@ -1304,6 +1304,23 @@ describe('use an API key on a device (design 12.3)', () => {
     },
   )
 
+  test('a phone that chose the key is not offered device sign-in again (design 13)', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/account/key' })
+    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
+    await userEvent.press(screen.getByTestId('key-save'))
+    await waitFor(() => expect(auth.control.adoptApiKey).toHaveBeenCalledTimes(1))
+    expect(kv.data.get(`oa.${PID}.deviceOfferDismissed`)).toBe('true')
+
+    // after the restart, on the API key, with the server still offering it
+    await cleanup()
+    auth.set({ ...KEY_STATE, availability: ON })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('link-device-signin')).toBeOnTheScreen()
+    await act(async () => {})
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+  })
+
   test('a pasted key leaves the clipboard once adopted, as on the API key path', async () => {
     await setup({}, PROFILE, false, deviceState())
     clipboard.getStringAsync.mockResolvedValue(KEY2)

@@ -19,7 +19,7 @@ import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
 import { ScreenHeader } from '../components/ScreenHeader'
-import { deviceNameOf, quoted } from '../signIn'
+import { deviceNameOf, OFFER_DISMISSED, quoted } from '../signIn'
 
 export const USE_KEY_COPY = {
   title: 'Use an API key',
@@ -58,6 +58,11 @@ export function ChangeKeyScreen() {
         return
       }
       if (isDevice) {
+        // a phone that chose the key is not offered device sign-in again (design 13); stored
+        // first, as the app group restarts as soon as the switch resolves
+        await s.storage.setJSON(OFFER_DISMISSED, true).catch((e: unknown) => {
+          log.warn('account', 'could not store the device offer choice', e)
+        })
         const { revoked } = await auth.adoptApiKey(r.key)
         // the toast outlives the restart (ui/Toast, held while the app is locked)
         toast(revoked === 'revoked' ? USE_KEY_COPY.revoked(name) : USE_KEY_COPY.unreachable(name))
