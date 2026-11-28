@@ -391,7 +391,7 @@ test('onboarding-device shows the code, the QR and Open approval page with no sc
   const code = stepAt(steps, [
     '- extendedWaitUntil:',
     'id: device-code',
-    "text: '[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}'",
+    'text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"',
   ])
   const qr = stepAt(steps, ['- assertVisible:', 'id: device-qr'], code)
   const open = stepAt(steps, ['- assertVisible:', 'id: device-open'], code)

@@ -28,7 +28,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: device-code
-      text: '[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}'
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
     timeout: 20000
 - assertVisible:
     id: device-screen
