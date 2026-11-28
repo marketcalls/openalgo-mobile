@@ -128,7 +128,7 @@ function Unknown({ inst }: { inst: Inst }) {
         inst={inst}
         priced={false}
         mode="unknown"
-        oneTap={false}
+        oneTap={null}
         onBack={() => router.back()}
         onDepth={() => {}}
       />
@@ -385,7 +385,8 @@ function Chart({ opening }: { opening: Inst }) {
         inst={inst}
         priced
         mode={conn.analyzer}
-        oneTap={oneTap}
+        // what useOneTap sends: the segment's product from One-tap trading, read the same way
+        oneTap={oneTap ? oneTapDefaultsFor(inst.exchange, oneTapDefaults).product : null}
         onBack={() => router.back()}
         onDepth={() => openOrBack('depth/[key]', inst, depthHref(inst.exchange, inst.symbol))}
       />

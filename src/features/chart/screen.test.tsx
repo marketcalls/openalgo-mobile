@@ -180,6 +180,8 @@ const INFY: Inst = { exchange: 'NSE', symbol: 'INFY' }
 const TCS: Inst = { exchange: 'NSE', symbol: 'TCS' }
 /** An expired contract, marked unknown in today's cache. */
 const GONE: Inst = { exchange: 'NFO', symbol: 'NIFTY28OCT26FUT' }
+/** A live future in today's cache: an F&O chart. */
+const NIFTY_FUT: Inst = { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' }
 const RELIANCE_META = { exchange: 'NSE', symbol: 'RELIANCE', tick: 0.05, lotsize: 1 }
 
 const ok = (body: unknown): ScriptedReply => ({ status: 200, body })
@@ -254,7 +256,7 @@ let delivered: NativeToDom[] = []
 /** The app-feed holds the page made, by mode: LTP (1) and depth (3); the header's quote is mode 2. */
 const holds = { 1: 0, 2: 0, 3: 0 }
 
-/** The real container over a scripted server; today's instrument cache knows RELIANCE and INFY. */
+/** The real container over a scripted server; today's instrument cache knows RELIANCE, INFY and a NIFTY future. */
 async function setup(
   routes: Record<string, Route> = {},
   o: { live?: boolean; feedMode?: 'live' | 'polling' } = {},
@@ -269,7 +271,17 @@ async function setup(
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
     [`oa.${PID}.instruments`]: JSON.stringify({
       day: DAY,
-      items: [meta('RELIANCE'), meta('INFY')],
+      items: [
+        meta('RELIANCE'),
+        meta('INFY'),
+        meta(NIFTY_FUT.symbol, {
+          exchange: 'NFO',
+          lotsize: 65,
+          instrumenttype: 'FUT',
+          expiry: '29-DEC-26',
+          lots: true,
+        }),
+      ],
       unknown: [{ k: `${GONE.exchange}:${GONE.symbol}`, at: T0 }],
     }),
   })
@@ -1122,12 +1134,59 @@ describe('notices and modes', () => {
     // one mode badge on the screen: the header's, not the status row's too
     expect(screen.getAllByText('LIVE')).toHaveLength(1)
     expect(screen.queryByTestId('mode-badge')).toBeNull()
-    // the product a one-tap order goes in here (the exchange's default)
+    // the product a one-tap order goes in here (One-tap trading's for equity, CNC by default)
     expect(text('chart-onetap')).toBe('One-tap · CNC')
     await press('chart-depth')
     expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
     await press('chart-back')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  // The badge stands in for the review of a one-tap order (design 7.10): it names the product
+  // useOneTap sends, One-tap trading's for the segment, not the exchange's built-in default.
+  test("the One-tap badge names One-tap trading's product for the segment, and follows a change", async () => {
+    const set = (seg: 'equity' | 'fno', product: 'CNC' | 'MIS' | 'NRML') =>
+      act(async () =>
+        usePrefs.setState({
+          oneTapDefaults: {
+            ...usePrefs.getState().oneTapDefaults,
+            [seg]: { ...usePrefs.getState().oneTapDefaults[seg], product },
+          },
+        }),
+      )
+    usePrefs.setState({
+      chartOneTap: true,
+      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, equity: { product: 'MIS', qty: 1 } },
+    })
+    await setup()
+    await open()
+    expect(text('chart-onetap')).toBe('One-tap · MIS')
+    await set('equity', 'CNC')
+    expect(text('chart-onetap')).toBe('One-tap · CNC')
+    await set('equity', 'MIS')
+    expect(text('chart-onetap')).toBe('One-tap · MIS')
+    // another segment's product is not this chart's
+    await set('fno', 'NRML')
+    expect(text('chart-onetap')).toBe('One-tap · MIS')
+    // the chart's own reads land before the teardown
+    await pass(1_000)
+  })
+
+  test('on NFO the One-tap badge names the F&O product', async () => {
+    usePrefs.setState({
+      chartOneTap: true,
+      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, fno: { product: 'MIS', qty: 2 } },
+    })
+    await setup()
+    await open(<ChartScreen initial={NIFTY_FUT} />)
+    expect(text('chart-onetap')).toBe('One-tap · MIS')
+    await act(async () =>
+      usePrefs.setState({
+        oneTapDefaults: { ...usePrefs.getState().oneTapDefaults, fno: { product: 'NRML', qty: 2 } },
+      }),
+    )
+    expect(text('chart-onetap')).toBe('One-tap · NRML')
+    await pass(1_000)
   })
 
   test("opened from the instrument's depth, Depth goes back to it rather than stacking another", async () => {

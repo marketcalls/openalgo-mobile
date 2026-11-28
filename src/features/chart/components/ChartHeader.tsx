@@ -1,13 +1,14 @@
 // The chart's own header (the route shows none, so a pan never meets a back swipe): back, the
 // instrument, its price and the day's change, and the facts that stand for a review before a
 // one-tap order (design 7.10): the server's mode, and One-tap while it is on, with the product it
-// sends here. The mode shows only once it is known (preflight conflict 7). Depth for anything
-// tradeable.
+// sends here (One-tap trading's for the segment, as useOneTap places it). The mode shows only once
+// it is known (preflight conflict 7). Depth for anything tradeable.
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import type { Inst } from '~/dom/bridge/protocol'
 import { ModeBadge } from '~/market/components/ModeBadge'
-import { defaultProduct, isQuoteOnly } from '~/market/instruments/exchanges'
+import { isQuoteOnly } from '~/market/instruments/exchanges'
+import type { Product } from '~/market/types'
 import { Badge } from '~/ui/Badge'
 import { Change } from '~/ui/Change'
 import { fmtPrice } from '~/ui/format'
@@ -22,7 +23,8 @@ export function ChartHeader(p: {
   /** The live quote and the trading facts; off for an expired or unknown contract. */
   priced: boolean
   mode: 'live' | 'analyze' | 'unknown'
-  oneTap: boolean
+  /** The product a one-tap order goes in on this chart; null while one-tap is off. */
+  oneTap: Product | null
   onBack: () => void
   onDepth: () => void
 }) {
@@ -54,10 +56,10 @@ export function ChartHeader(p: {
       {p.priced ? (
         <View style={styles.facts}>
           {p.mode === 'unknown' ? null : <ModeBadge mode={p.mode} testID="chart-mode" />}
-          {p.oneTap ? (
+          {p.oneTap !== null ? (
             <Badge
               testID="chart-onetap"
-              label={isQuoteOnly(exchange) ? 'One-tap' : `One-tap · ${defaultProduct(exchange)}`}
+              label={isQuoteOnly(exchange) ? 'One-tap' : `One-tap · ${p.oneTap}`}
               tone="warning"
             />
           ) : null}
