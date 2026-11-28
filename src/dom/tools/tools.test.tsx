@@ -2115,8 +2115,7 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
       answer: (m) => (isReq(m, '/volsurface/api/surface-data') ? reply : undefined),
     })
     await page.init()
-    await waitFor(() => button('Load Surface')?.disabled === false)
-    await click(button('Load Surface'))
+    // the entry presses Load Surface itself (owner request, 28 Nov)
     await waitFor(() => mockPlotly.react.mock.calls.length > 0)
     const drawn = () => {
       const fig = mockPlotly.react.mock.calls.at(-1)?.[1] as {
@@ -2210,6 +2209,94 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
     }
+  })
+
+  describe('Vol Surface draws on open, without a press (owner request, 28 Nov)', () => {
+    const SURFACE = '/volsurface/api/surface-data'
+    /** The page over the test bridge, its surface route answered by `reply` (the golden). */
+    async function openSurface(reply: () => DomReply = () => goldenF('get_vol_surface_data')) {
+      mockPlotly.react.mockClear()
+      const page = await mountTool(VolSurfaceDom, {
+        page: 'volsurface',
+        answer: (m) => (isReq(m, SURFACE) ? reply() : undefined),
+      })
+      await page.init()
+      return page
+    }
+    /** Lets the page and the entry run a while: a press that is not due would come within it. */
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 300)))
+    const pickUnderlying = async (u: string) => {
+      await click(q('#oa-tool [data-slot="popover-trigger"]'))
+      await waitFor(() => q(`[cmdk-item][data-value="${u}"]`))
+      await click(q(`[cmdk-item][data-value="${u}"]`))
+    }
+
+    test('open: one surface request and the figure, with no press; an expiry or the strike count asks for none', async () => {
+      const page = await openSurface()
+      await waitFor(() => mockPlotly.react.mock.calls.length > 0)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      expect(page.requests(SURFACE)[0]?.body).toMatchObject({
+        underlying: 'SENSEX',
+        expiry_dates: ['04DEC26', '11DEC26'],
+      })
+      expect(q('#oa-tool [data-slot="badge"]')).not.toBeNull()
+      // an expiry off and on again: the trader's Load Surface would draw them, the entry does not
+      for (let i = 0; i < 2; i++) {
+        await click(
+          [...document.querySelectorAll('#oa-tool button')].find(
+            (b) => b.textContent === '11-DEC-26',
+          ) ?? null,
+        )
+        await settle()
+      }
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      // the trader's own press still loads
+      await click(button('Load Surface'))
+      await waitFor(() => page.requests(SURFACE).length === 2)
+    })
+
+    test('another underlying: exactly one more surface request, for it', async () => {
+      const page = await openSurface()
+      await waitFor(() => q('#oa-tool [data-slot="badge"]'))
+      await pickUnderlying('BANKEX')
+      await waitFor(() => page.requests(SURFACE).length === 2)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(2)
+      expect(page.requests(SURFACE)[1]?.body).toMatchObject({ underlying: 'BANKEX' })
+      await waitFor(() => q('#oa-tool [data-slot="badge"]'))
+    })
+
+    test('a failed load is not tried again: the button waits for the trader', async () => {
+      const page = await openSurface(() => ({
+        status: 500,
+        body: { status: 'error', message: 'Failed to compute the surface' },
+      }))
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      await settle()
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+      expect(q('#oa-tool [data-slot="badge"]')).toBeNull()
+      // the trader taps it: that one goes
+      await click(button('Load Surface'))
+      await waitFor(() => page.requests(SURFACE).length === 2)
+    })
+
+    test('nothing is pressed while the WebView is hidden; the press comes when it is shown', async () => {
+      const state = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      const page = await openSurface()
+      await waitFor(() => button('Load Surface')?.disabled === false)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(0)
+      state.mockReturnValue('visible')
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await waitFor(() => page.requests(SURFACE).length === 1)
+      await settle()
+      expect(page.requests(SURFACE)).toHaveLength(1)
+    })
   })
 
   test("a tap on a titled cell shows its tip; a tap elsewhere or native's back closes it (F11-06)", async () => {
