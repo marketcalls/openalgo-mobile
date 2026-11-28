@@ -168,12 +168,21 @@ Tools
 - the tab: `tools-grid`, `tool-tile-{ID}` * (the tool's web id in upper case, such as `MAXPAIN` or
   `PORTFOLIO-BACKTESTER`), `tool-tile-note-{ID}` (on a tool that does not open here: "Needs
   OpenAlgo {version}" or "Not in this build yet")
-- the tool screen: `tool-screen`, `tool-back` *, `tool-title` (a tap scrolls the page to its top),
-  `tool-mode`, `tool-subtitle` (the line under the header, with the status badges),
-  `tool-subtitle-text`, `tool-progress`, `tool-body`, `tool-dom`, `tool-skeleton`, `tool-reload`,
-  `tool-unavailable` (a later tool or a broken link)
+- the tool screen: `tool-screen`, `tool-back` *, `tool-title` (a tap scrolls the page to its top;
+  it names the page the entry shows), `tool-mode`, `tool-subtitle` (the line under the header,
+  with the status badges), `tool-subtitle-text` (also a long load's `{label}: {done} of {total}`,
+  then OI Profile's "Previous-day OI loaded. Tap Refresh to see the change." for 10 s, and "Live
+  prices paused for {n} contracts: a tool streams at most 120."), `tool-progress` (the load's
+  bar), `tool-body`, `tool-dom`, `tool-skeleton`, `tool-reload`, `tool-unavailable` (Arbitrage
+  until its scanner, or a broken link)
+- Vol Surface's header: `tool-vs-map`, `tool-vs-3d` (Map | 3D, remembered on the device; Map by
+  default below 768 dp)
+- Strategy Portfolio: `tool-note` ("Strategies saved on the OpenAlgo web don't appear here. This
+  list is kept on this phone and goes into Backup.")
 - its probes, each a 1×1 text read by its label: `tool-ready` * (`page {id}`), `tool-csp` *
-  (`violations {n}`), `tool-layout` (`overflow {n}`, once the page has measured itself)
+  (`violations {n}`), `tool-layout` (`overflow {n}`, once the page has measured itself),
+  `tool-net` (`ticks {n} polls {m}`: the market_data frames the page was sent, and its multiquotes
+  answered; under polling RF 6 wants `polls` above 0 within 6 s of the page opening)
 - a held order's review: `tool-held-sheet`, `tool-held-scroll`, `tool-held-head`,
   `tool-held-review`, `tool-held-mode`, `tool-held-summary`, `tool-held-notice`,
   `tool-held-earlier`, `tool-held-wait`, `tool-held-footer`, `tool-held-confirm`,

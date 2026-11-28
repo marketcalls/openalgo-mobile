@@ -1,16 +1,18 @@
 // A tool page's routes, built from its allowlist (design 7.7): the session routes ported to the
-// phone, and the /api/v1 calls the page makes itself. Those go through the Api with the page's
-// key placeholder dropped (the HTTP client adds the real key), the capability gate adapting the
-// body, and the page's signal; the page gets the server's body as it came. The tearsheet is
-// saved by native, since the WebView cannot save a file. A failed call is the router's
-// fromApiError reply, never a 401.
+// phone, the phone's own Strategy Portfolio list, and the /api/v1 calls the page makes itself.
+// Those go through the Api with the page's key placeholder dropped (the HTTP client adds the real
+// key), the capability gate adapting the body, and the page's signal; the page gets the server's
+// body as it came. The tearsheet is saved by native, since the WebView cannot save a file. A
+// failed call is the router's fromApiError reply, never a 401.
 import { z } from 'zod'
 import type { KeyedApi } from '~/core/http/api'
 import { ENDPOINTS, type EndpointId, KEYED_GETS } from '~/core/http/endpoints'
 import { type JSONValue, OPENED_IN_APP, type ToolPageId } from '~/dom/bridge/protocol'
 import { createDeviceRoutes, type RouteDeps } from '~/dom/routes'
+import type { StrategyStore } from '~/market/strategies/store'
 import { ORDER_WRITE_PATHS } from './heldWrites'
 import { createOptionChainRoute } from './optionChainRoute'
+import { createPortfolioRoutes } from './portfolioRoutes'
 import { type Route, refused } from './requests'
 import { PassThroughSchema, pageBody, TOOL_ALLOWLIST, type ToolRouteSpec } from './toolAllowlist'
 
@@ -104,17 +106,37 @@ type ToolRouteDeps = {
   deps: RouteDeps
   save: (f: SavedFile) => Promise<void>
   greeksOnServer?: () => boolean
+  /** The phone's Strategy Portfolio list (Trading.strategies), for the `local` rows. */
+  portfolio: StrategyStore
 }
 
+/** The phone's routes a row names by method, path and pattern; undefined when none does. */
+const findRoute = (routes: readonly Route[], spec: ToolRouteSpec) =>
+  routes.find(
+    (x) =>
+      x.method === spec.method &&
+      x.path === spec.path &&
+      String(x.match ?? '') === String(spec.match ?? ''),
+  )
+
 /** The route one allowlist row names; a row that names none is a bug, and throws. */
-function routeOf(spec: ToolRouteSpec, d: ToolRouteDeps, device: readonly Route[]): Route {
+function routeOf(
+  spec: ToolRouteSpec,
+  d: ToolRouteDeps,
+  phone: { device: readonly Route[]; local: () => readonly Route[] },
+): Route {
   if (ORDER_WRITE_PATHS.has(spec.path)) {
     throw new Error(`${spec.path} is an order write: held for review, never allowlisted`)
   }
   switch (spec.kind) {
     case 'device': {
-      const found = device.find((x) => x.method === spec.method && x.path === spec.path)
+      const found = findRoute(phone.device, spec)
       if (!found) throw new Error(`no device route at ${spec.method} ${spec.path}`)
+      return found
+    }
+    case 'local': {
+      const found = findRoute(phone.local(), spec)
+      if (!found) throw new Error(`no local route at ${spec.method} ${spec.path}`)
       return found
     }
     case 'pass':
@@ -135,10 +157,13 @@ function routeOf(spec: ToolRouteSpec, d: ToolRouteDeps, device: readonly Route[]
 
 /**
  * The routes of `page`'s allowlist, in its order. `greeksOnServer` serves an `optionchain` row
- * (gate optionchainGreeks); without it, the phone prices the Greeks. A row that names no route
- * (a device path dom/routes lacks, an endpoint ENDPOINTS lacks, an order write) throws.
+ * (gate optionchainGreeks); without it, the phone prices the Greeks. `portfolio` serves the
+ * `local` rows. A row that names no route (a device or local path the phone lacks, an endpoint
+ * ENDPOINTS lacks, an order write) throws.
  */
 export function createToolRoutes(page: ToolPageId, d: ToolRouteDeps): Route[] {
   const device = createDeviceRoutes(d.deps)
-  return TOOL_ALLOWLIST[page].map((spec) => routeOf(spec, d, device))
+  let local: readonly Route[] | null = null
+  const phone = { device, local: () => (local ??= createPortfolioRoutes(d.portfolio)) }
+  return TOOL_ALLOWLIST[page].map((spec) => routeOf(spec, d, phone))
 }

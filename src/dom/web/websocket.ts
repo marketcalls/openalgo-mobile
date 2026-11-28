@@ -1,9 +1,12 @@
 // The tool pages' WebSocket (design 7.7): a class over plan D's socket channel, so a page's own
 // socket code (the web's MarketDataManager) talks to native's emulation of the server protocol.
 // Only DOM_WS_URL is a socket. Any other URL fails at once, with error and close(1006) and no
-// bridge message; DOM_WS_URL fails the same way when native refuses it (polling mode), and the
-// page takes its own REST fallback. Every close goes through CLOSING and is dispatched after the
-// call that caused it returns, as a browser's is.
+// bridge message. Native's refusal of DOM_WS_URL (a close for a socket it never opened: polling
+// mode, or a page past its sockets) is three errors, then a clean close (1000): MarketDataManager
+// takes its REST fallback after three failures and a clean close (MarketDataManager.ts:441-467),
+// where one failure would only start its ten reconnects (~181 s; plan F preflight conflict 25,
+// RF 6). A close from native after open is not clean, so the page reconnects. Every close goes
+// through CLOSING and is dispatched after the call that caused it returns, as a browser's is.
 import { DOM_WS_URL } from '~/dom/bridge/protocol'
 import type { DomClient } from './client'
 import { createSocketChannel } from './socket'
@@ -14,6 +17,10 @@ const CLOSING = 2
 const CLOSED = 3
 
 const EVENTS = ['open', 'message', 'error', 'close'] as const
+/** A refusal's close: normal, so the page's manager does not reconnect. */
+const NORMAL = 1000
+/** The failures a refusal reports: MarketDataManager's maxConsecutiveFailures. */
+const REFUSAL_ERRORS = 3
 /** The page's close() named no code (RFC 6455 7.1.5). */
 const NO_STATUS = 1005
 /** No close frame: the connection failed, or native ended it. */
@@ -21,8 +28,11 @@ const ABNORMAL = 1006
 
 type Handler = ((this: unknown, e: Event) => unknown) | null
 type Conn = { send(data: string): void; close(): void }
-/** How a socket ends: closed by the page; failed (never connected); dropped by native. */
-type End = 'closed' | 'failed' | 'dropped'
+/**
+ * How a socket ends: closed by the page; failed (never connected); refused by native before it
+ * opened; dropped by native after.
+ */
+type End = 'closed' | 'failed' | 'refused' | 'dropped'
 
 export function createBridgedWebSocket(client: DomClient): typeof WebSocket {
   const channel = createSocketChannel(client)
@@ -72,7 +82,8 @@ export function createBridgedWebSocket(client: DomClient): typeof WebSocket {
         },
         onMessage: (data) => this.dispatchEvent(new MessageEvent('message', { data })),
         // native's close, or its refusal of the open; a close() by the page has ended it already
-        onClose: () => this.end(this.readyState === OPEN ? 'dropped' : 'failed'),
+        onClose: () =>
+          this.readyState === OPEN ? this.end('dropped') : this.end('refused', NORMAL),
       })
     }
 
@@ -102,8 +113,10 @@ export function createBridgedWebSocket(client: DomClient): typeof WebSocket {
       this.readyState = CLOSING
       queueMicrotask(() => {
         this.readyState = CLOSED
-        if (how === 'failed') this.dispatchEvent(new Event('error'))
-        this.dispatchEvent(new CloseEvent('close', { code, reason, wasClean: how === 'closed' }))
+        const errors = how === 'failed' ? 1 : how === 'refused' ? REFUSAL_ERRORS : 0
+        for (let i = 0; i < errors; i++) this.dispatchEvent(new Event('error'))
+        const wasClean = how === 'closed' || how === 'refused'
+        this.dispatchEvent(new CloseEvent('close', { code, reason, wasClean }))
       })
     }
   }

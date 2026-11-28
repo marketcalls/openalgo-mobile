@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import { z } from 'zod'
 import ToolsTab from '~/app/(app)/(tabs)/tools'
 import ToolRoute from '~/app/(app)/tools/[toolId]'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -28,7 +29,7 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
-import type { DomHostProps } from '~/dom/bridge/DomHost'
+import { type DomHostProps, LINK_OPEN_EVERY_MS } from '~/dom/bridge/DomHost'
 import {
   type DomEvent,
   type DomReply,
@@ -39,8 +40,9 @@ import {
   type ToolIntent,
 } from '~/dom/bridge/protocol'
 import { CANCELLED_COPY, TOOL_ORDERS_LATER } from '~/dom/gateway/heldWrites'
-import { MAX_DOM_INFLIGHT } from '~/dom/gateway/requests'
+import { MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
 import * as toolRoutes from '~/dom/gateway/toolRoutes'
+import { MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { BASKET_STILL_SENDING } from '~/features/order'
 import { brokerCaps } from '~/market/brokers/seed'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
@@ -67,6 +69,8 @@ import type { ToolStatus } from './hooks/useToolGateway'
 import {
   heldQueueLine,
   isToolPage,
+  OI_LOADED_COPY,
+  PORTFOLIO_NOTE,
   pageForPath,
   readHeldOrder,
   SHARE_FAILED,
@@ -86,7 +90,12 @@ const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismi
 let mockParams: Record<string, string> = {}
 /** Whether the tool is the screen in front; a ticket or a sheet over it takes the focus. */
 const mockFocus = { on: true, subs: new Set<() => void>() }
-const mockNavigation = { setOptions: jest.fn() }
+/** The stack the tool screen sits in, as `navigation.getState()` gives it. */
+let mockNavState: { index: number; routes: { name: string; params?: object }[] } = {
+  index: 0,
+  routes: [],
+}
+const mockNavigation = { setOptions: jest.fn(), getState: () => mockNavState }
 /** Each render's `usePreventRemove(prevent, cb)`, as the native stack would see it. */
 const mockPreventRemove = jest.fn()
 const mockDisablePrevention = jest.fn()
@@ -177,6 +186,10 @@ jest.mock('~/dom/bridge/DomHost', () => {
 jest.mock('~/dom/tools/OptionToolsDom', () => ({ __esModule: true, default: () => null }))
 jest.mock('~/dom/tools/PortfolioToolsDom', () => ({ __esModule: true, default: () => null }))
 jest.mock('~/dom/tools/SectorRotationDom', () => ({ __esModule: true, default: () => null }))
+jest.mock('~/dom/tools/SeriesToolsDom', () => ({ __esModule: true, default: () => null }))
+jest.mock('~/dom/tools/VolSurfaceDom', () => ({ __esModule: true, default: () => null }))
+jest.mock('~/dom/tools/StrategyBuilderDom', () => ({ __esModule: true, default: () => null }))
+jest.mock('~/dom/tools/StrategyPortfolioDom', () => ({ __esModule: true, default: () => null }))
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
@@ -350,9 +363,10 @@ async function show(node: ReactElement) {
   await view.rerender(tree(services, node))
   await pass(10)
 }
-/** Opens `/tools/<toolId>`. */
-const openTool = (toolId: string) => {
-  mockParams = { toolId }
+/** Opens `/tools/<toolId>`, with the page's query string `q` when given. */
+const openTool = (toolId: string, q?: string) => {
+  mockParams = q === undefined ? { toolId } : { toolId, q }
+  mockNavState = { index: 0, routes: [{ name: 'tools/[toolId]', params: mockParams }] }
   return show(<ToolRoute />)
 }
 /** The tool screen goes (back, or another tab); the shell and its toast stay. */
@@ -415,7 +429,7 @@ async function openReady(toolId = 'maxpain') {
 let rids = 0
 /** A page request, answered or not yet; `abort` is the page giving up on it. */
 function request(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   o: { body?: JSONValue; query?: Record<string, string> } = {},
 ) {
@@ -521,9 +535,10 @@ let confirmAnswer: 'ok' | 'cancel' = 'ok'
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null })
   mockFocus.on = true
   mockParams = {}
+  mockNavState = { index: 0, routes: [] }
   mockDom.mounts = 0
   mockDom.host = null
   delivered = []
@@ -603,17 +618,42 @@ describe('the Tools tab', () => {
       version: '2.0.3.0',
       reason: 'server version unknown',
     })
-    expect(tileState('volsurface', CAPS)).toEqual({ kind: 'later' })
+    expect(tileState('volsurface', CAPS)).toEqual({ kind: 'open' })
+    expect(tileState('arbitrage', null)).toEqual({ kind: 'open' })
     expect(tileState('not-a-tool', CAPS)).toEqual({ kind: 'later' })
   })
 
-  test('Vol Surface is later and does not open; Max Pain opens /tools/maxpain', async () => {
+  test('all 20 tiles open; none is later; Arbitrage opens the native screen', async () => {
+    expect(Object.values(TOOL_BUILD).filter((b) => b.build === 'later')).toEqual([])
+    expect(
+      Object.entries(TOOL_BUILD)
+        .filter(([, b]) => b.build === 'native')
+        .map(([id]) => id),
+    ).toEqual(['optionchain', 'arbitrage'])
+    // plan E's feature gates stay
+    expect(TOOL_BUILD['portfolio-backtester']?.feature).toBe('portfolioTools')
+    expect(TOOL_BUILD['sector-rotation']?.feature).toBe('sectorRotation')
+    await setup()
+    await show(<ToolsTab />)
+    const ids = TOOL_GROUPS.flatMap((g) => g.ids)
+    expect(ids).toHaveLength(20)
+    expect(screen.queryAllByTestId(/^tool-tile-note-/)).toEqual([])
+    for (const id of ids) {
+      await press(`tool-tile-${id.toUpperCase()}`)
+      expect(mockRouter.push).toHaveBeenLastCalledWith(`/tools/${id}`)
+    }
+    expect(mockRouter.push).toHaveBeenCalledTimes(20)
+    expect(screen.queryByTestId('toast')).toBeNull()
+
+    // Arbitrage's screen is native: no DOM page (plan F T13 brings its scanner)
+    await openTool('arbitrage')
+    expect(mockDom.mounts).toBe(0)
+    expect(screen.getByTestId('tool-unavailable')).toBeTruthy()
+  })
+
+  test('a gated row never opens: both versions; Max Pain opens /tools/maxpain', async () => {
     await setup({}, { caps: OLD_CAPS })
     await show(<ToolsTab />)
-    expect(text('tool-tile-note-VOLSURFACE')).toBe('Not in this build yet')
-    await press('tool-tile-VOLSURFACE')
-    expect(mockRouter.push).not.toHaveBeenCalled()
-    expect(text('toast')).toBe('Not in this build yet. It arrives in the next update.')
     // a gated row is never a dead tap: both versions, and nothing opens
     await press('tool-tile-PORTFOLIO-BACKTESTER')
     expect(mockRouter.push).not.toHaveBeenCalled()
@@ -640,9 +680,9 @@ describe('the Tools tab', () => {
 
 describe('the tool route', () => {
   // Option Chain's native screen opens from this route too: features/optionchain's suite.
-  test('a later tool says it is coming; an unknown id is an incomplete link', async () => {
+  test('Arbitrage says it is coming; an unknown id or a query a page cannot take is an incomplete link', async () => {
     await setup()
-    await openTool('volsurface')
+    await openTool('arbitrage')
     expect(screen.getByText("Tools aren't in this build yet.")).toBeTruthy()
     expect(mockDom.mounts).toBe(0)
     await press('tool-back')
@@ -652,6 +692,17 @@ describe('the tool route', () => {
     await view?.rerender(tree(services as Services, <ToolRoute />))
     expect(screen.getByText(TOOL_LINK_INCOMPLETE)).toBeTruthy()
     expect(mockDom.mounts).toBe(0)
+
+    // ToolInit's search, checked before the page is made (^[A-Za-z0-9=&_-]{0,256}$)
+    for (const q of ['load=3?x', 'a b', 'x'.repeat(257), 'load=%33']) {
+      mockParams = { toolId: 'strategybuilder', q }
+      await view?.rerender(tree(services as Services, <ToolRoute />))
+      expect([q.slice(0, 12), screen.queryByText(TOOL_LINK_INCOMPLETE) !== null]).toEqual([
+        q.slice(0, 12),
+        true,
+      ])
+      expect(mockDom.mounts).toBe(0)
+    }
   })
 
   test('each page id opens its family entry; the web preview maps the same pages', () => {
@@ -890,6 +941,8 @@ describe('the tool screen', () => {
       last: null,
       longSince: null,
       progress: null,
+      notice: null,
+      capped: 0,
       ...o,
     })
     expect(istTime(at)).toBe('09:30:05')
@@ -919,6 +972,27 @@ describe('the tool screen', () => {
         T0,
       ),
     ).toEqual({ text: 'History: 3 of 12', tone: 'muted', progress: 0.25 })
+    // plan F: the page's own way to retry; a finished load's line, said as it comes; the socket's
+    // caps, under a failure and over the rest
+    const noMessage = { ok: false as const, at, message: '' }
+    expect(toolSubtitle(st({ last: noMessage }), T0, 'Load Surface').text).toBe(
+      "Couldn't update · 09:30:05. Tap Load Surface to retry.",
+    )
+    expect(toolSubtitle(st({ notice: OI_LOADED_COPY, last: noMessage }), T0)).toEqual({
+      text: OI_LOADED_COPY,
+      tone: 'muted',
+      live: true,
+    })
+    expect(toolSubtitle(st({ capped: 1, updating: 1, last: { ok: true, at } }), T0)).toEqual({
+      text: 'Live prices paused for 1 contract: a tool streams at most 120.',
+      tone: 'warning',
+    })
+    expect(
+      toolSubtitle(st({ capped: 4, last: { ok: false, at, message: 'No data' } }), T0).tone,
+    ).toBe('warning')
+    expect(
+      toolSubtitle(st({ capped: 4, last: { ok: false, at, message: 'No data' } }), T0).text,
+    ).toMatch(/^Couldn't update/)
   })
 
   test('a CSP violation and the layout probe show in their probes, and the overflow is logged', async () => {
@@ -1133,30 +1207,31 @@ describe('the gateway', () => {
   })
 
   test('hidden for many Auto ticks: identical waiting requests share one slot, so none is refused and the newest gets the reply', async () => {
-    // IV Smile on Auto every 30 s, behind another screen for over 4 minutes: more identical
-    // requests than MAX_DOM_INFLIGHT wait, and the page keeps only its newest one's answer
+    // IV Smile on Auto every 30 s, behind another screen for over 8 minutes: more identical
+    // requests than a tool page's cap wait, and the page keeps only its newest one's answer
     await setup()
     await openReady()
     await setFocus(false)
     const query = { exchange: 'NFO', underlying: 'NIFTY', instrumenttype: 'options' }
-    const ticks = Array.from({ length: MAX_DOM_INFLIGHT + 4 }, () =>
+    const ticks = Array.from({ length: MAX_TOOL_INFLIGHT + 4 }, () =>
       request('GET', '/search/api/expiries', { query }),
     )
     await pass(1_000)
     expect(ticks.every((r) => r.reply === null)).toBe(true)
     // distinct requests still count one slot each: the cap holds
-    const others = Array.from({ length: MAX_DOM_INFLIGHT - 1 }, (_, i) =>
+    const others = Array.from({ length: MAX_TOOL_INFLIGHT - 1 }, (_, i) =>
       request('GET', '/search/api/expiries', { query: { ...query, underlying: `U${i}` } }),
     )
-    const over = request('GET', '/search/api/expiries', { query: { ...query, underlying: 'U9' } })
+    const over = request('GET', '/search/api/expiries', { query: { ...query, underlying: 'OVER' } })
     await pass(20)
     expect(others.every((r) => r.reply === null)).toBe(true)
     expect(over.reply?.status).toBe(429)
 
     await setFocus(true)
-    await pass(2_000)
+    // (sixteen reads through the read lane's pacing)
+    await pass(5_000)
     // the ticks as one call, and each other underlying's own
-    expect(requests('expiry').length).toBe(MAX_DOM_INFLIGHT)
+    expect(requests('expiry').length).toBe(MAX_TOOL_INFLIGHT)
     for (const r of ticks) {
       expect(r.reply).toEqual({
         status: 200,
@@ -1371,6 +1446,366 @@ describe('the gateway', () => {
       },
     ])
     expect(sharing.shareAsync).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('plan F tools', () => {
+  /** The page's intent to open a web path its entry does not host. */
+  const openIntent = async (path: string, search = '') => {
+    await act(async () =>
+      host().handlers.intent?.({ v: 1, kind: 'intent', intent: { type: 'open', path, search } }),
+    )
+    await pass(20)
+  }
+  /** The tool's routes as the screen made them, with `routes` in place of the real ones. */
+  function fakeRoutes(routes: DeviceRoute[] = []) {
+    const made: { deps: toolRoutes.RouteDeps | null } = { deps: null }
+    jest.spyOn(toolRoutes, 'createToolRoutes').mockImplementation((_page, d) => {
+      made.deps = d.deps
+      return routes
+    })
+    return made
+  }
+  type DeviceRoute = ReturnType<typeof toolRoutes.createToolRoutes>[number]
+  const answering = (path: string, replies: DomReply[]): DeviceRoute => ({
+    method: 'POST',
+    path,
+    handle: async () => replies.shift() ?? { status: 200, body: { status: 'success' } },
+  })
+
+  test('OI Profile shows 23 of 82, then the loaded line', async () => {
+    const partial = {
+      status: 'success',
+      message: 'Previous-day OI is still loading: the change shows for 23 of 82 contracts.',
+      oi_change_loaded: 23,
+      oi_change_requested: 82,
+    }
+    const made = fakeRoutes([
+      answering('/oiprofile/api/profile-data', [
+        { status: 200, body: partial },
+        { status: 200, body: { status: 'success' } },
+      ]),
+    ])
+    await setup()
+    await openReady('oiprofile')
+    const props = host().props
+    const deps = made.deps
+    if (!deps) throw new Error('no tool routes were made')
+    const progress = (done: number, total = 82) =>
+      act(async () => deps.progress({ label: 'Previous-day OI', done, total }))
+
+    await progress(0)
+    const body = { underlying: 'NIFTY', exchange: 'NFO', expiry_date: '30DEC26' }
+    const r = request('POST', '/oiprofile/api/profile-data', { body })
+    await progress(23)
+    await pass(20)
+    expect(r.reply?.status).toBe(200)
+    // the answer came with the change for 23 legs; the rest go on loading in the line
+    expect(text('tool-subtitle-text')).toBe('Previous-day OI: 23 of 82')
+    expect(screen.getByTestId('tool-progress')).toBeTruthy()
+    await progress(82)
+    expect(text('tool-subtitle-text')).toBe(OI_LOADED_COPY)
+    expect(OI_LOADED_COPY).toBe('Previous-day OI loaded. Tap Refresh to see the change.')
+    expect(screen.queryByTestId('tool-progress')).toBeNull()
+    expect(screen.getByTestId('tool-subtitle-text').props.accessibilityLiveRegion).toBe('polite')
+    await pass(9_900)
+    expect(text('tool-subtitle-text')).toBe(OI_LOADED_COPY)
+    await pass(200)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+
+    // every leg in before the answer: nothing to tap Refresh for
+    await progress(0)
+    await progress(82)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+    // a bar a refused read leaves short (81 of 82 after a 429) goes once it stops moving
+    await progress(81)
+    expect(text('tool-subtitle-text')).toBe('Previous-day OI: 81 of 82')
+    await pass(30_000)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+    // and the page was never sent anything new for any of it
+    expect(host().props).toBe(props)
+    expect(mockDom.mounts).toBe(1)
+  })
+
+  test("a route error names the page's own way to retry; the next success clears it", async () => {
+    const failed = { status: 400, body: { status: 'error', message: 'No expiries selected' } }
+    const ok200 = { status: 200, body: { status: 'success' } }
+    fakeRoutes([
+      answering('/volsurface/api/surface-data', [failed, ok200]),
+      answering('/straddlepnl/api/simulate', [failed]),
+      answering('/strikeprofile/api/profile-data', [failed]),
+    ])
+    await setup()
+    await openReady('volsurface')
+    request('POST', '/volsurface/api/surface-data', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(
+      /^Couldn't update · 09:30:\d\d · No expiries selected\. Tap Load Surface to retry\.$/,
+    )
+    request('POST', '/volsurface/api/surface-data', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(/^Updated 09:30:\d\d$/)
+
+    await leave()
+    await openReady('straddlepnl')
+    request('POST', '/straddlepnl/api/simulate', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(/Tap Simulate to retry\.$/)
+    await leave()
+    await openReady('strikeprofile')
+    request('POST', '/strikeprofile/api/profile-data', { body: {} })
+    await pass(20)
+    expect(text('tool-subtitle-text')).toMatch(/Tap Refresh to retry\.$/)
+  })
+
+  test('tool-net counts frames and multiquotes pass-throughs', async () => {
+    await setup()
+    await openReady('strategybuilder')
+    expect(label('tool-net')).toBe('ticks 0 polls 0')
+    const socket = (m: { op: 'open'; url: string } | { op: 'send'; data: string }) =>
+      act(async () => host().handlers.socket?.({ v: 1, kind: 'socket', sid: 1, ...m }))
+    await socket({ op: 'open', url: 'wss://native.invalid/ws' })
+    await socket({ op: 'send', data: JSON.stringify({ action: 'authenticate', api_key: 'x' }) })
+    await socket({
+      op: 'send',
+      data: JSON.stringify({ action: 'subscribe', symbol: CE, exchange: 'NFO', mode: 1 }),
+    })
+    await act(async () => (services as Services).store.put(`NFO:${CE}`, { ltp: 120.5 }, 'ws'))
+    await pass(50)
+    expect(label('tool-net')).toBe('ticks 1 polls 0')
+    await act(async () => (services as Services).store.put(`NFO:${CE}`, { ltp: 121 }, 'ws'))
+    await pass(50)
+    expect(label('tool-net')).toBe('ticks 2 polls 0')
+
+    const mq = request('POST', '/api/v1/multiquotes', {
+      body: { apikey: '__native__', symbols: [{ symbol: CE, exchange: 'NFO' }] },
+    })
+    await pass(50)
+    expect(mq.reply?.status).toBe(200)
+    expect(label('tool-net')).toBe('ticks 2 polls 1')
+    // a page's call the gateway refuses is no pass-through
+    request('POST', '/api/v1/funds', { body: { apikey: '__native__' } })
+    await pass(50)
+    expect(label('tool-net')).toBe('ticks 2 polls 1')
+
+    // more contracts than a tool streams: the line says so, in the warning tone (ux-bar F12-06)
+    // the socket holds CE already: 120 of these and CE fill it
+    const symbols = Array.from({ length: MAX_TOOL_SYMBOLS + 2 }, (_, i) => ({
+      symbol: `NIFTY30DEC26${24050 + i * 50}CE`,
+      exchange: 'NFO',
+    }))
+    await socket({ op: 'send', data: JSON.stringify({ action: 'subscribe', symbols, mode: 1 }) })
+    expect(text('tool-subtitle-text')).toBe(
+      'Live prices paused for 3 contracts: a tool streams at most 120.',
+    )
+    await socket({
+      op: 'send',
+      data: JSON.stringify({ action: 'unsubscribe', symbols: symbols.slice(-3), mode: 1 }),
+    })
+    expect(text('tool-subtitle-text')).toBe('')
+  })
+
+  test('Strategy Portfolio shows the note; the title follows toolRoute', async () => {
+    await setup()
+    await openReady('strategybuilder-portfolio')
+    expect(text('tool-title')).toBe('Strategy Portfolio')
+    expect(text('tool-note')).toBe(PORTFOLIO_NOTE)
+    expect(PORTFOLIO_NOTE).toBe(
+      "Strategies saved on the OpenAlgo web don't appear here. This list is kept on this phone and goes into Backup.",
+    )
+    // a page of another entry is never this header's: the builder is its own screen
+    const refused = expectLog(
+      'warn',
+      /\[tool\] strategybuilder-portfolio sent toolRoute strategybuilder: not its entry$/,
+    )
+    await event({ name: 'toolRoute', page: 'strategybuilder' })
+    expect(refused).toHaveLength(1)
+    expect(text('tool-title')).toBe('Strategy Portfolio')
+    expect(text('tool-note')).toBe(PORTFOLIO_NOTE)
+
+    await leave()
+    await openReady('strategybuilder')
+    expect(text('tool-title')).toBe('Strategy Builder')
+    expect(screen.queryByTestId('tool-note')).toBeNull()
+
+    // within one entry the header follows the page it shows, and a new load starts at its own
+    await leave()
+    await openReady('oitracker')
+    await event({ name: 'toolRoute', page: 'oirange' })
+    expect(text('tool-title')).toBe('OI Range')
+    await load()
+    expect(text('tool-title')).toBe('OI Tracker')
+  })
+
+  test('open /optionchain replaces the tool with the chain; open /strategybuilder?load=3 opens the builder with q; open /nowhere is logged and ignored', async () => {
+    await setup()
+    await openReady('strategybuilder-portfolio')
+    // Open in builder: a builder over the portfolio, with the page's query
+    await openIntent('/strategybuilder', 'load=3')
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/tools/strategybuilder?q=load%3D3')
+    expect(mockRouter.replace).not.toHaveBeenCalled()
+    expect(mockRouter.back).not.toHaveBeenCalled()
+
+    // that screen: its title and its skeleton at once, then the init carries the query
+    await leave()
+    await openTool('strategybuilder', 'load=3')
+    expect(text('tool-title')).toBe('Strategy Builder')
+    expect(screen.getByTestId('tool-skeleton').props.nativeID).toBe('skeleton-builder')
+    expect(screen.queryByTestId('tool-ready')).toBeNull()
+    await load()
+    expect(pushes('tool.init')).toEqual([
+      expect.objectContaining({ page: 'strategybuilder', search: 'load=3' }),
+    ])
+    await ready('strategybuilder')
+
+    // the builder's Portfolio: pushed over the live builder (ux-bar F12-04)
+    await openIntent('/strategybuilder/portfolio')
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/tools/strategybuilder-portfolio')
+    // and the portfolio's Back to builder goes back to it, legs and all, never a second builder
+    await leave()
+    mockParams = { toolId: 'strategybuilder-portfolio' }
+    mockNavState = {
+      index: 1,
+      routes: [
+        { name: 'tools/[toolId]', params: { toolId: 'strategybuilder', q: 'load=3' } },
+        { name: 'tools/[toolId]', params: { toolId: 'strategybuilder-portfolio' } },
+      ],
+    }
+    await show(<ToolRoute />)
+    await load()
+    await ready('strategybuilder-portfolio')
+    const pushed = mockRouter.push.mock.calls.length
+    await openIntent('/strategybuilder')
+    expect(mockRouter.back).toHaveBeenCalledTimes(1)
+    expect(mockDisablePrevention).toHaveBeenCalled()
+    expect(mockRouter.push).toHaveBeenCalledTimes(pushed)
+
+    // a page opens at most one screen per 2 s: the next is dropped
+    const tooSoon = expectLog('info', /\[tool\] open-intent \/optionchain too soon$/)
+    await openIntent('/optionchain')
+    expect(tooSoon).toHaveLength(1)
+    expect(mockRouter.replace).not.toHaveBeenCalled()
+    // Option Chain and Arbitrage are native screens, in the tool's place; so is any other tool
+    await pass(LINK_OPEN_EVERY_MS)
+    await openIntent('/optionchain')
+    expect(mockRouter.replace).toHaveBeenLastCalledWith('/tools/optionchain')
+    await pass(LINK_OPEN_EVERY_MS)
+    await openIntent('/arbitrage')
+    expect(mockRouter.replace).toHaveBeenLastCalledWith('/tools/arbitrage')
+    await pass(LINK_OPEN_EVERY_MS)
+    await openIntent('/gex', 'a=1')
+    expect(mockRouter.replace).toHaveBeenLastCalledWith('/tools/gex?q=a%3D1')
+    // a path no tool opens at: logged, and nothing opens
+    const logged = expectLog('info', /\[tool\] open-intent \/nowhere$/)
+    const before = [mockRouter.push, mockRouter.replace, mockRouter.back].map(
+      (f) => f.mock.calls.length,
+    )
+    await openIntent('/nowhere')
+    expect(logged).toHaveLength(1)
+    expect(
+      [mockRouter.push, mockRouter.replace, mockRouter.back].map((f) => f.mock.calls.length),
+    ).toEqual(before)
+  })
+
+  test('each F tool opens on a skeleton shaped like its page', async () => {
+    await setup()
+    const shapes: [string, string][] = [
+      ['strikeprofile', 'skeleton-option'],
+      ['volsurface', 'skeleton-option'],
+      ['oiprofile', 'skeleton-option'],
+      ['ivchart', 'skeleton-series'],
+      ['straddle', 'skeleton-series'],
+      ['straddlepnl', 'skeleton-series'],
+      ['strategybuilder', 'skeleton-builder'],
+      ['strategybuilder-portfolio', 'skeleton-portfolio'],
+    ]
+    for (const [id, shape] of shapes) {
+      await openTool(id)
+      expect([id, screen.getByTestId('tool-skeleton').props.nativeID]).toEqual([id, shape])
+      await leave()
+    }
+  })
+
+  test('Vol Surface: Map | 3D in the header, Map by default on a phone, remembered on the device', async () => {
+    const window = { width: 360, height: 780, scale: 3, fontScale: 1 }
+    jest.spyOn(Dimensions, 'get').mockImplementation(() => window)
+    usePrefs.setState({ volSurfaceMode: null })
+    await setup()
+    await openTool('volsurface')
+    await load()
+    expect(pushes('tool.surfaceMode')).toEqual(['map'])
+    expect(screen.getByTestId('tool-vs-map').props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(screen.getByTestId('tool-vs-3d').props.accessibilityState).toMatchObject({
+      selected: false,
+    })
+    await press('tool-vs-3d')
+    expect(pushes('tool.surfaceMode')).toEqual(['map', '3d'])
+    expect(usePrefs.getState().volSurfaceMode).toBe('3d')
+    expect(screen.getByTestId('tool-vs-3d').props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    // a page that loads again gets the choice with its init
+    await load()
+    expect(pushes('tool.surfaceMode')).toEqual(['3d'])
+    await leave()
+    await openTool('volsurface')
+    await load()
+    expect(pushes('tool.surfaceMode')).toEqual(['3d'])
+    await press('tool-vs-map')
+    expect(usePrefs.getState().volSurfaceMode).toBe('map')
+    // no other tool has the switch
+    await leave()
+    await openTool('maxpain')
+    expect(screen.queryByTestId('tool-vs-map')).toBeNull()
+
+    // a tablet with no choice made opens in 3D
+    await leave()
+    window.width = 1024
+    usePrefs.setState({ volSurfaceMode: null })
+    await openTool('volsurface')
+    await load()
+    expect(pushes('tool.surfaceMode')).toEqual(['3d'])
+  })
+
+  test('leaving a tool aborts the lifetime signal', async () => {
+    const made = jest.spyOn(toolRoutes, 'createToolRoutes')
+    await setup()
+    await openReady('oiprofile')
+    const deps = made.mock.calls.at(-1)?.[1].deps
+    if (!deps) throw new Error('no tool routes were made')
+    const life = deps.lifetime
+    expect(life.aborted).toBe(false)
+    await leave()
+    expect(life.aborted).toBe(true)
+  })
+
+  test('a hidden tool reads nothing: a route admitted in front waits at its next read until shown again', async () => {
+    const made = jest.spyOn(toolRoutes, 'createToolRoutes')
+    await setup({ 'POST /api/v1/quotes': ok({ status: 'success', data: { ltp: 24010.5 } }) })
+    await openReady('strategybuilder')
+    const deps = made.mock.calls.at(-1)?.[1].deps
+    if (!deps) throw new Error('no tool routes were made')
+    await setFocus(false)
+    let got: string[] | null = null
+    void deps.options.expiries('NFO', 'NIFTY', 'futures').then((e) => {
+      got = e
+    })
+    let quoted = false
+    void deps.api
+      .call('quotes', { symbol: 'NIFTY', exchange: 'NSE_INDEX' }, z.unknown())
+      .then(() => {
+        quoted = true
+      })
+    await pass(1_000)
+    expect(requests('expiry')).toHaveLength(0)
+    expect(requests('quotes')).toHaveLength(0)
+    expect(got).toBeNull()
+    await setFocus(true)
+    await pass(100)
+    expect(got).toEqual(['02-DEC-26', '30-DEC-26'])
+    expect(quoted).toBe(true)
   })
 })
 

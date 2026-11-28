@@ -20,8 +20,13 @@ import type { Realtime } from '~/core/realtime/wsClient'
 import { DOM_WS_URL, type DomSocketMsg, type NativeToDom } from '~/dom/bridge/protocol'
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 
-/** The symbols one DOM socket may hold, whatever their modes. */
+/** The symbols one DOM socket may hold, whatever their modes: the chart's. */
 export const MAX_DOM_SYMBOLS = 50
+/**
+ * A tool page's socket (plan F): Strategy Builder streams a whole chain on one socket, and a chain
+ * of 41 strikes is 83 symbols. The page's own cap (MAX_DOM_PAGE_SYMBOLS) still bounds the page.
+ */
+export const MAX_TOOL_SYMBOLS = 120
 /** The sockets one page may hold open at once; one more is closed as it opens. */
 export const MAX_DOM_SOCKETS_PER_PAGE = 4
 /**
@@ -45,6 +50,13 @@ export type EmulationDeps = {
   post: (m: NativeToDom) => void
   /** Must agree with the clock TickStore.put stamps quotes with. Defaults to Date.now. */
   now?: () => number
+  /** The symbols one socket may hold: MAX_DOM_SYMBOLS (the chart's), or MAX_TOOL_SYMBOLS. */
+  maxSymbols?: number
+  /**
+   * The distinct symbols the page asked for that a cap refused (the socket's or the page's) and it
+   * has not let go of, each time that number changes (ux-bar F12-06: the screen says so).
+   */
+  onCapped?: (n: number) => void
   /**
    * Whether an exchange is in session at `now`: under 'relay' a polled quote is framed only
    * then. Null when there is no known session window for it, and its quotes are not filtered.
@@ -89,6 +101,8 @@ type Socket = {
   /** Keyed `${key}|${mode}`: the chart holds LTP and Depth on one symbol. */
   holds: Map<string, Hold>
   orders: (() => void) | null
+  /** The keys a cap refused, until the page unsubscribes them or a later subscribe holds them. */
+  capped: Set<string>
 }
 
 const isObj = (x: unknown): x is Json => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -133,8 +147,18 @@ const levels = (a: DepthLevel[]) =>
 export function createWsEmulation(d: EmulationDeps): WsEmulation {
   const now = d.now ?? Date.now
   const isOpen = d.isOpen ?? fixedHours
+  const maxSymbols = d.maxSymbols ?? MAX_DOM_SYMBOLS
   const sockets = new Map<number, Socket>()
   let unwatch: (() => void) | null = null
+  let cappedNow = 0
+
+  /** Tells the screen how many symbols the caps leave without prices, when that changes. */
+  function reportCapped() {
+    const keys = new Set(Array.from(sockets.values()).flatMap((x) => Array.from(x.capped)))
+    if (keys.size === cappedNow) return
+    cappedNow = keys.size
+    d.onCapped?.(cappedNow)
+  }
 
   const broker = () => d.realtime.status().broker ?? NO_BROKER
   const isPolling = () => d.feedMode() === 'polling' || d.realtime.status().state === 'polling'
@@ -267,10 +291,13 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
       else if (symbol.length > MAX_SYMBOL) refuse('Invalid symbol')
       else if (!page.has(key) && page.size >= MAX_DOM_PAGE_SYMBOLS) {
         refuse(`At most ${MAX_DOM_PAGE_SYMBOLS} symbols per page`)
-      } else if (!symbols.has(key) && symbols.size >= MAX_DOM_SYMBOLS) {
-        refuse(`At most ${MAX_DOM_SYMBOLS} symbols per connection`)
+        s.capped.add(key)
+      } else if (!symbols.has(key) && symbols.size >= maxSymbols) {
+        refuse(`At most ${maxSymbols} symbols per connection`)
+        s.capped.add(key)
       } else {
         hold(sid, s, exchange, symbol, mode, depth)
+        s.capped.delete(key)
         symbols.add(key)
         page.add(key)
         entries.push({
@@ -290,6 +317,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
       message: 'Subscription processing complete',
       broker: b,
     })
+    reportCapped()
   }
 
   function unsubscribe(sid: number, s: Socket, data: Json, all: boolean) {
@@ -310,6 +338,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
         done(h)
       }
       s.holds.clear()
+      s.capped.clear()
     } else {
       let items: unknown[] = Array.isArray(data.symbols) ? data.symbols : []
       if (items.length === 0 && data.symbol && data.exchange) {
@@ -345,9 +374,11 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
         const hk = `${quoteKey(exchange, symbol)}|${mode}`
         s.holds.get(hk)?.stop()
         s.holds.delete(hk)
+        s.capped.delete(quoteKey(exchange, symbol))
         done({ symbol, exchange, mode })
       }
     }
+    reportCapped()
     send(sid, {
       type: 'unsubscribe',
       status: failed.length === 0 ? 'success' : successful.length > 0 ? 'partial' : 'error',
@@ -426,6 +457,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     s.holds.clear()
     s.orders?.()
     s.orders = null
+    reportCapped()
     if (notify) d.post({ kind: 'socket', sid, event: 'close' })
     if (sockets.size === 0) {
       unwatch?.()
@@ -454,7 +486,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
       d.post({ kind: 'socket', sid, event: 'close' })
       return
     }
-    sockets.set(sid, { authed: false, holds: new Map(), orders: null })
+    sockets.set(sid, { authed: false, holds: new Map(), orders: null, capped: new Set() })
     watch()
     d.post({ kind: 'socket', sid, event: 'open' })
   }

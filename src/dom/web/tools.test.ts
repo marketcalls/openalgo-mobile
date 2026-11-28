@@ -403,12 +403,25 @@ describe('websocket', () => {
     expect(sockets(call)).toHaveLength(3)
   })
 
-  test('a refused open fails like a socket that never connects; a close from native ends an open one', async () => {
+  test("native's refusal (a close before open, or a refused open) is three errors and a clean close; a close after open is not clean (RF 6)", async () => {
+    // MarketDataManager takes its REST fallback after 3 failures and a clean close: a refused
+    // socket goes there at once, not after 10 reconnects (~181 s)
     const refusing = bridged((m) => (m.kind === 'socket' && m.op === 'open' ? REFUSED : ACCEPTED))
     const failed = new (createBridgedWebSocket(refusing.client))(DOM_WS_URL)
     const failedSeen = record(failed)
     await flush()
-    expect(failedSeen).toEqual(['error', 'close 1006 false'])
+    expect(failedSeen).toEqual(['error', 'error', 'error', 'close 1000 true'])
+    expect(failed.readyState).toBe(failed.CLOSED)
+
+    // the emulation's own refusal under polling: `close` for a sid that never got `open`
+    const polling = bridged()
+    const refused = new (createBridgedWebSocket(polling.client))(DOM_WS_URL)
+    const refusedSeen = record(refused)
+    const refusedSid = (sent(polling.call)[0] as { sid: number }).sid
+    polling.client.deliver([{ kind: 'socket', sid: refusedSid, event: 'close' }])
+    expect(refused.readyState).toBe(refused.CLOSING)
+    await flush()
+    expect(refusedSeen).toEqual(['error', 'error', 'error', 'close 1000 true'])
 
     const { call, client } = bridged()
     const WS = createBridgedWebSocket(client)

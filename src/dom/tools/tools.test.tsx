@@ -1961,3 +1961,106 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     expect(tip()).toHaveLength(0)
   })
 })
+
+describe('polling mode (plan F RF 6)', () => {
+  // The web's own MarketDataManager, which Strategy Builder and its portfolio stream through, on
+  // the page's shims (dom/web/network.ts) over a bridge that answers as the tool gateway does
+  // under polling: its emulation closes the socket as it opens (whenPolling 'fail').
+  type Globals = Record<string, unknown>
+  const w = window as unknown as Globals
+  const NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'open']
+  let saved: Array<[string, PropertyDescriptor | undefined]> = []
+  beforeEach(() => {
+    saved = NAMES.map((k) => [k, Object.getOwnPropertyDescriptor(window, k)])
+  })
+  afterEach(() => {
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(window, k, d)
+      else delete w[k]
+    }
+    delete (navigator as unknown as Globals).sendBeacon
+  })
+  const flush = () => new Promise<void>((r) => setTimeout(r, 0))
+
+  test('polling mode: the real MarketDataManager in jsdom gets three errors and a clean close, and sends its first multiquotes within 6 s (RF 6)', async () => {
+    const { createDomClient } = require('~/dom/web/client') as typeof import('~/dom/web/client')
+    const { installNetworkShims } =
+      require('~/dom/web/network') as typeof import('~/dom/web/network')
+    const { DOM_WS_URL } =
+      require('~/dom/bridge/protocol') as typeof import('~/dom/bridge/protocol')
+    const { MarketDataManager } =
+      require('@/lib/MarketDataManager') as typeof import('@/lib/MarketDataManager')
+    const ACCEPTED: DomReply = { status: 202, body: null }
+    const events: string[] = []
+    const polls: { at: number; body: JSONValue | undefined }[] = []
+    const messages: DomToNative[] = []
+    let client: ReturnType<typeof createDomClient> | null = null
+    const answer = (m: DomToNative): DomReply => {
+      if (m.kind === 'socket' && m.op === 'open') {
+        const sid = m.sid
+        setTimeout(() => client?.deliver([{ kind: 'socket', sid, event: 'close' }]), 0)
+        return ACCEPTED
+      }
+      if (m.kind !== 'request') return ACCEPTED
+      switch (m.path) {
+        case '/auth/csrf-token':
+          return { status: 200, body: { csrf_token: 'native' } }
+        case '/api/websocket/config':
+          return { status: 200, body: { status: 'success', websocket_url: DOM_WS_URL } }
+        case '/api/websocket/apikey':
+          return { status: 200, body: { status: 'success', api_key: NATIVE_KEY } }
+        case '/api/v1/multiquotes':
+          polls.push({ at: Date.now(), body: m.body })
+          return {
+            status: 200,
+            body: {
+              status: 'success',
+              results: [{ symbol: 'NIFTY', exchange: 'NSE_INDEX', data: { ltp: 24010.5 } }],
+            },
+          }
+        default:
+          return { status: 404, body: { status: 'error', message: 'none' } }
+      }
+    }
+    client = createDomClient(async (m) => {
+      messages.push(m as DomToNative)
+      return answer(m as DomToNative)
+    })
+    installNetworkShims(window, client)
+    // the socket the manager makes, watched from the outside
+    const Bridged = window.WebSocket
+    w.WebSocket = class extends Bridged {
+      constructor(url: string | URL) {
+        super(url)
+        this.addEventListener('error', () => events.push('error'))
+        this.addEventListener('close', (e) => events.push(`close ${e.code} ${e.wasClean}`))
+      }
+    }
+    MarketDataManager.resetInstance()
+    const m = MarketDataManager.getInstance()
+    const ticks: unknown[] = []
+    try {
+      m.subscribe('NIFTY', 'NSE_INDEX', 'LTP', (d) => ticks.push(d))
+      const start = Date.now()
+      await m.connect()
+      for (let i = 0; i < 600 && polls.length === 0; i++) await flush()
+      expect(events).toEqual(['error', 'error', 'error', 'close 1000 true'])
+      expect(m.getState().isFallbackMode).toBe(true)
+      expect(polls).toHaveLength(1)
+      expect((polls[0]?.at ?? Number.POSITIVE_INFINITY) - start).toBeLessThan(6_000)
+      // the page's own placeholder key, which the gateway drops (the HTTP client adds the real one)
+      expect(polls[0]?.body).toEqual({
+        apikey: NATIVE_KEY,
+        symbols: [{ symbol: 'NIFTY', exchange: 'NSE_INDEX' }],
+      })
+      await flush()
+      expect(ticks).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ ltp: 24010.5 }) }),
+      ])
+      // one socket, never opened again: the fallback stands
+      expect(messages.filter((x) => x.kind === 'socket')).toHaveLength(1)
+    } finally {
+      MarketDataManager.resetInstance()
+    }
+  })
+})

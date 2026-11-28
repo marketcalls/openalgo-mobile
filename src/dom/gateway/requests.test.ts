@@ -10,6 +10,7 @@ import {
   createRequestRouter,
   fromApiError,
   MAX_DOM_INFLIGHT,
+  MAX_TOOL_INFLIGHT,
   ok,
   pickFields,
   REFUSED_COPY,
@@ -287,6 +288,7 @@ describe('the in-flight cap', () => {
   function held(o?: {
     whenActive?: () => Promise<void>
     slotKey?: (r: DomRequest) => string | null
+    maxInflight?: number
   }) {
     const pending: Array<{ answer(): void; fail(): void }> = []
     const call = jest.fn<ReturnType<Call>, Parameters<Call>>(
@@ -340,6 +342,16 @@ describe('the in-flight cap', () => {
     expect(call).toHaveBeenCalledTimes(MAX_DOM_INFLIGHT + 3)
     await expect(send(req('/api/v1/search', { query: 'INF' })).reply).resolves.toEqual(TOO_MANY)
     expect(call).toHaveBeenCalledTimes(MAX_DOM_INFLIGHT + 3)
+  })
+
+  test(`a tool page's router takes ${MAX_TOOL_INFLIGHT} at once (plan F ruling 8); one more is a 429`, async () => {
+    expect(MAX_TOOL_INFLIGHT).toBe(16)
+    const { call, send } = held({ maxInflight: MAX_TOOL_INFLIGHT })
+    for (let i = 0; i < MAX_TOOL_INFLIGHT; i++) send(req('/api/v1/search', { query: `I${i}` }))
+    await settle()
+    expect(call).toHaveBeenCalledTimes(MAX_TOOL_INFLIGHT)
+    await expect(send(req('/api/v1/search', { query: 'X' })).reply).resolves.toEqual(TOO_MANY)
+    expect(call).toHaveBeenCalledTimes(MAX_TOOL_INFLIGHT)
   })
 
   test('requests waiting for whenActive hold their slots; a refused body frees its own', async () => {

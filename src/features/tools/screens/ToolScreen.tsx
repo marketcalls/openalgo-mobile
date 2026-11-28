@@ -11,8 +11,14 @@
 //   the page says it did nothing, or does not answer in 150 ms. A pass still running asks first.
 // - A held order from the page opens its review sheet (HeldOrderSheet), a held basket its own
 //   (HeldBasketSheet), over the page.
+// - Plan F: the page gets its query string (`search`, checked first) with init; the header follows
+//   the page its entry shows (toolRoute); a link to a path the entry does not host (an `open`
+//   intent) opens that screen: Option Chain and Arbitrage, or another tool, in this one's place;
+//   between Strategy Builder and its portfolio, over it, or back to the one below (ux-bar F12-04).
+//   Vol Surface's Map | 3D sits in the header, remembered on the device (F12-07); Strategy
+//   Portfolio says where its list lives (tool-note); tool-net counts the page's ticks and polls.
 
-import { useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router'
+import { type Href, useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router'
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
@@ -20,18 +26,22 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useStore } from 'zustand'
+import type { StoreApi } from 'zustand/vanilla'
+import { usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useServices } from '~/core/services/services'
-import { DomHost } from '~/dom/bridge/DomHost'
+import { DomHost, LINK_OPEN_EVERY_MS } from '~/dom/bridge/DomHost'
 import { createOutbox, type Outbox } from '~/dom/bridge/outbox'
 import {
   type DomEvent,
   type JSONValue,
+  type SurfaceMode,
   TOOL_TOPICS,
   type ToolDomProps,
   type ToolInit,
@@ -40,6 +50,7 @@ import {
 import { TOOL_PUSH_TOPICS } from '~/dom/bridge/schemas'
 import { brokerCaps } from '~/market/brokers/seed'
 import { BrokerBanner } from '~/market/components/SessionBanners'
+import { toolHref } from '~/market/links'
 import { currentBroker } from '~/market/session'
 import { Button } from '~/ui/Button'
 import { confirm } from '~/ui/confirm'
@@ -50,20 +61,28 @@ import { tokens } from '~/ui/tokens'
 import { useReduceMotion } from '~/ui/useReduceMotion'
 import { HeldBasketSheet } from '../components/HeldBasketSheet'
 import { HeldOrderSheet } from '../components/HeldOrderSheet'
-import { ToolHeader } from '../components/ToolHeader'
+import { SurfaceSwitch, ToolHeader } from '../components/ToolHeader'
 import { ToolSkeleton } from '../components/ToolSkeleton'
 import { TOOL_ENTRY } from '../entries'
 import { useKeyboardPad } from '../hooks/useKeyboardPad'
-import { useToolGateway } from '../hooks/useToolGateway'
+import { type NetCount, useToolGateway } from '../hooks/useToolGateway'
 import {
+  FIGURES_ON_TAP,
+  isToolSearch,
   mainPath,
+  PORTFOLIO_NOTE,
   PRIMARY_ROUTE,
+  pageForPath,
+  RETRY_WORD,
+  SKELETON,
   STOP_BACKTEST,
   STOP_BACKTEST_BODY,
+  STRATEGY_PAIR,
   TOOL_GONE_COPY,
   TOOL_READY_TIMEOUT_MS,
   TOOL_TIMEOUT_COPY,
   toolOf,
+  VOL_SURFACE_MAP_BELOW,
 } from '../model'
 
 /** How long back waits for the page to say whether it went back itself. */
@@ -106,7 +125,32 @@ const twoFrames = (fn: () => void) =>
     requestAnimationFrame(fn)
   })
 
-export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
+type StackState = { index: number; routes: readonly { name: string; params?: object }[] }
+
+/** Whether the screen under this one in its stack is `id`'s tool screen. */
+function belowIs(state: StackState | undefined, id: string): boolean {
+  const here = state?.routes[state.index]
+  const below = state?.routes[state.index - 1]
+  if (here === undefined || below === undefined || below.name !== here.name) return false
+  return (below.params as { toolId?: unknown } | undefined)?.toolId === id
+}
+
+/** The tool-net probe: what the page was sent and passed through, re-rendered on its own. */
+function NetProbe({ net }: { net: StoreApi<NetCount> }) {
+  const { ticks, polls } = useStore(net)
+  const text = `ticks ${ticks} polls ${polls}`
+  return (
+    <Text testID="tool-net" accessibilityLabel={text} style={styles.probe}>
+      {text}
+    </Text>
+  )
+}
+
+/**
+ * `search`: the page's own query string (`load=3`), which reaches it with init when it is one a
+ * page may take (ToolInit.search); the route refuses a link with any other.
+ */
+export function ToolScreen({ page, search }: { page: ToolPageId; search?: string }): JSX.Element {
   const s = useServices()
   const router = useRouter()
   const navigation = useNavigation()
@@ -115,7 +159,20 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
   const active = useScreenActive()
   const reduceMotion = useReduceMotion()
   const keyboardPad = useKeyboardPad(insets.bottom)
-  const title = toolOf(page)?.title ?? page
+  const { width } = useWindowDimensions()
+  /** The page the header names: the one its entry shows (toolRoute), first the one it opened. */
+  const [shown, setShown] = useState(page)
+  const shownRef = useRef(shown)
+  shownRef.current = shown
+  const title = toolOf(shown)?.title ?? shown
+
+  // Vol Surface's Map | 3D: the trader's last choice on this device, else by the width
+  const chosenMode = usePrefs((p) => p.volSurfaceMode)
+  const surfaceMode: SurfaceMode = chosenMode ?? (width < VOL_SURFACE_MAP_BELOW ? 'map' : '3d')
+  const surfaceModeRef = useRef(surfaceMode)
+  surfaceModeRef.current = surfaceMode
+  /** The mode the page was last sent, null until its first load. */
+  const pushedMode = useRef<SurfaceMode | null>(null)
 
   const [tab, setTab] = useState(() => newPage(0))
   const tabRef = useRef(tab)
@@ -153,14 +210,21 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
         // a page that loads again on its host is a new page: init again, and ready again
         setPhase(LOADING)
         setRoute(null)
+        setShown(page)
         setViolations(0)
         setOverflow(null)
         const broker = currentBroker(s)
         const init: ToolInit = {
           page,
           seed: { broker, capabilities: brokerCaps(broker, s.caps.get()?.version ?? null) },
+          // checked here as well as by the route: only a query a page may take reaches it
+          ...(search !== undefined && isToolSearch(search) ? { search } : {}),
         }
         post(TOOL_TOPICS.init, init)
+        if (page === 'volsurface') {
+          pushedMode.current = surfaceModeRef.current
+          post(TOOL_PUSH_TOPICS.surfaceMode, surfaceModeRef.current)
+        }
         return
       }
       case 'toolReady': {
@@ -191,6 +255,15 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
       case 'route':
         setRoute(e.path)
         return
+      case 'toolRoute':
+        // the entry's other page: this header's only when the entry hosts it (the allowlist stays
+        // the opened page's, as the two strategy pages share theirs)
+        if (TOOL_ENTRY[e.page] !== TOOL_ENTRY[page]) {
+          log.warn('tool', `${page} sent toolRoute ${e.page}: not its entry`)
+          return
+        }
+        setShown(e.page)
+        return
       case 'back':
         onBackAnswer.current(e.handled)
         return
@@ -218,7 +291,17 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
     }
   }
 
-  const gateway = useToolGateway({ page, outbox: tab.outbox, active, onEvent })
+  /** Opens the screen of a path the page linked to (set below, once leaving is defined). */
+  const openPath = useRef<(path: string, search: string) => void>(() => {})
+  /** When this screen last opened one: at most one per LINK_OPEN_EVERY_MS (a page's link cap). */
+  const lastOpen = useRef(Number.NEGATIVE_INFINITY)
+  const gateway = useToolGateway({
+    page,
+    outbox: tab.outbox,
+    active,
+    onEvent,
+    onOpen: (path, q) => openPath.current(path, q),
+  })
   const { reset, status, held } = gateway
   fail.current = (copy: string) => {
     reset()
@@ -291,6 +374,40 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
     }
   }
 
+  openPath.current = (path, q) => {
+    const dest = pageForPath(path)
+    if (dest === null) {
+      // the path passed OPEN_PATH, so it carries nothing but its route
+      log.info('tool', `open-intent ${path}`)
+      return
+    }
+    // a page that links on and on never stacks screens: the rest are dropped, as its links are
+    const now = Date.now()
+    if (now - lastOpen.current < LINK_OPEN_EVERY_MS) {
+      log.info('tool', `open-intent ${path} too soon`)
+      return
+    }
+    lastOpen.current = now
+    if (dest === 'optionchain' || dest === 'arbitrage') {
+      router.replace(toolHref(dest) as Href)
+      return
+    }
+    const href = toolHref(dest, { q }) as Href
+    if (
+      STRATEGY_PAIR.has(dest) &&
+      STRATEGY_PAIR.has(shownRef.current) &&
+      dest !== shownRef.current
+    ) {
+      // the builder and its portfolio: over this one, or back to the live one below with its legs
+      if (q === '' && belowIs(navigation.getState() as StackState | undefined, dest)) {
+        pendingRepeat.current = null
+        void leave()
+      } else router.push(href)
+      return
+    }
+    router.replace(href)
+  }
+
   askBack.current = () => {
     if (backWait.current !== null) return
     if (phaseRef.current.kind !== 'ready') {
@@ -330,7 +447,7 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
   )
 
   // The swipe back, on the main view only: on a report it would leave the tool, not the report.
-  const onMain = route === null || route === mainPath(page)
+  const onMain = route === null || route === mainPath(shown)
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: onMain })
   }, [navigation, onMain])
@@ -345,9 +462,18 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
     setCoverGone(false)
     fade.setValue(1)
   }, [tab.n, fade])
+  // Vol Surface's choice changed (a tap, or the width with none made): the page redraws
+  useEffect(() => {
+    if (page !== 'volsurface' || pushedMode.current === null) return
+    if (pushedMode.current === surfaceMode) return
+    pushedMode.current = surfaceMode
+    post(TOOL_PUSH_TOPICS.surfaceMode, surfaceMode)
+  }, [page, surfaceMode, post])
+
   useEffect(() => {
     if (phase.kind !== 'ready' || lift) return
-    if (PRIMARY_ROUTE[page] === undefined) {
+    // a page with no figures of its own, or whose figures come only on the trader's tap
+    if (PRIMARY_ROUTE[page] === undefined || FIGURES_ON_TAP.has(page)) {
       setLift(true)
       return
     }
@@ -393,11 +519,25 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
         title={title}
         topInset={insets.top}
         status={status}
+        retry={RETRY_WORD[page]}
         onBack={() => askBack.current()}
         onTitle={() => {
           if (phaseRef.current.kind === 'ready') post(TOOL_PUSH_TOPICS.top, null)
         }}
+        accessory={
+          page === 'volsurface' ? (
+            <SurfaceSwitch
+              mode={surfaceMode}
+              onChange={(m) => usePrefs.getState().setPrefs({ volSurfaceMode: m })}
+            />
+          ) : null
+        }
       />
+      {shown === 'strategybuilder-portfolio' ? (
+        <Text testID="tool-note" tone="muted" maxFontSizeMultiplier={1.3} style={styles.note}>
+          {PORTFOLIO_NOTE}
+        </Text>
+      ) : null}
       <BrokerBanner />
       <HeldOrderSheet held={held} />
       <KeyboardAvoidingView
@@ -424,7 +564,7 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
             />
             {coverGone ? null : (
               <Animated.View pointerEvents="none" style={[styles.cover, { opacity: fade }]}>
-                <ToolSkeleton />
+                <ToolSkeleton shape={SKELETON[page]} />
               </Animated.View>
             )}
             {phase.kind === 'ready' ? (
@@ -440,6 +580,7 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
                 >
                   {`violations ${violations}`}
                 </Text>
+                <NetProbe net={gateway.net} />
                 {overflow !== null ? (
                   <Text
                     testID="tool-layout"
@@ -462,6 +603,7 @@ export function ToolScreen({ page }: { page: ToolPageId }): JSX.Element {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   cover: StyleSheet.absoluteFill,
+  note: { fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 },
   probe: {
     position: 'absolute',
     top: 0,

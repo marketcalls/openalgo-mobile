@@ -4,7 +4,9 @@
 import { z } from 'zod'
 import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
 import { atLeast } from '~/core/config/version'
-import { TOOL_PAGE_IDS, type ToolPageId } from '~/dom/bridge/protocol'
+import { type JSONValue, TOOL_PAGE_IDS, type ToolPageId } from '~/dom/bridge/protocol'
+import { TOOL_SEARCH } from '~/dom/bridge/schemas'
+import { MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { ALL_EXCHANGES, isQuoteOnly } from '~/market/instruments/exchanges'
 import { TOOLS, type ToolEntry } from '~/market/tools/registry'
 
@@ -14,9 +16,9 @@ export type TileState =
   | { kind: 'later' }
 
 /**
- * How each registry tool is built: Option Chain natively, the ten tool pages as DOM pages (the
- * portfolio three and Sector Rotation behind their feature gates), the rest after this build
- * (plan F flips them).
+ * How each registry tool is built: Option Chain and Arbitrage natively, the eighteen tool pages as
+ * DOM pages (the portfolio three and Sector Rotation behind their feature gates). 'later' is a
+ * tool this build does not host yet; none is, in this one.
  */
 export const TOOL_BUILD: Readonly<
   Record<string, { build: 'native' | 'dom' | 'later'; feature?: FeatureId }>
@@ -32,15 +34,15 @@ export const TOOL_BUILD: Readonly<
   'sip-backtester': { build: 'dom', feature: 'portfolioTools' },
   'portfolio-analyzer': { build: 'dom', feature: 'portfolioTools' },
   'sector-rotation': { build: 'dom', feature: 'sectorRotation' },
-  strategybuilder: { build: 'later' },
-  'strategybuilder-portfolio': { build: 'later' },
-  ivchart: { build: 'later' },
-  straddle: { build: 'later' },
-  straddlepnl: { build: 'later' },
-  volsurface: { build: 'later' },
-  strikeprofile: { build: 'later' },
-  oiprofile: { build: 'later' },
-  arbitrage: { build: 'later' },
+  strategybuilder: { build: 'dom' },
+  'strategybuilder-portfolio': { build: 'dom' },
+  ivchart: { build: 'dom' },
+  straddle: { build: 'dom' },
+  straddlepnl: { build: 'dom' },
+  volsurface: { build: 'dom' },
+  strikeprofile: { build: 'dom' },
+  oiprofile: { build: 'dom' },
+  arbitrage: { build: 'native' },
 }
 
 /** The tab's sections, ours (not the web's order): Option Chain first, as a trader looks for it. */
@@ -124,10 +126,18 @@ export function gatedToast(state: Exclude<TileState, { kind: 'open' }>, server: 
     : `${head} This server is ${server}.`
 }
 
-/** The path the page opens at (the shell's TOOL_ROUTES, dom/tools/pages.ts): its tool's id. */
-export const mainPath = (page: ToolPageId) => `/${page}`
+/** Whether `s` is a query string a tool page may get (ToolInit.search, checked before init). */
+export const isToolSearch = (s: string): boolean => TOOL_SEARCH.test(s)
 
-/** The route each option tool's figures come from: its reply is what "Updated" times. */
+/** The path the page opens at (the shell's TOOL_ROUTES, dom/tools/pages.ts). */
+export const mainPath = (page: ToolPageId) =>
+  page === 'strategybuilder-portfolio' ? '/strategybuilder/portfolio' : `/${page}`
+
+/**
+ * The route each option tool's figures come from (its data POST under `/<tool>/api/`, ux-bar
+ * F12-02): its reply is what "Updated" times, and its failure the line's error. Strategy Builder's
+ * figures are the chain and the live prices, and its portfolio's the list: they have none.
+ */
 export const PRIMARY_ROUTE: Readonly<Partial<Record<ToolPageId, string>>> = {
   oitracker: '/oitracker/api/oi-data',
   oirange: '/oitracker/api/oi-data',
@@ -135,6 +145,63 @@ export const PRIMARY_ROUTE: Readonly<Partial<Record<ToolPageId, string>>> = {
   ivsmile: '/ivsmile/api/iv-smile-data',
   gex: '/gex/api/gex-data',
   gammadensity: '/gammadensity/api/gamma-data',
+  strikeprofile: '/strikeprofile/api/profile-data',
+  volsurface: '/volsurface/api/surface-data',
+  ivchart: '/ivchart/api/iv-data',
+  oiprofile: '/oiprofile/api/profile-data',
+  straddle: '/straddle/api/straddle-data',
+  straddlepnl: '/straddlepnl/api/simulate',
+}
+
+/** The button a page loads its figures again with, which the line's error names; else Refresh. */
+export const RETRY_WORD: Readonly<Partial<Record<ToolPageId, string>>> = {
+  volsurface: 'Load Surface',
+  straddlepnl: 'Simulate',
+}
+
+/** The pages whose figures come only when the trader asks: the cover waits for none. */
+export const FIGURES_ON_TAP: ReadonlySet<ToolPageId> = new Set(['volsurface', 'straddlepnl'])
+
+/** The shape of each page's cover (ux-bar F12-03); an option tool's is the default. */
+export type SkeletonShape = 'option' | 'series' | 'builder' | 'portfolio'
+export const SKELETON: Readonly<Partial<Record<ToolPageId, SkeletonShape>>> = {
+  ivchart: 'series',
+  straddle: 'series',
+  straddlepnl: 'series',
+  strategybuilder: 'builder',
+  'strategybuilder-portfolio': 'portfolio',
+}
+
+/** Below this width Vol Surface opens as the map (plan F ruling 11), as its page's own default
+ *  (dom/tools/phoneFigure.ts PHONE_MAX_WIDTH, which native cannot import). */
+export const VOL_SURFACE_MAP_BELOW = 768
+
+/** The two strategy pages: their links to each other push, and back returns (ux-bar F12-04). */
+export const STRATEGY_PAIR: ReadonlySet<ToolPageId> = new Set([
+  'strategybuilder',
+  'strategybuilder-portfolio',
+])
+
+export const PORTFOLIO_NOTE =
+  "Strategies saved on the OpenAlgo web don't appear here. This list is kept on this phone and goes into Backup."
+export const OI_LOADED_COPY = 'Previous-day OI loaded. Tap Refresh to see the change.'
+/** How long the loaded line stays (ux-bar F12-01). */
+export const LOADED_LINE_MS = 10_000
+/** A progress line that has not moved for this long is dropped (a read refused with a 429). */
+export const PROGRESS_STALL_MS = 30_000
+
+/** What the line says while the socket's caps leave contracts without live prices (F12-06). */
+export const cappedLine = (n: number): string =>
+  `Live prices paused for ${n} ${n === 1 ? 'contract' : 'contracts'}: a tool streams at most ${MAX_TOOL_SYMBOLS}.`
+
+/**
+ * Whether a reply answered before every leg's previous-day OI was in (OI Profile's
+ * `oi_change_loaded` of `oi_change_requested`): its line then says when the rest have loaded.
+ */
+export function answeredInPart(body: JSONValue): boolean {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false
+  const { oi_change_loaded: loaded, oi_change_requested: asked } = body
+  return typeof loaded === 'number' && typeof asked === 'number' && loaded < asked
 }
 
 export const TOOL_READY_TIMEOUT_MS = 20_000

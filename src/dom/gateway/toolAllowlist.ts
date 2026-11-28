@@ -6,24 +6,31 @@
 // - pass: an /api/v1 POST, sent with the page's body less its key placeholder;
 // - lookup: a GET-only /api/v1 route, with the real key in its query only where KEYED_GETS says;
 // - download: an /api/v1 POST whose file native saves itself (the tearsheet);
-// - optionchain: /api/v1/optionchain, its Greeks priced on the phone when the server has none.
+// - optionchain: /api/v1/optionchain, its Greeks priced on the phone when the server has none;
+// - local: a web route of the phone's own data, answered from its store (Strategy Portfolio's
+//   list, which the server keeps in its own database and /api/v1 does not serve).
 // How a page's body and the server's reply cross on a pass-through is here as well.
 import { z } from 'zod'
 import { isRecord } from '~/core/http/errors'
 import type { ToolPageId } from '~/dom/bridge/protocol'
+import { PORTFOLIO_ITEM, PORTFOLIO_PATH } from './portfolioRoutes'
 
 export type ToolRouteSpec = {
-  method: 'GET' | 'POST'
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  /** Matched exactly; for a row with `match`, the route's name (`/api/strategy-portfolio/:id`). */
   path: string
-  kind: 'device' | 'pass' | 'lookup' | 'download' | 'optionchain'
+  kind: 'device' | 'pass' | 'lookup' | 'download' | 'optionchain' | 'local'
+  /** A path with a parameter: the anchored pattern the request's path must match instead. */
+  match?: RegExp
 }
 
-const route = (method: ToolRouteSpec['method'], kind: ToolRouteSpec['kind'], path: string) => ({
-  method,
-  path,
-  kind,
-})
-/** The underlying and expiry pickers of the six option tools. */
+const route = (
+  method: ToolRouteSpec['method'],
+  kind: ToolRouteSpec['kind'],
+  path: string,
+  match?: RegExp,
+): ToolRouteSpec => (match ? { method, path, kind, match } : { method, path, kind })
+/** The underlying and expiry pickers of the option tools. */
 const PICKERS: readonly ToolRouteSpec[] = [
   route('GET', 'device', '/search/api/underlyings'),
   route('GET', 'device', '/search/api/expiries'),
@@ -31,6 +38,31 @@ const PICKERS: readonly ToolRouteSpec[] = [
 const BENCHMARKS = route('GET', 'lookup', '/api/v1/portfolio/benchmarks')
 /** The backtesters' symbol picker (components/portfolio/SymbolSearchInput.tsx). */
 const CHARTINK = route('GET', 'device', '/chartink/search')
+const ITEM_PATH = `${PORTFOLIO_PATH}/:id`
+/**
+ * Strategy Builder's and Strategy Portfolio's, one list for both (the tool contract): the
+ * builder's underlyings (oiProfileApi.getUnderlyings), FUTURE legs' contracts, its two chart
+ * tabs and their intervals; the /api/v1 reads it makes itself (apiClient: expiries, the
+ * reference's quote, the legs' multiquotes, the margin), its chain through the Greeks adapter;
+ * and the portfolio's list on the phone. Its basket is the held write, as every page's is.
+ */
+const STRATEGY_ROUTES: readonly ToolRouteSpec[] = [
+  route('GET', 'device', '/search/api/underlyings'),
+  route('GET', 'device', '/scalping/api/futures'),
+  route('POST', 'device', '/strategybuilder/api/strategy-chart'),
+  route('POST', 'device', '/strategybuilder/api/multi-strike-oi'),
+  route('GET', 'device', '/strategybuilder/api/intervals'),
+  route('POST', 'pass', '/api/v1/expiry'),
+  route('POST', 'pass', '/api/v1/quotes'),
+  route('POST', 'pass', '/api/v1/multiquotes'),
+  route('POST', 'pass', '/api/v1/margin'),
+  route('POST', 'optionchain', '/api/v1/optionchain'),
+  route('GET', 'local', PORTFOLIO_PATH),
+  route('GET', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  route('POST', 'local', PORTFOLIO_PATH),
+  route('PUT', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+]
 
 export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[]>> = {
   oitracker: [...PICKERS, route('POST', 'device', '/oitracker/api/oi-data')],
@@ -58,16 +90,32 @@ export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[
     // the instrument picker (components/sector-rotation/InstrumentSearch.tsx)
     route('GET', 'device', '/search/api/search'),
   ],
-  // Plan F's pages: their DOM entries exist, but the Tools tab does not open them yet (TOOL_BUILD
-  // 'later'), so nothing is allowed until their rows are listed with the tool screen's wiring.
-  strikeprofile: [],
-  volsurface: [],
-  ivchart: [],
-  oiprofile: [],
-  straddle: [],
-  straddlepnl: [],
-  strategybuilder: [],
-  'strategybuilder-portfolio': [],
+  strikeprofile: [...PICKERS, route('POST', 'device', '/strikeprofile/api/profile-data')],
+  volsurface: [...PICKERS, route('POST', 'device', '/volsurface/api/surface-data')],
+  ivchart: [
+    ...PICKERS,
+    route('POST', 'device', '/ivchart/api/iv-data'),
+    route('GET', 'device', '/ivchart/api/intervals'),
+  ],
+  oiprofile: [
+    ...PICKERS,
+    route('POST', 'device', '/oiprofile/api/profile-data'),
+    route('GET', 'device', '/oiprofile/api/intervals'),
+  ],
+  straddle: [
+    ...PICKERS,
+    route('POST', 'device', '/straddle/api/straddle-data'),
+    route('GET', 'device', '/straddle/api/intervals'),
+  ],
+  straddlepnl: [
+    ...PICKERS,
+    route('POST', 'device', '/straddlepnl/api/simulate'),
+    route('GET', 'device', '/straddlepnl/api/lotsize'),
+    route('GET', 'device', '/straddlepnl/api/intervals'),
+  ],
+  // Two entries (plan F ruling 7) with one list: each page links to the other through native.
+  strategybuilder: STRATEGY_ROUTES,
+  'strategybuilder-portfolio': STRATEGY_ROUTES,
 }
 
 /** The server's body on a pass-through: any JSON object with a string `status`, kept whole. */

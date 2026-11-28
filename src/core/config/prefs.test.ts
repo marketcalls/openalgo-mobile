@@ -16,7 +16,21 @@ test('defaults', () => {
     confirmLiveWrites: false,
     updateCheck: true,
     chartOneTap: false,
+    volSurfaceMode: null,
   })
+})
+
+test("Vol Surface's Map or 3D survives a prefs rehydration; anything else is the width's", async () => {
+  usePrefs.getState().setPrefs({ volSurfaceMode: '3d' })
+  const raw = (await kv.get('oa.prefs.v1')) ?? ''
+  expect(JSON.parse(raw).state.volSurfaceMode).toBe('3d')
+  usePrefs.setState(PREFS_DEFAULTS)
+  await kv.set('oa.prefs.v1', raw)
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().volSurfaceMode).toBe('3d')
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { volSurfaceMode: 'surface' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().volSurfaceMode).toBeNull()
 })
 
 test('chartOneTap survives a prefs rehydration', async () => {

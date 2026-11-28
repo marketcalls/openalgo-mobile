@@ -16,6 +16,8 @@ const PrefsSchema = z.object({
   updateCheck: z.boolean().catch(true),
   /** BUY and SELL on the chart place a market order without the review (Account, off by default). */
   chartOneTap: z.boolean().catch(false),
+  /** Vol Surface's Map or 3D, as the trader last chose it; null: by the screen's width. */
+  volSurfaceMode: z.enum(['map', '3d']).nullable().catch(null),
 })
 export type Prefs = z.infer<typeof PrefsSchema>
 
@@ -40,6 +42,7 @@ export const usePrefs = create<PrefsStore>()(
         confirmLiveWrites,
         updateCheck,
         chartOneTap,
+        volSurfaceMode,
       }) => ({
         theme,
         appLock,
@@ -48,6 +51,7 @@ export const usePrefs = create<PrefsStore>()(
         confirmLiveWrites,
         updateCheck,
         chartOneTap,
+        volSurfaceMode,
       }),
       merge: (persisted, current) => ({
         ...current,

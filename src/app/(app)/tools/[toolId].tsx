@@ -3,22 +3,34 @@ import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChainLinkIncomplete, OptionChainScreen, targetFromU } from '~/features/optionchain'
-import { isToolPage, TOOL_BUILD, TOOL_LINK_INCOMPLETE, ToolScreen } from '~/features/tools'
+import {
+  isToolPage,
+  isToolSearch,
+  TOOL_BUILD,
+  TOOL_LINK_INCOMPLETE,
+  ToolScreen,
+} from '~/features/tools'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { NotYetAvailable } from '~/ui/NotYetAvailable'
 import { useTheme } from '~/ui/theme'
 
 /**
- * A tool by its web id. The tool pages this build hosts (TOOL_BUILD 'dom') open their DOM screen
- * and Option Chain its native one, on `u` (`NFO:NIFTY`) or NIFTY; the tools after this build say
- * they are coming, a page with its DOM entry but not yet its routes among them; anything else is a
- * broken link. The route has no header, so each of those offers its own way back.
+ * A tool by its web id. The tool pages (TOOL_BUILD 'dom') open their DOM screen with `q`, the
+ * page's own query string (`load=3`), when it is one a page may take; Option Chain its native one,
+ * on `u` (`NFO:NIFTY`) or NIFTY; Arbitrage says it is coming until its native scanner (plan F
+ * T13); anything else is a broken link. The route has no header, so each of those offers its own
+ * way back.
  */
 export default function ToolRoute() {
-  const { toolId, u } = useLocalSearchParams<{ toolId: string; u?: string }>()
+  const { toolId, u, q } = useLocalSearchParams<{ toolId: string; u?: string; q?: string }>()
   const id = toolId ?? ''
-  if (isToolPage(id) && TOOL_BUILD[id]?.build === 'dom') return <ToolScreen key={id} page={id} />
+  if (isToolPage(id) && TOOL_BUILD[id]?.build === 'dom') {
+    if (q !== undefined && !isToolSearch(q)) {
+      return <NotHere body={<EmptyState title={TOOL_LINK_INCOMPLETE} />} />
+    }
+    return <ToolScreen key={`${id}?${q ?? ''}`} page={id} search={q || undefined} />
+  }
   if (id === 'optionchain') {
     const target = targetFromU(u || undefined)
     if (u && !target) return <ChainLinkIncomplete />
@@ -27,7 +39,7 @@ export default function ToolRoute() {
   return (
     <NotHere
       body={
-        TOOL_BUILD[id]?.build === 'later' ? (
+        id === 'arbitrage' || TOOL_BUILD[id]?.build === 'later' ? (
           <NotYetAvailable what="Tools" />
         ) : (
           <EmptyState title={TOOL_LINK_INCOMPLETE} />

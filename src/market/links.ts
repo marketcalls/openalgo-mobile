@@ -86,8 +86,20 @@ export function gttHref(p: GttParams): string {
 
 export const gttModifyHref = (triggerId: string) => `/gtt/${enc(triggerId)}/modify`
 
-export const toolHref = (toolId: string, o: { u?: string } = {}) =>
-  o.u === undefined ? `/tools/${enc(toolId)}` : `/tools/${enc(toolId)}?u=${enc(o.u)}`
+/**
+ * A tool's screen. `u`: the underlying it opens on (`NFO:NIFTY`); `q`: a tool page's own query
+ * string with no `?` (`load=3`), as one value, which the screen hands the page; none when empty.
+ */
+export function toolHref(toolId: string, o: { u?: string; q?: string } = {}): string {
+  const path = `/tools/${enc(toolId)}`
+  const q = o.q === '' ? undefined : o.q
+  return o.u === undefined && q === undefined
+    ? path
+    : withQuery(path, [
+        ['u', o.u],
+        ['q', q],
+      ])
+}
 
 /**
  * The Orders tab; `segment` 'all' opens All orders, where a filled or rejected order shows, and

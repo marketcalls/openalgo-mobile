@@ -7,9 +7,10 @@ import { MAX_LEGS, PortfolioSavePayloadSchema, WATCHLISTS } from '~/market/strat
 import { StrategyLimitError, type StrategyStore } from '~/market/strategies/store'
 import type { Route } from './requests'
 
-const BASE = '/api/strategy-portfolio'
+/** The list's path; an item's is `${PORTFOLIO_PATH}/:id`. */
+export const PORTFOLIO_PATH = '/api/strategy-portfolio'
 /** `:id` of the item routes: digits only, at most 9 (the server's int converter, bounded). */
-const ITEM = /^\/api\/strategy-portfolio\/(\d{1,9})$/
+export const PORTFOLIO_ITEM = /^\/api\/strategy-portfolio\/(\d{1,9})$/
 
 const fail = (status: 400 | 404, message: string): DomReply => ({
   status,
@@ -49,7 +50,7 @@ function parsePayload(body: unknown) {
 }
 
 export function createPortfolioRoutes(store: StrategyStore): Route[] {
-  const idOf = (r: DomRequest) => Number(ITEM.exec(r.path)?.[1])
+  const idOf = (r: DomRequest) => Number(PORTFOLIO_ITEM.exec(r.path)?.[1])
   /** A save's reply: the item, or the phone's own refusal. */
   const saving = async (r: DomRequest, id?: number): Promise<DomReply> => {
     const p = parsePayload(r.body)
@@ -65,7 +66,7 @@ export function createPortfolioRoutes(store: StrategyStore): Route[] {
   return [
     {
       method: 'GET',
-      path: BASE,
+      path: PORTFOLIO_PATH,
       async handle(r) {
         const w = r.query?.watchlist
         // `if watchlist and watchlist not in WATCHLISTS`: an empty one filters nothing.
@@ -76,19 +77,24 @@ export function createPortfolioRoutes(store: StrategyStore): Route[] {
     },
     {
       method: 'GET',
-      path: `${BASE}/:id`,
-      match: ITEM,
+      path: `${PORTFOLIO_PATH}/:id`,
+      match: PORTFOLIO_ITEM,
       async handle(r) {
         const found = await store.get(idOf(r))
         return found ? item(found) : NOT_FOUND
       },
     },
-    { method: 'POST', path: BASE, handle: (r) => saving(r) },
-    { method: 'PUT', path: `${BASE}/:id`, match: ITEM, handle: (r) => saving(r, idOf(r)) },
+    { method: 'POST', path: PORTFOLIO_PATH, handle: (r) => saving(r) },
+    {
+      method: 'PUT',
+      path: `${PORTFOLIO_PATH}/:id`,
+      match: PORTFOLIO_ITEM,
+      handle: (r) => saving(r, idOf(r)),
+    },
     {
       method: 'DELETE',
-      path: `${BASE}/:id`,
-      match: ITEM,
+      path: `${PORTFOLIO_PATH}/:id`,
+      match: PORTFOLIO_ITEM,
       async handle(r) {
         return (await store.remove(idOf(r)))
           ? { status: 200, body: { status: 'success' } }

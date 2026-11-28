@@ -229,6 +229,15 @@ describe('other links', () => {
     const href = toolHref('option-chain', { u: 'NFO:NIFTY' })
     expect(decodeURIComponent(lastSegment(href.split('?')[0] ?? ''))).toBe('option-chain')
     expect(query(href)).toEqual({ u: 'NFO:NIFTY' })
+    // a tool page's own query string, as one value (Strategy Portfolio's "Open in builder")
+    const load = toolHref('strategybuilder', { q: 'load=3' })
+    expect(load).toBe('/tools/strategybuilder?q=load%3D3')
+    expect(query(load)).toEqual({ q: 'load=3' })
+    expect(query(toolHref('maxpain', { u: 'NFO:NIFTY', q: 'a=1&b=2' }))).toEqual({
+      u: 'NFO:NIFTY',
+      q: 'a=1&b=2',
+    })
+    expect(toolHref('strategybuilder', { q: '' })).toBe('/tools/strategybuilder')
     expect(ordersHref()).toBe('/orders')
     expect(ordersHref({ segment: 'all' })).toBe('/orders?segment=all')
     expect(ordersHref({ segment: 'gtt' })).toBe('/orders?segment=gtt')

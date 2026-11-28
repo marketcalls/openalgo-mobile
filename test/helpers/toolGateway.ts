@@ -3,9 +3,10 @@
 // compat runs the gateway without a screen. The seed is the broker the profile names.
 
 import { gate } from '~/core/capabilities/gates'
+import { profileStorage } from '~/core/config/storage'
 import type { DomReply, DomRequest, JSONValue, ToolPageId } from '~/dom/bridge/protocol'
 import { createHeldWriteRoutes, createHeldWrites } from '~/dom/gateway/heldWrites'
-import { createRequestRouter } from '~/dom/gateway/requests'
+import { createRequestRouter, MAX_TOOL_INFLIGHT } from '~/dom/gateway/requests'
 import { createStartupRoutes } from '~/dom/gateway/startupRoutes'
 import { createToolRoutes, type SavedFile } from '~/dom/gateway/toolRoutes'
 import { brokerCaps } from '~/market/brokers/seed'
@@ -14,7 +15,9 @@ import { createSymbolMaster, type SymbolMaster } from '~/market/master/master'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createOptionsData, type OptionsData } from '~/market/options/data'
 import { createAnalyzerGate } from '~/market/orders/analyzerGate'
+import { createStrategyStore } from '~/market/strategies/store'
 import type { App } from './compatApp'
+import { memoryKV } from './memoryKV'
 import { testRouteDeps } from './routeDeps'
 
 export type ToolGateway = {
@@ -76,10 +79,12 @@ export function toolGateway(app: App, page: ToolPageId): ToolGateway {
         saved.push(f)
       },
       greeksOnServer,
+      // the phone's own Strategy Portfolio list, empty
+      portfolio: createStrategyStore(profileStorage(memoryKV(), pid), () => app.clock.now()),
     }),
     ...createHeldWriteRoutes(held, page, { reviewable: new Set(['placeorder']) }),
   ]
-  const router = createRequestRouter(routes)
+  const router = createRequestRouter(routes, { maxInflight: MAX_TOOL_INFLIGHT })
   return {
     trading,
     saved,

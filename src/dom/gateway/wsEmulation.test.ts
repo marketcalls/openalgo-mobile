@@ -11,6 +11,7 @@ import {
   MAX_DOM_PAGE_SYMBOLS,
   MAX_DOM_SOCKETS_PER_PAGE,
   MAX_DOM_SYMBOLS,
+  MAX_TOOL_SYMBOLS,
 } from './wsEmulation'
 
 // Thursday 2026-11-26, 10:00 IST: NSE is open. 17:30 IST: NSE has closed, MCX has not.
@@ -115,6 +116,8 @@ function setup(
     whenPolling?: 'relay' | 'fail'
     feedMode?: 'live' | 'polling'
     isOpen?: EmulationDeps['isOpen']
+    maxSymbols?: number
+    onCapped?: EmulationDeps['onCapped']
   } = {},
 ) {
   let pending: (() => void) | null = null
@@ -137,6 +140,8 @@ function setup(
     active,
     post: (m) => posts.push(m),
     ...(o.isOpen ? { isOpen: o.isOpen } : {}),
+    ...(o.maxSymbols ? { maxSymbols: o.maxSymbols } : {}),
+    ...(o.onCapped ? { onCapped: o.onCapped } : {}),
   })
 
   const open = (sid: number, url = DOM_WS_URL) =>
@@ -853,6 +858,70 @@ test('the 51st symbol on one socket is refused', () => {
   t.authed(2)
   t.sub(2, 'S51', 1)
   expect(t.reply(2).status).toBe('success')
+})
+
+test('a tool socket takes 120 symbols and refuses the 121st; the chart still stops at 50', () => {
+  // a chain of 41 strikes is 83 symbols: the builder streams it on one socket
+  expect(MAX_TOOL_SYMBOLS).toBe(120)
+  const capped = jest.fn()
+  const t = setup({ maxSymbols: MAX_TOOL_SYMBOLS, onCapped: capped })
+  t.authed(1)
+  const symbols = Array.from({ length: MAX_TOOL_SYMBOLS + 1 }, (_, i) => ({
+    symbol: `S${i}`,
+    exchange: 'NFO',
+  }))
+  t.send(1, { action: 'subscribe', symbols, mode: 1 })
+  expect(t.rt.acquire).toHaveBeenCalledTimes(120)
+  const ack = t.reply(1)
+  expect(ack.status).toBe('partial')
+  const entries = ack.subscriptions as Reply[]
+  expect(entries.filter((e) => e.status === 'success')).toHaveLength(120)
+  expect(entries[120]).toEqual({
+    symbol: 'S120',
+    exchange: 'NFO',
+    status: 'error',
+    message: 'At most 120 symbols per connection',
+    broker: 'zerodha',
+  })
+  // the screen hears how many the cap leaves without prices, while it does (ux-bar F12-06)
+  expect(capped.mock.calls).toEqual([[1]])
+  // the page asks again: still one
+  t.sub(1, 'S120', 1, 'NFO')
+  expect(t.reply(1).status).toBe('partial')
+  expect(capped.mock.calls).toEqual([[1]])
+  // a place frees: the refused one is held, and none is without prices
+  t.send(1, { action: 'unsubscribe', symbol: 'S0', exchange: 'NFO', mode: 1 })
+  t.replies(1)
+  t.sub(1, 'S120', 1, 'NFO')
+  expect(t.reply(1).status).toBe('success')
+  expect(capped.mock.calls).toEqual([[1], [0]])
+  // refused again, then let go of by the page: none
+  t.sub(1, 'S121', 1, 'NFO')
+  expect(t.reply(1).status).toBe('partial')
+  t.send(1, { action: 'unsubscribe', symbol: 'S121', exchange: 'NFO', mode: 1 })
+  t.replies(1)
+  expect(capped.mock.calls).toEqual([[1], [0], [1], [0]])
+  // and a socket that closes takes its refusals with it
+  t.sub(1, 'S122', 1, 'NFO')
+  t.replies(1)
+  t.close(1)
+  expect(capped.mock.calls.at(-1)).toEqual([0])
+
+  // the chart's emulation keeps its own cap
+  const chart = setup()
+  chart.authed(1)
+  chart.send(1, {
+    action: 'subscribe',
+    symbols: symbols.slice(0, MAX_DOM_SYMBOLS + 1),
+    mode: 1,
+  })
+  const chartAck = chart.reply(1)
+  expect((chartAck.subscriptions as Reply[]).filter((e) => e.status === 'success')).toHaveLength(
+    MAX_DOM_SYMBOLS,
+  )
+  expect((chartAck.subscriptions as Reply[]).at(-1)?.message).toBe(
+    'At most 50 symbols per connection',
+  )
 })
 
 test('a page opens at most 4 sockets at once; one more is closed as it opens', () => {

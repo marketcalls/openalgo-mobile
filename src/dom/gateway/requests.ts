@@ -29,6 +29,13 @@ export const TOO_MANY_COPY = 'Too many requests at once. Try again.'
  * one more is answered 429 at once and sends nothing. Raise it only by constant.
  */
 export const MAX_DOM_INFLIGHT = 8
+/**
+ * A tool page's cap (plan F ruling 8): Strategy Builder's first load sends about 12 requests at
+ * once (csrf, capabilities, analyzer mode, the socket's config and key, underlyings, expiries,
+ * the chain, futures, margin, quotes, multiquotes, intervals), which the chart's 8 would refuse.
+ * Each still goes through its own lane's limits; the chart keeps MAX_DOM_INFLIGHT.
+ */
+export const MAX_TOOL_INFLIGHT = 16
 
 export const ok = (data: JSONValue): DomReply => ({
   status: 200,
@@ -100,7 +107,7 @@ const errorName = (e: unknown) => (e instanceof Error ? e.name : typeof e)
  * The request handler for DomHost; make one per page, since the in-flight cap counts this
  * router's requests. `whenActive` (resolved while the screen is shown, else at its next focus)
  * gates every request, so a hidden chart's 30 s history tail stops (design 7.5). A path no route
- * has is refused at once, without the wait, and so is a request past MAX_DOM_INFLIGHT (429). A
+ * has is refused at once, without the wait, and so is a request past the page's cap (429). A
  * request the page aborts rejects, which DomHost takes as given up.
  *
  * `slotKey` names the requests that go as one (identical ones waiting through one hidden period,
@@ -110,8 +117,14 @@ const errorName = (e: unknown) => (e instanceof Error ? e.name : typeof e)
  */
 export function createRequestRouter(
   routes: readonly Route[],
-  o: { whenActive?: () => Promise<void>; slotKey?: (r: DomRequest) => string | null } = {},
+  o: {
+    whenActive?: () => Promise<void>
+    slotKey?: (r: DomRequest) => string | null
+    /** The page's in-flight cap: MAX_DOM_INFLIGHT, or MAX_TOOL_INFLIGHT for a tool page. */
+    maxInflight?: number
+  } = {},
 ): (r: DomRequest, signal: AbortSignal) => Promise<DomReply> {
+  const cap = o.maxInflight ?? MAX_DOM_INFLIGHT
   let inflight = 0
   /** The requests sharing a slot, by their key. */
   const sharing = new Map<string, number>()
@@ -135,7 +148,7 @@ export function createRequestRouter(
     if (!route) return refused()
     const key = o.slotKey?.(r) ?? null
     const joins = key !== null && sharing.has(key)
-    if (!joins && inflight >= MAX_DOM_INFLIGHT) return tooMany()
+    if (!joins && inflight >= cap) return tooMany()
     if (!joins) inflight++
     if (key !== null) sharing.set(key, (sharing.get(key) ?? 0) + 1)
     try {

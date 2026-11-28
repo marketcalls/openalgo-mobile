@@ -6,6 +6,9 @@ export { writeAndShare } from './files'
 export { useToolGateway } from './hooks/useToolGateway'
 export {
   isToolPage,
+  isToolSearch,
+  OI_LOADED_COPY,
+  PORTFOLIO_NOTE,
   pageForPath,
   type TileState,
   TOOL_BUILD,

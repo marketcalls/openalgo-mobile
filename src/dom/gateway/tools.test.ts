@@ -1,5 +1,6 @@
 import type { Capabilities } from '~/core/capabilities/gates'
 import { gate } from '~/core/capabilities/gates'
+import { profileStorage } from '~/core/config/storage'
 import { createApi, type FieldGate, type KeyedApi } from '~/core/http/api'
 import { createHttpClient } from '~/core/http/client'
 import { ENDPOINTS } from '~/core/http/endpoints'
@@ -19,9 +20,11 @@ import {
 import { DEVICE_ROUTES, type RouteDeps } from '~/dom/routes'
 import { REQUIRED_COPY } from '~/dom/routes/query'
 import { expiryInstantMs, optionsExchangeOf } from '~/market/options/expiry'
+import { createStrategyStore, type StrategyStore } from '~/market/strategies/store'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route as FetchRoute, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { type GoldenInput, goldenCases } from '../../../test/helpers/golden'
+import { memoryKV } from '../../../test/helpers/memoryKV'
 import { testRouteDeps } from '../../../test/helpers/routeDeps'
 import {
   CANCELLED_COPY,
@@ -86,7 +89,7 @@ const caps = (version: string): Capabilities => ({
 
 let lastRid = 0
 function request(
-  method: 'GET' | 'POST',
+  method: DomRequest['method'],
   path: string,
   x: { query?: Record<string, string>; body?: JSONValue } = {},
 ): DomRequest {
@@ -110,20 +113,39 @@ function wire(routes: Record<string, FetchRoute>) {
   return { fetch, api }
 }
 
-/** The pickers answer from fakes; the tool POSTs read no chain in these tests. */
+/** The pickers and the screen's intervals answer from fakes; the tool POSTs read no chain here. */
 function deviceDeps(api: KeyedApi): RouteDeps {
   return testRouteDeps({
     options: { expiries: async () => ['01-DEC-26', '08-DEC-26'] },
     master: { underlyingsNow: async () => ({ list: ['BANKNIFTY', 'NIFTY'], source: 'defaults' }) },
     api,
     now: () => NOW,
+    intervals: async () => ({ minutes: ['1m', '5m'], days: ['D'] }),
   })
 }
+/** The phone's own Strategy Portfolio list, empty. */
+const portfolioStore = (): StrategyStore =>
+  createStrategyStore(profileStorage(memoryKV(), 'p1'), () => NOW)
+/** createToolRoutes' dependencies over `api`, with an empty portfolio list. */
+const toolDeps = (api: KeyedApi) => ({
+  api,
+  deps: deviceDeps(api),
+  save: async () => {},
+  portfolio: portfolioStore(),
+})
 
 /** One tool screen's gateway as the tool screen composes it, over plan D's router. */
 function gateway(
   page: ToolPageId,
-  o: { server?: Record<string, FetchRoute>; held?: boolean; mode?: 'live' | 'analyze' } = {},
+  o: {
+    server?: Record<string, FetchRoute>
+    held?: boolean
+    mode?: 'live' | 'analyze'
+    /** The server's version, which says whether it prices the chain's Greeks. */
+    version?: string
+    /** The server's clock, which the phone prices the Greeks at. */
+    now?: number
+  } = {},
 ) {
   const { fetch, api } = wire(o.server ?? {})
   const call = jest.spyOn(api, 'call')
@@ -132,9 +154,19 @@ function gateway(
   const analyzer = jest.fn(async () => o.mode ?? 'analyze')
   const onErrorReport = jest.fn()
   const held = createHeldWrites()
+  const portfolio = portfolioStore()
+  const version = o.version
+  const greeksOnServer =
+    version === undefined ? undefined : () => gate(caps(version), 'optionchainGreeks').on
   const routes: Route[] = [
     ...createStartupRoutes({ seed: () => SEED, analyzer, onErrorReport }),
-    ...createToolRoutes(page, { api, deps: deviceDeps(api), save }),
+    ...createToolRoutes(page, {
+      api,
+      deps: o.now === undefined ? deviceDeps(api) : { ...deviceDeps(api), now: () => o.now ?? NOW },
+      save,
+      portfolio,
+      ...(greeksOnServer ? { greeksOnServer } : {}),
+    }),
     ...(o.held === false
       ? []
       : createHeldWriteRoutes(held, page, { reviewable: new Set(['placeorder']) })),
@@ -145,7 +177,7 @@ function gateway(
   /** The requests that reached the server, as `METHOD path?query` with the body sent. */
   const sent = () =>
     fetch.calls.map((c) => ({ to: `${c.method} ${c.url.slice(ORIGIN.length)}`, body: c.body }))
-  return { fetch, call, apiGet, save, analyzer, onErrorReport, held, send, sent, ctl }
+  return { fetch, call, apiGet, save, analyzer, onErrorReport, held, portfolio, send, sent, ctl }
 }
 
 /** A request's reply, or 'pending' while it has none after the queued callbacks ran. */
@@ -289,13 +321,14 @@ describe('allowlists', () => {
     for (const page of TOOL_PAGE_IDS) {
       const specs = TOOL_ALLOWLIST[page]
       const { api } = wire({})
-      const routes = createToolRoutes(page, { api, deps: deviceDeps(api), save: async () => {} })
+      const routes = createToolRoutes(page, toolDeps(api))
       expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(
         specs.map((s) => `${s.method} ${s.path}`),
       )
       for (const s of specs) {
         expect([page, s.path, writes.has(s.path)]).toEqual([page, s.path, false])
         if (s.kind === 'device') expect(device.has(`${s.method} ${s.path}`)).toBe(true)
+        else if (s.kind === 'local') expect(s.path.startsWith('/api/strategy-portfolio')).toBe(true)
         else {
           const id = s.path.slice('/api/v1/'.length) as keyof typeof ENDPOINTS
           expect([s.path, ENDPOINTS[id]?.method]).toEqual([
@@ -321,18 +354,146 @@ describe('allowlists', () => {
       const { method, path } = ENDPOINTS[id]
       const kind = method === 'GET' ? 'lookup' : 'pass'
       jest.replaceProperty(TOOL_ALLOWLIST, 'gex', [{ method, path, kind }])
-      expect(() =>
-        createToolRoutes('gex', { api, deps: deviceDeps(api), save: async () => {} }),
-      ).toThrow(/order write|lane/)
+      expect(() => createToolRoutes('gex', toolDeps(api))).toThrow(/order write|lane/)
     }
     // the lanes a tool reads on still build
     jest.replaceProperty(TOOL_ALLOWLIST, 'gex', [
       { method: 'POST', path: '/api/v1/history', kind: 'pass' },
       { method: 'POST', path: '/api/v1/quotes', kind: 'pass' },
     ])
-    expect(
-      createToolRoutes('gex', { api, deps: deviceDeps(api), save: async () => {} }),
-    ).toHaveLength(2)
+    expect(createToolRoutes('gex', toolDeps(api))).toHaveLength(2)
+  })
+
+  test("each new page's session routes answer locally and none reaches Api; DELETE /api/strategy-portfolio/3 is local", async () => {
+    const rows = (page: ToolPageId) =>
+      TOOL_ALLOWLIST[page].map((s) => `${s.kind} ${s.method} ${s.path}`)
+    const pickers = ['device GET /search/api/underlyings', 'device GET /search/api/expiries']
+    // the plan's tool contract, page by page
+    expect(rows('strikeprofile')).toEqual([
+      ...pickers,
+      'device POST /strikeprofile/api/profile-data',
+    ])
+    expect(rows('volsurface')).toEqual([...pickers, 'device POST /volsurface/api/surface-data'])
+    expect(rows('ivchart')).toEqual([
+      ...pickers,
+      'device POST /ivchart/api/iv-data',
+      'device GET /ivchart/api/intervals',
+    ])
+    expect(rows('oiprofile')).toEqual([
+      ...pickers,
+      'device POST /oiprofile/api/profile-data',
+      'device GET /oiprofile/api/intervals',
+    ])
+    expect(rows('straddle')).toEqual([
+      ...pickers,
+      'device POST /straddle/api/straddle-data',
+      'device GET /straddle/api/intervals',
+    ])
+    expect(rows('straddlepnl')).toEqual([
+      ...pickers,
+      'device POST /straddlepnl/api/simulate',
+      'device GET /straddlepnl/api/lotsize',
+      'device GET /straddlepnl/api/intervals',
+    ])
+    const strategy = [
+      'device GET /search/api/underlyings',
+      'device GET /scalping/api/futures',
+      'device POST /strategybuilder/api/strategy-chart',
+      'device POST /strategybuilder/api/multi-strike-oi',
+      'device GET /strategybuilder/api/intervals',
+      'pass POST /api/v1/expiry',
+      'pass POST /api/v1/quotes',
+      'pass POST /api/v1/multiquotes',
+      'pass POST /api/v1/margin',
+      'optionchain POST /api/v1/optionchain',
+      'local GET /api/strategy-portfolio',
+      'local GET /api/strategy-portfolio/:id',
+      'local POST /api/strategy-portfolio',
+      'local PUT /api/strategy-portfolio/:id',
+      'local DELETE /api/strategy-portfolio/:id',
+    ]
+    expect(rows('strategybuilder')).toEqual(strategy)
+    // one list for both: a page's link to the other one of the pair keeps every route it needs
+    expect(TOOL_ALLOWLIST['strategybuilder-portfolio']).toBe(TOOL_ALLOWLIST.strategybuilder)
+
+    const F_PAGES: readonly ToolPageId[] = [
+      'strikeprofile',
+      'volsurface',
+      'ivchart',
+      'oiprofile',
+      'straddle',
+      'straddlepnl',
+      'strategybuilder',
+      'strategybuilder-portfolio',
+    ]
+    for (const page of F_PAGES) {
+      const g = gateway(page)
+      for (const s of TOOL_ALLOWLIST[page]) {
+        if (s.kind !== 'device' && s.kind !== 'local') continue
+        const path = s.path.replace(':id', '3')
+        // a request with no query or body: each route's own checks answer it, on the phone
+        const r =
+          s.method === 'POST' || s.method === 'PUT'
+            ? request(s.method, path, { body: { apikey: NATIVE_KEY } })
+            : request(s.method, path)
+        const reply = await g.send(r)
+        expect([page, s.method, path, reply.status === 403]).toEqual([page, s.method, path, false])
+        expect(reply.body).toMatchObject({ status: expect.any(String) })
+      }
+      expect([page, g.sent()]).toEqual([page, []])
+      expect(g.call).not.toHaveBeenCalled()
+      expect(g.apiGet).not.toHaveBeenCalled()
+    }
+
+    // the list is the phone's: three saved, the third deleted, then gone
+    const g = gateway('strategybuilder-portfolio')
+    const leg = {
+      segment: 'OPTION',
+      side: 'SELL',
+      lots: 1,
+      lotSize: 75,
+      expiry: '01DEC26',
+      strike: 24000,
+      optionType: 'CE',
+      price: 120.5,
+      symbol: 'NIFTY01DEC2624000CE',
+    }
+    for (const name of ['One', 'Two', 'Three']) {
+      const made = await g.send(
+        request('POST', '/api/strategy-portfolio', {
+          body: {
+            name,
+            watchlist: 'mytrades',
+            underlying: 'NIFTY',
+            exchange: 'NSE_INDEX',
+            expiry: '01DEC26',
+            legs: [leg],
+          },
+        }),
+      )
+      expect(made.status).toBe(200)
+    }
+    expect(await g.send(request('DELETE', '/api/strategy-portfolio/3'))).toEqual({
+      status: 200,
+      body: { status: 'success' },
+    })
+    expect((await g.portfolio.list()).map((e) => e.name)).toEqual(['Two', 'One'])
+    expect(await g.send(request('DELETE', '/api/strategy-portfolio/3'))).toEqual(
+      error(404, 'not found'),
+    )
+    // only a numeric id: anything else is no route at all
+    for (const path of [
+      '/api/strategy-portfolio/x',
+      '/api/strategy-portfolio/3/',
+      '/api/strategy-portfolio/1234567890',
+    ]) {
+      expect([path, await g.send(request('DELETE', path))]).toEqual([path, REFUSED])
+    }
+    // PUT and DELETE reach no other page
+    expect(await gateway('maxpain').send(request('DELETE', '/api/strategy-portfolio/1'))).toEqual(
+      REFUSED,
+    )
+    expect(g.sent()).toEqual([])
   })
 
   test('the pass-through tools list their /api/v1 calls as the tool contract does', () => {
@@ -737,6 +898,85 @@ describe('optionchain', () => {
     expect(warned[0]).not.toContain('none')
   })
 
+  test("Strategy Builder's optionchain on 2.0.0.0 comes back with Greeks; expiry, quotes, multiquotes and margin pass without the placeholder key (RF 4)", async () => {
+    const [c] = goldenCases()
+    if (!c) throw new Error('no golden case')
+    const expiry = { status: 'success', data: ['01-DEC-26', '08-DEC-26'] }
+    const quotes = { status: 'success', data: { ltp: 24010.5 } }
+    const multiquotes = {
+      status: 'success',
+      results: [{ symbol: 'NIFTY01DEC2624000CE', exchange: 'NFO', data: { ltp: 120.5 } }],
+    }
+    const margin = { status: 'success', data: { total_margin_required: 152_340.5 } }
+    const g = gateway('strategybuilder', {
+      version: '2.0.0.0',
+      now: c.input.serverNowMs,
+      server: {
+        'POST /api/v1/optionchain': { status: 200, body: oldServerChain(c.input) },
+        'POST /api/v1/expiry': { status: 200, body: expiry },
+        'POST /api/v1/quotes': { status: 200, body: quotes },
+        'POST /api/v1/multiquotes': { status: 200, body: multiquotes },
+        'POST /api/v1/margin': { status: 200, body: margin },
+      },
+    })
+    const chain = await g.send(
+      post('/api/v1/optionchain', {
+        apikey: NATIVE_KEY,
+        underlying: c.input.underlying,
+        exchange: c.input.exchange,
+        expiry_date: c.input.expiry,
+        strike_count: 25,
+        with_greeks: true,
+      }),
+    )
+    const body = chain.body as Record<string, unknown> & { chain: Row[] }
+    expect(chain.status).toBe(200)
+    expect(body.greeks_included).toBe(true)
+    expect(
+      body.chain.map((r) => ({ strike: r.strike, ce: greeksOf(r.ce), pe: greeksOf(r.pe) })),
+    ).toEqual(c.expected.withGreeks.rows)
+
+    const leg = { symbol: 'NIFTY01DEC2624000CE', exchange: 'NFO' }
+    const position = {
+      ...leg,
+      action: 'SELL',
+      quantity: '75',
+      product: 'NRML',
+      pricetype: 'MARKET',
+      price: '0',
+    }
+    const asked: [string, Record<string, unknown>, unknown][] = [
+      ['expiry', { symbol: 'NIFTY', exchange: 'NFO', instrumenttype: 'options' }, expiry],
+      ['quotes', { symbol: 'NIFTY', exchange: 'NSE_INDEX' }, quotes],
+      ['multiquotes', { symbols: [leg] }, multiquotes],
+      ['margin', { positions: [position] }, margin],
+    ]
+    for (const [id, fields, reply] of asked) {
+      expect(await g.send(post(`/api/v1/${id}`, { apikey: NATIVE_KEY, ...fields }))).toEqual({
+        status: 200,
+        body: reply,
+      })
+    }
+    // a 2.0.0.0 server is never sent with_greeks; every body carries the real key, never the
+    // placeholder
+    expect(g.sent()).toEqual([
+      {
+        to: 'POST /api/v1/optionchain',
+        body: {
+          underlying: c.input.underlying,
+          exchange: c.input.exchange,
+          expiry_date: c.input.expiry,
+          strike_count: 25,
+          apikey: KEY,
+        },
+      },
+      ...asked.map(([id, fields]) => ({
+        to: `POST /api/v1/${id}`,
+        body: { ...fields, apikey: KEY },
+      })),
+    ])
+  })
+
   test('a page with an optionchain row gets the route; with no gate given the phone prices the Greeks', async () => {
     const [c] = goldenCases()
     if (!c) throw new Error('no golden case')
@@ -747,7 +987,7 @@ describe('optionchain', () => {
       'POST /api/v1/optionchain': { status: 200, body: oldServerChain(c.input) },
     })
     const deps = { ...deviceDeps(api), now: () => c.input.serverNowMs }
-    const [route] = createToolRoutes('gex', { api, deps, save: async () => {} })
+    const [route] = createToolRoutes('gex', { ...toolDeps(api), deps })
     if (!route) throw new Error('no route')
     const reply = await route.handle(
       post('/api/v1/optionchain', {
