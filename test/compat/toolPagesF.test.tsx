@@ -218,7 +218,10 @@ async function mountOver(page: FPage, o: { search?: string } = {}) {
       ...(msg.query ? { query: msg.query } : {}),
       ...(msg.body !== undefined ? { body: msg.body } : {}),
     })
-    if (QUOTES.test(msg.path)) quotes.push({ path: msg.path, body: msg.body, reply })
+    // a copy, as the page gets it over the bridge (JSON), before the page can touch it
+    if (QUOTES.test(msg.path)) {
+      quotes.push({ path: msg.path, body: msg.body, reply: structuredClone(reply) })
+    }
     return reply as never
   }
   const container = document.createElement('div')
@@ -372,13 +375,14 @@ test("Strategy Portfolio's multiquotes reach the page as the server sent them, i
   const gw = await gatewayFor('strategybuilder-portfolio')
   await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
   const { app } = await startApp()
-  // what the server answered each pass-through quotes read, as the gateway got it
+  // What the server answered each pass-through quotes read: a deep copy taken before the gateway
+  // gets the object, so a change it made in place would show.
   const served: unknown[] = []
   const call = app.api.call.bind(app.api)
   jest.spyOn(app.api, 'call').mockImplementation((async (...args: Parameters<typeof call>) => {
     const r = await call(...args)
     if ((args[0] === 'multiquotes' || args[0] === 'quotes') && args[2] === PassThroughSchema) {
-      served.push(r)
+      served.push(structuredClone(r))
     }
     return r
   }) as typeof app.api.call)
