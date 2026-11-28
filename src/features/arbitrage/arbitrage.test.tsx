@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-import { AccessibilityInfo, StyleSheet } from 'react-native'
+import { AccessibilityInfo, Keyboard, ScrollView, StyleSheet } from 'react-native'
 import { withTiming } from 'react-native-reanimated'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -1109,6 +1109,64 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     await fireEvent(screen.getByTestId('arb-near-price'), 'blur')
     await pass(20)
     expect(screen.getByTestId('arb-near-price').props.value).toBe('132456')
+  })
+
+  test('a focused price scrolls into view above the keyboard: the near leg as the far, and on a switch with the keyboard up (ARB-T1)', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {})
+    const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {})
+    const shown: (() => void)[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      if (name === 'keyboardDidShow') shown.push(fn as () => void)
+      return addListener(name, fn)
+    })
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    const layout = (id: string, y: number, height: number) =>
+      fireEvent(screen.getByTestId(id), 'layout', {
+        nativeEvent: { layout: { x: 0, y, width: 328, height } },
+      })
+    const keyboardShows = () =>
+      act(async () => {
+        for (const fn of shown) fn()
+      })
+    const scrolled = () => scrollTo.mock.calls.map(([to]) => (to as { y: number }).y)
+    // A 360 x 740 phone: the near leg 168 dp down the form, the far under it, each price at the
+    // foot of its leg (the near price at 294-338, the far at 476-520).
+    await layout('arb-near-leg', 168, 170)
+    await layout('arb-near-price', 126, 44)
+    await layout('arb-far-leg', 350, 170)
+    await layout('arb-far-price', 126, 44)
+    await layout('arb-trade-sheet-body', 0, 520)
+
+    // focused with the keyboard down, the near price shows: nothing moves
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    expect(scrolled()).toEqual([])
+    // the keyboard leaves the body 230 dp: the near leg comes up, its price 8 dp above the edge
+    await layout('arb-trade-sheet-body', 0, 230)
+    await keyboardShows()
+    expect(scrolled()).toEqual([116])
+    // the far price with the keyboard up (the new field's focus lands before the old one's blur)
+    await fireEvent(screen.getByTestId('arb-far-price'), 'focus')
+    await fireEvent(screen.getByTestId('arb-near-price'), 'blur')
+    expect(scrolled()).toEqual([116, 298])
+    // back to the near one: its leg's top comes down into view
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    await fireEvent(screen.getByTestId('arb-far-price'), 'blur')
+    expect(scrolled()).toEqual([116, 298, 160])
+    // scrolled to the top by hand, a keyboard shown again brings it back
+    await fireEvent.scroll(screen.getByTestId('arb-trade-sheet-body'), {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    })
+    await keyboardShows()
+    expect(scrolled()).toEqual([116, 298, 160, 116])
+    // a body too short for the whole leg (font 1.3 on a small phone) shows the price itself
+    await layout('arb-trade-sheet-body', 0, 120)
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 226, animated: true })
+    expect(scrollToEnd).not.toHaveBeenCalled()
   })
 
   test('the sheet’s bid and ask flash once per 400 ms as they move; the list rows never do (ARB-L11, G14)', async () => {

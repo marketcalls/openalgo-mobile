@@ -66,6 +66,10 @@ type Props = {
   footer?: ReactNode
   /** The scrolling body, for content that brings a focused field into view. */
   bodyRef?: Ref<ScrollViewInstance>
+  /** The scrolling body's height as laid out (what shows of it above the footer). */
+  onBodyLayout?(height: number): void
+  /** The scrolling body's offset as it scrolls. */
+  onBodyScroll?(offsetY: number): void
   children: ReactNode
 }
 
@@ -81,6 +85,8 @@ export function BottomSheet({
   bodyScrolls = true,
   footer,
   bodyRef,
+  onBodyLayout,
+  onBodyScroll,
   children,
 }: Props) {
   const { c } = useTheme()
@@ -222,6 +228,9 @@ export function BottomSheet({
             style={{ maxHeight: bodyHeight }}
             contentContainerStyle={{ paddingBottom: bodyInset }}
             keyboardShouldPersistTaps={persistTaps ? 'handled' : 'never'}
+            onLayout={onBodyLayout && ((e) => onBodyLayout(e.nativeEvent.layout.height))}
+            onScroll={onBodyScroll && ((e) => onBodyScroll(e.nativeEvent.contentOffset.y))}
+            scrollEventThrottle={onBodyScroll ? 16 : undefined}
           >
             {children}
           </ScrollView>
