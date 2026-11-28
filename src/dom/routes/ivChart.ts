@@ -22,7 +22,7 @@ import { expiryInstantMs, optionsExchangeOf, serverYears } from '~/market/option
 import { pyRound } from '~/market/options/pyRound'
 import type { ChainLeg } from '~/market/options/schemas'
 import { type RouteDeps, type RouteOptions, routeError } from './deps'
-import { EXPIRY_COPY, PyInt, ToolQuerySchema } from './query'
+import { EXPIRY_COPY, PresentQuerySchema, PyInt } from './query'
 import { quoteExchange, resolveReference } from './reference'
 import { capLastNDates, closesByTime, optionSymbol, tradingWindow } from './series'
 
@@ -33,11 +33,13 @@ const MAX_DAYS = 30
 const ATM_ONLY = 1
 
 /**
- * The route's body (ivchart.py:42-46): the tool query, the interval (5m when none is sent) and
- * days, int() of it (1 when none is sent), kept within 1..30. The interval must be one the broker
- * offers, which ivChart checks against the screen's /intervals read.
+ * The route's body (ivchart.py:41-51 at c8b2896): the three fields read for presence only, so a
+ * stock whose F&O symbols keep & or - (M&M, BAJAJ-AUTO) is answered as the server answers it; the
+ * interval (5m when none is sent) and days, int() of it (1 when none is sent), kept within 1..30.
+ * The interval must be one the broker offers, which ivChart checks against the screen's
+ * /intervals read.
  */
-export const IvChartQuery = ToolQuerySchema.and(
+export const IvChartQuery = PresentQuerySchema.and(
   z.object({
     interval: z
       .string()

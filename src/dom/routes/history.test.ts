@@ -751,6 +751,43 @@ describe('Option Greeks', () => {
     )
   })
 
+  test('a stock whose F&O symbols keep & or - (M&M, BAJAJ-AUTO) is charted, as the server answers it', async () => {
+    // ivchart.py:41-51 at c8b2896 checks presence only; iv_chart_service builds M&M01DEC26…CE.
+    // The tool's own underlying picker lists both from the NFO master.
+    const times = [istSec('2026-11-25', '10:00')]
+    for (const underlying of ['M&M', 'BAJAJ-AUTO']) {
+      const h = setup({
+        answer: ivServer({
+          times,
+          chain: { underlying, spot: 3_050, step: 50, underlyingExchange: 'NSE' },
+        }),
+      })
+      const { value: r } = await settle(
+        h.open().post(IV, { ...BODY, underlying, exchange: 'NFO', expiry_date: EXPIRY }),
+      )
+      expect(r.status).toBe(200)
+      expect(chartOf(r).data).toMatchObject({
+        underlying,
+        atm_strike: 3_050,
+        ce_symbol: `${underlying}${EXPIRY}3050CE`,
+        pe_symbol: `${underlying}${EXPIRY}3050PE`,
+      })
+      expect(h.sent.filter((b) => b.id === 'history').map((b) => [b.symbol, b.exchange])).toEqual([
+        [underlying, 'NSE'],
+        [`${underlying}${EXPIRY}3050CE`, 'NFO'],
+        [`${underlying}${EXPIRY}3050PE`, 'NFO'],
+      ])
+    }
+    // the one refusal is a missing field, as the route's
+    const h = setup({ answer: ivServer({ times }) })
+    const { value: missing } = await settle(h.open().post(IV, { ...BODY, underlying: '   ' }))
+    expect([missing.status, missing.body]).toEqual([
+      400,
+      { status: 'error', message: 'underlying, exchange, and expiry_date are required' },
+    ])
+    expect(h.sent).toEqual([])
+  })
+
   test('ivChart errors: the reference read failed → 400; no reference candles → 404; no option candles → 404', async () => {
     const times = [istSec('2026-11-25', '10:00')]
     const base = ivServer({ times })
