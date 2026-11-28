@@ -435,6 +435,20 @@ describe('the books', () => {
     expect(screen.getByTestId('badge-broker')).toBeTruthy()
   })
 
+  test("owner 2026-11-28: the broker banner goes by itself once the minute's check finds the broker logged in", async () => {
+    await setup({ 'POST /api/v1/orderbook': BOOK })
+    mockParams = { segment: 'all' }
+    await show(['orderbook'])
+    await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
+    expect(screen.getAllByTestId('banner-broker')).toHaveLength(1)
+    // funds answers (the broker was logged in on the web): the next minute's check sees it
+    await pass(59_000)
+    expect(screen.getAllByTestId('banner-broker')).toHaveLength(1)
+    await pass(1_000)
+    expect(useConnection.getState().brokerSession).toBe('active')
+    expect(screen.queryByTestId('banner-broker')).toBeNull()
+  })
+
   test('Trades lists the tradebook', async () => {
     await setup()
     await show(['orders'])
@@ -1325,9 +1339,18 @@ describe('a write on an order while it is out', () => {
 
 describe('logged out', () => {
   test('the banner shows, the rows are dimmed, StaleNote shows, and no orderbook call in 60 s', async () => {
-    await setup()
+    let loggedIn = true
+    await setup({
+      // the broker logs out: funds says 403 while search still takes the key (S3)
+      'POST /api/v1/funds': () =>
+        loggedIn
+          ? ok(funds)
+          : { status: 403, body: { status: 'error', message: 'Invalid openalgo apikey' } },
+      'POST /api/v1/search': ok({ status: 'success', data: [] }),
+    })
     await show(['orders'])
     expect(requests('orderbook')).toHaveLength(1)
+    loggedIn = false
     await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
     await pass(10)
     // one banner: the tabs layout's (ruling 9)
@@ -1340,8 +1363,12 @@ describe('logged out', () => {
     await press('order-row-A1')
     expect(disabled('order-cancel')).toBe(true)
     expect(disabled('order-modify')).toBe(true)
+    const checks = requests('funds').length
     await pass(60_000)
     expect(requests('orderbook')).toHaveLength(1)
+    // the minute's broker check (owner, 2026-11-28) found it still logged out
+    expect(requests('funds')).toHaveLength(checks + 1)
+    expect(screen.getAllByTestId('banner-broker')).toHaveLength(1)
   })
 
   test('a refetch that fails keeps the rows, dimmed, with StaleNote', async () => {

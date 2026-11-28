@@ -177,6 +177,12 @@ const KEY_INVALID = () => new ApiError({ kind: 'KeyInvalid', status: 403, endpoi
 /** How long a REST outcome says whether the server can be reached (the reconnects take ~3 min). */
 const REST_EVIDENCE_MS = 300_000
 
+/**
+ * How often a logged-out broker is checked again while the app is in front (owner, 2026-11-28:
+ * "the user freshly login at 8a.m then mobile app should start functioning normally").
+ */
+export const BROKER_RECHECK_MS = 60_000
+
 /** A request that got no reply: a dropped connection or a timeout, not a refusal. */
 const noReply = (e: unknown) =>
   e instanceof ApiError && e.status === 0 && (e.kind === 'Network' || e.kind === 'MaybePlaced')
@@ -224,6 +230,39 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     polling.setAppActive(appActive && conn.getState().brokerSession !== 'logged_out')
   const startFeed = () => {
     if (!lock.isLocked() && talking()) realtime.start()
+  }
+
+  /**
+   * A broker logged in on the web while the app stays open in front: nothing else asks again
+   * (price polls stop while it is logged out, ruling 7), so while the session is logged_out and
+   * the app is in front, unlocked and talking, `broker.check()` runs once a minute: one funds
+   * call, whose 403 the 30 s cached search splits. Turning active then starts the feed, names the
+   * broker and resumes polling (the connection listener below). Stopped in the background, while
+   * locked, banned or with a bad key, once the session is anything but logged_out, and on dispose;
+   * a check still out when the minute comes round is not joined by another.
+   */
+  let recheck: ReturnType<typeof setInterval> | null = null
+  let rechecking = false
+  let disposed = false
+  const recheckWanted = () =>
+    !disposed &&
+    appActive &&
+    !lock.isLocked() &&
+    talking() &&
+    conn.getState().brokerSession === 'logged_out'
+  const syncRecheck = () => {
+    if (recheckWanted()) {
+      recheck ??= setInterval(() => {
+        if (rechecking || !recheckWanted()) return
+        rechecking = true
+        void broker.check().finally(() => {
+          rechecking = false
+        })
+      }, BROKER_RECHECK_MS)
+    } else if (recheck !== null) {
+      clearInterval(recheck)
+      recheck = null
+    }
   }
 
   /** Design 7.5: a ban stops all traffic to the server until "Try again". */
@@ -405,6 +444,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
         startFeed()
         learnBroker()
       }
+      syncRecheck()
     }),
     onlineManager.subscribe((online) => {
       if (online) realtime.networkBack()
@@ -415,10 +455,16 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
         realtime.stop()
         syncPause()
       } else useSession.getState().set({ status: 'onboarding' })
+      syncRecheck()
     }),
+    () => {
+      disposed = true
+      syncRecheck()
+    },
   ]
   syncPause()
   syncStale()
+  syncRecheck()
 
   const lifecycle: Lifecycle = {
     async coldStart() {
@@ -444,6 +490,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       syncPause()
       realtime.setAppState(next)
       syncPolling()
+      syncRecheck()
       // Ruling 6: no traffic at all while banned or with a bad key.
       if (!appActive || !talking()) return
       // The re-probe is keyless, so it runs even when this resume has just locked the app: after

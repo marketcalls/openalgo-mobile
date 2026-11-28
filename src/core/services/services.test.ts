@@ -11,6 +11,7 @@ import { AUTH_OK, fakeSockets, wsError } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import {
   type AppDeps,
+  BROKER_RECHECK_MS,
   bootSession,
   createServices,
   disposeServices,
@@ -830,6 +831,140 @@ describe('services', () => {
     })
     await jest.advanceTimersByTimeAsync(10_000)
     expect(h.count('POST /api/v1/depth')).toBe(1)
+  })
+
+  describe('owner 2026-11-28: a broker logged in again while the app stays open', () => {
+    const funds = (h: Harness) => h.count('POST /api/v1/funds')
+
+    test('logged out, in front and unlocked: one check a minute; once logged in the feed starts again and the checks stop', async () => {
+      const h = setup()
+      const sock = await ready(h)
+      h.routes['POST /api/v1/funds'] = BAD_KEY
+      sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
+      await flush()
+      expect(conn().brokerSession).toBe('logged_out')
+      expect(BROKER_RECHECK_MS).toBe(60_000)
+      const n = funds(h)
+      await jest.advanceTimersByTimeAsync(59_999)
+      expect(funds(h)).toBe(n)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(funds(h)).toBe(n + 1)
+      expect(conn().brokerSession).toBe('logged_out')
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 2)
+      expect(h.ws.sockets).toHaveLength(1)
+
+      // 8 a.m.: the trader logs in to the broker on the web, and the next check sees it
+      h.routes['POST /api/v1/funds'] = FUNDS_OK
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 3)
+      expect(conn().brokerSession).toBe('active')
+      // the banner is market's BrokerBanner, shown only while logged_out (ruling 9)
+      expect(h.ws.sockets).toHaveLength(2)
+      h.ws.last().serverOpen()
+      h.ws.last().serverSend(AUTH_OK)
+      await flush()
+      expect(h.s.realtime.status().state).toBe('live')
+      await jest.advanceTimersByTimeAsync(120_000)
+      expect(funds(h)).toBe(n + 3)
+    })
+
+    test('polling mode: the check that finds the broker logged in resumes price polling', async () => {
+      const h = setup({
+        profile: { wsUrl: null, feedMode: 'polling' },
+        routes: { 'POST /api/v1/multiquotes': MULTIQUOTES_OK },
+      })
+      await h.s.lifecycle.coldStart()
+      await h.s.lock.unlock()
+      await flush()
+      watch(h)
+      h.routes['POST /api/v1/funds'] = BAD_KEY
+      await h.s.broker.check()
+      expect(conn().brokerSession).toBe('logged_out')
+      expect(h.s.store.isStale()).toBe(true)
+      const polls = h.count('POST /api/v1/multiquotes')
+      await jest.advanceTimersByTimeAsync(59_000)
+      expect(h.count('POST /api/v1/multiquotes')).toBe(polls)
+
+      h.routes['POST /api/v1/funds'] = FUNDS_OK
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(conn().brokerSession).toBe('active')
+      await jest.advanceTimersByTimeAsync(5_000)
+      expect(h.count('POST /api/v1/multiquotes')).toBeGreaterThan(polls)
+      expect(h.s.store.isStale()).toBe(false)
+    })
+
+    test('no checks in the background, while locked, banned or with a bad key', async () => {
+      const h = setup({ lockEnabled: true, routes: { 'POST /api/v1/funds': BAD_KEY } })
+      await h.s.lifecycle.coldStart()
+      await h.s.lock.unlock()
+      await flush()
+      expect(conn().brokerSession).toBe('logged_out')
+      let n = funds(h)
+
+      // the background: nothing, however long (under the 5 min lock)
+      await h.s.lifecycle.appState('background')
+      await jest.advanceTimersByTimeAsync(240_000)
+      expect(funds(h)).toBe(n)
+      // in front again: the foreground's own check, then one a minute
+      await h.s.lifecycle.appState('active')
+      expect(funds(h)).toBe(n + 1)
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 2)
+
+      // locked (away past lockAfterMs): nothing until the unlock, which checks once
+      await h.s.lifecycle.appState('background')
+      await jest.advanceTimersByTimeAsync(300_000)
+      await h.s.lifecycle.appState('active')
+      expect(h.s.lock.isLocked()).toBe(true)
+      n = funds(h)
+      await jest.advanceTimersByTimeAsync(180_000)
+      expect(funds(h)).toBe(n)
+      await h.s.lock.unlock()
+      await flush()
+      expect(funds(h)).toBe(n + 1)
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 2)
+
+      // banned: nothing; the ban lifted, the minute's check again
+      useConnection.getState().set({ banned: 'text' })
+      await jest.advanceTimersByTimeAsync(180_000)
+      expect(funds(h)).toBe(n + 2)
+      useConnection.getState().set({ banned: null })
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 3)
+
+      // a bad key: nothing
+      useConnection.getState().set({ keyState: 'invalid' })
+      await jest.advanceTimersByTimeAsync(180_000)
+      expect(funds(h)).toBe(n + 3)
+    })
+
+    test('a check with no reply leaves the session unknown and the checks stop until it is logged out again; dispose stops them', async () => {
+      const h = setup({ routes: { 'POST /api/v1/funds': BAD_KEY } })
+      await h.s.lifecycle.coldStart()
+      await h.s.lock.unlock()
+      await flush()
+      expect(conn().brokerSession).toBe('logged_out')
+      const n = funds(h)
+      h.routes['POST /api/v1/funds'] = 'throw'
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 1)
+      expect(conn().brokerSession).toBe('unknown')
+      await jest.advanceTimersByTimeAsync(180_000)
+      expect(funds(h)).toBe(n + 1)
+
+      // the next 403 (a poll, a foreground, "Check again") says logged out: once a minute again
+      h.routes['POST /api/v1/funds'] = BAD_KEY
+      await h.s.broker.check()
+      expect(conn().brokerSession).toBe('logged_out')
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(funds(h)).toBe(n + 3)
+
+      disposeServices(h.s)
+      await jest.advanceTimersByTimeAsync(300_000)
+      expect(funds(h)).toBe(n + 3)
+    })
   })
 
   describe('the broker, when nothing has named it (ruling 11)', () => {
