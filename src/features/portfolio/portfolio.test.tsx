@@ -18,6 +18,7 @@ import {
   ServicesProvider,
 } from '~/core/services/services'
 import type { PositionRow } from '~/market/books/schemas'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { chartHref, ticketHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
@@ -190,6 +191,8 @@ async function show(o: { chart?: boolean } = {}) {
                 <PortfolioTab />
                 {o.chart ? <ChartClose /> : null}
                 <ToastHost />
+                {/* the app shell's (app/(app)/_layout.tsx) */}
+                <LiveRiskNoticeHost locked={false} />
               </LiveContext.Provider>
             </TickStoreContext.Provider>
           </QueryClientProvider>
@@ -335,6 +338,29 @@ describe('close one', () => {
       disclosed_quantity: '0',
     })
     expect(text('toast')).toBe('Close order sent')
+  })
+
+  test('the first LIVE close asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup({ 'POST /api/v1/placesmartorder': placed })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(50)
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(text('toast')).toBe('Close order sent')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
   })
 
   test('a chart close sends mobile-chart, behind the same confirm', async () => {

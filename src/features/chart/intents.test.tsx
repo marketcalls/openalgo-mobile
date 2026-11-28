@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
 import { Alert, type AlertButton, Linking } from 'react-native'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -16,6 +17,7 @@ import {
 } from '~/core/services/services'
 import type { ChartIntent, ChartMeta, Inst } from '~/dom/bridge/protocol'
 import { CLOSE_OUT } from '~/features/portfolio'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
 import { SemiAutoBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
@@ -326,6 +328,10 @@ const tree = (s: Services, meta: ChartMeta | null | undefined) => (
         <Grab />
         {meta === undefined ? null : <Chart meta={meta} />}
         <ToastHost />
+        {/* the app shell's (app/(app)/_layout.tsx), under the app root's safe area */}
+        <SafeAreaInsetsContext.Provider value={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+          <LiveRiskNoticeHost locked={false} />
+        </SafeAreaInsetsContext.Provider>
       </QueryClientProvider>
     </TradingProvider>
   </ServicesProvider>
@@ -980,6 +986,39 @@ describe('one-tap', () => {
     await tap(RELIANCE, 'BUY', 1)
     await pass(ENDPOINTS.placeorder.timeoutMs + 127_100)
     expect(text('write-outcome-text')).toBe(`BUY 1 RELIANCE CNC: ${NOT_YET}`)
+    expect(requests('placeorder')).toHaveLength(2)
+  })
+
+  test('its first LIVE use asks the one-time notice: Cancel sends nothing, a tap while it is open is refused, "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup()
+    await show(RELIANCE, chartMeta(RELIANCE_META))
+    await tap(RELIANCE, 'BUY', 1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('placeorder')).toHaveLength(0)
+    // a second tap while it is open sends nothing, and says so
+    await tap(RELIANCE, 'SELL', 1)
+    expect(toast()).toBe(ONE_TAP_BUSY)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    await press('live-risk-cancel')
+    await pass(10)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe('BUY 1 RELIANCE CNC: The order was not sent.')
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await tap(RELIANCE, 'BUY', 1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(1_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(bodyOf('placeorder')).toMatchObject({ action: 'BUY', pricetype: 'MARKET' })
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+    // acked: the next one-tap goes at once
+    await pass(200)
+    await tap(RELIANCE, 'SELL', 1)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
     expect(requests('placeorder')).toHaveLength(2)
   })
 

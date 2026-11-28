@@ -17,6 +17,7 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { useGttBook } from '~/market/gtt/queries'
 import { type GttParams, gttHref } from '~/market/links'
 import { CHECKING } from '~/market/orders/outcome'
@@ -194,6 +195,8 @@ const tree = (s: Services, sheet: React.ReactElement, behind: Behind) => (
               {behind === 'tab' ? <TabBehind /> : behind ? <ListBehind /> : null}
               {sheet}
               <ToastHost />
+              {/* the app shell's (app/(app)/_layout.tsx) */}
+              <LiveRiskNoticeHost locked={false} />
             </LiveContext.Provider>
           </TickStoreContext.Provider>
         </QueryClientProvider>
@@ -795,6 +798,36 @@ describe('biometrics', () => {
     expect(requests('placegttorder')).toHaveLength(0)
     expect(screen.getByText(CONFIRM_FAILED)).toBeTruthy()
     expect(screen.getByTestId('gtt-confirm')).toBeTruthy()
+  })
+})
+
+describe('the one-time live notice (controller follow-up 2)', () => {
+  test('the first LIVE GTT asks it: Cancel sends nothing and the review stays; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup({
+      'POST /api/v1/analyzer': analyzer('live'),
+      'POST /api/v1/gttorderbook': gttBook([], { analyze: false }),
+      'POST /api/v1/placegttorder': ok({ status: 'success', trigger_id: '1001' }),
+    })
+    await reviewSell()
+    expect(text('gtt-mode-badge')).toBe('LIVE')
+    await press('gtt-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('placegttorder')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placegttorder')).toHaveLength(0)
+    expect(screen.getByTestId('gtt-confirm')).toBeTruthy()
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('gtt-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(50)
+    expect(requests('placegttorder')).toHaveLength(1)
+    expect(text('gtt-result')).toBe('GTT placed')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
   })
 })
 
