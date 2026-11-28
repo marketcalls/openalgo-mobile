@@ -49,6 +49,7 @@ import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { useKeyboardPad } from '~/ui/useKeyboardPad'
 import { MAX_SCALE } from './SpreadRow'
 
 /** One snap, nearly the whole screen: the form and its pinned action (ARB-T1). */
@@ -243,7 +244,8 @@ export function TradeSheet(p: {
 
   // A focused price scrolls into view above the keyboard (ARB-T1): when it is focused (a switch
   // from the other leg with the keyboard up), when the keyboard shows, and when the body's height
-  // changes under it (Android resizes the window for the keyboard, iOS pads the sheet for it).
+  // changes under it (Android resizes the window for the keyboard or the sheet is padded for it,
+  // iOS pads the sheet for it).
   const body = useRef<ScrollViewInstance>(null)
   const focused = useRef<'near' | 'far' | null>(null)
   const view = useRef({ height: 0, offset: 0 })
@@ -269,6 +271,10 @@ export function TradeSheet(p: {
     const sub = Keyboard.addListener('keyboardDidShow', () => reveal.current())
     return () => sub.remove()
   }, [])
+  // An edge-to-edge Android window may not shrink for the keyboard: the sheet is then padded by
+  // its height, so the body (and the footer under it) ends above it, as iOS's padding does. The
+  // sheet covers the whole window, so the whole height (its footer holds the bottom inset).
+  const keyboardPad = useKeyboardPad(0)
 
   const begin = () => {
     sendingNow.current = true
@@ -369,7 +375,7 @@ export function TradeSheet(p: {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { paddingBottom: keyboardPad }]}
     >
       <BottomSheet
         testID="arb-trade-sheet"

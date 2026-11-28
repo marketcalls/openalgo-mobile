@@ -1,7 +1,14 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-import { AccessibilityInfo, Keyboard, ScrollView, StyleSheet } from 'react-native'
+import {
+  AccessibilityInfo,
+  Dimensions,
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native'
 import { withTiming } from 'react-native-reanimated'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -1192,6 +1199,45 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     await layout('arb-trade-sheet-body', 0, 120)
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 226, animated: true })
     expect(scrollToEnd).not.toHaveBeenCalled()
+  })
+
+  test('an edge-to-edge Android window that does not shrink for the keyboard pads the sheet by it, so the body and Review end above it (ARB-T1)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    type Listener = (e: { endCoordinates: { height: number } }) => void
+    const listeners: { name: string; fn: Listener }[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      listeners.push({ name, fn: fn as Listener })
+      return addListener(name, fn)
+    })
+    const window = { width: 360, height: 740, scale: 3, fontScale: 1 }
+    jest.spyOn(Dimensions, 'get').mockImplementation(() => window)
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    // the sheet's KeyboardAvoidingView: the nearest view over it with a bottom padding
+    const sheet = () => {
+      let n = screen.getByTestId('arb-trade-sheet').parent
+      while (n && StyleSheet.flatten(n.props.style)?.paddingBottom === undefined) n = n.parent
+      return StyleSheet.flatten(n?.props.style) ?? {}
+    }
+    const keyboard = (name: string) =>
+      act(async () => {
+        for (const l of listeners) if (l.name === name) l.fn({ endCoordinates: { height: 300 } })
+      })
+    expect(sheet().paddingBottom).toBe(0)
+
+    // the window stays 740 high: the sheet ends at the keyboard's top
+    await keyboard('keyboardDidShow')
+    expect(sheet().paddingBottom).toBe(300)
+    await keyboard('keyboardDidHide')
+    expect(sheet().paddingBottom).toBe(0)
+    // the window resized for it: no pad
+    window.height = 440
+    await keyboard('keyboardDidShow')
+    expect(sheet().paddingBottom).toBe(0)
   })
 
   test('every control on the list and the sheet is a 44 dp target; the bid and the ask are two 44 dp rows (G4, ARB-T7)', async () => {
