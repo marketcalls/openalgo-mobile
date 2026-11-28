@@ -895,6 +895,51 @@ test('the harness and record-fixtures serve a superset recording by one rule (pr
   assert.deepEqual(ours.reference, { symbol: 'CRUDEOIL29DEC26FUT', exchange: 'MCX' })
 })
 
+// frozen() swaps each plan F module's datetime for the case's clock while a service runs. It must
+// put each one back after, an exception included: left frozen, a module reads the last case's
+// instant in whatever runs next in the same process (ledger L23).
+test("the harness's frozen() puts every module's datetime back, after a service and after a throw", async (t) => {
+  const theirs = await python(
+    [
+      'import json, sys, types',
+      "sys.path.insert(0, 'scripts/golden')",
+      'import harness',
+      'import datetime as dt',
+      'svc = {}',
+      'for name in harness.CLOCK_MODULES:',
+      '    m = types.ModuleType(name)',
+      '    m.datetime = dt.datetime',
+      '    svc[name] = m',
+      "nodt = harness.CLOCK_MODULES[0]",
+      'del svc[nodt].datetime',
+      'NOW = 1795804249000',
+      'inside = []',
+      'with harness.frozen(svc, NOW):',
+      '    inside = [svc[n].datetime.now().isoformat() for n in harness.CLOCK_MODULES if n != nodt]',
+      '    patched = dt.datetime.now().isoformat()',
+      'after = [svc[n].datetime is dt.datetime for n in harness.CLOCK_MODULES if n != nodt]',
+      'try:',
+      '    with harness.frozen(svc, NOW):',
+      "        raise RuntimeError('a service threw')",
+      'except RuntimeError:',
+      '    pass',
+      'thrown = [svc[n].datetime is dt.datetime for n in harness.CLOCK_MODULES if n != nodt]',
+      "json.dump({'inside': sorted(set(inside)), 'patched': patched, 'after': all(after),",
+      "           'thrown': all(thrown), 'absent': not hasattr(svc[nodt], 'datetime'),",
+      "           'global': dt.datetime.now().isoformat() != patched}, sys.stdout)",
+    ].join('\n'),
+    {},
+  )
+  if (theirs === null) return t.skip('python3 is not installed')
+  // inside, every module's clock and datetime.datetime itself read the case instant (naive IST)
+  assert.deepEqual(theirs.inside, ['2026-11-28T00:00:49'])
+  assert.equal(theirs.patched, '2026-11-28T00:00:49')
+  assert.equal(theirs.after, true, 'each module has its own datetime back')
+  assert.equal(theirs.thrown, true, 'and after a service threw')
+  assert.equal(theirs.absent, true, 'a module without a datetime is not given one')
+  assert.equal(theirs.global, true, 'datetime.datetime is the real one again')
+})
+
 /** The golden server tree and its uv, or null when either is missing (CI's script job). */
 function goldenServer() {
   const ref = readFileSync(join(root, 'openalgo.ref'), 'utf8').trim()
