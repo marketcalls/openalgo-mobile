@@ -85,6 +85,31 @@ test('a table inside its own sideways scroller is not an overflow', async () => 
   probe.stop()
 })
 
+test("what a clipping box hides is not an overflow; the box itself still is (Option Greeks' info cell)", async () => {
+  // Option Greeks' half-width CE cell hid its symbol and IV past the right edge (overflow hidden):
+  // the probe counted the hidden span and said 78, though nothing showed past the screen
+  document.body.innerHTML =
+    '<main id="oa-tool"><div class="bar">' +
+    '<div class="cell" style="overflow-x: hidden"><span class="iv">5.63%</span></div>' +
+    '<div class="clip" style="overflow-x: clip"><span class="sym">NIFTY01DEC2624000PE</span></div>' +
+    '</div></main>'
+  const sent: number[] = []
+  const probe = createLayoutProbe(window, (overflow) => sent.push(overflow))
+  rects.set(el('.cell'), { left: 186, right: 344 })
+  rects.set(el('.iv'), { left: 395, right: 438 })
+  rects.set(el('.clip'), { left: 16, right: 344 })
+  rects.set(el('.sym'), { left: 200, right: 420 })
+  probe.start()
+  await frames()
+  expect(sent).toEqual([0])
+  // a clipping box that itself runs past the edge is
+  rects.set(el('.cell'), { left: 186, right: 400 })
+  el('.bar').append(document.createElement('i'))
+  await frames()
+  expect(sent).toEqual([0, 40])
+  probe.stop()
+})
+
 test('an open portal (a picker sheet) counts', async () => {
   const sent: number[] = []
   const probe = createLayoutProbe(window, (overflow) => sent.push(overflow))
