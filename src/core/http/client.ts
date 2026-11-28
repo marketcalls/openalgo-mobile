@@ -313,8 +313,20 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
     signal?: AbortSignal,
   ): Promise<T> {
     const order = ORDER_LANES.has(def.lane)
-    // A refusal here sent nothing: it is the auth source's own ApiError, never MaybePlaced.
-    let cred = await auth.credential(id, { order })
+    /**
+     * A credential that could not be had sent nothing: the auth source's own ApiError, and
+     * anything else it throws becomes one, so an order shell never takes it for a send that
+     * threw (design 8.4: never MaybePlaced, never Server for the order's endpoint).
+     */
+    const credentialFor = async (get: () => Promise<WireAuth>): Promise<WireAuth> => {
+      try {
+        return await get()
+      } catch (e) {
+        if (e instanceof ApiError) throw e
+        throw new ApiError({ kind: 'AuthRetry', status: 0, endpoint: id })
+      }
+    }
+    let cred = await credentialFor(() => auth.credential(id, { order }))
     for (let attempt = 0; ; attempt++) {
       const { path, init } = build(cred)
       let raw: RawResponse
@@ -325,12 +337,13 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
       }
       if (cred.kind === 'bearer' && isInvalidToken(raw)) {
         d.onResponse?.(id, raw)
+        const refused = cred.token
         if (order || attempt > 0) {
           // The refresh starts for the next attempt; this one is not sent again.
-          void auth.rejected(cred.token).catch(() => {})
+          void credentialFor(() => auth.rejected(refused)).catch(() => {})
           throw new ApiError({ kind: 'AuthRetry', status: 401, endpoint: id })
         }
-        cred = await auth.rejected(cred.token)
+        cred = await credentialFor(() => auth.rejected(refused))
         continue
       }
       if (cred.kind === 'bearer') auth.accepted?.(cred.token)

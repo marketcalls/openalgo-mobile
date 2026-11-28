@@ -226,6 +226,33 @@ describe('classification additions (design 8.3)', () => {
     expect(await failure(http.request('placeorder', {}, ANY))).toBe(refused)
     expect(fetch.calls).toHaveLength(0)
   })
+
+  test('a credential source that throws anything else is still an ApiError: refused, never maybe', async () => {
+    const auth: RequestAuth = {
+      credential: async () => Promise.reject(new Error('the secure store went away')),
+      rejected: async () => Promise.reject(new Error('the secure store went away')),
+    }
+    const { http, fetch } = bearer(
+      { 'POST /api/v1/placeorder': OK, 'POST /api/v1/funds': OK },
+      auth,
+    )
+    for (const id of ['placeorder', 'funds'] as const) {
+      const e = await failure(http.request(id, {}, ANY))
+      expect(e.kind).toBe('AuthRetry')
+      expect(e.kind).not.toBe('MaybePlaced')
+    }
+    expect(fetch.calls).toHaveLength(0)
+  })
+
+  test('a read whose retry credential throws anything else fails as an ApiError', async () => {
+    const t = tokens()
+    t.auth.rejected.mockRejectedValueOnce(new Error('the secure store went away'))
+    const { http } = bearer(
+      { 'POST /api/v1/funds': { status: 401, body: { status: 'error', error: 'invalid_token' } } },
+      t.auth,
+    )
+    expect((await failure(http.request('funds', {}, ANY))).kind).toBe('AuthRetry')
+  })
 })
 
 describe('an API key profile is byte for byte what it was', () => {
