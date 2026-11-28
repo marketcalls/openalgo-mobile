@@ -795,6 +795,17 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
       await passLive(61_000)
       expect(listed()).toEqual(first)
       expect(screen.getByTestId('arb-rerank')).toBeTruthy()
+      // docked in the filter bar's first row, beside the search: never over a row's numbers
+      expect(within(screen.getByTestId('arb-filter-bar')).getByTestId('arb-rerank')).toBeTruthy()
+      expect(StyleSheet.flatten(screen.getByTestId('arb-rerank').props.style).position).not.toBe(
+        'absolute',
+      )
+      expect(hitArea('arb-rerank').height).toBeGreaterThanOrEqual(44)
+      // the search gives way to it, so its clear never runs under it
+      expect(StyleSheet.flatten(screen.getByTestId('arb-search').props.style)).toMatchObject({
+        flex: 1,
+        minWidth: 0,
+      })
       // the pill re-ranks and goes to the top
       await press('arb-rerank')
       expect(listed()[0]).toBe(`NFO:${rich}:near-next`)

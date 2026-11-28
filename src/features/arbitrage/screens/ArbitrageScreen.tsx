@@ -3,7 +3,8 @@
 // credit they would pay at the best bid and ask, as a share of the near mid. A quiet header with
 // the mode and the feed; the search and filters in two rows; the ranked list, whose values move in
 // place every REFRESH_MS while its order moves only at a snapshot the reader is not in the way
-// of, or when the reader asks ("Re-rank"). A row opens its trade sheet, which reviews and sends
+// of, or when the reader asks ("Re-rank", in the filter bar's first row, never over a row's
+// numbers). A row opens its trade sheet, which reviews and sends
 // the two-leg basket. Each state looks different: the master downloading, missing, the first
 // snapshot out, a failed one, no matches, the market closed.
 import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list'
@@ -436,6 +437,7 @@ export function ArbitrageScreen(): JSX.Element {
           value={filters}
           onChange={changeFilters}
           onMore={() => setSheet({ kind: 'filters' })}
+          onRerank={pill && listed.length > 0 ? rerank : undefined}
         />
       ) : null}
       {snapshot.error !== null && snapshot.error !== undefined ? (
@@ -455,21 +457,7 @@ export function ArbitrageScreen(): JSX.Element {
           {closed}
         </Text>
       ) : null}
-      <View style={styles.fill}>
-        {body}
-        {pill && uni.kind === 'ready' && listed.length > 0 ? (
-          <Pressable
-            testID="arb-rerank"
-            accessibilityRole="button"
-            accessibilityLabel="Re-rank by the latest prices"
-            hitSlop={6}
-            onPress={rerank}
-            style={[styles.pill, { backgroundColor: c.primary }]}
-          >
-            <Text style={[styles.pillText, { color: c.primaryForeground }]}>Re-rank</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <View style={styles.fill}>{body}</View>
 
       {filtersOpen ? (
         <ArbFiltersSheet value={filters} onChange={changeFilters} onClose={() => setSheet(null)} />
@@ -543,15 +531,4 @@ const styles = StyleSheet.create({
   },
   skeletonName: { width: 96, height: 14, borderRadius: 4 },
   skeletonNum: { width: 56, height: 14, borderRadius: 4 },
-  pill: {
-    position: 'absolute',
-    top: 8,
-    alignSelf: 'center',
-    minHeight: 36,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillText: { fontWeight: '700', fontSize: 13 },
 })
