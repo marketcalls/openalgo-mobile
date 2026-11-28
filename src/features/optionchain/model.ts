@@ -43,7 +43,9 @@ export const targetFromU = (u: string | undefined): ChainTarget | null =>
 
 /**
  * BUY at the ask and SELL at the bid, as a LIMIT; at the LTP when that side of the book is empty;
- * a MARKET order when neither is priced. The quantity is in units: lots × the lot size.
+ * a LIMIT with no price when neither is priced, never a MARKET order on an unpriced, likely
+ * illiquid option (controller ruling 2026-11-28): the ticket fills no price into a LIMIT the link
+ * names, so Review waits for the trader's. The quantity is in units: lots × the lot size.
  */
 export function legTicket(
   leg: ChainLeg,
@@ -55,11 +57,11 @@ export function legTicket(
   const base = { exchange: optionsExchange, symbol: leg.symbol, action: side, quantity }
   const price = ticketPrice(leg, side)
   return price === null
-    ? { ...base, pricetype: 'MARKET' }
+    ? { ...base, pricetype: 'LIMIT' }
     : { ...base, pricetype: 'LIMIT', price: price.value }
 }
 
-/** The price legTicket sends and what it is: the side's quote, else the LTP; null at market. */
+/** The price legTicket sends and what it is: the side's quote, else the LTP; null when none. */
 export function ticketPrice(
   leg: ChainLeg,
   side: Side,
@@ -69,11 +71,14 @@ export function ticketPrice(
   return leg.ltp > 0 ? { value: leg.ltp, from: 'LTP' } : null
 }
 
-/** The caption under BUY or SELL: "at 120.55 ask", "at 120.50 LTP", "at market". */
+/** The caption under BUY or SELL: "at 120.55 ask", "at 120.50 LTP", "no quote: enter a price". */
 export function ticketCaption(leg: ChainLeg, side: Side): string {
   const p = ticketPrice(leg, side)
-  return p === null ? 'at market' : `at ${fmtPrice(p.value)} ${p.from}`
+  return p === null ? NO_QUOTE : `at ${fmtPrice(p.value)} ${p.from}`
 }
+
+/** An unpriced leg's caption: its ticket opens on LIMIT with the price left to the trader. */
+export const NO_QUOTE = 'no quote: enter a price'
 
 export const MIN_LOTS = 1
 export const MAX_LOTS = 999

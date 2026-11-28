@@ -14,6 +14,7 @@ import { useTrading } from '../trading'
 import { confirmLiveOrder } from './confirmLive'
 import { confirmInMode } from './confirmWrite'
 import { useSubmitGuard } from './guard'
+import { liveRiskNotice } from './liveRisk'
 import { CHECKING, errorText, modeChanged, settle } from './outcome'
 import { holdOrder, otherOrderOut, type PendingScope } from './pending'
 import { type ActionKind, liveSurpriseText, submitOrderAction } from './submit'
@@ -98,6 +99,7 @@ export function useConfirmedWrite({ scopeOut }: { scopeOut: string }) {
           shownMode: c.mode,
           send: w.send,
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

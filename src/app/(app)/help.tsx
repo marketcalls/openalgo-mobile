@@ -3,7 +3,10 @@ import { COPY } from '~/features/onboarding/copy'
 import { SetupHelpScreen } from '~/features/onboarding/screens/SetupHelpScreen'
 import { useTheme } from '~/ui/theme'
 
-/** The polling banner's "Setup help". */
+/**
+ * Help: the polling banner's "Setup help" and Account's "Help & about", whose About section keeps
+ * the disclosure reachable after onboarding.
+ */
 export default function AppSetupHelp() {
   const { c } = useTheme()
   return (
@@ -11,7 +14,7 @@ export default function AppSetupHelp() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: COPY.setupHelp,
+          title: COPY.helpAbout,
           headerStyle: { backgroundColor: c.background },
           headerTintColor: c.foreground,
           headerShadowVisible: false,

@@ -545,16 +545,12 @@ describe('ladder', () => {
     expect(JSON.stringify(head)).toMatch(/Bid.*Orders.*Qty.*Offer.*Orders.*Qty/)
   })
 
-  test('BUY and SELL open a MARKET ticket', async () => {
+  test('BUY and SELL open a ticket with no type: LIMIT at the LTP (controller ruling 2026-11-28)', async () => {
     await open('NSE', 'RELIANCE')
     await fireEvent.press(screen.getByTestId('depth-buy'))
-    expect(mockPush).toHaveBeenLastCalledWith(
-      ticketHref({ ...RELIANCE, action: 'BUY', pricetype: 'MARKET' }),
-    )
+    expect(mockPush).toHaveBeenLastCalledWith(ticketHref({ ...RELIANCE, action: 'BUY' }))
     await fireEvent.press(screen.getByTestId('depth-sell'))
-    expect(mockPush).toHaveBeenLastCalledWith(
-      ticketHref({ ...RELIANCE, action: 'SELL', pricetype: 'MARKET' }),
-    )
+    expect(mockPush).toHaveBeenLastCalledWith(ticketHref({ ...RELIANCE, action: 'SELL' }))
   })
 
   test('logged out: the broker banner; BUY, SELL and level taps open nothing', async () => {

@@ -1,4 +1,9 @@
-import { fireEvent, isHiddenFromAccessibility, userEvent } from '@testing-library/react-native'
+import {
+  fireEvent,
+  isHiddenFromAccessibility,
+  userEvent,
+  within,
+} from '@testing-library/react-native'
 import * as Clipboard from 'expo-clipboard'
 import { Stack } from 'expo-router'
 import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library'
@@ -12,6 +17,8 @@ import OnboardingIndex from '~/app/(onboarding)/index'
 import KeyRoute from '~/app/(onboarding)/key'
 import ServerRoute from '~/app/(onboarding)/server'
 import UpdateRoute from '~/app/(onboarding)/update'
+import { asyncStorageKV } from '~/core/config/bindings'
+import { usePrefs } from '~/core/config/prefs'
 import type { ServerProfile } from '~/core/config/profile'
 import type { AppDeps } from '~/core/services/services'
 import { useSession } from '~/core/services/services'
@@ -19,7 +26,7 @@ import { type Route, scriptedFetch } from '../../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG, wsError } from '../../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../../test/helpers/memoryKV'
 import { KeyField } from '../components/KeyField'
-import { COPY, ENV_LINES, HELP } from '../copy'
+import { COPY, DISCLOSURE_ACK, DISCLOSURE_LINES, DISCLOSURE_TITLE, ENV_LINES, HELP } from '../copy'
 
 // The routes read the app's deps from deps.ts; each test puts its fakes here.
 const mockDeps = {} as AppDeps
@@ -111,12 +118,70 @@ const posts = (fetch: ReturnType<typeof scriptedFetch>) =>
 
 beforeEach(() => {
   useSession.setState({ status: 'onboarding', profileId: null })
+  // the disclosure has its own tests below; every other test starts at the server step
+  usePrefs.setState({ disclosureAck: true })
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   for (const m of ['debug', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, m).mockImplementation(() => {})
   }
 })
 afterEach(() => jest.restoreAllMocks())
+
+/** A saved profile, as sign-out keeps it (0.1.0 saved one too). */
+const SAVED: ServerProfile = {
+  id: 'pexisting0001',
+  restOrigin: LAN,
+  wsUrl: 'ws://192.168.1.20:8765',
+  feedMode: 'live',
+  httpWarningAcked: true,
+  serverVersion: '2.0.3.5',
+  broker: null,
+  createdAt: 0,
+  lastFeedRetryAt: null,
+}
+const savedSeed = { 'oa.profiles.v1': JSON.stringify({ activeId: SAVED.id, profiles: [SAVED] }) }
+
+describe('disclosure (before the server step)', () => {
+  beforeEach(() => usePrefs.setState({ disclosureAck: false }))
+
+  test('a first launch shows the three lines and the ack before the server step, and keeps the ack', async () => {
+    const { fetch, secureKV } = setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const block = await screen.findByTestId('disclosure')
+    expect(within(block).getByText(DISCLOSURE_TITLE)).toBeOnTheScreen()
+    for (const line of DISCLOSURE_LINES) expect(within(block).getByText(line)).toBeOnTheScreen()
+    expect(within(block).getByTestId('disclosure-ack')).toHaveTextContent(DISCLOSURE_ACK)
+    expect(screen.queryByTestId('server-url')).toBeNull()
+
+    await userEvent.press(screen.getByTestId('disclosure-ack'))
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+    expect(screen).toHavePathname('/server')
+    expect(screen.queryByTestId('disclosure')).toBeNull()
+    // a pref like the others (AsyncStorage), never the secure store or a server
+    expect(usePrefs.getState().disclosureAck).toBe(true)
+    expect(JSON.parse((await asyncStorageKV.get('oa.prefs.v1')) ?? '{}').state.disclosureAck).toBe(
+      true,
+    )
+    expect(secureKV.data.size).toBe(0)
+    expect(fetch.calls).toHaveLength(0)
+  })
+
+  test('once acked it is not shown again: the app opens at the server step', async () => {
+    setup()
+    usePrefs.setState({ disclosureAck: true })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+    expect(screen.queryByTestId('disclosure')).toBeNull()
+  })
+
+  test('an install with a saved profile (onboarded before it, or signed out) is never asked', async () => {
+    setup({}, savedSeed)
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+    expect(screen.getByTestId('server-url').props.value).toBe(LAN)
+    expect(screen.queryByTestId('disclosure')).toBeNull()
+  })
+})
 
 describe('server', () => {
   test('the first screen shows the OpenAlgo mark under the "Connect to OpenAlgo" header', async () => {
@@ -468,4 +533,19 @@ describe('setup help', () => {
     expect(screen.getByText(HELP.cloudflaredRule)).toBeOnTheScreen()
     expect(screen.getByText(HELP.tunnels)).toBeOnTheScreen()
   })
+
+  for (const [name, Route] of [
+    ['the app', AppHelpRoute],
+    ['onboarding', HelpRoute],
+  ] as const) {
+    test(`${name}'s Help always shows the disclosure's three lines under About`, async () => {
+      setup()
+      // acked or not, the lines stay in Help
+      usePrefs.setState({ disclosureAck: true })
+      await renderRouter({ _layout: () => <Stack />, help: Route }, { initialUrl: '/help' })
+      const about = screen.getByTestId('help-disclosure')
+      expect(within(about).getByText('About')).toBeOnTheScreen()
+      for (const line of DISCLOSURE_LINES) expect(within(about).getByText(line)).toBeOnTheScreen()
+    })
+  }
 })

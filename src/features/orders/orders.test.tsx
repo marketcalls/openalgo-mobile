@@ -20,6 +20,7 @@ import {
   ServicesProvider,
 } from '~/core/services/services'
 import type { OrderRow } from '~/market/books/schemas'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { CHECKING } from '~/market/orders/outcome'
 import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
@@ -242,6 +243,8 @@ const tree = (s: Services, shown: readonly Shown[]) => (
               {shown.includes('modify') ? <ModifyOrderRoute /> : null}
               {shown.includes('chart') ? <ChartCancel /> : null}
               <ToastHost />
+              {/* the app shell's (app/(app)/_layout.tsx) */}
+              <LiveRiskNoticeHost locked={false} />
             </LiveContext.Provider>
           </TickStoreContext.Provider>
         </QueryClientProvider>
@@ -323,7 +326,8 @@ let answer = true
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   mockParams = {}
   asked = []
   answer = true
@@ -864,6 +868,33 @@ describe('modify', () => {
     expect(Object.keys(sent)).toHaveLength(12)
     expect(text('toast')).toBe('Order modified')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  test('the first LIVE modify asks the one-time notice: Cancel sends nothing and the sheet stays; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup({ 'POST /api/v1/modifyorder': ok({ status: 'success', orderid: 'A1' }) })
+    await show(['orders'])
+    await openModify('A1')
+    await type('modify-price', '17')
+    await press('modify-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('modifyorder')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('modifyorder')).toHaveLength(0)
+    expect(screen.getByTestId('modify-price').props.value).toBe('17')
+    expect(mockRouter.back).not.toHaveBeenCalled()
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('modify-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(50)
+    expect(requests('modifyorder')).toHaveLength(1)
+    expect(bodyOf('modifyorder').price).toBe(17)
+    expect(text('toast')).toBe('Order modified')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
   })
 
   test('a modify preset fills the sheet and still needs the confirm; a chart one sends mobile-chart', async () => {

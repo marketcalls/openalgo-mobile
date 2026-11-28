@@ -3,8 +3,6 @@
 # PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 - runScript:
     file: scripts/mock.js
@@ -41,15 +39,18 @@ appId: in.openalgo.mobile
     direction: DOWN
     timeout: 15000
 
-# a LIMIT buy from ITC's instrument sheet, reviewed as ANALYZE
+# a LIMIT buy from ITC's instrument sheet, reviewed as ANALYZE: the ticket opens on LIMIT at the
+# LTP, and 100 is typed over it (below the market, so the order rests for the modify)
 - tapOn:
     id: watch-row-NSE-ITC
 - tapOn:
     id: inst-buy
-- tapOn:
+- assertVisible:
     id: ticket-type-LIMIT
+    selected: true
 - tapOn:
     id: ticket-price
+- eraseText
 - inputText: "100"
 - hideKeyboard
 - tapOn:
@@ -139,15 +140,22 @@ appId: in.openalgo.mobile
       id: pos-close-NSE-ITC-CNC
     direction: DOWN
     timeout: 15000
+# Close is the server-sized smart close, priced LIMIT at the LTP (its confirm names the price).
+# The mock rests a LIMIT until told to fill: the tab says a closing order is working (or, with no
+# quote, the market close is already closed), then the mock fills it.
 - tapOn:
     id: pos-close-NSE-ITC-CNC
 - tapOn: Close position
-# the sandbox fills the close at once; the tab keeps the outcome as a line
 - extendedWaitUntil:
     visible:
       id: write-outcome-text
-      text: "Sandbox · Position is closed"
-    timeout: 20000
+      text: "Sandbox · (A closing order is working.*|Position is closed)"
+    # the check reads the positions after 2, 5 and 10 s (RECONCILE_DELAYS_MS) before it says so
+    timeout: 30000
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"fillWorking":true}'
 - scrollUntilVisible:
     element:
       id: pos-qty-NSE-ITC-CNC
@@ -172,4 +180,7 @@ appId: in.openalgo.mobile
     selected: true
 - assertVisible:
     id: ticket-product-CNC
+    selected: true
+- assertVisible:
+    id: ticket-type-LIMIT
     selected: true

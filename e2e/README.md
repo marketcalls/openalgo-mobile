@@ -11,27 +11,43 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
+- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
+  launches with `clearState` itself, and the job clears the app before each flow. A second
+  `clearState` launch kills the app the first one showed, and Android kills that task's processes
+  again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
+  among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
+  before onboarding (`scripts/mock.js`) run before it with no app launched.
 - A row of a list may be below the fold on a small screen: `scrollUntilVisible` it before an
   assert or a tap.
+- Maestro waits for the screen to settle before and after each tap, and after each swipe. A
+  screen that keeps ticking (the mock streams 10 ticks a second) never settles: in CI each of
+  `depth-levels.yaml`'s taps took 27 to 31 s. A flow that reaches the 20-level depth ladder,
+  Arbitrage or Strategy Builder on the live feed gives every `tapOn`, `scrollUntilVisible` and
+  `swipe` after `onboarding-live.yaml` the field `waitToSettleTimeoutMs: 500`. The watchlist it
+  starts on ticks too, and on a screen that settles the field changes nothing. A string
+  `tapOn: "Tools"` cannot take it: write `text: "Tools"` under `tapOn:`. `scripts/e2e-ids.test.mjs`
+  checks it.
 - On Android, `hideKeyboard` presses Back. Use it only right after `inputText`, where the keyboard
   is up; otherwise it leaves the screen. To leave a screen whose keyboard may or may not be up,
   repeat `back` while one of its ids is visible.
 - A button that waits for a read (Confirm in the review, Modify order) is tapped with
   `enabled: true`.
+- The first LIVE order a flow sends (a cleared app) shows the one-time notice
+  (`live-risk-notice`): tap `live-risk-ack` after the confirm. ANALYZE orders never show it.
 - Reach the order ticket, the modify sheet and the GTT screens through the UI, never with
   `openLink`: a link from outside the app opens the instrument sheet instead
   (`src/app/+native-intent.tsx`). `scripts/e2e-ids.test.mjs` checks it.
 
 | Flow | Mock server | What it checks |
 |---|---|---|
-| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | server, key and live-feed steps; the watchlist shows a price within 10 s |
+| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the disclosure, then the server, key and live-feed steps; the watchlist shows a price within 10 s |
 | `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
-| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position, sell a holding |
+| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet (the ticket opens on LIMIT at the LTP; 100 is typed over it) reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position (the smart close at a LIMIT price; the mock's `fillWorking` fills it), sell a holding (opens on LIMIT) |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding); `PROFILE` 2.0.3.5 only | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
-| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
+| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
-| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket, reviewed as ANALYZE and placed, Done returns to the chart |
+| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route and `tool-csp` reads `violations 0` |
 | `optionchain-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the Option Chain tool shows `oc-ce-ATM`, its leg sheet's BUY opens the order ticket, reviewed as ANALYZE and placed, Done returns to `oc-screen` |
 | `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, Short Straddle's Execute reviews 2 legs as ANALYZE with `basket-legging`, and Confirm reads `Sandbox · 2 of 2 legs placed` |
@@ -52,6 +68,9 @@ that varies: an upper-case instrument id such as `NSE-ITC` (`{ID}`, `{EXCHANGE}`
 product or order type, or a number.
 
 Onboarding
+- `disclosure` * (a new install's first screen: what the app is, before the server step),
+  `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again, nor to an install with a
+  saved profile)
 - `server-url` *, `server-using`, `server-continue` *, `http-ack` *
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
@@ -108,6 +127,23 @@ Order ticket and review
 - `order-result` *, `order-result-id`, `order-result-status`, `result-reconcile`, `result-wait`,
   `result-sandbox`, `view-orderbook`, `open-action-center` *, `ticket-done` *
 - `ticket-gtt` ("Create GTT", while the server serves GTT for the broker in this mode)
+- A link that names no type opens on `ticket-type-LIMIT` with `ticket-price` at the LTP on the
+  tick (or the first quote's, unless a price was typed first); `ticket-review` stays disabled with
+  `ticket-issue-{ISSUE}` (ISSUE `price_required`) until a price exists. A flow that types a price
+  erases the field first; one that wants a market order taps `ticket-type-MARKET`. Every entry
+  point opens this way: depth's buttons, the chart's BUY and SELL and a holding's Sell. A
+  position's Close (`pos-close-*`) is no ticket: it is the server-sized smart close behind a
+  confirm, priced LIMIT at the LTP ("at ₹x (limit)"; "at market (no quote)" with none), and it
+  asks nothing while an order already closing the position is working. An option leg with no bid, ask or LTP (its leg sheet
+  caption reads "no quote: enter a price") opens on LIMIT with no price, and no quote fills it:
+  Review waits for a typed one. Only one-tap sends MARKET.
+
+The one-time notice before the install's first LIVE order (any order screen: the ticket, modify,
+a position's close, a tool's held order or basket, one-tap, GTT)
+- `live-risk-notice` * (its sheet: "Live order"), `live-risk-ack` * ("I understand": the order
+  then goes, and the notice never shows again), `live-risk-cancel` (nothing is sent; the review
+  stays as it was), `live-risk-backdrop` (the scrim: cancels too). A flow that sends a LIVE order
+  taps `live-risk-ack` once; ANALYZE never shows it.
 
 Basket review (a tool's held basket, Arbitrage's trade sheet)
 - `basket-review`, `basket-head`, `basket-title`, `basket-meta` ("NFO · NRML · LIMIT", "mixed"
@@ -186,6 +222,10 @@ Tools
   `tool-unavailable` (a broken link)
 - Vol Surface's header: `tool-vs-map`, `tool-vs-3d` (Map | 3D, remembered on the device; Map by
   default below 768 dp)
+- the backtests, simulations and payoffs (Portfolio and SIP Backtester, Portfolio Analyzer,
+  Straddle PnL, Strategy Builder and its portfolio): `tool-sim-notice` ("Historical simulation or
+  projection. Past results do not guarantee future returns. Not investment advice.", one muted
+  caption under the header)
 - Strategy Portfolio: `tool-note` ("Strategies saved on the OpenAlgo web don't appear here. This
   list is kept on this phone and goes into Backup."), `tool-note-text`, `tool-note-dismiss` (its
   ×: the note stays away on this profile until a restore)
@@ -276,15 +316,20 @@ Lock
 
 Account
 - `account-screen`, `account-url`, `account-version`, `account-feed`, `app-version`
-- `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`
+- `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
+  ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
+  onboarding)
 - `server-save`, `key-save`, `broker-status`, `broker-login`
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
-- `pref-chart-onetap` (the chart's one-tap switch), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
+- `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `confirm-live-unavailable`, `lock-after-{MS}`, `theme-{MODE}`
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
   `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
+
+Help (Setup help, from onboarding's feed step and the polling banner)
+- `help-disclosure` (About: the disclosure's three lines, always shown)
 
 Update banner (tabs)
 - `update-banner`, `update-view`, `update-dismiss`

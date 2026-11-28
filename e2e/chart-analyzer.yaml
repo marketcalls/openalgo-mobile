@@ -4,8 +4,6 @@
 # mock started with PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE: the chart's badge
 # shows the tabs layout's reading, which is taken on mount and on a foreground only.
 - runScript:
@@ -36,8 +34,13 @@ appId: in.openalgo.mobile
 - tapOn: "Chart buy"
 - assertVisible:
     id: ticket-screen
+# the ticket opens on LIMIT at the LTP: Review waits until the price is there
+- assertVisible:
+    id: ticket-type-LIMIT
+    selected: true
 - tapOn:
     id: ticket-review
+    enabled: true
 - assertVisible:
     id: review-mode-badge
     text: ANALYZE

@@ -16,6 +16,7 @@ import {
   ServicesProvider,
 } from '~/core/services/services'
 import type { OrderRow } from '~/market/books/schemas'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import { type BasketLeg, type BasketSpec, LEGGING_RISK } from '~/market/orders/basket'
 import { CHECKING } from '~/market/orders/outcome'
@@ -219,6 +220,8 @@ async function review(spec: BasketSpec = STRADDLE) {
                   onClose={onClose}
                 />
                 <ToastHost />
+                {/* the app shell's (app/(app)/_layout.tsx) */}
+                <LiveRiskNoticeHost locked={false} />
               </LiveContext.Provider>
             </TickStoreContext.Provider>
           </QueryClientProvider>
@@ -261,7 +264,8 @@ const HARNESS_LOGS = {
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   outcomes.length = 0
   keepExpectedLogs(HARNESS_LOGS)
 })
@@ -850,5 +854,94 @@ describe('why confirm waits (BR-3)', () => {
     expect(text('basket-mode-badge')).toBe('ANALYZE')
     expect(disabled('basket-confirm')).toBe(false)
     expect(requests('basketorder')).toHaveLength(0)
+  })
+})
+
+describe('the one-time live notice (controller follow-up 2)', () => {
+  const LIVE = {
+    'POST /api/v1/analyzer': analyzer('live'),
+    'POST /api/v1/basketorder': ok({
+      status: 'success',
+      results: [placedLeg(PE, '2002'), placedLeg(CE, '2001')],
+    }),
+  }
+  beforeEach(() => usePrefs.setState({ liveRiskAck: false }))
+
+  test('Cancel sends nothing and the review stays; "I understand" then sends one basketorder, once for the install', async () => {
+    await setup(LIVE)
+    await review()
+    expect(text('basket-mode-badge')).toBe('LIVE')
+    await press('basket-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('basketorder')).toHaveLength(0)
+
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('basketorder')).toHaveLength(0)
+    expect(outcomes).toEqual([{ kind: 'cancelled' }])
+    expect(text('basket-mode-badge')).toBe('LIVE')
+    expect(text('basket-leg-1')).toContain('24500 CE')
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    // never acked, so the next confirm asks again, once the guard's cooldown is over
+    await pass(200)
+    await press('basket-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(50)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('basketorder')).toHaveLength(1)
+    expect(text('basket-result-text')).toBe('2 of 2 legs placed')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+  })
+
+  test('a double tap on confirm, and on "I understand", sends one basketorder', async () => {
+    await setup(LIVE)
+    await review()
+    const tap = screen.getByTestId('basket-confirm').props.onClick as (e: object) => void
+    await act(async () => {
+      tap({})
+      tap({})
+    })
+    await pass(20)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    const ack = screen.getByTestId('live-risk-ack').props.onClick as (e: object) => void
+    await act(async () => {
+      ack({})
+      ack({})
+    })
+    await pass(50)
+    expect(requests('basketorder')).toHaveLength(1)
+    await pass(10_000)
+    expect(requests('basketorder')).toHaveLength(1)
+  })
+
+  test('the server goes to ANALYZE while it is open: nothing is sent, and the review shows ANALYZE', async () => {
+    const changed = expectLog(
+      'info',
+      /\[orders\] basket: the server is now in analyze mode, not sent$/,
+    )
+    let mode: 'live' | 'analyze' = 'live'
+    await setup({ ...LIVE, 'POST /api/v1/analyzer': () => analyzer(mode) })
+    await review()
+    await press('basket-confirm')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    mode = 'analyze'
+    await press('live-risk-ack')
+    await pass(50)
+    expect(changed).toHaveLength(1)
+    expect(requests('basketorder')).toHaveLength(0)
+    expect(outcomes).toEqual([{ kind: 'mode_changed', now: 'analyze' }])
+    expect(text('basket-mode-badge')).toBe('ANALYZE')
+  })
+
+  test('never in ANALYZE', async () => {
+    await setup()
+    await review()
+    await press('basket-confirm')
+    await pass(50)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('basketorder')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
   })
 })

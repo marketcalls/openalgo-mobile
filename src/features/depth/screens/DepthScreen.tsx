@@ -1,5 +1,5 @@
 // Quote and market depth (design 7.5): the day's quote over a ladder of bids and asks. A level
-// tap opens a LIMIT ticket at its price, BUY and SELL a MARKET one. Where the broker's feed sends
+// tap opens a LIMIT ticket at its price, BUY and SELL one at the LTP (the ticket's default). Where the broker's feed sends
 // deeper books (C8) a level switch appears, kept only while the feed bears it out (ruling 10). An
 // index shows its quote alone; an expired or unknown contract shows only that, and takes no feed
 // slot (ruling 8). A book that does not come is a read error, with a retry (design 7.11).
@@ -73,8 +73,8 @@ function Depth(p: Key & { name?: string }) {
   // The panel holds the book subscription; the header only reads its quote (ruling 31).
   const q = useQuote(quoteKey(exchange, symbol), active)
   const open = (t: TicketParams) => router.push(ticketHref(t) as Href)
-  const market = (action: TicketParams['action']) =>
-    open({ exchange, symbol, action, pricetype: 'MARKET' })
+  // no type: the ticket opens on LIMIT at the LTP, MARKET one tap away (controller ruling)
+  const trade = (action: TicketParams['action']) => open({ exchange, symbol, action })
 
   return (
     <>
@@ -93,7 +93,7 @@ function Depth(p: Key & { name?: string }) {
             title="BUY"
             variant="buy"
             disabled={blocked}
-            onPress={() => market('BUY')}
+            onPress={() => trade('BUY')}
           />
         </View>
         <View style={styles.fill}>
@@ -102,7 +102,7 @@ function Depth(p: Key & { name?: string }) {
             title="SELL"
             variant="sell"
             disabled={blocked}
-            onPress={() => market('SELL')}
+            onPress={() => trade('SELL')}
           />
         </View>
       </View>

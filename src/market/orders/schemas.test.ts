@@ -350,6 +350,23 @@ describe('request bodies (C3)', () => {
     })
   })
 
+  test('smart close at a price: LIMIT at it, still position_size 0 so the server sizes it exactly', () => {
+    const row = { symbol: 'NHPC', exchange: 'NSE', product: 'MIS', quantity: -1 }
+    expect(smartCloseBody(row, 'mobile-chart', 83.45)).toEqual({
+      strategy: 'mobile-chart',
+      exchange: 'NSE',
+      symbol: 'NHPC',
+      product: 'MIS',
+      action: 'BUY',
+      quantity: '0',
+      position_size: '0',
+      pricetype: 'LIMIT',
+      price: '83.45',
+      trigger_price: '0',
+      disclosed_quantity: '0',
+    })
+  })
+
   test('modify: exactly the 11 C3 keys besides apikey', () => {
     expect(keys(modifyBody(ROW, {}))).toEqual([...C3_KEYS.modifyorder].sort())
   })

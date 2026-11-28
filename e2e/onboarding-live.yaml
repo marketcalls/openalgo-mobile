@@ -9,6 +9,11 @@ env:
 ---
 - launchApp:
     clearState: true
+# a new install shows the disclosure once, before the server step
+- assertVisible:
+    id: disclosure
+- tapOn:
+    id: disclosure-ack
 - tapOn:
     id: server-url
 - inputText: ${SERVER_URL}

@@ -37,6 +37,7 @@ import { type GttParams, ordersHref } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { settle, sleep } from '~/market/orders/outcome'
 import { NEW_GTT, onGtt } from '~/market/orders/pending'
 import { noReplyDelays, RECONCILE_DELAYS_MS } from '~/market/orders/reconcile'
@@ -452,6 +453,7 @@ function Gtt({
           shownMode,
           send,
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })

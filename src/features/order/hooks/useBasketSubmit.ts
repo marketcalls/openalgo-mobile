@@ -28,6 +28,7 @@ import {
   matchBasketResults,
 } from '~/market/orders/basket'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { CHECKING, modeChanged, sandboxed, settle, sleep } from '~/market/orders/outcome'
 import { noReplyDelays, reconcileBasket } from '~/market/orders/reconcile'
 import type { Sent } from '~/market/orders/result'
@@ -432,6 +433,7 @@ export function useBasketSubmit(o: {
           return s.api.call(spec.endpoint, basketBody(spec), BasketReplySchema)
         },
         gate: trading.analyzer,
+        riskNotice: liveRiskNotice,
         confirmLive: confirmLiveOrder,
         books: s.books,
       })

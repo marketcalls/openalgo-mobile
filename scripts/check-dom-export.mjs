@@ -1,7 +1,9 @@
 // Fails when the exported DOM pages are not one self-contained script each, when their bytes lack
 // what the prelude does (the release CSP, the import.meta.env seed), or when a page, loaded in
 // jsdom as the WebView loads it, throws at load, runs without its CSP or env, or never says it
-// loaded. A tree-shaken export once shipped every page that way (src/dom/web/prelude.ts).
+// loaded. A tree-shaken export once shipped every page that way (src/dom/web/prelude.ts). Each
+// tool page is then told tool.init, with localStorage null as on Android, and must say it is
+// ready: every tool page once died there on every device (src/dom/web/memoryStorage.ts).
 //   node scripts/check-dom-export.mjs <export-dir>
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +24,10 @@ async function main(argv) {
   }
   for (const p of pages) {
     const bytes = p.scripts.reduce((n, s) => n + s.bytes, 0)
-    console.log(`${p.name}: ${p.marker ?? 'unmarked'}, ${p.scripts.length} script(s), ${bytes} B`)
+    const entry = p.entry ? ` ${p.entry}` : ''
+    console.log(
+      `${p.name}: ${p.marker ?? 'unmarked'}${entry}, ${p.scripts.length} script(s), ${bytes} B`,
+    )
   }
   const needles = preludeNeedles()
   const problems = checkDomExport(root, needles)
@@ -30,7 +35,10 @@ async function main(argv) {
     if (p.scripts.length !== 1) continue
     const r = await loadPage(root, p)
     const found = loadProblems(p.name, r, needles)
-    console.log(`${p.name}: loaded in jsdom, ${found.length ? 'FAIL' : 'ok'}`)
+    const ready = r.init
+      ? `, ${r.init.page ?? 'no tool'} ${r.init.ready ? 'ready' : 'not ready'} after tool.init`
+      : ''
+    console.log(`${p.name}: loaded in jsdom${ready}, ${found.length ? 'FAIL' : 'ok'}`)
     problems.push(...found)
   }
   for (const m of problems) console.log(`FAIL ${m}`)

@@ -18,6 +18,7 @@ import {
   ServicesProvider,
 } from '~/core/services/services'
 import type { PositionRow } from '~/market/books/schemas'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { chartHref, ticketHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
@@ -107,8 +108,26 @@ const orderBook = (rows: unknown[]) =>
 /** Every read of a check after no reply (`NO_REPLY_DELAYS_MS`, 127 s), and a little more. */
 const NO_REPLY_CHECK_MS = 127_500
 
+/** /symbol: the contract's tick size, which a close's LIMIT price is snapped to. */
+const symbolReply = (req: { body?: unknown }): ScriptedReply => {
+  const { symbol, exchange } = req.body as { symbol: string; exchange: string }
+  const nfo = exchange === 'NFO'
+  return ok({
+    status: 'success',
+    data: {
+      symbol,
+      exchange,
+      name: symbol,
+      lotsize: nfo ? 65 : 1,
+      tick_size: nfo ? 0.1 : 0.05,
+      freeze_qty: nfo ? 1800 : 0,
+    },
+  })
+}
+
 const BASE_ROUTES: Record<string, Route> = {
   'POST /api/v1/funds': ok(funds),
+  'POST /api/v1/symbol': symbolReply,
   'POST /api/v1/analyzer': analyzer('live'),
   'POST /api/v1/multiquotes': ok({ status: 'success', results: [] }),
   'POST /api/v1/positionbook': posBook([pos()]),
@@ -190,6 +209,8 @@ async function show(o: { chart?: boolean } = {}) {
                 <PortfolioTab />
                 {o.chart ? <ChartClose /> : null}
                 <ToastHost />
+                {/* the app shell's (app/(app)/_layout.tsx) */}
+                <LiveRiskNoticeHost locked={false} />
               </LiveContext.Provider>
             </TickStoreContext.Provider>
           </QueryClientProvider>
@@ -224,7 +245,8 @@ let asked: { title: string; body?: string; ok?: string; keep?: string }[] = []
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
   asked = []
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   jest.spyOn(Alert, 'alert').mockImplementation((title, body, buttons?: AlertButton[]) => {
@@ -307,14 +329,21 @@ describe('positions', () => {
 describe('close one', () => {
   const placed = ok({ status: 'success', orderid: '250408000989443' })
 
-  test('the confirm names the position; the body follows C3 with the row product', async () => {
+  const closeBody = (at: string) =>
+    `This closes the whole net position (10) for RELIANCE CNC ${at}, including quantity opened by strategies or the web.`
+
+  // Controller ruling 2026-11-28: the server-sized smart close (position_size 0, so it flattens
+  // exactly), priced LIMIT at the LTP on the contract's tick; MARKET only with no quote.
+  test('the confirm names the position and its LIMIT price (the LTP on the tick); the body is a smart close at it', async () => {
     await setup({ 'POST /api/v1/placesmartorder': placed })
     await show()
+    await tick('NSE:RELIANCE', 101.03)
     await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
     expect(asked).toEqual([
       {
         title: 'LIVE · Close RELIANCE CNC?',
-        body: 'This closes the whole net position (10) for RELIANCE CNC at market, including quantity opened by strategies or the web.',
+        body: closeBody('at ₹101.05 (limit)'),
         ok: 'Close position',
         keep: 'Keep position',
       },
@@ -328,12 +357,124 @@ describe('close one', () => {
       action: 'SELL',
       quantity: '0',
       position_size: '0',
-      pricetype: 'MARKET',
-      price: '0',
+      pricetype: 'LIMIT',
+      price: '101.05',
       trigger_price: '0',
       disclosed_quantity: '0',
     })
     expect(text('toast')).toBe('Close order sent')
+  })
+
+  test("with no live tick the positionbook's LTP prices it; a short derivative closes with a BUY on its own tick", async () => {
+    const FUT = 'NIFTY30DEC26FUT'
+    await setup({
+      'POST /api/v1/positionbook': posBook([
+        pos(),
+        pos({ symbol: FUT, exchange: 'NFO', product: 'NRML', quantity: '-130', ltp: '24117.33' }),
+      ]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked.at(-1)?.body).toBe(closeBody('at ₹101.00 (limit)'))
+    expect(bodyOf('placesmartorder')).toMatchObject({ pricetype: 'LIMIT', price: '101' })
+    await pass(30_000)
+    await press(`pos-close-NFO-${FUT}-NRML`)
+    await pass(1_000)
+    expect(asked.at(-1)?.body).toContain('at ₹24,117.30 (limit)')
+    expect(bodyOf('placesmartorder', 1)).toMatchObject({
+      action: 'BUY',
+      product: 'NRML',
+      quantity: '0',
+      position_size: '0',
+      pricetype: 'LIMIT',
+      price: '24117.3',
+    })
+  })
+
+  test('no LTP known: the smart close goes at market, and the confirm says "at market (no quote)"', async () => {
+    await setup({
+      'POST /api/v1/positionbook': posBook([pos({ ltp: undefined })]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked.at(-1)?.body).toBe(closeBody('at market (no quote)'))
+    expect(bodyOf('placesmartorder')).toMatchObject({
+      pricetype: 'MARKET',
+      price: '0',
+      position_size: '0',
+    })
+  })
+
+  test("the contract's tick size cannot be read: at market, and the confirm says why", async () => {
+    await setup({
+      'POST /api/v1/symbol': { status: 500, body: { status: 'error', message: 'x' } },
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(10_000)
+    expect(asked.at(-1)?.body).toBe(closeBody('at market (tick size unknown)'))
+    expect(bodyOf('placesmartorder')).toMatchObject({ pricetype: 'MARKET', price: '0' })
+  })
+
+  // A LIMIT close may rest: a second close on it would reverse the position once both fill.
+  test('an order already working to close it: no confirm and nothing sent; the line says so and points to the book', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([order({ pricetype: 'LIMIT', price: 102 })]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe(
+      'A closing order is working (open). Check the order book before closing again.',
+    )
+  })
+
+  test('orders that do not close it (the other side, another product, a filled one) do not hold it', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([
+        order({ orderid: 'X1', action: 'BUY' }),
+        order({ orderid: 'X2', product: 'MIS' }),
+        order({ orderid: 'X3', order_status: 'complete' }),
+      ]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked).toHaveLength(1)
+    expect(requests('placesmartorder')).toHaveLength(1)
+  })
+
+  test('the first LIVE close asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup({ 'POST /api/v1/placesmartorder': placed })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    // the mode is read afresh after the ack, behind the close's own book and symbol reads
+    await pass(1_000)
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(text('toast')).toBe('Close order sent')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
   })
 
   test('a chart close sends mobile-chart, behind the same confirm', async () => {
@@ -733,6 +874,29 @@ describe('close all', () => {
     await pass(2_500)
     expect(text('write-outcome-text')).toBe('All positions are closed')
   })
+
+  test('the first LIVE close all asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    const closed = ok({ status: 'success', message: 'All Open Positions Squared Off' })
+    await setup({ 'POST /api/v1/closeposition': closed })
+    await show()
+    await press('pf-close-all')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('closeposition')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('closeposition')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pf-close-all')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(1_000)
+    expect(requests('closeposition')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+  })
 })
 
 describe('holdings', () => {
@@ -753,7 +917,6 @@ describe('holdings', () => {
         symbol: 'CANBK',
         action: 'SELL',
         product: 'CNC',
-        pricetype: 'MARKET',
         quantity: 5,
       }),
     )
