@@ -778,13 +778,32 @@ describe('Option Greeks', () => {
         [`${underlying}${EXPIRY}3050PE`, 'NFO'],
       ])
     }
-    // the one refusal is a missing field, as the route's
+    // the route's refusal is a missing field
     const h = setup({ answer: ivServer({ times }) })
     const { value: missing } = await settle(h.open().post(IV, { ...BODY, underlying: '   ' }))
     expect([missing.status, missing.body]).toEqual([
       400,
       { status: 'error', message: 'underlying, exchange, and expiry_date are required' },
     ])
+    // and no field the page sends goes on to the server's reads unbounded or with a character no
+    // master symbol has (a space, a control, a quote's lookalike past ASCII): 400, nothing sent
+    const odd = [
+      { underlying: 'A'.repeat(65) },
+      { underlying: 'M&M\nNIFTY' },
+      { underlying: 'NIFTY 50' },
+      { underlying: 'M&M’' },
+      { exchange: 'N'.repeat(65) },
+      { exchange: 'NFO\t' + 'X' },
+      { expiry_date: `${EXPIRY}${'9'.repeat(60)}` },
+    ]
+    for (const field of odd) {
+      const { value: r } = await settle(h.open().post(IV, { ...BODY, exchange: 'NFO', ...field }))
+      expect([field, r.status, r.body]).toEqual([
+        field,
+        400,
+        { status: 'error', message: 'Invalid input format' },
+      ])
+    }
     expect(h.sent).toEqual([])
   })
 

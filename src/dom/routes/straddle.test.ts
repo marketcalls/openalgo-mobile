@@ -782,6 +782,18 @@ test('a stock whose F&O symbols keep & (M&M) is charted and simulated, as the se
   expect(s.sent.filter((x) => x.id === 'quotes').map((x) => x.body)).toEqual([
     { symbol: 'M&M', exchange: 'NSE' },
   ])
+
+  // a field no picker sends (over 64 characters, or a space or control in it) reads nothing
+  s.sent.length = 0
+  for (const odd of [{ underlying: 'M'.repeat(65) }, { underlying: 'M&M\nX' }]) {
+    for (const path of [CHART, SIMULATE]) {
+      expect(await r.post(path, { ...body, ...odd })).toEqual({
+        status: 400,
+        body: { status: 'error', message: 'Invalid input format' },
+      })
+    }
+  }
+  expect(s.sent).toEqual([])
 })
 
 test('a page that aborts while the strikes are read gets no reply and no older date is read', async () => {

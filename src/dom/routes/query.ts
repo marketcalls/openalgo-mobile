@@ -56,17 +56,29 @@ const trimmed = () =>
     .default('')
     .transform((s) => s.trim())
 
+/** The longest field a presence-only route takes: the bridge's own bound on a symbol. */
+export const PRESENT_MAX = 64
+/** Printable ASCII, no space: all an OpenAlgo F&O underlying, exchange or DDMMMYY is made of. */
+const PRINTABLE = /^[\x21-\x7e]+$/
+
 /**
- * A tool query read for presence only, as the straddle routes read it (straddle_chart.py:42-51,
- * custom_straddle.py:44-56 at c8b2896): each field trimmed, none cut, matched or held to DDMMMYY,
- * so a stock whose F&O symbols keep & or - (M&M, BAJAJ-AUTO) is answered as the server answers
- * it. The one refusal is REQUIRED_COPY; a field that is not a string fails as a type.
+ * A tool query read for presence only, as the straddle and IV chart routes read it
+ * (straddle_chart.py:42-51, custom_straddle.py:44-56, ivchart.py:41-51 at c8b2896): each field
+ * trimmed, none cut, matched to the tool pattern or held to DDMMMYY, so a stock whose F&O symbols
+ * keep & or - (M&M, BAJAJ-AUTO) is answered as the server answers it. Its refusal is
+ * REQUIRED_COPY; a field that is not a string fails as a type. The page is less trusted than the
+ * server's own form (design 7.7), so a field no picker sends is refused with FORMAT_COPY and goes
+ * on to no read: one over PRESENT_MAX characters, or with a character outside printable ASCII
+ * (a space, a control, any non-ASCII). Every value goes on as a JSON field or a bound parameter
+ * only, never into a path, a query string or SQL text.
  */
 export const PresentQuerySchema = z
   .object({ underlying: trimmed(), exchange: trimmed(), expiry_date: trimmed() })
   .superRefine((q, ctx) => {
-    if (!q.underlying || !q.exchange || !q.expiry_date) {
-      ctx.addIssue({ code: 'custom', message: REQUIRED_COPY })
+    const fields = [q.underlying, q.exchange, q.expiry_date]
+    if (fields.some((f) => !f)) ctx.addIssue({ code: 'custom', message: REQUIRED_COPY })
+    else if (fields.some((f) => f.length > PRESENT_MAX || !PRINTABLE.test(f))) {
+      ctx.addIssue({ code: 'custom', message: FORMAT_COPY })
     }
   })
 
