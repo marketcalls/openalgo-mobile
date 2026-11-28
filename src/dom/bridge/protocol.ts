@@ -110,6 +110,11 @@ export type ChartMeta = {
   lots: boolean
   quoteOnly: boolean
   freezeQty: number
+  /**
+   * The lots chip's first count (Account > One-tap trading): shares where `lots` is false. The
+   * panel reads anything but a whole number from 1 to 9,999 as 1.
+   */
+  startLots?: number
 }
 export type CalendarSpecJson = {
   timezone: string

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import { Alert, type AlertButton, Linking } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
-import { usePrefs } from '~/core/config/prefs'
+import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { ENDPOINTS } from '~/core/http/endpoints'
 import * as haptics from '~/core/platform/haptics'
@@ -400,7 +400,11 @@ beforeEach(() => {
   mockFocus.push = 'returns'
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ chartOneTap: false, liveRiskAck: true })
+  usePrefs.setState({
+    chartOneTap: false,
+    liveRiskAck: true,
+    oneTapDefaults: PREFS_DEFAULTS.oneTapDefaults,
+  })
   current = RELIANCE
   ltpNow = 1400
   redraws = 0
@@ -816,6 +820,32 @@ describe('one-tap', () => {
       product: 'NRML',
       quantity: 195,
     })
+  })
+
+  test("one-tap sends One-tap trading's product for the segment, and the chip's quantity", async () => {
+    usePrefs.setState({
+      oneTapDefaults: {
+        ...PREFS_DEFAULTS.oneTapDefaults,
+        equity: { product: 'MIS', qty: 25 },
+        fno: { product: 'MIS', qty: 2 },
+      },
+    })
+    await setup()
+    await show(RELIANCE, chartMeta(RELIANCE_META))
+    // the chip started at 25 and the trader made it 30 for this chart: the tap carries 30
+    await tap(RELIANCE, 'BUY', 30)
+    await pass(200)
+    await show(NIFTY_FUT, chartMeta(FUT_META))
+    await tap(NIFTY_FUT, 'SELL', 2)
+    expect(requests('placeorder')).toHaveLength(2)
+    expect(bodyOf('placeorder', 0)).toMatchObject({
+      symbol: 'RELIANCE',
+      product: 'MIS',
+      quantity: 30,
+      pricetype: 'MARKET',
+    })
+    expect(bodyOf('placeorder', 1)).toMatchObject({ symbol: FUT, product: 'MIS', quantity: 130 })
+    expect(text('write-outcome-text')).toMatch(new RegExp(`^SELL 2L \\(130\\) ${FUT} MIS: `))
   })
 
   test('one-tap above the freeze quantity places nothing', async () => {

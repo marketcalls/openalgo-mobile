@@ -218,6 +218,7 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/account/diagnostics': 'opens',
   '(app)/account/key': 'opens',
   '(app)/account/lost-phone': 'opens',
+  '(app)/account/one-tap': 'opens',
   '(app)/account/server': 'opens',
   '(app)/account/sign-out': 'opens',
   '(app)/chart/[key]': 'opens',

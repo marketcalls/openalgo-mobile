@@ -4,7 +4,7 @@ import type { ReactElement } from 'react'
 import { Alert, type AlertButton, Linking } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
-import { usePrefs } from '~/core/config/prefs'
+import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { qk } from '~/core/query/keys'
 import { quoteKey } from '~/core/realtime/protocol'
@@ -508,7 +508,11 @@ beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
   // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
-  usePrefs.setState({ chartOneTap: false, liveRiskAck: true })
+  usePrefs.setState({
+    chartOneTap: false,
+    liveRiskAck: true,
+    oneTapDefaults: PREFS_DEFAULTS.oneTapDefaults,
+  })
   mockFocus.on = true
   mockParams = {}
   mockDom.mounts = 0
@@ -582,7 +586,7 @@ describe('chart.init', () => {
           preMarketMinutes: 15,
         },
       }),
-      meta: { ...RELIANCE_META, lots: false, quoteOnly: false, freezeQty: 0 },
+      meta: { ...RELIANCE_META, lots: false, quoteOnly: false, freezeQty: 0, startLots: 1 },
       ltp: 1401.5,
       polling: false,
     })
@@ -598,6 +602,44 @@ describe('chart.init', () => {
     expect(requests('intervals')).toHaveLength(1)
     expect(requests('market/timings')).toHaveLength(1)
     expect(requests('positionbook')).toHaveLength(1)
+  })
+
+  test("the meta carries One-tap trading's quantity for the segment; a new default pushes it again", async () => {
+    usePrefs.setState({
+      oneTapDefaults: {
+        ...PREFS_DEFAULTS.oneTapDefaults,
+        equity: { product: 'MIS', qty: 25 },
+        fno: { product: 'NRML', qty: 2 },
+      },
+    })
+    await setup()
+    await open()
+    await load()
+    const [init] = pushes(CHART_TOPICS.init) as ChartInit[]
+    expect(init?.meta?.startLots).toBe(25)
+    await act(async () =>
+      usePrefs.setState({
+        oneTapDefaults: {
+          ...usePrefs.getState().oneTapDefaults,
+          equity: { product: 'MIS', qty: 40 },
+        },
+      }),
+    )
+    await settle()
+    expect(pushes(CHART_TOPICS.meta)).toEqual([
+      expect.objectContaining({ symbol: 'RELIANCE', startLots: 40 }),
+    ])
+    // another segment's default is not this chart's: nothing is pushed
+    await act(async () =>
+      usePrefs.setState({
+        oneTapDefaults: {
+          ...usePrefs.getState().oneTapDefaults,
+          fno: { product: 'MIS', qty: 9 },
+        },
+      }),
+    )
+    await settle()
+    expect(pushes(CHART_TOPICS.meta)).toHaveLength(1)
   })
 
   test('a source still pending after 3 s is sent as its fallback', async () => {
@@ -644,6 +686,7 @@ describe('chart.init', () => {
         lots: false,
         quoteOnly: false,
         freezeQty: 0,
+        startLots: 1,
       },
     ])
     intervals.open(success(INTERVALS))

@@ -8,21 +8,22 @@ import {
   waitFor,
 } from '@testing-library/react-native'
 import Constants from 'expo-constants'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Linking } from 'react-native'
+import { Alert, Linking, StyleSheet } from 'react-native'
 import AccountTab from '~/app/(app)/(tabs)/account'
 import BackupRoute from '~/app/(app)/account/backup'
 import DiagnosticsRoute from '~/app/(app)/account/diagnostics'
 import KeyRoute from '~/app/(app)/account/key'
 import LostPhoneRoute from '~/app/(app)/account/lost-phone'
+import OneTapRoute from '~/app/(app)/account/one-tap'
 import ServerRoute from '~/app/(app)/account/server'
 import SignOutRoute from '~/app/(app)/account/sign-out'
 import HelpRoute from '~/app/(app)/help'
-import { usePrefs } from '~/core/config/prefs'
+import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { useConnection } from '~/core/services/connection'
 import {
@@ -40,8 +41,8 @@ import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { ANALYZER_COPY, useAnalyzer, useToggleAnalyzer } from './api'
-import { ONE_TAP_COPY } from './screens/AccountScreen'
 import { LOST_PHONE_STEPS } from './screens/LostPhoneScreen'
+import { ONE_TAP_COPY } from './screens/OneTapScreen'
 import { SIGN_OUT_COPY } from './screens/SignOutScreen'
 import { signOut } from './signOut'
 import { resetUpdateCheck, useUpdateNotice } from './update'
@@ -185,6 +186,7 @@ const ROUTES = {
   'account/key': KeyRoute,
   'account/diagnostics': DiagnosticsRoute,
   'account/lost-phone': LostPhoneRoute,
+  'account/one-tap': OneTapRoute,
   'account/sign-out': SignOutRoute,
   'account/backup': BackupRoute,
   help: HelpRoute,
@@ -202,7 +204,11 @@ const confirmAlert = async (spy: jest.SpyInstance) => {
 beforeEach(() => {
   useSession.setState({ status: 'ready', profileId: PID })
   useConnection.getState().reset()
-  usePrefs.setState({ updateCheck: true, chartOneTap: false })
+  usePrefs.setState({
+    updateCheck: true,
+    chartOneTap: false,
+    oneTapDefaults: PREFS_DEFAULTS.oneTapDefaults,
+  })
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   for (const m of ['debug', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, m).mockImplementation(() => {})
@@ -465,15 +471,31 @@ describe('account screen', () => {
     expect(screen.queryByTestId('account-update')).toBeNull()
   })
 
+  test('owner 2026-11-28: Account opens One-tap trading, which reads Off by default', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const row = await screen.findByTestId('link-one-tap')
+    expect(row).toHaveTextContent('One-tap trading', { exact: false })
+    expect(screen.getByTestId('link-one-tap-state')).toHaveTextContent('Off')
+    // the switch lives on its own screen now
+    expect(screen.queryByTestId('pref-chart-onetap')).toBeNull()
+    await userEvent.press(row)
+    expect(screen).toHavePathname('/account/one-tap')
+    expect(await screen.findByTestId('onetap-screen')).toBeOnTheScreen()
+    await act(async () => usePrefs.setState({ chartOneTap: true }))
+    await act(async () => router.back())
+    expect(await screen.findByTestId('link-one-tap-state')).toHaveTextContent('On')
+  })
+
   test('one-tap is off by default and turning it on asks with the warning', async () => {
     expect(ONE_TAP_COPY).toBe(
       'BUY and SELL on the chart will place a market order at once, without the review step, in ' +
-        "the exchange's default product: CNC (delivery) for shares, NRML for futures, options and " +
-        'commodities.',
+        'the product set on this screen for its segment: CNC (delivery) for shares and NRML for ' +
+        'futures, options, currency and commodities, unless you change it.',
     )
     await setup()
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    await renderRouter(ROUTES, { initialUrl: '/' })
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
     const sw = () => screen.getByTestId('pref-chart-onetap')
     await screen.findByTestId('pref-chart-onetap')
     expect(sw().props.value).toBe(false)
@@ -504,6 +526,88 @@ describe('account screen', () => {
     await act(async () => fireEvent(sw(), 'valueChange', false))
     expect(alert).toHaveBeenCalledTimes(asked)
     expect(usePrefs.getState().chartOneTap).toBe(false)
+  })
+
+  test("One-tap trading lists the broker's segments, each with only its exchanges' products", async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    await screen.findByTestId('onetap-screen')
+    // zerodha: NSE BSE NFO BFO CDS MCX NCO; no crypto
+    for (const seg of ['EQUITY', 'FNO', 'CURRENCY', 'COMMODITY']) {
+      expect(screen.getByTestId(`onetap-${seg}`)).toBeOnTheScreen()
+    }
+    expect(screen.queryByTestId('onetap-CRYPTO')).toBeNull()
+    expect(screen.getByTestId('onetap-EQUITY')).toHaveTextContent('NSE · BSE', { exact: false })
+    // equity is CNC or MIS, a derivative NRML or MIS: no other pair can be picked
+    expect(screen.getByTestId('onetap-EQUITY-CNC')).toBeOnTheScreen()
+    expect(screen.getByTestId('onetap-EQUITY-MIS')).toBeOnTheScreen()
+    expect(screen.queryByTestId('onetap-EQUITY-NRML')).toBeNull()
+    for (const seg of ['FNO', 'CURRENCY', 'COMMODITY']) {
+      expect(screen.getByTestId(`onetap-${seg}-NRML`)).toBeOnTheScreen()
+      expect(screen.getByTestId(`onetap-${seg}-MIS`)).toBeOnTheScreen()
+      expect(screen.queryByTestId(`onetap-${seg}-CNC`)).toBeNull()
+    }
+    // the defaults as today: CNC and NRML, chosen; one share, one lot
+    const chosen = (id: string) => screen.getByTestId(id).props.accessibilityState?.checked
+    expect(chosen('onetap-EQUITY-CNC')).toBe(true)
+    expect(chosen('onetap-FNO-NRML')).toBe(true)
+    expect(screen.getByTestId('onetap-EQUITY-qty').props.value).toBe('1')
+    expect(screen.getByTestId('onetap-EQUITY-unit')).toHaveTextContent('share', { exact: true })
+    expect(screen.getByTestId('onetap-FNO-unit')).toHaveTextContent('lot', { exact: true })
+  })
+
+  test('a product, the steppers and a typed quantity are kept; a quantity outside 1 to 9,999 never is', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    await screen.findByTestId('onetap-screen')
+    const d = () => usePrefs.getState().oneTapDefaults
+
+    await userEvent.press(screen.getByTestId('onetap-EQUITY-MIS'))
+    expect(d().equity.product).toBe('MIS')
+    expect(screen.getByTestId('onetap-EQUITY-MIS').props.accessibilityState?.checked).toBe(true)
+    await userEvent.press(screen.getByTestId('onetap-COMMODITY-MIS'))
+    expect(d().commodity.product).toBe('MIS')
+    expect(d().fno.product).toBe('NRML')
+
+    // the steppers: 1 is the floor
+    expect(screen.getByTestId('onetap-FNO-dec').props.accessibilityState?.disabled).toBe(true)
+    await userEvent.press(screen.getByTestId('onetap-FNO-inc'))
+    await userEvent.press(screen.getByTestId('onetap-FNO-inc'))
+    expect(d().fno.qty).toBe(3)
+    expect(screen.getByTestId('onetap-FNO-qty').props.value).toBe('3')
+    expect(screen.getByTestId('onetap-FNO-unit')).toHaveTextContent('lots', { exact: true })
+    await userEvent.press(screen.getByTestId('onetap-FNO-dec'))
+    expect(d().fno.qty).toBe(2)
+
+    // typed: kept as it is typed when it is a whole number from 1 to 9,999
+    const qty = () => screen.getByTestId('onetap-EQUITY-qty')
+    await fireEvent.changeText(qty(), '250')
+    expect(d().equity.qty).toBe(250)
+    expect(screen.getByTestId('onetap-EQUITY-unit')).toHaveTextContent('shares', { exact: true })
+    // a blank, 0, a fraction or text is not kept, and on leaving the field it shows what is
+    for (const typed of ['', '0', '2.5', 'ab']) {
+      await fireEvent.changeText(qty(), typed)
+      expect([typed, d().equity.qty]).toEqual([typed, 250])
+    }
+    await fireEvent(qty(), 'blur')
+    expect(qty().props.value).toBe('250')
+    // four digits at most, so 9,999 is the most it can hold
+    expect(qty().props.maxLength).toBe(4)
+    await userEvent.press(screen.getByTestId('onetap-EQUITY-inc'))
+    expect(d().equity.qty).toBe(251)
+  })
+
+  test('ux-bar G4, G9: 44 px steppers, and the quantity rows hold at font scale 1.3', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    await screen.findByTestId('onetap-screen')
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('onetap-FNO-inc')).toMatchObject({ width: 44, height: 44 })
+    expect(flat('onetap-FNO-dec')).toMatchObject({ width: 44, height: 44 })
+    expect(flat('onetap-FNO-qty').minHeight).toBeGreaterThanOrEqual(44)
+    expect(flat('onetap-FNO-qty').width).toBe(88)
+    expect(screen.getByTestId('onetap-FNO-qty').props.maxFontSizeMultiplier).toBe(1.3)
+    expect(screen.getByTestId('onetap-FNO-unit').props.maxFontSizeMultiplier).toBe(1.3)
   })
 
   test('About shows the OpenAlgo mark with the app name and version', async () => {

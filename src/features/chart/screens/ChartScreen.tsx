@@ -15,7 +15,7 @@ import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { usePrefs } from '~/core/config/prefs'
+import { type OneTapDefaults, usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { quoteKey } from '~/core/realtime/protocol'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
@@ -47,6 +47,7 @@ import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { useInstrument } from '~/market/instruments/useInstrument'
 import { depthHref, ordersHref } from '~/market/links'
+import { oneTapDefaultsFor } from '~/market/orders/oneTap'
 import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
@@ -79,8 +80,11 @@ const WEBVIEW = { style: { flex: 1 }, containerStyle: { flex: 1 } }
 
 const sameInst = (a: Inst, b: Inst) => a.exchange === b.exchange && a.symbol === b.symbol
 
-/** What the page is told of an instrument: the trading facts, not its names. */
-function chartMetaOf(m: InstrumentMeta | undefined): ChartMeta | null {
+/**
+ * What the page is told of an instrument: the trading facts, not its names, and the lots chip's
+ * first count from One-tap trading (its segment's quantity).
+ */
+function chartMetaOf(m: InstrumentMeta | undefined, oneTap: OneTapDefaults): ChartMeta | null {
   if (!m) return null
   return {
     exchange: m.exchange,
@@ -90,6 +94,7 @@ function chartMetaOf(m: InstrumentMeta | undefined): ChartMeta | null {
     lots: m.lots,
     quoteOnly: m.quoteOnly,
     freezeQty: m.freezeQty,
+    startLots: oneTapDefaultsFor(m.exchange, oneTap).qty,
   }
 }
 
@@ -162,13 +167,17 @@ function Chart({ opening }: { opening: Inst }) {
   const conn = useConnection()
   const polling = conn.feed === 'polling'
   const oneTap = usePrefs((p) => p.chartOneTap)
+  const oneTapDefaults = usePrefs((p) => p.oneTapDefaults)
 
   // The instrument on screen: the ref for the intents (a symbol change applies at once), the
   // state for what renders and reads.
   const [inst, setInst] = useState(opening)
   const current = useRef(opening)
   const instrument = useInstrument(inst.exchange, inst.symbol)
-  const meta = useMemo(() => chartMetaOf(instrument.meta), [instrument.meta])
+  const meta = useMemo(
+    () => chartMetaOf(instrument.meta, oneTapDefaults),
+    [instrument.meta, oneTapDefaults],
+  )
   const metaPending = instrument.loading
   const intervals = useChartIntervals(polling)
   const calendars = useSessionCalendars()

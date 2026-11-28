@@ -6,6 +6,27 @@ import { log } from '../log/logger'
 import { persistStorage } from './bindings'
 import { DEFAULT_LOCK_AFTER_MS } from './constants'
 
+/** A one-tap starting quantity: shares on equity, lots elsewhere; the chart chip's 1 to 9,999. */
+const OneTapQty = z.number().int().min(1).max(9_999).catch(1)
+/** A derivative segment's one-tap default: NRML unless set (the products productOptionsFor gives). */
+const DerivativeDefault = z
+  .object({ product: z.enum(['NRML', 'MIS']).catch('NRML'), qty: OneTapQty })
+  .catch(() => ({ product: 'NRML' as const, qty: 1 }))
+/**
+ * Account > One-tap trading (owner, 2026-11-28): per segment, the product a one-tap order goes in
+ * and the chart chip's starting quantity. Only the products the segment's exchanges take can be
+ * stored; market/orders/oneTap.ts maps an exchange to its segment.
+ */
+const OneTapDefaultsSchema = z.object({
+  equity: z
+    .object({ product: z.enum(['CNC', 'MIS']).catch('CNC'), qty: OneTapQty })
+    .catch(() => ({ product: 'CNC' as const, qty: 1 })),
+  fno: DerivativeDefault,
+  currency: DerivativeDefault,
+  commodity: DerivativeDefault,
+  crypto: DerivativeDefault,
+})
+
 /** Every field falls back to its default, so a corrupt stored value never reaches the app. */
 const PrefsSchema = z.object({
   theme: z.enum(['system', 'dark', 'light']).catch('system'),
@@ -19,6 +40,7 @@ const PrefsSchema = z.object({
   updateCheck: z.boolean().catch(true),
   /** BUY and SELL on the chart place a market order without the review (Account, off by default). */
   chartOneTap: z.boolean().catch(false),
+  oneTapDefaults: OneTapDefaultsSchema.catch(() => OneTapDefaultsSchema.parse({})),
   /** Vol Surface's Map or 3D, as the trader last chose it; null: by the screen's width. */
   volSurfaceMode: z.enum(['map', '3d']).nullable().catch(null),
   /**
@@ -34,6 +56,8 @@ const PrefsSchema = z.object({
   liveRiskAck: z.boolean().catch(false),
 })
 export type Prefs = z.infer<typeof PrefsSchema>
+export type OneTapDefaults = Prefs['oneTapDefaults']
+export type OneTapSegment = keyof OneTapDefaults
 
 export const PREFS_DEFAULTS: Prefs = PrefsSchema.parse({})
 
@@ -59,6 +83,7 @@ export const usePrefs = create<PrefsStore>()(
         hideContentAndroid,
         updateCheck,
         chartOneTap,
+        oneTapDefaults,
         volSurfaceMode,
         disclosureAck,
         liveRiskAck,
@@ -69,6 +94,7 @@ export const usePrefs = create<PrefsStore>()(
         hideContentAndroid,
         updateCheck,
         chartOneTap,
+        oneTapDefaults,
         volSurfaceMode,
         disclosureAck,
         liveRiskAck,

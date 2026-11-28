@@ -671,7 +671,7 @@ Each on-device route module:
 - **Confirmation.**
   - Every order shows a review step with the LIVE/ANALYZE badge, by default.
   - No biometric prompt before a live order (owner, 2026-11-28; it was optional until then).
-  - Chart BUY/SELL can enable a **one-tap mode** in settings. It is off by default and shows a warning, like the web terminal's One-Click mode.
+  - Chart BUY/SELL can enable a **one-tap mode** in settings. It is off by default and shows a warning, like the web terminal's One-Click mode. Since 2026-11-28 it has its own screen, Account > One-tap trading, with a default product and quantity per segment (section 17).
 - **No duplicate sends.**
   - The submit button is disabled while a request is in flight, with a 120 ms cooldown after it.
   - The mutation never retries.
@@ -962,6 +962,8 @@ The product owner tested v0.1.0 and asked for 0.2.0 to contain:
 **2026-11-28, owner:** the minimum server is OpenAlgo 2.0.3.0 ("openalgo latest version 2.0.3.0 onwards it should support. no need to support older versions"). Onboarding and Server settings show "Update OpenAlgo" below it; with no readable app-info the marker is `sectorrotation` (7.1 step 2). The version gates for older servers stay, harmless, and the compat suite still reads the mock's older profiles at a lower floor; the Android e2e job runs the 2.0.3.5 profile only. An install already set up on an older server keeps working until its server is changed (a re-probe that is not ok keeps the stored caps).
 
 **2026-11-28, owner:** "live action doesnt requires biometrics". The Account row "Confirm live actions with biometrics" is gone, and no order, cancel, close, GTT, basket, held tool order or switch to LIVE asks for biometrics; a stored setting from an older install is dropped on read. The review, the mode re-read and the one-time live notice stay, and the app lock is unchanged (on by default, lock after 1, 5 or 15 min). The order paths keep their unused `confirmLive` hook until 0.3.0.
+
+**2026-11-28, owner:** "let the user sets the default like in /trading may be in a seperate page". Account > One-tap trading is its own screen: the one-tap switch (moved from Account; same setting, off by default, MARKET at once), then per segment the broker trades (Equity NSE·BSE, F&O NFO·BFO, Currency CDS·BCD, Commodity MCX·NCO·NCDEX, Crypto) a product, CNC or MIS for equity and NRML or MIS elsewhere (CNC and NRML by default), and a quantity, shares for equity and lots elsewhere (1 to 9,999, 1 by default). A one-tap order goes in its segment's product, always one the exchange takes (`productOptionsFor`), and the chart's lots chip starts at the segment's quantity, one-tap on or off; − and + still change it for that chart, and a new default starts the chip again. The web keeps one product and one lots chip (`terminal.ts` setProduct, setQty); a quantity per segment keeps 50 shares of equity from starting a NIFTY chart at 50 lots. The settings live with the other app settings on the phone (`oa.prefs.v1`); like them, they are not in a backup.
 
 ### 17.1 Kite-style watchlist (replaces the watchlist layout in 7.3)
 - **List tabs.** The lists appear as a horizontally scrolling tab strip across the top (Watchlist 1, 2, 3 …, or each list's name), with the active list underlined. A trailing button manages lists: add, rename, delete, reorder.

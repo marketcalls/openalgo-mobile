@@ -76,6 +76,7 @@ export function mountTradePanel(
 
   let meta: ChartMeta | null = null
   let instKey: string | null = null
+  let start = 1
   let lots = 1
   let lastTap = Number.NEGATIVE_INFINITY
 
@@ -205,12 +206,20 @@ export function mountTradePanel(
   return {
     setMeta(m) {
       const key = m === null ? null : `${m.exchange}:${m.symbol}`
+      const s = m?.startLots
+      const from =
+        typeof s === 'number' && Number.isInteger(s) && s >= 1 ? Math.min(MAX_LOTS, s) : 1
       if (key !== null && key !== instKey) {
-        // Another instrument: one lot, and no price until its own arrives.
+        // Another instrument: its starting count, and no price until its own arrives.
         instKey = key
-        lots = 1
+        start = from
+        lots = from
         write(sell.price, NO_PRICE)
         write(buy.price, NO_PRICE)
+      } else if (key !== null && from !== start) {
+        // A new default from One-tap trading starts the chip again.
+        start = from
+        lots = from
       }
       meta = m
       panel.style.display = m === null || m.quoteOnly ? 'none' : 'flex'

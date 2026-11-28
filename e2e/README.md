@@ -330,8 +330,14 @@ Account
   onboarding)
 - `server-save`, `key-save`, `broker-status`, `broker-login`
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
-- `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
+- `link-one-tap` ("One-tap trading": its own screen), `link-one-tap-state` (On or Off), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `lock-after-{MS}`, `theme-{MODE}` (no `pref-confirm-live`: live actions ask no biometrics, owner 2026-11-28)
+- One-tap trading (`/account/one-tap`): `onetap-screen`, `pref-chart-onetap` (the chart's one-tap
+  switch), `pref-chart-onetap-caption` (it sends MARKET orders), `onetap-defaults-caption`, then
+  per segment the broker trades `onetap-{SEGMENT}` (`EQUITY`, `FNO`, `CURRENCY`, `COMMODITY`,
+  `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` (CNC or MIS for equity, NRML or MIS
+  elsewhere), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
+  `onetap-{SEGMENT}-inc`, and `onetap-{SEGMENT}-unit` ("shares", "lots")
 - `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,

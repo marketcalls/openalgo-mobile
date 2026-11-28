@@ -1,7 +1,8 @@
-// One-tap mode (design 7.10, 7.9.4): with the Account switch on, BUY and SELL on the chart place
-// a market order at once, and the header's mode badge stands for the review. The rest of the
-// order safety stays: the mode on the badge re-read before the send and checked against it, the
-// live confirm when that is on, one order at a time with the 120 ms cooldown, the session's hold
+// One-tap mode (design 7.10, 7.9.4): with the switch in Account > One-tap trading on, BUY and SELL
+// on the chart place a market order at once, in the product that screen sets for the segment
+// (CNC or NRML unless changed), and the header's mode badge stands for the review. The rest of the
+// order safety stays: the mode on the badge re-read before the send and checked against it, one
+// order at a time with the 120 ms cooldown, the session's hold
 // on a new order, sent once and never again, and an outcome that may hide the order checked
 // against the order book (rulings 5). It refuses what the ticket would not send as one order
 // (a quote-only instrument, above the freeze limit, preflight conflict 29), and anything while
@@ -23,10 +24,11 @@ import { useIsEvented } from '~/market/books/queries'
 import type { Orderbook } from '~/market/books/schemas'
 import type { WriteOutcome } from '~/market/components/OutcomeLine'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
-import { defaultProduct, isQuoteOnly } from '~/market/instruments/exchanges'
+import { isQuoteOnly } from '~/market/instruments/exchanges'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { useSubmitGuard } from '~/market/orders/guard'
 import { liveRiskNotice } from '~/market/orders/liveRisk'
+import { oneTapDefaultsFor } from '~/market/orders/oneTap'
 import { CHECKING, modeChanged } from '~/market/orders/outcome'
 import { holdOrder, NEW_ORDER, otherOrderOut, useOtherOrderOut } from '~/market/orders/pending'
 import { followPlaced, PLACED_REJECTED } from '~/market/orders/placedStatus'
@@ -88,8 +90,9 @@ const unsettled = (text: string): WriteOutcome => ({ text, tone: 'warning', orde
 const rejected = (text: string): WriteOutcome => ({ text, tone: 'danger', orderbook: true })
 
 /**
- * `place` sends one order for `lots` (whole lots of a derivative, shares otherwise) at market,
- * in the exchange's default product, as 'mobile-chart'. `semiBlocked` is the reason of an order
+ * `place` sends one order for `lots` (whole lots of a derivative, shares otherwise: the chip's
+ * count, which starts at One-tap trading's quantity) at market, in One-tap trading's product for
+ * the segment (read at the tap, and always one the exchange takes), as 'mobile-chart'. `semiBlocked` is the reason of an order
  * Semi-Auto refused, `liveSurprise` the notice for one the server took LIVE while the badge said
  * ANALYZE, `outcome` the last order's line; each lasts until dismissed or the next tap.
  */
@@ -175,7 +178,7 @@ export function useOneTap() {
       const conn = useConnection.getState()
       const blocked = blockedReason(conn)
       if (blocked !== null) return refuse(blocked)
-      const product = defaultProduct(inst.exchange)
+      const product = oneTapDefaultsFor(inst.exchange, usePrefs.getState().oneTapDefaults).product
       const plan = planOrder(
         {
           exchange: inst.exchange,

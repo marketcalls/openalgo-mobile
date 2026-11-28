@@ -836,6 +836,47 @@ describe('trade panel', () => {
     expect(lots()).toBe('−9998+')
   })
 
+  test("the chip starts at One-tap trading's quantity, again for another instrument or a new default; + and − change it for this chart", () => {
+    const t = setup({
+      seed: { meta: { ...NIFTY_FUT, startLots: 3 } },
+      inst: { exchange: 'NFO', symbol: 'NIFTY26DECFUT' },
+    })
+    const lots = () => t.$('chart-lots')?.textContent
+    expect(lots()).toBe('−3L+')
+    t.tap('chart-lots-inc')
+    expect(lots()).toBe('−4L+')
+    // the same meta again (a book or tick push re-sends it): the chip keeps its count
+    t.push(CHART_TOPICS.meta, { ...NIFTY_FUT, startLots: 3 })
+    expect(lots()).toBe('−4L+')
+    // a new default from the Account screen starts the chip again
+    t.push(CHART_TOPICS.meta, { ...NIFTY_FUT, startLots: 5 })
+    expect(lots()).toBe('−5L+')
+    t.tap('chart-lots-dec')
+    expect(lots()).toBe('−4L+')
+
+    // another instrument starts at its own segment's quantity: shares for equity
+    const u = setup({ seed: { meta: { ...INFY, startLots: 25 } } })
+    expect(u.$('chart-lots')?.textContent).toBe('−25+')
+    u.changeSymbol({ exchange: 'NSE', symbol: 'TCS' })
+    u.push(CHART_TOPICS.meta, { ...INFY, symbol: 'TCS', startLots: 10 })
+    expect(u.$('chart-lots')?.textContent).toBe('−10+')
+  })
+
+  test('a start that is not a whole number from 1 to 9,999 is 1, or the bound it is over', () => {
+    for (const [start, shown] of [
+      [undefined, '1'],
+      [0, '1'],
+      [-2, '1'],
+      [2.5, '1'],
+      ['7', '1'],
+      [12_000, '9999'],
+    ] as const) {
+      const t = setup({ seed: { meta: { ...INFY, startLots: start as unknown as number } } })
+      expect([start, t.$('chart-lots')?.textContent]).toEqual([start, `−${shown}+`])
+      t.dispose()
+    }
+  })
+
   test('the panel hides for quote-only and until meta arrives', () => {
     const t = setup()
     expect(t.panel()?.style).toMatchObject({

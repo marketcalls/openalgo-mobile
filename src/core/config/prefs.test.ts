@@ -16,9 +16,61 @@ test('defaults', () => {
     hideContentAndroid: false,
     updateCheck: true,
     chartOneTap: false,
+    oneTapDefaults: {
+      equity: { product: 'CNC', qty: 1 },
+      fno: { product: 'NRML', qty: 1 },
+      currency: { product: 'NRML', qty: 1 },
+      commodity: { product: 'NRML', qty: 1 },
+      crypto: { product: 'NRML', qty: 1 },
+    },
     volSurfaceMode: null,
     disclosureAck: false,
     liveRiskAck: false,
+  })
+})
+
+test('One-tap trading defaults survive a restart; a stored pref from before them loads the defaults', async () => {
+  const set = {
+    ...PREFS_DEFAULTS.oneTapDefaults,
+    equity: { product: 'MIS', qty: 25 },
+    fno: { product: 'MIS', qty: 3 },
+  } as const
+  usePrefs.getState().setPrefs({ oneTapDefaults: set })
+  const raw = (await kv.get('oa.prefs.v1')) ?? ''
+  expect(JSON.parse(raw).state.oneTapDefaults).toEqual(set)
+  usePrefs.setState(PREFS_DEFAULTS)
+  await kv.set('oa.prefs.v1', raw) // setState above also persisted the defaults
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().oneTapDefaults).toEqual(set)
+
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { theme: 'dark' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().oneTapDefaults).toEqual(PREFS_DEFAULTS.oneTapDefaults)
+})
+
+test('a stored One-tap default no segment takes loads as its default, field by field', async () => {
+  await kv.set(
+    'oa.prefs.v1',
+    JSON.stringify({
+      state: {
+        oneTapDefaults: {
+          // equity has no NRML, and F&O no CNC: neither can be stored
+          equity: { product: 'NRML', qty: 0 },
+          fno: { product: 'CNC', qty: 2.5 },
+          currency: { product: 'MIS', qty: 10_000 },
+          commodity: 'NRML',
+        },
+      },
+      version: 0,
+    }),
+  )
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().oneTapDefaults).toEqual({
+    equity: { product: 'CNC', qty: 1 },
+    fno: { product: 'NRML', qty: 1 },
+    currency: { product: 'MIS', qty: 1 },
+    commodity: { product: 'NRML', qty: 1 },
+    crypto: { product: 'NRML', qty: 1 },
   })
 })
 
