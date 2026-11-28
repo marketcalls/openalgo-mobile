@@ -179,7 +179,8 @@ test('below 768 px the 3D figure keeps its scene and colours, with 12 px axis te
   expect((scene.yaxis as Obj).ticktext).toBe(yaxis.ticktext)
   expect(scene.zaxis).toEqual({ ...zaxis, tickfont: { ...axisFont, size: 12 } })
   // the scene's shape and rotation stay the page's (no dragmode is added); the camera looks the
-  // same way from 1.6 times as far, so every label fits 360 px (Reset camera returns there)
+  // same way from 1.6 times as far, so every label fits 360 px (the one button, last save, returns
+  // there: that is the camera of the first draw; Plotly's "default" would be its own close eye)
   for (const key of ['aspectmode', 'aspectratio'] as const)
     expect(scene[key]).toBe(LAYOUT.scene[key])
   expect(scene.camera).toEqual({ eye: { x: 2.56, y: -2.56, z: 1.12 } })
@@ -216,7 +217,7 @@ test('without WebGL Plotly.react gets a heatmap; with it the surface; a webglcon
   P.react(gd, { data: SURFACE, layout: LAYOUT, config: CONFIG, frames: [] })
   expect(figureOf(react).data).toBe(SURFACE)
   expect(figureOf(react).layout).toBe(LAYOUT)
-  expect(figureOf(react).config.modeBarButtons).toEqual([['resetCameraDefault3d']])
+  expect(figureOf(react).config.modeBarButtons).toEqual([['resetCameraLastSave3d']])
 
   // the context is lost: the same figure again, drawn as a heatmap on the same element
   heat = true
@@ -277,7 +278,7 @@ test('the heatmap figure has dragmode false and scrollZoom false; the 3D figure 
   expect(surface.config).toMatchObject({
     scrollZoom: false,
     displayModeBar: true,
-    modeBarButtons: [['resetCameraDefault3d']],
+    modeBarButtons: [['resetCameraLastSave3d']],
   })
   // the page's figure is as it was
   expect(CONFIG).not.toHaveProperty('modeBarButtons')
@@ -308,7 +309,7 @@ test("a phone gets both figures laid out for it, the same objects for the same f
     expect(surface.config).toMatchObject({
       scrollZoom: false,
       displayModeBar: true,
-      modeBarButtons: [['resetCameraDefault3d']],
+      modeBarButtons: [['resetCameraLastSave3d']],
     })
     // the same figure again: the same objects, so Plotly's diff sees nothing new (and a camera
     // the trader turned stays where it is)
@@ -329,3 +330,50 @@ test("a phone gets both figures laid out for it, the same objects for the same f
     delete document.documentElement.dataset.oaTool
   }
 })
+
+test("the 3D mode bar's one button returns the camera to the phone's stood-back view, not Plotly's close default (V4)", () => {
+  // Plotly's own handler (plotly.js 3.3.1 components/modebar/buttons.js), clicked as the mode bar
+  // clicks it, on a scene whose first draw had the phone camera (gl3d/index.js keeps that camera as
+  // the scene's viewInitial) and which the trader has since turned
+  const buttons = require('plotly.js/src/components/modebar/buttons') as Record<
+    string,
+    { attr: string; click(gd: unknown, ev: unknown): void }
+  >
+  const Registry = require('plotly.js/src/registry') as { call(name: string, ...a: unknown[]): void }
+  const relayout = jest.spyOn(Registry, 'call').mockImplementation(() => undefined)
+  try {
+    const drawn = (surfaceForPhone(SURFACE, LAYOUT).layout.scene as Obj).camera as {
+      eye: Obj
+    }
+    const viewInitial = {
+      up: { x: 0, y: 0, z: 1 },
+      eye: drawn.eye,
+      center: { x: 0, y: 0, z: 0 },
+      aspectratio: { x: 1, y: 1, z: 0.6 },
+      aspectmode: 'manual',
+    }
+    const gd = {
+      _fullLayout: { _subplots: { gl3d: ['scene'] }, scene: { _scene: { viewInitial } } },
+    }
+    const [[name]] = installSurfaceFallbackButtons()
+    const button = buttons[name as string]
+    button?.click(gd, { currentTarget: { getAttribute: () => button.attr } })
+    expect(relayout).toHaveBeenCalledWith(
+      '_guiRelayout',
+      gd,
+      expect.objectContaining({ 'scene.camera.eye': { x: 2.56, y: -2.56, z: 1.12 } }),
+    )
+  } finally {
+    relayout.mockRestore()
+  }
+})
+
+/** The mode bar buttons the fallback gives a 3D figure on a phone. */
+function installSurfaceFallbackButtons(): unknown[][] {
+  const react = jest.fn()
+  const P = { react, newPlot: jest.fn() }
+  installSurfaceFallback(P, () => false)
+  P.react({ clientWidth: 360 }, { data: SURFACE, layout: LAYOUT, config: {} })
+  return (react.mock.calls[0]?.[1] as { config: { modeBarButtons: unknown[][] } }).config
+    .modeBarButtons
+}

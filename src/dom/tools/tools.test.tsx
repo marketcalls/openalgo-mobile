@@ -1843,7 +1843,7 @@ describe('plan F: the entries, cross-tool links and Vol Surface (T11)', () => {
     expect(gl.drawn().config).toMatchObject({
       scrollZoom: false,
       displayModeBar: true,
-      modeBarButtons: [['resetCameraDefault3d']],
+      modeBarButtons: [['resetCameraLastSave3d']],
     })
     await waitFor(() => gl.page.named('toolReady').length > 0)
     expect(gl.page.named('toolReady')[0]?.info).toEqual({
