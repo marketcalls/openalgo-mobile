@@ -25,6 +25,7 @@ import { PassThroughSchema } from '~/dom/gateway/toolAllowlist'
 import { createWsEmulation, MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { brokerCaps } from '~/market/brokers/seed'
 import { BasketReplySchema, basketBody, parseHeldBasket } from '~/market/orders/basket'
+import { PortfolioSavePayloadSchema } from '~/market/strategies/schemas'
 import { type App, apiCalls, makeApp, sleep, until } from '../helpers/compatApp'
 import { cssText, type EntryName, matches, rulesFor } from '../helpers/cssContract'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
@@ -337,6 +338,13 @@ const STORED = {
   ],
 }
 
+/** A strategy the builder saved, in the list the portfolio page reads (it saves none itself). */
+async function stored(gw: ToolGateway, body: unknown) {
+  const entry = await gw.portfolio.save(PortfolioSavePayloadSchema.parse(body))
+  if (!entry) throw new Error('not stored')
+  return entry
+}
+
 /** A strategy whose only leg was closed at 80: its row is the rose one. */
 const CLOSED = {
   ...STORED,
@@ -346,9 +354,7 @@ const CLOSED = {
 
 test('Strategy Portfolio lists a stored strategy; Open in builder posts the open intent to the builder entry', async () => {
   const gw = await gatewayFor('strategybuilder-portfolio')
-  const saved = await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
-  expect(saved.status).toBe(200)
-  const id = (saved.body as { item: { id: number } }).item.id
+  const id = (await stored(gw, STORED)).id
   const { mock, sent } = await mountOver('strategybuilder-portfolio')
   await waitFor(() => text().includes('Short straddle') && button('View'), 'the stored strategy')
   await click(button('View'))
@@ -369,7 +375,7 @@ test('Strategy Portfolio lists a stored strategy; Open in builder posts the open
 // the reply the server sent.
 test("Strategy Portfolio's multiquotes reach the page as the server sent them, its prices numbers", async () => {
   const gw = await gatewayFor('strategybuilder-portfolio')
-  await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
+  await stored(gw, STORED)
   const { app } = await startApp()
   // What the server answered each pass-through quotes read: a deep copy taken before the gateway
   // gets the object, so a change it made in place would show.
@@ -655,9 +661,9 @@ test.each(Object.keys(ENTRY_OF) as FPage[])(
     expect(c.rules.length).toBeGreaterThan(0)
     if (page === 'strategybuilder-portfolio') {
       const gw = await gatewayFor(page)
-      await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
-      await gw.send('POST', '/api/strategy-portfolio', { body: CLOSED })
-      await gw.send('POST', '/api/strategy-portfolio', { body: { ...STORED, name: 'Third' } })
+      await stored(gw, STORED)
+      await stored(gw, CLOSED)
+      await stored(gw, { ...STORED, name: 'Third' })
     }
     const { unmount, render } = await mountOver(page)
     injectCss(ENTRY_OF[page])

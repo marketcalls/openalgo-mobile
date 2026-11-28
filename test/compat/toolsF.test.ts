@@ -274,34 +274,35 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
     expect(diff(before, await counts(mock))).toEqual({ instruments: 2 })
   })
 
-  test('Strategy Portfolio saves, lists and deletes with no server call', async () => {
-    const { mock, gw } = await start(profile, 'strategybuilder-portfolio')
+  test('the builder saves and Strategy Portfolio lists and deletes, with no server call', async () => {
+    const { mock, app, gw } = await start(profile, 'strategybuilder-portfolio')
+    // the builder's page saves into the one list the portfolio reads
+    const builder = toolGateway(app, 'strategybuilder', { portfolio: gw.portfolio })
     const before = await counts(mock)
     const fetched = (await mock.stats()).requests
-    const saved = body(
-      await gw.send('POST', '/api/strategy-portfolio', {
-        body: {
-          name: 'Short straddle',
-          watchlist: 'mytrades',
-          underlying: 'NIFTY',
-          exchange: 'NFO',
+    const entry = {
+      name: 'Short straddle',
+      watchlist: 'mytrades',
+      underlying: 'NIFTY',
+      exchange: 'NFO',
+      expiry: '27NOV25',
+      legs: [
+        {
+          segment: 'OPTION',
+          side: 'SELL',
+          lots: 1,
+          lotSize: 75,
           expiry: '27NOV25',
-          legs: [
-            {
-              segment: 'OPTION',
-              side: 'SELL',
-              lots: 1,
-              lotSize: 75,
-              expiry: '27NOV25',
-              strike: 24500,
-              optionType: 'CE',
-              price: 120,
-              symbol: 'NIFTY27NOV2524500CE',
-            },
-          ],
+          strike: 24500,
+          optionType: 'CE',
+          price: 120,
+          symbol: 'NIFTY27NOV2524500CE',
         },
-      }),
-    )
+      ],
+    }
+    // the portfolio page saves nothing itself (it never calls a save)
+    expect((await gw.send('POST', '/api/strategy-portfolio', { body: entry })).status).toBe(403)
+    const saved = body(await builder.send('POST', '/api/strategy-portfolio', { body: entry }))
     const id = (saved.item as { id: number }).id
     const list = body(
       await gw.send('GET', '/api/strategy-portfolio', { query: { watchlist: 'mytrades' } }),

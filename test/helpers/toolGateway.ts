@@ -21,7 +21,7 @@ import { createSymbolMaster, type SymbolMaster } from '~/market/master/master'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createOptionsData, type OptionsData } from '~/market/options/data'
 import { createAnalyzerGate } from '~/market/orders/analyzerGate'
-import { createStrategyStore } from '~/market/strategies/store'
+import { createStrategyStore, type StrategyStore } from '~/market/strategies/store'
 import type { App } from './compatApp'
 import { memoryKV } from './memoryKV'
 import { testRouteDeps } from './routeDeps'
@@ -32,6 +32,8 @@ export type ToolGateway = {
   saved: SavedFile[]
   /** The order writes held for review (nothing reviews them here: a test settles or cancels). */
   held: HeldWrites
+  /** The phone's Strategy Portfolio list the page reads: a test seeds it as the builder saves. */
+  portfolio: StrategyStore
   /** One request as the page sends it, answered as the page would be. */
   send(
     method: DomRequest['method'],
@@ -45,8 +47,9 @@ let rid = 0
 export function toolGateway(
   app: App,
   page: ToolPageId,
-  // what the app holds (useToolGateway passes REVIEWABLE_WRITES): an order and a basket
-  o: { reviewable?: ReadonlySet<OrderWriteEndpoint> } = {},
+  // what the app holds (useToolGateway passes REVIEWABLE_WRITES): an order and a basket; the
+  // portfolio list another page's gateway reads (the app has one, Trading.strategies)
+  o: { reviewable?: ReadonlySet<OrderWriteEndpoint>; portfolio?: StrategyStore } = {},
 ): ToolGateway {
   const pid = app.profile.get().id
   const analyzer = createAnalyzerGate({ queryClient: app.queryClient, pid, api: app.api })
@@ -66,6 +69,9 @@ export function toolGateway(
   }
   const saved: SavedFile[] = []
   const held = createHeldWrites()
+  // the phone's own Strategy Portfolio list, empty unless another gateway's is given
+  const portfolio =
+    o.portfolio ?? createStrategyStore(profileStorage(memoryKV(), pid), () => app.clock.now())
   const greeksOnServer = () => {
     const caps = app.caps.get()
     return caps !== null && gate(caps, 'optionchainGreeks').on
@@ -92,8 +98,7 @@ export function toolGateway(
         saved.push(f)
       },
       greeksOnServer,
-      // the phone's own Strategy Portfolio list, empty
-      portfolio: createStrategyStore(profileStorage(memoryKV(), pid), () => app.clock.now()),
+      portfolio,
     }),
     ...createHeldWriteRoutes(held, page, { reviewable: o.reviewable ?? REVIEWABLE_WRITES }),
   ]
@@ -102,6 +107,7 @@ export function toolGateway(
     trading,
     saved,
     held,
+    portfolio,
     send(method, path, x = {}) {
       const r: DomRequest = { v: 1, kind: 'request', rid: ++rid, method, path, ...x }
       return router(r, new AbortController().signal)
