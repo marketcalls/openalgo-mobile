@@ -613,13 +613,15 @@ No change to the web frontend is required. A fix that would also help the mobile
 | Strike Profile | DOM | `/strikeprofile/api/*` | N × `optionchain` with Greeks, serial (default 6–7 expiries); about 250 lines of GEX, DEX, walls and flip | M |
 | Vol Surface | DOM (Plotly 3D unchanged) | `/volsurface/api/*` | ≤ 8 × `optionchain` 40, serial, manual refresh | M |
 | Option Greeks | DOM | `/ivchart/api/*` | `intervals`, `expiry`, `optionchain` 1 (ATM legs), 3 × `history`; per-candle IV and Greeks with F = underlying close | M |
-| OI Profile | DOM | `/oiprofile/api/*` | `optionchain` + up to 82 daily `history` calls through the history lane. The first load of the day takes about 30–60 s, with progressive rendering; then a day cache makes refreshes 2 calls | M |
+| ~~OI Profile~~ | ~~DOM~~ | ~~`/oiprofile/api/*`~~ | ~~`optionchain` + up to 82 daily `history` calls through the history lane. The first load of the day takes about 30–60 s, with progressive rendering; then a day cache makes refreshes 2 calls~~ | ~~M~~ |
 | Straddle Chart | DOM | `/straddle/api/*` | `intervals`, `expiry`, `optionchain` (strike grid), `history` for the underlying, then CE and PE per unique ATM strike, trimming to N days first | S |
-| Straddle PnL | DOM | `/straddlepnl/api/*` | as Straddle Chart, up to about 81 `history` calls; lot size from the master | M |
+| ~~Straddle PnL~~ | ~~DOM~~ | ~~`/straddlepnl/api/*`~~ | ~~as Straddle Chart, up to about 81 `history` calls; lot size from the master~~ | ~~M~~ |
 | Arbitrage | Native | `/arbitrage/api/universe` | Universe from the symbol master (3 nearest FUT per name). WS Depth on the **visible** rows' legs only (symbol budget, section 7.6). `basketorder` through native review | M |
 | Strategy Builder | DOM | `/search/api/underlyings`, `/scalping/api/futures`. Plus its Strategy Chart and Multi-strike OI tabs: `/strategybuilder/api/strategy-chart`, `/multi-strike-oi` and `/intervals` (`blueprints/strategy_chart.py:32,107,182`; about 180 lines of service code). Save and load go to the device-local `/api/strategy-portfolio` | Already `/api/v1`: `optionchain` 20 with `withGreeks:true` always (the on-device `with_greeks` mode before 2.0.2.0), `expiry`, `margin`, `multiquotes`, `quotes`; WS Depth; `basketorder` held for native review | M |
 | Strategy Portfolio | DOM | `/api/strategy-portfolio[/<id>]` → device-local store | Live LTP through the WS shim. A note says strategies saved on the web do not appear here | S |
 | Portfolio Backtester, SIP Backtester, Portfolio Analyzer, Sector Rotation | DOM, pass-through | Their symbol pickers' session search → `/api/v1/search` | `/api/v1/portfolio/*`, `/sip/*`, `/sectorrotation*` with `source='api'`, 120 s timeouts; limits 10/min, 5/min (tearsheet) and 30/min; need 2.0.1.8+ (Sector Rotation 2.0.3.0+). The tearsheet HTML opens natively (section 7.7) | S |
+
+OI Profile and Straddle PnL: removed from 0.2.0 by the owner (load time on phones); the web keeps them (section 17).
 
 Each on-device route module:
 - declares the web route it replaces;
@@ -882,7 +884,7 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 | The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, optional biometrics, lost-phone steps; stated plainly in the app and README |
 | Shared rate limits or auto-ban hurt the user's other tools | Scheduler budgets, serial history, no retries on 403/404, few probes, ban detection |
 | The instruments download is large (tens of MB of JSON for NFO; unmeasured) | CSV, lazy, F&O exchanges only, daily, off the UI thread, fallback to defaults plus search. Measure in M4 |
-| OI Profile and Straddle PnL are slow on first load (server-wide history pacing; 30–60 s) | Progress UI, 2–3 calls in flight, day caches, trimming to N days before fetching strikes |
+| ~~OI Profile and Straddle PnL are slow on first load (server-wide history pacing; 30–60 s)~~ | ~~Progress UI, 2–3 calls in flight, day caches, trimming to N days before fetching strikes~~ (both removed from 0.2.0, section 17) |
 | OpenAlgo Desktop behaves differently from the Flask server | Marked unverified; tested in M1 if a build is available |
 | Vol Surface's WebGL (Plotly 3D) fails on budget Android WebViews | Checked at the start of M4; 2D heatmap fallback |
 | Licence: the app bundles AGPL code (the openalgo frontend, with outside contributors) and ships through Apple | The product owner's decision, needed before the TestFlight or App Store track (section 15). It does not change M0–M5 |
@@ -955,6 +957,8 @@ The product owner tested v0.1.0 and asked for 0.2.0 to contain:
 
 0.2.0 therefore delivers M3, M4 and M5, the Kite-style UI, GTT and the in-app update check from M6.
 
+**2026-11-28, owner:** OI Profile and Straddle PnL are removed from 0.2.0. On the owner's server their cold loads at the page defaults took 8.6 s (27 requests) and 12.9 s (42 requests), too long on a phone. The web keeps them; the app's Tools tab lists the other 18 tools (7.8), and an old link to either opens the "This tool link is incomplete." screen. Straddle Chart stays.
+
 ### 17.1 Kite-style watchlist (replaces the watchlist layout in 7.3)
 - **List tabs.** The lists appear as a horizontally scrolling tab strip across the top (Watchlist 1, 2, 3 …, or each list's name), with the active list underlined. A trailing button manages lists: add, rename, delete, reorder.
 - **Search bar.** Below the tabs is a "Search & add" bar that shows the active list's count (for example "18/250") and has a sort/filter button. Sort options: as added, A–Z, % change, LTP, exchange.
@@ -997,7 +1001,7 @@ The standalone depth screen remains for deep links and for the chart's depth but
 These follow sections 7.7–7.9 unchanged.
 - **Chart:** the openalgo-charts widget with all its built-in standard indicators, drawings, intervals and chart types, plus on-chart trading.
 - **Native Option Chain:** a chain with Greek columns and BUY/SELL from any strike.
-- **Tools:** all 20, built through the DOM gateway and on-device routes, with golden parity tests.
+- **Tools:** all 20 but the two removed on 2026-11-28 (above), built through the DOM gateway and on-device routes, with golden parity tests.
 - **Golden test data:** recorded from the owner's local test server (OpenAlgo 2.0.3.5, Zerodha, analyzer mode) during market hours.
 
 ### 17.5 In-app update check (from M6)
