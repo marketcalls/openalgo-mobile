@@ -340,7 +340,7 @@ test('S7 unknown fields: an extra analyzer field and an extra multioptiongreeks 
 
 // --- Data ---------------------------------------------------------------------
 
-test('multiquotes returns string prices, with an error entry for an unknown symbol', async (t) => {
+test('multiquotes returns number prices, as /quotes does, with an error entry for an unknown symbol', async (t) => {
   const m = await mock(t)
   const r = await post(m, 'multiquotes', {
     apikey: KEY,
@@ -355,9 +355,16 @@ test('multiquotes returns string prices, with an error entry for an unknown symb
   assert.equal(bad.symbol, 'NOT LISTED')
   assert.match(bad.error, /^Symbol 'NOT LISTED' not found for exchange 'NSE'/)
   assert.equal(good.symbol, 'RELIANCE')
-  for (const f of ['ltp', 'open', 'high', 'low', 'prev_close', 'bid', 'ask']) {
-    assert.match(good.data[f], /^\d+\.\d{2}$/, f)
+  for (const f of ['ltp', 'open', 'high', 'low', 'prev_close', 'bid', 'ask', 'volume', 'oi']) {
+    assert.equal(typeof good.data[f], 'number', f)
+    assert.ok(Number.isFinite(good.data[f]), f)
   }
+  // on a 0.05 tick, two decimals at most
+  assert.equal(Math.round(good.data.ltp * 100) / 100, good.data.ltp)
+  // the same keys and kinds as /quotes
+  const one = await post(m, 'quotes', { apikey: KEY, symbol: 'RELIANCE', exchange: 'NSE' })
+  assert.deepEqual(Object.keys(good.data).sort(), Object.keys(one.json.data).sort())
+  for (const [k, v] of Object.entries(one.json.data)) assert.equal(typeof good.data[k], typeof v, k)
   const none = await post(m, 'multiquotes', {
     apikey: KEY,
     symbols: [{ symbol: 'NOT LISTED', exchange: 'NSE' }],

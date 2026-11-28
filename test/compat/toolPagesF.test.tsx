@@ -12,6 +12,7 @@ import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
 import { useConnection } from '~/core/services/connection'
 import {
+  type DomReply,
   type DomToNative,
   type JSONValue,
   TOOL_TOPICS,
@@ -19,9 +20,11 @@ import {
   type ToolInit,
   type ToolPageId,
 } from '~/dom/bridge/protocol'
-import { CANCELLED_COPY, REVIEWABLE_WRITES } from '~/dom/gateway/heldWrites'
+import { CANCELLED_COPY } from '~/dom/gateway/heldWrites'
+import { PassThroughSchema } from '~/dom/gateway/toolAllowlist'
 import { createWsEmulation, MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { brokerCaps } from '~/market/brokers/seed'
+import { BasketReplySchema, basketBody, parseHeldBasket } from '~/market/orders/basket'
 import { type App, apiCalls, makeApp, sleep, until } from '../helpers/compatApp'
 import { cssText, type EntryName, matches, rulesFor } from '../helpers/cssContract'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
@@ -114,21 +117,8 @@ type Win = typeof window & {
 }
 const win = window as Win
 const ACCEPTED = { status: 202, body: null }
-/**
- * The mock's quotes carry their prices as decimal strings, "as some brokers send them" (native
- * parses them); the web pages read numbers and would stop at `.toFixed`. The page gets numbers.
- */
-function numericPrices<R extends { body: unknown }>(reply: R): R {
-  const fix = (v: unknown): unknown =>
-    typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)
-      ? Number(v)
-      : Array.isArray(v)
-        ? v.map(fix)
-        : v !== null && typeof v === 'object'
-          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'symbol' ? x : fix(x)]))
-          : v
-  return { ...reply, body: fix(reply.body) }
-}
+/** The page's quotes reads: the gateway passes the server's body through unchanged (toolRoutes). */
+const QUOTES = /^\/api\/v1\/(multi)?quotes$/
 
 let mock: MockServerProcess | null = null
 let app: App | null = null
@@ -183,7 +173,8 @@ async function gatewayFor(page: FPage) {
   const { app } = await startApp()
   let gw = gateways.get(page)
   if (!gw) {
-    gw = toolGateway(app, page, { reviewable: REVIEWABLE_WRITES })
+    // the default holds what the app holds (REVIEWABLE_WRITES)
+    gw = toolGateway(app, page)
     gateways.set(page, gw)
   }
   return gw
@@ -195,6 +186,8 @@ async function mountOver(page: FPage, o: { search?: string } = {}) {
   const gw = await gatewayFor(page)
   const paths: string[] = []
   const sent: DomToNative[] = []
+  /** Each quotes read the page made, with the reply it got. */
+  const quotes: Array<{ path: string; body: JSONValue | undefined; reply: DomReply }> = []
   // the page's sockets, emulated over the app's own feed as the gateway does (design 7.7)
   const emulation = createWsEmulation({
     realtime: app.realtime,
@@ -225,7 +218,8 @@ async function mountOver(page: FPage, o: { search?: string } = {}) {
       ...(msg.query ? { query: msg.query } : {}),
       ...(msg.body !== undefined ? { body: msg.body } : {}),
     })
-    return (/^\/api\/v1\/(multi)?quotes$/.test(msg.path) ? numericPrices(reply) : reply) as never
+    if (QUOTES.test(msg.path)) quotes.push({ path: msg.path, body: msg.body, reply })
+    return reply as never
   }
   const container = document.createElement('div')
   document.body.append(container)
@@ -263,7 +257,7 @@ async function mountOver(page: FPage, o: { search?: string } = {}) {
     document.body.append(script)
     script.remove()
   })
-  return { mock, app, gw, paths, sent, unmount, render }
+  return { mock, app, gw, paths, sent, quotes, unmount, render }
 }
 
 /** What the emulated sockets posted to the page, to be delivered inside act. */
@@ -369,6 +363,81 @@ test('Strategy Portfolio lists a stored strategy; Open in builder posts the open
   expect(await notApi(mock)).toEqual(['/auth/app-info', 'swagger.json'])
   expect(Object.keys(apiCalls((await mock.stats()).requests))).not.toContain('strategy-portfolio')
 })
+
+// The numeric-string ruling (plan F final review): the gateway never turns a quote's strings into
+// numbers, the page gets the server's body as it came (toolRoutes.ts), and the server's adapters
+// send numbers, as the mock now does. So no shim converts here: what the page drew, it drew from
+// the reply the server sent.
+test("Strategy Portfolio's multiquotes reach the page as the server sent them, its prices numbers", async () => {
+  const gw = await gatewayFor('strategybuilder-portfolio')
+  await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
+  const { app } = await startApp()
+  // what the server answered each pass-through quotes read, as the gateway got it
+  const served: unknown[] = []
+  const call = app.api.call.bind(app.api)
+  jest.spyOn(app.api, 'call').mockImplementation((async (...args: Parameters<typeof call>) => {
+    const r = await call(...args)
+    if ((args[0] === 'multiquotes' || args[0] === 'quotes') && args[2] === PassThroughSchema) {
+      served.push(r)
+    }
+    return r
+  }) as typeof app.api.call)
+  const { quotes } = await mountOver('strategybuilder-portfolio')
+  await waitFor(
+    () => quotes.some((x) => x.path === '/api/v1/multiquotes') && text().includes('Short straddle'),
+    'the snapshot',
+    20_000,
+  )
+  await settle(800)
+  expect(quotes.length).toBeGreaterThan(0)
+  // each reply is the server's body, unchanged
+  expect(quotes.map((x) => x.reply)).toEqual(served.map((body) => ({ status: 200, body })))
+  // the server's numbers: the page's PriceCell calls toFixed on them
+  const snapshot = quotes.find((x) => x.path === '/api/v1/multiquotes')?.reply.body as {
+    results: Array<{ data?: Record<string, unknown> }>
+  }
+  expect(snapshot.results.length).toBeGreaterThan(0)
+  for (const r of snapshot.results) expect(typeof r.data?.ltp).toBe('number')
+  // and the page drew its row, not an error in its place
+  expect(text()).toContain('Short straddle')
+  expect(text()).not.toMatch(/Something went wrong|is not a function/)
+})
+
+// The whole held path against the mock (design 7.10, plan F RF 2): the real page's Execute, the
+// gateway's hold, the review's confirm (HeldBasketSheet: begin, then one send), and the server's
+// reply back to the page, which toasts its own success line.
+test('Strategy Builder: Execute is held, the confirmed review sends it once, and the page shows the reply', async () => {
+  const { mock, app, unmount } = await mountOver('strategybuilder')
+  await waitFor(() => READY.strategybuilder.test(text()), 'the builder', 30_000)
+  await addSpread()
+  await click(button('Execute'))
+  await waitFor(() => button('Execute (2)'), 'the execute dialog')
+  await settle()
+  const { held } = await gatewayFor('strategybuilder')
+  const baskets = async () => apiCalls((await mock.stats()).requests).basketorder ?? 0
+  const before = await baskets()
+  await click(button('Execute (2)'))
+  await waitFor(() => held.getState().current?.endpoint === 'basketorder', 'the held basket')
+  const write = held.getState().current
+  if (!write) throw new Error('no held basket')
+  // nothing goes while the basket waits for its review
+  await settle(300)
+  expect(await baskets()).toBe(before)
+  const spec = parseHeldBasket(write.body)
+  if (!spec) throw new Error('the held basket did not parse')
+  // Bull Call Spread: buy the lower call, sell the higher
+  expect(spec.legs.map((l) => l.action)).toEqual(['BUY', 'SELL'])
+  expect(held.begin(write.id)).toBe(true)
+  const reply = await app.api.call('basketorder', basketBody(spec), BasketReplySchema)
+  expect(reply.kind).toBe('basket')
+  if (reply.kind !== 'basket') return
+  await act(async () => held.settle(write.id, { status: 200, body: reply.raw }))
+  // the page's own line for the server's reply (ExecuteBasketDialog)
+  await waitFor(() => text().includes('Basket placed: 2/2 orders'), 'the page reply')
+  expect(await baskets()).toBe(before + 1)
+  expect(held.getState()).toEqual({ current: null, waiting: 0 })
+  await unmount()
+}, 120_000)
 
 test('OI Profile renders on the first answer and shows the note as a toast', async () => {
   const gw = await gatewayFor('oiprofile')
