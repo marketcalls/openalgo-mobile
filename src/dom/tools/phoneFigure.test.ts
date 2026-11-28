@@ -1,6 +1,13 @@
 // Plotly on a phone (ux-bar T11-04..06): touch-safe flags for every figure, and below 768 px the
 // phone figure (fonts, margins, legends, a thinned strike axis that keeps the ATM label).
-import { EN_IN, PHONE_MAX_WIDTH, phoneFigure, thinTicks } from './phoneFigure'
+import {
+  candleTicks,
+  EN_IN,
+  PHONE_MAX_WIDTH,
+  phoneFigure,
+  roundMark,
+  thinTicks,
+} from './phoneFigure'
 
 type Obj = Record<string, unknown>
 
@@ -217,10 +224,11 @@ describe('en-IN', () => {
 describe('OI Profile below 768 px (ux-bar F11-05)', () => {
   /** OI Profile's figure (OIProfile.tsx:264-468): candles, then CE/PE OI and their day change on
    *  two more x axes sharing the strike axis, an ATM line across the paper. */
+  // three sessions of 20 candles, labelled as the page labels them (formatCandleTime: "dd-Mon HH:MM")
   const times = Array.from(
     { length: 60 },
     (_, i) =>
-      `11-27 ${String(9 + (i >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
+      `${25 + Math.floor(i / 20)}-Nov ${String(9 + ((i % 20) >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
   )
   const strikes = [24300, 24400, 24500, 24600, 24700]
   const font = (size: number) => ({ color: '#e0e0e0', size })
@@ -300,7 +308,7 @@ describe('OI Profile below 768 px (ux-bar F11-05)', () => {
     },
   })
 
-  test('three columns fit 360 px: no title, tight margins, three time ticks, short column titles', () => {
+  test('three columns fit 360 px: no title, tight margins, two short date ticks, two short OI ticks per column, short column titles (F11-05)', () => {
     const out = phoneFigure(fig, 360, 'oiprofile').layout as Obj
     const axis = (k: string) => out[k] as Obj
     expect(out.title).toEqual({ text: '' })
@@ -308,17 +316,17 @@ describe('OI Profile below 768 px (ux-bar F11-05)', () => {
     expect(axis('xaxis').domain).toEqual([0, 0.46])
     expect(axis('xaxis2').domain).toEqual([0.49, 0.735])
     expect(axis('xaxis3').domain).toEqual([0.755, 1])
-    const ticks = fig.layout.xaxis.tickvals
-    expect(axis('xaxis').tickvals).toEqual([
-      ticks[0],
-      ticks[Math.floor((ticks.length - 1) / 2)],
-      ticks.at(-1),
-    ])
+    // the second and the last session's first candle, named by their day: three 78 px
+    // "25-Nov 09:15" labels once shared the candles' 109 px
+    expect(axis('xaxis').tickvals).toEqual(['26-Nov 09:00', '27-Nov 09:00'])
+    expect(axis('xaxis').ticktext).toEqual(['26 Nov', '27 Nov'])
     expect(axis('xaxis').tickangle).toBe(0)
     expect((axis('xaxis2').title as Obj).text).toBe('OI')
     expect((axis('xaxis3').title as Obj).text).toBe('Day chg')
-    expect(axis('xaxis2').nticks).toBe(3)
-    expect(axis('xaxis3').nticks).toBe(3)
+    // 0, where PE meets CE, and one round CE-side mark, in SI ("1M", not "1,000,000"): the
+    // "−1,000,000 0 1,000,000" labels of two columns once ran into each other and the dates
+    expect(axis('xaxis2')).toMatchObject({ tickmode: 'array', tickvals: [0, 3], tickformat: '~s' })
+    expect(axis('xaxis3')).toMatchObject({ tickmode: 'array', tickvals: [0, 1], tickformat: '~s' })
     expect((axis('xaxis2').title as Obj).font).toEqual(font(12))
     expect(axis('yaxis').title).toBeUndefined()
     // ticks at 12 px; data, colours and the ATM line as the page drew them
@@ -336,6 +344,64 @@ describe('OI Profile below 768 px (ux-bar F11-05)', () => {
 
   test("Vol Surface's figures are its own on a phone (ux-bar V4)", () => {
     expect(phoneFigure(fig, 360, 'volsurface')).toBe(fig)
+  })
+
+  test("a column with no CE side keeps two automatic SI ticks; labels that are not the page's keep the first, middle and last", () => {
+    const [candles, ...bars] = fig.data
+    const odd = {
+      ...fig,
+      data: [
+        { ...candles, x: fig.layout.xaxis.tickvals.map((_, i) => `bar ${i}`) },
+        ...bars.map((b) => ({ ...b, x: (b.x as number[]).map((v) => -Math.abs(v)) })),
+      ],
+    }
+    const out = phoneFigure(odd, 360, 'oiprofile').layout as Obj
+    const ticks = fig.layout.xaxis.tickvals
+    expect((out.xaxis as Obj).tickvals).toEqual([
+      ticks[0],
+      ticks[Math.floor((ticks.length - 1) / 2)],
+      ticks.at(-1),
+    ])
+    expect(out.xaxis2).toMatchObject({ nticks: 2, tickformat: '~s' })
+    expect(out.xaxis2).not.toHaveProperty('tickvals')
+  })
+})
+
+describe('candleTicks and roundMark (OI Profile on a phone)', () => {
+  const session = (day: string, n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) =>
+        `${day} ${String(9 + (i >> 2)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
+    )
+
+  test('several sessions: where the second and the last start, by day; two: both starts; one: two times', () => {
+    const five = ['23-Nov', '24-Nov', '25-Nov', '26-Nov', '27-Nov'].flatMap((d) => session(d, 8))
+    expect(candleTicks(five)).toEqual({
+      tickvals: ['24-Nov 09:00', '27-Nov 09:00'],
+      ticktext: ['24 Nov', '27 Nov'],
+    })
+    expect(candleTicks([...session('26-Nov', 8), ...session('27-Nov', 8)])).toEqual({
+      tickvals: ['26-Nov 09:00', '27-Nov 09:00'],
+      ticktext: ['26 Nov', '27 Nov'],
+    })
+    // one session of 9 candles: a quarter from each end
+    expect(candleTicks(session('27-Nov', 9))).toEqual({
+      tickvals: ['27-Nov 09:30', '27-Nov 10:30'],
+      ticktext: ['09:30', '10:30'],
+    })
+    expect(candleTicks(['27-Nov 09:15'])).toBeNull()
+    expect(candleTicks(['27-Nov 09:15', 1700000000])).toBeNull()
+  })
+
+  test('roundMark: the largest 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten at or under the value', () => {
+    expect(roundMark(1_451_385)).toBe(1_000_000)
+    expect(roundMark(1_900_000)).toBe(1_500_000)
+    expect(roundMark(2_000_000)).toBe(2_000_000)
+    expect(roundMark(97_000)).toBe(80_000)
+    expect(roundMark(3)).toBe(3)
+    expect(roundMark(0)).toBeNull()
+    expect(roundMark(-5)).toBeNull()
   })
 })
 
@@ -367,4 +433,91 @@ test("Strategy Builder's payoff keeps the bands it derived from its 440 px heigh
   expect((out.legend as Obj).y).toBe(fig.layout.legend.y)
   expect(((out.legend as Obj).font as Obj).size).toBe(12)
   expect(((out.xaxis as Obj).tickfont as Obj).size).toBe(12)
+})
+
+describe("Strategy Builder's payoff annotations on a phone (F11-03)", () => {
+  /** PayoffChart.tsx:264-305: the spot label and the σ captions share the row at y 1.06. */
+  const spotLabel = {
+    x: 23974.5,
+    y: 1.06,
+    xref: 'x',
+    yref: 'paper',
+    text: '<b>23974.50</b>',
+    showarrow: false,
+    yanchor: 'bottom',
+    font: { size: 12, color: '#f59e0b' },
+  }
+  const caption = (x: number, text: string) => ({
+    x,
+    y: 1.06,
+    xref: 'x',
+    yref: 'paper',
+    text,
+    showarrow: false,
+    yanchor: 'bottom',
+    font: { size: 11, color: '#94a3b8' },
+  })
+  const watermark = { x: 1, y: 0, xref: 'paper', yref: 'paper', text: 'openalgo.in', yshift: -36 }
+  const figure = (lo: number, hi: number, captions: Obj[]) =>
+    deepFreeze({
+      data: [{ x: [lo, hi], y: [1, -1], type: 'scatter', name: 'At Expiry' }],
+      layout: { margin: { t: 80, b: 82 }, annotations: [spotLabel, ...captions, watermark] },
+    })
+  const annotations = (fig: { layout: unknown }) =>
+    (phoneFigure(fig as never, 360, 'strategybuilder').layout as Obj).annotations as Obj[]
+
+  test("the σ captions get a row of their own on the plot's top edge, so the spot value is never printed through", () => {
+    // the measured case: spot [182-245], -2σ [178-201] and +2σ [226-251] all at y 1.06
+    const fig = figure(22_000, 26_000, [caption(23_602, '-2σ'), caption(24_347, '+2σ')])
+    const out = annotations(fig)
+    const spot = out.find((a) => a.text === spotLabel.text)
+    expect(spot).toMatchObject({ y: 1.06, yanchor: 'bottom' })
+    const sigmas = out.filter((a) => /σ/.test(String(a.text)))
+    expect(sigmas.map((a) => [a.text, a.y, a.yanchor])).toEqual([
+      ['-2σ', 1, 'bottom'],
+      ['+2σ', 1, 'bottom'],
+    ])
+    // 12 px, at their own strikes; the watermark as it was (but for its font)
+    expect(sigmas.map((a) => (a.font as Obj).size)).toEqual([12, 12])
+    expect(sigmas.map((a) => a.x)).toEqual([23_602, 24_347])
+    expect(out.at(-1)).toMatchObject({ text: 'openalgo.in', y: 0, yshift: -36 })
+  })
+
+  test('where a ±1σ caption would print into the ±2σ beside it, the ±1σ one gives way', () => {
+    // 4000 points over 304 px: 1σ of 250 points is 19 px, less than a caption
+    const tight = figure(22_000, 26_000, [
+      caption(23_474, '-2σ'),
+      caption(23_724, '-1σ'),
+      caption(24_224, '+1σ'),
+      caption(24_474, '+2σ'),
+    ])
+    expect(annotations(tight).map((a) => a.text)).toEqual([
+      '<b>23974.50</b>',
+      '-2σ',
+      '+2σ',
+      'openalgo.in',
+    ])
+    // 1σ of 600 points is 46 px: all four fit
+    const wide = figure(22_000, 26_000, [
+      caption(22_774, '-2σ'),
+      caption(23_374, '-1σ'),
+      caption(24_574, '+1σ'),
+      caption(25_174, '+2σ'),
+    ])
+    expect(annotations(wide).map((a) => a.text)).toEqual([
+      '<b>23974.50</b>',
+      '-2σ',
+      '-1σ',
+      '+1σ',
+      '+2σ',
+      'openalgo.in',
+    ])
+  })
+
+  test("768 px and up, and any other tool, keep the page's row", () => {
+    const fig = figure(22_000, 26_000, [caption(23_602, '-2σ')])
+    expect(phoneFigure(fig, 1024, 'strategybuilder')).toBe(fig)
+    const other = (phoneFigure(fig, 360, 'gex').layout as Obj).annotations as Obj[]
+    expect(other.find((a) => a.text === '-2σ')).toMatchObject({ y: 1.06 })
+  })
 })
