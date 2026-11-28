@@ -313,3 +313,32 @@ test('a body that scrolls itself is a plain view of the height the snap point sh
   expect(body).toHaveStyle({ height: 740 })
   expect(screen.getByText('B')).toBeOnTheScreen()
 })
+
+test('a footer sits below the scrolling body, padded by the safe area, and the body gives it room (ARB-T1)', async () => {
+  const { SafeAreaInsetsContext } = require('react-native-safe-area-context')
+  const onClose = jest.fn()
+  await render(
+    <SafeAreaInsetsContext.Provider value={{ top: 0, bottom: 24, left: 0, right: 0 }}>
+      <BottomSheet
+        testID="s"
+        snapPoints={[1]}
+        header={<Text>H</Text>}
+        footer={<Text>F</Text>}
+        persistTaps
+        onClose={onClose}
+      >
+        <Text>B</Text>
+      </BottomSheet>
+    </SafeAreaInsetsContext.Provider>,
+  )
+  await layOut(800, 60)
+  const layout = (h: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: h } } })
+  await fireEvent(screen.getByTestId('s-footer'), 'layout', layout(100))
+  const body = screen.getByTestId('s-body')
+  // the footer is outside the scroll; the body ends where it starts
+  expect(body).not.toContainElement(screen.getByText('F'))
+  expect(body).toHaveStyle({ maxHeight: 640 })
+  expect(body.props.keyboardShouldPersistTaps).toBe('handled')
+  expect(screen.getByTestId('s-footer')).toHaveStyle({ paddingBottom: 24 })
+  expect([body.props.contentContainerStyle].flat()).toContainEqual({ paddingBottom: 0 })
+})

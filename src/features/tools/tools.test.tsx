@@ -649,10 +649,18 @@ describe('the Tools tab', () => {
     expect(mockRouter.push).toHaveBeenCalledTimes(20)
     expect(screen.queryByTestId('toast')).toBeNull()
 
-    // Arbitrage's screen is native: no DOM page (plan F T13 brings its scanner)
+    // Arbitrage's screen is native: its scanner, no DOM page (features/arbitrage's suite); with
+    // no instruments route here its contract lists do not download
+    const notStored = expectLog(
+      'warn',
+      / WARN \[master\] (NFO|MCX): the instruments CSV was not stored/,
+    )
     await openTool('arbitrage')
+    await pass(50)
+    expect(notStored).toHaveLength(2)
     expect(mockDom.mounts).toBe(0)
-    expect(screen.getByTestId('tool-unavailable')).toBeTruthy()
+    expect(screen.getByTestId('arb-screen')).toBeTruthy()
+    expect(screen.queryByTestId('tool-unavailable')).toBeNull()
   })
 
   test('a gated row never opens: both versions; Max Pain opens /tools/maxpain', async () => {
@@ -684,18 +692,13 @@ describe('the Tools tab', () => {
 
 describe('the tool route', () => {
   // Option Chain's native screen opens from this route too: features/optionchain's suite.
-  test('Arbitrage says it is coming; an unknown id or a query a page cannot take is an incomplete link', async () => {
+  test('an unknown id or a query a page cannot take is an incomplete link, with a way back', async () => {
     await setup()
-    await openTool('arbitrage')
-    expect(screen.getByText("Tools aren't in this build yet.")).toBeTruthy()
+    await openTool('nope')
+    expect(screen.getByText(TOOL_LINK_INCOMPLETE)).toBeTruthy()
     expect(mockDom.mounts).toBe(0)
     await press('tool-back')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
-
-    mockParams = { toolId: 'nope' }
-    await view?.rerender(tree(services as Services, <ToolRoute />))
-    expect(screen.getByText(TOOL_LINK_INCOMPLETE)).toBeTruthy()
-    expect(mockDom.mounts).toBe(0)
 
     // ToolInit's search, checked before the page is made (^[A-Za-z0-9=&_-]{0,256}$)
     for (const q of ['load=3?x', 'a b', 'x'.repeat(257), 'load=%33']) {

@@ -178,7 +178,7 @@ Tools
   straddles; then OI Profile's "Previous-day OI loaded. Tap Refresh to see the change." for
   10 s, and "Live prices paused for {n} contracts: a tool streams at most 120."),
   `tool-progress` (the load's bar), `tool-body`, `tool-dom`, `tool-skeleton`, `tool-reload`,
-  `tool-unavailable` (Arbitrage until its scanner, or a broken link)
+  `tool-unavailable` (a broken link)
 - Vol Surface's header: `tool-vs-map`, `tool-vs-3d` (Map | 3D, remembered on the device; Map by
   default below 768 dp)
 - Strategy Portfolio: `tool-note` ("Strategies saved on the OpenAlgo web don't appear here. This
@@ -221,6 +221,40 @@ Option chain (`/optionchain/{key}`, and the Option Chain tool)
   ("2 lots · 150 qty"), `oc-leg-lots-inc`, `oc-leg-lots-dec`, `oc-leg-trade`, `oc-leg-buy` *,
   `oc-leg-sell`, `oc-leg-buy-caption`, `oc-leg-sell-caption` ("at 120.55 ask"), `oc-leg-chart`,
   `oc-leg-depth`, `oc-leg-greeks` (the facts: bid, ask, OI, volume and the five Greeks)
+
+Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
+- `arb-screen`, the header `arb-header`: `arb-back`, `arb-mode` (LIVE or ANALYZE), `arb-conn`
+  ("Live", "Polling" or "Connecting"; it stands in for the Polling badge), `arb-refresh` (within
+  10 s of the last snapshot it sends nothing and the status line says "Updated 4 s ago");
+  `arb-status` (the line under it, with `badge-http` and `badge-broker` at its end),
+  `arb-status-text` ("212 of 604 pairs · ranked 14:32:05", " · visible rows every 5 s" when
+  polling, "NFO closed · showing MCX" after NFO's close)
+- the filters: `arb-filter-bar`, `arb-search`, `arb-search-clear`, `arb-filters` (opens the
+  filters sheet), `arb-filters-count` (how many of its filters are on), `arb-ex-{EXCHANGE}`
+  (`ALL`, `NFO`, `MCX`), `arb-type-{TYPE}` (`ALL`, `NEAR-NEXT`, `NEAR-THIRD`); the sheet:
+  `arb-filters-sheet`, `arb-min` (minimum spread %), `arb-liquid` ("Two-sided quotes only"),
+  `arb-filters-clear`
+- the list: `arb-list`, `arb-row-{EXCHANGE}-{UNDERLYING}-{TYPE}` (such as
+  `arb-row-NFO-NIFTY-NEAR-NEXT`; a ranked list may not mount a row below the fold: search for it
+  first), and in each row `arb-row-fresh-{ID}`, `arb-row-near-{ID}`, `arb-row-far-{ID}` (the mids,
+  when the row is wide enough), `arb-row-pct-{ID}` (spread %), `arb-row-net-{ID}` (net per unit),
+  where `{ID}` is the row's `{EXCHANGE}-{UNDERLYING}-{TYPE}`; `arb-rerank` ("Re-rank", while a
+  snapshot that could not re-rank under the reader has a new order)
+- states: `arb-skeleton`, `arb-downloading` ("Downloading the NFO and MCX contract lists…"),
+  `arb-no-master` (with `arb-retry`), `arb-snapshot-error` (with Retry), `arb-no-match` (with
+  `arb-clear-filters`), `arb-closed` ("NFO is closed (opens 09:15 IST). …")
+- the trade sheet: `arb-trade-sheet`, `arb-trade-sheet-body` (the form's scroll),
+  `arb-trade-sheet-footer` (the pinned `arb-issue` and `arb-review`), `arb-trade-sheet-backdrop`,
+  `arb-trade-title` ("NIFTY calendar spread"), `arb-trade-sub` ("NFO · 26 Nov → 29 Dec"),
+  `arb-expiry-note` ("Near month expires in 2 days"), `arb-dir-short`, `arb-dir-long`,
+  `arb-limit`, `arb-market`, `arb-nrml`, `arb-mis`, `arb-lots`, `arb-lots-inc`, `arb-lots-dec`
+- each leg: `arb-near-leg`, `arb-near-action` (BUY or SELL), `arb-near-bid` ("Bid 26,010.00 × 450",
+  or "No bids"), `arb-near-ask` ("Ask 26,012.80 × 75", or "No offers"; a tap on either makes it
+  the limit), `arb-near-qty` ("75 (1 × 75)"), `arb-near-price` (LIMIT only), and the same
+  `arb-far-leg`, `arb-far-action`, `arb-far-bid`, `arb-far-ask`, `arb-far-qty`, `arb-far-price`
+- `arb-net` ("Net +167.30 per unit · 0.64% of near mid"), `arb-net-mine` ("At your prices
+  +167.30", LIMIT only), `arb-prices-live` ("Use live prices"); `arb-review` opens the Basket
+  review in the same sheet
 
 Status
 - `badge-http`, `badge-polling` *, `badge-broker`, `mode-badge`

@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ArbitrageScreen } from '~/features/arbitrage'
 import { ChainLinkIncomplete, OptionChainScreen, targetFromU } from '~/features/optionchain'
 import {
   isToolPage,
@@ -18,9 +19,8 @@ import { useTheme } from '~/ui/theme'
 /**
  * A tool by its web id. The tool pages (TOOL_BUILD 'dom') open their DOM screen with `q`, the
  * page's own query string (`load=3`), when it is one a page may take; Option Chain its native one,
- * on `u` (`NFO:NIFTY`) or NIFTY; Arbitrage says it is coming until its native scanner (plan F
- * T13); anything else is a broken link. The route has no header, so each of those offers its own
- * way back.
+ * on `u` (`NFO:NIFTY`) or NIFTY; Arbitrage its native scanner; anything else is a broken link.
+ * The route has no header, so each of those offers its own way back.
  */
 export default function ToolRoute() {
   const { toolId, u, q } = useLocalSearchParams<{ toolId: string; u?: string; q?: string }>()
@@ -31,6 +31,7 @@ export default function ToolRoute() {
     }
     return <ToolScreen key={`${id}?${q ?? ''}`} page={id} search={q || undefined} />
   }
+  if (id === 'arbitrage') return <ArbitrageScreen />
   if (id === 'optionchain') {
     const target = targetFromU(u || undefined)
     if (u && !target) return <ChainLinkIncomplete />
@@ -39,7 +40,7 @@ export default function ToolRoute() {
   return (
     <NotHere
       body={
-        id === 'arbitrage' || TOOL_BUILD[id]?.build === 'later' ? (
+        TOOL_BUILD[id]?.build === 'later' ? (
           <NotYetAvailable what="Tools" />
         ) : (
           <EmptyState title={TOOL_LINK_INCOMPLETE} />

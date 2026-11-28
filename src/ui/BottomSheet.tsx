@@ -3,12 +3,14 @@
 // readers and Maestro cannot drag: the handle is a button and the backdrop closes (RF 5). While
 // it is not `dismissible` (an order on its way) nothing closes it: not the backdrop, not a drag
 // down (it springs back), not the screen reader's escape, and not a close begun before: if it
-// stops being dismissible while it slides out, it springs back and onClose never runs.
-import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
+// stops being dismissible while it slides out, it springs back and onClose never runs. A footer
+// (a form's one action) stays pinned below the scrolling body, above the safe area.
+import { type ReactNode, type Ref, useContext, useEffect, useRef, useState } from 'react'
 import {
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -60,6 +62,10 @@ type Props = {
    * content that scrolls itself and pins its own footer (a basket's review).
    */
   bodyScrolls?: boolean
+  /** Pinned below the body, outside its scroll, over the bottom safe area (ux-bar ARB-T1). */
+  footer?: ReactNode
+  /** The scrolling body, for content that brings a focused field into view. */
+  bodyRef?: Ref<ScrollViewInstance>
   children: ReactNode
 }
 
@@ -73,6 +79,8 @@ export function BottomSheet({
   persistTaps = false,
   dismissible = true,
   bodyScrolls = true,
+  footer,
+  bodyRef,
   children,
 }: Props) {
   const { c } = useTheme()
@@ -81,6 +89,7 @@ export function BottomSheet({
   const insets = useContext(SafeAreaInsetsContext) ?? NO_INSETS
   const [boxHeight, setBoxHeight] = useState<number | null>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
+  const [footerHeight, setFooterHeight] = useState(0)
   const [index, setIndex] = useState(initial)
   // The panel runs from below the status bar to the bottom; snap points are shares of that.
   const height = (boxHeight ?? windowHeight) - insets.top
@@ -164,8 +173,11 @@ export function BottomSheet({
   }
 
   const last = snapPoints.length - 1
-  /** What the snap point shows below the header. */
-  const bodyHeight = Math.max(0, height * (snapPoints[index] ?? 1) - headerHeight)
+  /** What the snap point shows below the header (and above the footer). */
+  const pinned = footer ? footerHeight : 0
+  const bodyHeight = Math.max(0, height * (snapPoints[index] ?? 1) - headerHeight - pinned)
+  /** The safe area goes under the footer when there is one, else under the body. */
+  const bodyInset = footer ? 0 : insets.bottom
   return (
     <GestureHandlerRootView
       testID={testID}
@@ -205,21 +217,28 @@ export function BottomSheet({
         </GestureDetector>
         {bodyScrolls ? (
           <ScrollView
+            ref={bodyRef}
             testID={`${testID}-body`}
             style={{ maxHeight: bodyHeight }}
-            contentContainerStyle={{ paddingBottom: insets.bottom }}
+            contentContainerStyle={{ paddingBottom: bodyInset }}
             keyboardShouldPersistTaps={persistTaps ? 'handled' : 'never'}
           >
             {children}
           </ScrollView>
         ) : (
-          <View
-            testID={`${testID}-body`}
-            style={{ height: bodyHeight, paddingBottom: insets.bottom }}
-          >
+          <View testID={`${testID}-body`} style={{ height: bodyHeight, paddingBottom: bodyInset }}>
             {children}
           </View>
         )}
+        {footer ? (
+          <View
+            testID={`${testID}-footer`}
+            onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+            style={{ paddingBottom: insets.bottom }}
+          >
+            {footer}
+          </View>
+        ) : null}
       </Animated.View>
     </GestureHandlerRootView>
   )
