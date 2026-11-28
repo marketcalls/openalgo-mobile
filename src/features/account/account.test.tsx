@@ -1127,8 +1127,9 @@ describe('sign-in group (design 12.1)', () => {
     const watching = { ...PIXEL, scopes: ['read:account', 'read:market'] as const }
     await setup({}, PROFILE, false, deviceState({ viewOnly: true, device: watching }))
     await renderRouter(ROUTES, { initialUrl: '/' })
+    // the sentence a refused order shows (design 8.3's NotPermitted copy, cited by 8.5 and 12.1)
     expect(await screen.findByTestId('account-device-viewonly')).toHaveTextContent(
-      'View only: Trading was not ticked. To trade here, sign out of this device and sign in again with Trading ticked.',
+      'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
     )
     expect(textOf('account-device-scopes')).toBe('Permissions: Market data · Account')
   })

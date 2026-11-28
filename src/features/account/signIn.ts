@@ -32,8 +32,9 @@ export const SIGN_IN_COPY = {
   apiKey: 'API key',
   permissions: (scopes: readonly DeviceScope[]) => `Permissions: ${scopeLine(scopes)}`,
   since: (ms: number) => `Signed in ${istDay(ms)}`,
+  // the sentence a refused order shows (design 8.3's NotPermitted copy), so both read the same
   viewOnly:
-    'View only: Trading was not ticked. To trade here, sign out of this device and sign in again with Trading ticked.',
+    'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
   signOutDevice: 'Sign out of this device',
   useKey: 'Use an API key instead',
   changeKey: 'Change API key',
