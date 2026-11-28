@@ -910,7 +910,7 @@ test("the harness's frozen() puts every module's datetime back, after a service 
       '    m = types.ModuleType(name)',
       '    m.datetime = dt.datetime',
       '    svc[name] = m',
-      "nodt = harness.CLOCK_MODULES[0]",
+      'nodt = harness.CLOCK_MODULES[0]',
       'del svc[nodt].datetime',
       'NOW = 1795804249000',
       'inside = []',
