@@ -1,9 +1,10 @@
 // The API key path on a server with device sign-in (design sections 11 and 18, track C): on
-// PROFILE 2.0.3.7 with device sign-in on, and with Remote MCP's stubs off and on, the base app's
-// onboarding, books, an analyzer order and the live feed behave exactly as on 2.0.3.5, request
-// for request, and nothing reaches /oauth/*, device discovery or an MCP route (owner decision 11:
-// "ensure existing remote mcp should not affect"). Existing app code only: this app knows no
-// device sign-in.
+// PROFILE 2.0.3.7 with device sign-in on, and with Remote MCP's stubs off and on, an API key
+// profile's onboarding, books, an analyzer order and the live feed behave exactly as on 2.0.3.5,
+// request for request, and nothing reaches /oauth/*, /device or an MCP route (owner decision 11:
+// "ensure existing remote mcp should not affect"). Onboarding runs without a device kit (no
+// discovery, design 19.2); the services container reads device discovery once on cold start, on
+// every profile (design 4.1 item 3, the offer of design 13), keyless and the same on 2.0.3.5.
 import { WebSocket } from 'ws'
 import { feedStep, keyStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
 import type { OrderSpec } from '~/market/orders/schemas'
@@ -42,10 +43,16 @@ const DEVICE_SERVERS: [string, Variant][] = [
   ['device sign-in on, MCP on', { profile: '2.0.3.7', controls: { deviceAuth: 'on', mcp: true } }],
 ]
 
-/** Paths the base app must never reach: Remote MCP's, device sign-in's and device discovery. */
+/** Device discovery: the one device sign-in path an API key profile reads (design 4.1, 13). */
+const DISCOVERY = '/.well-known/openalgo-device'
+
+/**
+ * Paths an API key profile must never reach: Remote MCP's, device sign-in's, and any discovery
+ * document but the device one (design 11.1: never MCP's /.well-known/oauth-*).
+ */
 const isForeign = (path: string) =>
   path.startsWith('/oauth/') ||
-  path.startsWith('/.well-known/') ||
+  (path.startsWith('/.well-known/') && path !== DISCOVERY) ||
   path === '/mcp' ||
   path.startsWith('/mcp/') ||
   path === '/device'
@@ -182,6 +189,9 @@ describe('the API key path on a server with device sign-in', () => {
   test('the 2.0.3.5 run itself never reaches a device or an MCP route', () => {
     expect(Object.keys(baseline.stats.requests).filter(isForeign)).toEqual([])
     expect(baseline.stats.device.mcpHits).toEqual({})
+    // Onboarding without a kit reads no discovery; the services' cold start reads it once.
+    expect(baseline.onboardingRequests[DISCOVERY]).toBeUndefined()
+    expect(baseline.stats.requests[DISCOVERY]).toBe(1)
   })
 
   test.each(DEVICE_SERVERS)('%s: as on 2.0.3.5, request for request', async (_name, v) => {
@@ -195,8 +205,11 @@ describe('the API key path on a server with device sign-in', () => {
     expect(run.stats.wsAuthAttempts).toBe(baseline.stats.wsAuthAttempts)
     expect(run.stats.lastBody).toEqual(baseline.stats.lastBody)
 
-    // Nothing reached Remote MCP, device sign-in or device discovery.
+    // Nothing reached Remote MCP or device sign-in; discovery only from the services' cold start,
+    // once, as on 2.0.3.5 (the steady comparison above holds its count too).
     expect(Object.keys(run.stats.requests).filter(isForeign)).toEqual([])
+    expect(run.onboardingRequests[DISCOVERY]).toBeUndefined()
+    expect(run.stats.requests[DISCOVERY]).toBe(1)
     expect(run.stats.device.mcpHits).toEqual({})
     expect(run.stats.device).toMatchObject({
       codeRequests: 0,
