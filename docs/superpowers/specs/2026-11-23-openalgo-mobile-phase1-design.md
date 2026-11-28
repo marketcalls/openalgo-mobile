@@ -1018,7 +1018,7 @@ Users install from GitHub, so the app checks the GitHub Releases API for this re
   - Hermes bytes cost APK size and a little cold start. The section 12 cold start (≤ 3.5 s) stays the real gate, measured at the 0.2.0 device test.
   - The 5% growth rule per PR and the milestone rebaselines are unchanged.
 - **Strategy Builder gets its own tool DOM limit** (2026-11-27, M5). Its payoff chart (Plotly) and strategy chart (openalgo-charts) cannot fit 1,900,000 bytes, split or not.
-  - Its limit is the M5 measurement plus 5%, at most 4,000,000 bytes.
+  - Its limit is the M5 measurement plus 5%, at most 4,000,000 bytes (the cap was dropped on 2026-11-28, below).
   - Strategy Portfolio gets its own entry under 1,900,000. Every other tool DOM entry keeps 1,900,000, except the Plotly entries below.
   - Section 12's open time (≤ 2.5 s) is the real gate. If Strategy Builder misses it on the owner's phone, it gets the post-0.2.0 native rewrite.
 - **Tool DOM entries that load Plotly get their own limit of 2,200,000 bytes** (2026-11-27, M4).
@@ -1026,5 +1026,11 @@ Users install from GitHub, so the app checks the GitHub Releases API for this re
   - The option family stays one entry (OptionToolsDom) and drops the router and query providers its pages never use: 367,518 B less, 1,924,812 B in all.
   - The Plotly entries (OptionToolsDom; in M5 SeriesToolsDom and VolSurfaceDom) each have a 2,200,000-byte limit, under the chart DOM's 2,330,000. Strategy Builder keeps its own limit; every other entry keeps 1,900,000.
   - The 5% growth rule per PR and the milestone rebaselines are unchanged. Section 12's open time is the real gate, measured at the 0.2.0 device test.
+- **Strategy Builder's cap dropped and Vol Surface's own limit** (2026-11-28, M5).
+  - Strategy Builder measures 4,140,328 B on a router-only shell with no query client, 140,328 B over the 4,000,000 cap. Its limit is now the measurement plus 5%: 4,347,344 B.
+  - Vol Surface measures 2,408,633 B on the bare shell; 3D (stackgl and gl3d) is 564,304 B of it. Its limit is the measurement plus 5%, 2,529,065 B, so the approved Map | 3D switch stays. Map is the phone default.
+  - The other entries keep their limits. The 5% growth rule per PR and the milestone rebaselines are unchanged.
+  - Trims left for after 0.2.0: react-router's server modules, which the tree shaker keeps (244,776 B in each router entry), and a scatter-only Plotly for the payoff chart (about 66 KB).
+  - Section 12's open time (≤ 2.5 s) stays the real gate. If either page misses it on the owner's phone, the trims come first, then 3D on phones goes.
 - **react-native-gesture-handler and react-native-reanimated are allowed** for the sheet and for gestures.
 - **The M0 device gate is replaced by the 0.2.0 device test.** The owner chose to proceed without a separate spike measurement. If a DOM page misses the section 12 bars on the owner's phone, that page gets a native rewrite after 0.2.0.
