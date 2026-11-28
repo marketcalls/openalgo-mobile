@@ -11,8 +11,8 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
-- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
-  launches with `clearState` itself, and the job clears the app before each flow. A second
+- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`, or
+  `onboarding-device.yaml` for the device sign-in flows): it launches with `clearState` itself, and the job clears the app before each flow. A second
   `clearState` launch kills the app the first one showed, and Android kills that task's processes
   again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
   among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
@@ -53,8 +53,16 @@ Writing a flow:
 | `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, a swipe from the payoff's centre scrolls to "What-If Simulator" (ux-bar T16F-01, BR-1, F11-03) |
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
+| `onboarding-device.yaml` | `PORT=5000 WS_PORT=8765`; `PROFILE` 2.0.3.7 only | launches with `clearState`; the disclosure, the server address and the http warning, then `device-screen` with `device-code` matching `[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}`, `device-qr` and `device-open` in view with no scroll (`takeScreenshot: device-code`); control `deviceApprove` with Market data, Account and Trading; `feed-test`, `feed-live`, `onboarding-save`; the watchlist shows a price within 10 s; no `badge-polling` and no "View only" badge |
+| `device-signedout.yaml` | the same | after `onboarding-device.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
+| `trading-device.yaml` | the same, control `analyzer` (set before onboarding) | over device sign-in, a LIMIT buy from RELIANCE's instrument sheet reviewed as ANALYZE and placed, then cancelled from the Orders tab: every request with the device's Bearer token |
+| `device-account.yaml` | the same | Account shows `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading"; `link-use-key`, the key, `key-save`, the `toast` "This phone now uses your API key…"; after the restart Account's `account-signin-method` reads "API key" and `link-device-signin` shows |
 
-The job runs the flows for `PROFILE` 2.0.0.0 and 2.0.3.5 (`gtt-analyzer.yaml` only for 2.0.3.5). The trading flows start with the mock
+The job runs the flows for `PROFILE` 2.0.0.0 and 2.0.3.5 (`gtt-analyzer.yaml` only for 2.0.3.5),
+and for 2.0.3.7, the mock's device sign-in profile, which runs only `onboarding-device`,
+`device-signedout`, `trading-device` and `device-account`, each from a reset mock, and
+`onboarding-device` again in the phone pass (`device-code-360-dark-1.3x.png`: the code on one
+line, the QR and "Open approval page" in view with no scroll). The trading flows start with the mock
 restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
 `depth-levels.yaml` needs the mock started with `BROKER=dhan` as well. A flow sets the mock's
 controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with
