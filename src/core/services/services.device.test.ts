@@ -285,6 +285,36 @@ describe('refresh and sign-out through the services', () => {
     expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
   })
 
+  test('after 03:00 any read that meets the logged-out broker shows it, as with a key; funds brings it back', async () => {
+    let brokerIn = true
+    const h = setup({
+      routes: {
+        'POST /api/v1/funds': () => (brokerIn ? FUNDS_OK : LOGGED_OUT),
+        'POST /api/v1/positionbook': () =>
+          brokerIn ? { status: 200, body: { status: 'success', data: [] } } : LOGGED_OUT,
+      },
+    })
+    await h.s.lock.unlock()
+    await flush()
+    expect(useConnection.getState().brokerSession).toBe('active')
+    brokerIn = false
+    await expect(h.s.http.request('positionbook', {}, FundsSchema)).rejects.toMatchObject({
+      kind: 'BrokerLoggedOut',
+    })
+    // the broker banner's state (banner-broker, stale styling, polling paused), and no search
+    expect(useConnection.getState()).toMatchObject({ brokerSession: 'logged_out', keyState: 'ok' })
+    expect(h.fake.fetch.calls.some((c) => c.url.endsWith('/search'))).toBe(false)
+    // nothing signs the device out for it
+    expect(useSession.getState().status).toBe('ready')
+    expect(useConnection.getState().signIn).toBe('ok')
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
+    // the broker login on the web: the funds check flips it back, over the same token
+    brokerIn = true
+    expect(await h.s.broker.check()).toBe('active')
+    expect(useConnection.getState().brokerSession).toBe('active')
+    expect(h.fake.stats.lastAuth.funds).toBe('bearer')
+  })
+
   test('device sign-in turned off: banner-device-off with Try again; tokens kept; back on resumes', async () => {
     const h = setup({ ageS: 901 })
     await h.s.lock.unlock()

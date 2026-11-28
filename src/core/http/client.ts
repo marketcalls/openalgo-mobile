@@ -246,9 +246,18 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
       // A malformed header is a bug in the app, not something to send again.
       if (s === 401 && oauthError === 'invalid_request') return fail('Server')
       if (s === 403 && oauthError !== null) return fail('NotPermitted')
-      // The gate substituted the account's own key, so this can only be the broker's session
-      // (design 8.3): no `search` split, which could itself be refused.
-      if (s === 403 && serverMessage === INVALID_KEY) return fail('BrokerLoggedOut')
+      if (s === 403 && serverMessage === INVALID_KEY) {
+        // The gate substituted the account's own key, so this can only be the broker's session
+        // (design 8.3, 15). The split is still asked, so the logged-out broker is recorded as on
+        // the key path (the banner, stale styling, polling paused); a device profile's sends no
+        // `search` (core/credentials/status.ts), and its answer cannot make this a bad key.
+        try {
+          await d.resolveAuth403()
+        } catch (e) {
+          if (e instanceof ApiError && e.kind === 'IpBanned') return e
+        }
+        return fail('BrokerLoggedOut')
+      }
     }
     if (s === 403 && serverMessage?.includes('Semi-Auto')) return fail('SemiAutoBlocked')
     if (s === 403 && serverMessage === INVALID_KEY) {

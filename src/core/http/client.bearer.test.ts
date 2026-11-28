@@ -176,7 +176,10 @@ describe('classification additions (design 8.3)', () => {
     })
   })
 
-  test('403 Invalid openalgo apikey is BrokerLoggedOut directly, with no search', async () => {
+  test('403 Invalid openalgo apikey is BrokerLoggedOut whatever the split says, with no search', async () => {
+    // The split is asked so the services record the logged-out broker (the banner, as with a
+    // key); a device profile's split sends no search (core/credentials/status.ts), and its
+    // answer cannot make this a bad key: the gate substituted the account's own key.
     const { http, fetch, resolveAuth403 } = bearer({
       'POST /api/v1/funds': {
         status: 403,
@@ -189,7 +192,7 @@ describe('classification additions (design 8.3)', () => {
     })
     expect((await failure(http.request('funds', {}, ANY))).kind).toBe('BrokerLoggedOut')
     expect((await failure(http.request('search', {}, ANY))).kind).toBe('BrokerLoggedOut')
-    expect(resolveAuth403).not.toHaveBeenCalled()
+    expect(resolveAuth403).toHaveBeenCalledTimes(2)
     expect(fetch.calls.map((c) => c.url)).toEqual([
       `${ORIGIN}/api/v1/funds`,
       `${ORIGIN}/api/v1/search`,
