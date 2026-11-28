@@ -2,8 +2,6 @@
 # BROKER=dhan PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 - runScript:
     file: scripts/mock.js
@@ -22,9 +20,12 @@ appId: in.openalgo.mobile
     visible:
       id: depth-bid-5
     timeout: 15000
-# row 19 is below the fold (20 rows of 36 dp under the sheet's buttons): ruling 30
+# row 19 is below the fold (20 rows of 36 dp under the sheet's buttons): ruling 30. The ladder
+# keeps ticking (the mock streams 10 ticks a second), so the screen never settles and a swipe
+# waited about 15 s for it, the whole timeout (CI run 46091731232): a swipe waits at most 500 ms.
 - scrollUntilVisible:
     element:
       id: depth-bid-19
     direction: DOWN
     timeout: 15000
+    waitToSettleTimeoutMs: 500

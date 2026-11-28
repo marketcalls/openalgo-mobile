@@ -11,8 +11,17 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
+- Do not launch the app before `runFlow: onboarding-live.yaml`: it launches with `clearState`
+  itself, and the job clears the app before each flow. A second `clearState` launch kills the app
+  the first one showed, and Android kills that task's processes again about 1 s later ("Destroy
+  timeout of remove-task" in the device log), the relaunched app among them: the flow then fails
+  at `server-url` on the home screen. Mock controls a flow needs before onboarding
+  (`scripts/mock.js`) run before it with no app launched.
 - A row of a list may be below the fold on a small screen: `scrollUntilVisible` it before an
   assert or a tap.
+- Maestro waits for the screen to settle after each swipe or tap, up to the step's timeout. A
+  screen that keeps ticking (the 20-level depth ladder, which the mock streams 10 times a second)
+  never settles: give that step `waitToSettleTimeoutMs: 500` (`depth-levels.yaml`).
 - On Android, `hideKeyboard` presses Back. Use it only right after `inputText`, where the keyboard
   is up; otherwise it leaves the screen. To leave a screen whose keyboard may or may not be up,
   repeat `back` while one of its ids is visible.

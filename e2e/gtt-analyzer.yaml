@@ -4,8 +4,6 @@
 # reset before the flow, so the first trigger id is 1001.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE: GTT support is
 # detected for the header badge's mode, and the badge reads it on mount and on a foreground.
 - runScript:

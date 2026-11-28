@@ -7,8 +7,6 @@
 # e2e-debug artifact. If the WebView text is not found, read e2e-debug-<PROFILE> first.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 
 - tapOn: "Tools"

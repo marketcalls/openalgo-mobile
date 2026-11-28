@@ -6,8 +6,6 @@
 # pass runs it again at 360 dp, dark, font 1.3 (T16-02); screenshots go to e2e-debug.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE.
 - runScript:
     file: scripts/mock.js

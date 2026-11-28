@@ -2,8 +2,6 @@
 # e2e-android). Needs the mock started with PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 - runScript:
     file: scripts/mock.js

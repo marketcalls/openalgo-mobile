@@ -80,12 +80,41 @@ test('no flow opens the ticket, modify or a GTT screen by link', () => {
 })
 
 test('the trading flows and the mock control script exist and start from a clean app', () => {
+  // onboarding-live.yaml launches with clearState itself
+  assert.match(
+    readFileSync(join(e2e, 'onboarding-live.yaml'), 'utf8'),
+    /---\n- launchApp:\n\s+clearState: true/,
+  )
   for (const f of ['trading-analyzer', 'trading-semiauto', 'depth-levels']) {
     const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
-    assert.match(text, /- launchApp:\n\s+clearState: true/, `${f}: launchApp with clearState`)
     assert.match(text, /- runFlow: onboarding-live\.yaml/, `${f}: onboarding first`)
   }
   assert.match(readFileSync(join(e2e, 'scripts', 'mock.js'), 'utf8'), /__mock\/control/)
+})
+
+// A clearState launch kills the app its first launch showed, and Android kills that task's
+// processes again about 1 s later ("Destroy timeout of remove-task"): a relaunch that starts in
+// that second is killed with it, and the flow fails at server-url on the home screen (CI run
+// 46091731232: optionchain-analyzer twice, gtt-analyzer). onboarding-live.yaml launches the app.
+test('no flow launches the app before onboarding-live.yaml does', () => {
+  const offending = []
+  for (const f of readdirSync(e2e).filter((n) => n.endsWith('.yaml'))) {
+    const text = readFileSync(join(e2e, f), 'utf8')
+    const onboarding = text.indexOf('- runFlow: onboarding-live.yaml')
+    if (onboarding < 0) continue
+    if (/- launchApp\b/.test(text.slice(0, onboarding))) offending.push(f)
+  }
+  assert.deepEqual(offending, [])
+})
+
+// A swipe waits for the screen to settle before it looks again, up to the step's timeout: on the
+// 20-level ladder, which the mock ticks 10 times a second, it never settles, and one swipe took the
+// whole 15 s (CI run 46091731232).
+test('a scroll over the ticking depth ladder waits at most 500 ms for it to settle', () => {
+  const text = readFileSync(join(e2e, 'depth-levels.yaml'), 'utf8')
+  const scrolls = text.split('- scrollUntilVisible:').slice(1)
+  assert.ok(scrolls.length > 0, 'depth-levels scrolls to a row below the fold')
+  for (const s of scrolls) assert.match(s.split(/\n- /)[0], /\n\s+waitToSettleTimeoutMs: 500\n?/)
 })
 
 // A header badge (GTT's, the chart's) shows the mode the tabs layout read on mount and on a
@@ -93,7 +122,6 @@ test('the trading flows and the mock control script exist and start from a clean
 for (const f of ['gtt-analyzer', 'chart-analyzer', 'optionchain-analyzer']) {
   test(`${f} sets analyzer mode before onboarding, so the first mode the app reads is ANALYZE`, () => {
     const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
-    assert.match(text, /- launchApp:\n\s+clearState: true/)
     const control = text.indexOf(`CONTROL: '{"analyzer":true}'`)
     const onboarding = text.indexOf('- runFlow: onboarding-live.yaml')
     assert.ok(control > 0 && onboarding > 0, 'both steps are in the flow')
