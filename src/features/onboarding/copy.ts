@@ -227,6 +227,7 @@ export const SWITCH_COPY = {
     "Trading is turned off for devices on this server: after switching, this phone can't place orders.",
   start: 'Sign in with this device',
   unavailable: 'This server does not offer device sign-in right now.',
+  already: 'This phone already signs in with this device.',
   checkAgain: 'Check again',
   saveFailed: 'Could not save the sign-in on this phone. Try again.',
 } as const

@@ -92,7 +92,10 @@ Onboarding
 - `help-device` (Setup help's "Device sign-in" item)
 
 Device sign-in (onboarding's `/device`, the signed-out screen, and Account's switch from the API key)
-- `device-screen` * (onboarding's screen)
+- `device-screen` * (onboarding's screen), `device-switch-screen` (Account's switch from the API
+  key, `/account/device-sign-in`), `device-switch-start` ("Sign in with this device": the code
+  panel below, with the same ids), `device-switch-unavailable`, `device-switch-check` ("Check
+  again", when the server's last answer was not on)
 - the code panel: `device-intro`, `device-scopes` (what it asks for, or "This server lets devices
   watch only …"), `device-code` * (`XXXX-XXXX` from `BCDFGHJKLMNPQRSTVWXZ`, one line),
   `device-open` * ("Open approval page"), `device-qr` * (not drawn past QR version 10),
