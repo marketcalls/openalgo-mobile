@@ -32,9 +32,12 @@ export function LockLayer({ children }: { children: ReactNode }) {
 export function LockOverlay({
   controller,
   onForgetKey,
+  forgetLabel = 'Forget key and set up again',
 }: {
   controller: LockController
   onForgetKey?: () => void
+  /** A device profile's reads "Forget the saved sign-in and set up again" (device sign-in 7.2). */
+  forgetLabel?: string
 }) {
   const t = useColorScheme() === 'dark' ? tokens.dark : tokens.light
   const [unreadable, setUnreadable] = useState(false)
@@ -83,9 +86,7 @@ export function LockOverlay({
               onPress={onForgetKey}
               hitSlop={8}
             >
-              <Text style={[styles.link, { color: t.foreground }]}>
-                Forget key and set up again
-              </Text>
+              <Text style={[styles.link, { color: t.foreground }]}>{forgetLabel}</Text>
             </Pressable>
           ) : null}
         </>

@@ -13,6 +13,7 @@ import { useEffect } from 'react'
 import { Text } from 'react-native'
 import RootLayout from '~/app/_layout'
 import AppLayout from '~/app/(app)/_layout'
+import { useAuthControl, useDeviceKit } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { useConnection } from '~/core/services/connection'
@@ -141,6 +142,22 @@ test('"Forget key and set up again" on the error drops the key and its marker, t
   expect(useSession.getState().status).toBe('onboarding')
   expect(secure.deleteItemAsync).toHaveBeenCalledWith(`oa.${PID}.apikey`, expect.anything())
   await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasKey`)).toBeNull())
+})
+
+test('the root provides the device kit and the app group its sign-in control', async () => {
+  const seen: { kit: boolean; method: string | null } = { kit: false, method: null }
+  function Probe() {
+    const kit = useDeviceKit()
+    const auth = useAuthControl()
+    useEffect(() => {
+      seen.kit = typeof kit.start === 'function'
+      seen.method = auth.getState().method
+    }, [kit, auth])
+    return <Text>app home</Text>
+  }
+  await renderRouter({ ...routes, '(app)/index': Probe }, { initialUrl: '/' })
+  await screen.findByText('app home', { includeHiddenElements: true })
+  expect(seen).toEqual({ kit: true, method: 'apikey' })
 })
 
 /** Each services container the app group built, with its trading container, in order. */
