@@ -19,7 +19,21 @@ test('defaults', () => {
     chartOneTap: false,
     volSurfaceMode: null,
     disclosureAck: false,
+    liveRiskAck: false,
   })
+})
+
+test('the live notice ack survives a prefs rehydration; a stored pref from before it loads as not acked', async () => {
+  usePrefs.getState().setPrefs({ liveRiskAck: true })
+  const raw = (await kv.get('oa.prefs.v1')) ?? ''
+  expect(JSON.parse(raw).state.liveRiskAck).toBe(true)
+  usePrefs.setState(PREFS_DEFAULTS)
+  await kv.set('oa.prefs.v1', raw)
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().liveRiskAck).toBe(true)
+  await kv.set('oa.prefs.v1', JSON.stringify({ state: { theme: 'dark' }, version: 0 }))
+  await usePrefs.persist.rehydrate()
+  expect(usePrefs.getState().liveRiskAck).toBe(false)
 })
 
 test('the disclosure ack survives a prefs rehydration; a stored pref from before it loads as not acked', async () => {

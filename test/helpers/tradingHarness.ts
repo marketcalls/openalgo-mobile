@@ -47,6 +47,8 @@ export async function tradingHarness(mock: MockServerProcess) {
       shownMode: shownMode ?? (await gate.read()),
       send,
       gate,
+      // acked on an earlier order: the notice is the screens' (src/market/orders/liveRisk.test.ts)
+      riskNotice: async () => 'seen',
       confirmLive: async () => 'ok',
       books: app.books,
     })

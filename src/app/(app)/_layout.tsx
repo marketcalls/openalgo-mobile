@@ -18,6 +18,7 @@ import {
   useSession,
 } from '~/core/services/services'
 import { useAnalyzer } from '~/features/account/api'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { openMasterDb } from '~/market/master/sqlite'
 import { TradingProvider } from '~/market/trading'
 import { Button } from '~/ui/Button'
@@ -236,6 +237,8 @@ function AppShell({ s }: { s: Services }) {
                 </Stack>
                 <ToastHost hold={locked} />
               </View>
+              {/* The one-time notice before the first LIVE order, over every screen. */}
+              <LiveRiskNoticeHost locked={locked} />
               {locked ? (
                 <LockLayer>
                   <LockOverlay

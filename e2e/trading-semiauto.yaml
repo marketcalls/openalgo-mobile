@@ -50,6 +50,11 @@ appId: in.openalgo.mobile
 - tapOn:
     id: ticket-confirm
     enabled: true
+# the install's first LIVE order: the one-time notice, then the order goes
+- assertVisible:
+    id: live-risk-notice
+- tapOn:
+    id: live-risk-ack
 - extendedWaitUntil:
     visible: Queued for approval in the web Action Center
     timeout: 15000

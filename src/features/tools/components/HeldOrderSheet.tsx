@@ -41,6 +41,7 @@ import { useInstrument } from '~/market/instruments/useInstrument'
 import { orderBookHref } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { CHECKING, modeChanged, NOT_CHECKED, orderTerms } from '~/market/orders/outcome'
 import {
   placementOutcome,
@@ -323,6 +324,7 @@ function HeldReview({
       shownMode,
       send,
       gate: trading.analyzer,
+      riskNotice: liveRiskNotice,
       confirmLive: confirmLiveOrder,
       books: s.books,
     })

@@ -123,6 +123,7 @@ describe('settle', () => {
         shownMode: 'live',
         send,
         gate: { read: async () => 'live', noteReply: jest.fn(), invalidate: jest.fn() },
+        riskNotice: async () => 'seen',
         confirmLive: async () => 'ok',
         books: { poke: jest.fn() },
       })

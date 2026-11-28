@@ -539,7 +539,8 @@ let confirmAnswer: 'ok' | 'cancel' = 'ok'
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, volSurfaceMode: null, liveRiskAck: true })
   mockFocus.on = true
   mockParams = {}
   mockNavState = { index: 0, routes: [] }

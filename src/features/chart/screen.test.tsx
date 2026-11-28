@@ -507,7 +507,8 @@ let asked: string[] = []
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false, chartOneTap: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ confirmLiveWrites: false, chartOneTap: false, liveRiskAck: true })
   mockFocus.on = true
   mockParams = {}
   mockDom.mounts = 0

@@ -26,6 +26,11 @@ const PrefsSchema = z.object({
    * acked without it (onboarding reads both), so an update from 0.1.0 is never asked.
    */
   disclosureAck: z.boolean().catch(false),
+  /**
+   * The trader tapped "I understand" on the notice before the first LIVE order
+   * (market/orders/liveRisk.ts): it is shown once per install.
+   */
+  liveRiskAck: z.boolean().catch(false),
 })
 export type Prefs = z.infer<typeof PrefsSchema>
 
@@ -56,6 +61,7 @@ export const usePrefs = create<PrefsStore>()(
         chartOneTap,
         volSurfaceMode,
         disclosureAck,
+        liveRiskAck,
       }) => ({
         theme,
         appLock,
@@ -66,6 +72,7 @@ export const usePrefs = create<PrefsStore>()(
         chartOneTap,
         volSurfaceMode,
         disclosureAck,
+        liveRiskAck,
       }),
       onRehydrateStorage: () => (_state, error) => {
         if (error === undefined) return

@@ -32,6 +32,8 @@ Writing a flow:
   repeat `back` while one of its ids is visible.
 - A button that waits for a read (Confirm in the review, Modify order) is tapped with
   `enabled: true`.
+- The first LIVE order a flow sends (a cleared app) shows the one-time notice
+  (`live-risk-notice`): tap `live-risk-ack` after the confirm. ANALYZE orders never show it.
 - Reach the order ticket, the modify sheet and the GTT screens through the UI, never with
   `openLink`: a link from outside the app opens the instrument sheet instead
   (`src/app/+native-intent.tsx`). `scripts/e2e-ids.test.mjs` checks it.
@@ -43,7 +45,7 @@ Writing a flow:
 | `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position, sell a holding |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding); `PROFILE` 2.0.3.5 only | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
-| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
+| `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet, the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
 | `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket, reviewed as ANALYZE and placed, Done returns to the chart |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route and `tool-csp` reads `violations 0` |
@@ -122,6 +124,13 @@ Order ticket and review
 - `order-result` *, `order-result-id`, `order-result-status`, `result-reconcile`, `result-wait`,
   `result-sandbox`, `view-orderbook`, `open-action-center` *, `ticket-done` *
 - `ticket-gtt` ("Create GTT", while the server serves GTT for the broker in this mode)
+
+The one-time notice before the install's first LIVE order (any order screen: the ticket, modify,
+a position's close, a tool's held order or basket, one-tap, GTT)
+- `live-risk-notice` * (its sheet: "Live order"), `live-risk-ack` * ("I understand": the order
+  then goes, and the notice never shows again), `live-risk-cancel` (nothing is sent; the review
+  stays as it was), `live-risk-backdrop` (the scrim: cancels too). A flow that sends a LIVE order
+  taps `live-risk-ack` once; ANALYZE never shows it.
 
 Basket review (a tool's held basket, Arbitrage's trade sheet)
 - `basket-review`, `basket-head`, `basket-title`, `basket-meta` ("NFO · NRML · LIMIT", "mixed"
