@@ -1,9 +1,11 @@
-// The Account tab (design 7.2): the connection, the analyzer mode, the broker, settings, the
-// way to the other account screens, and the app's name and version.
+// The Account tab (design 7.2): the connection, how this phone signs in (device sign-in design
+// 12.1), the analyzer mode, the broker, settings, the way to the other account screens, and the
+// app's name and version.
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
+import { useAuthState } from '~/core/auth/contract'
 import { usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
@@ -17,6 +19,8 @@ import { ListRow } from '~/ui/ListRow'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { useAnalyzer, useToggleAnalyzer } from '../api'
+import { SignInGroup } from '../components/SignInGroup'
+import { SIGN_IN_COPY } from '../signIn'
 import { useStoredUpdate } from '../update'
 
 export const ACCOUNT_COPY = {
@@ -63,6 +67,8 @@ export function AccountScreen() {
   const { c } = useTheme()
   const conn = useConnection()
   const prefs = usePrefs()
+  const signIn = useAuthState()
+  const isDevice = signIn.method === 'device'
   const mode = useAnalyzer()
   const update = useStoredUpdate()
   const { toggle, pending, error } = useToggleAnalyzer()
@@ -113,12 +119,9 @@ export function AccountScreen() {
           title="Server settings"
           onPress={() => router.push('/account/server')}
         />
-        <ListRow
-          testID="link-key"
-          title="Change API key"
-          onPress={() => router.push('/account/key')}
-        />
       </View>
+
+      <SignInGroup />
 
       <View style={styles.group}>
         <Text variant="heading">Trading mode</Text>
@@ -129,15 +132,23 @@ export function AccountScreen() {
         ) : (
           <View style={styles.rowBetween}>
             <Text>{mode === 'analyze' ? 'ANALYZE (sandbox)' : 'LIVE'}</Text>
-            <Switch
-              testID="analyzer-toggle"
-              accessibilityLabel="Analyzer (sandbox) mode"
-              value={mode === 'analyze'}
-              disabled={mode === 'unknown' || pending}
-              onValueChange={(on) => void toggle(on ? 'analyze' : 'live')}
-            />
+            {/* the toggle switches every surface of the install: not for devices (design 8.5) */}
+            {isDevice ? null : (
+              <Switch
+                testID="analyzer-toggle"
+                accessibilityLabel="Analyzer (sandbox) mode"
+                value={mode === 'analyze'}
+                disabled={mode === 'unknown' || pending}
+                onValueChange={(on) => void toggle(on ? 'analyze' : 'live')}
+              />
+            )}
           </View>
         )}
+        {isDevice && !conn.semiAutoSeen ? (
+          <Text testID="analyzer-device" variant="caption" tone="muted">
+            {SIGN_IN_COPY.analyzerDevice}
+          </Text>
+        ) : null}
         {error ? (
           <Text testID="analyzer-error" style={{ color: c.destructive }}>
             {error}
@@ -279,11 +290,14 @@ export function AccountScreen() {
           title={ACCOUNT_COPY.help}
           onPress={() => router.push('/help')}
         />
-        <ListRow
-          testID="sign-out"
-          title="Sign out"
-          onPress={() => router.push('/account/sign-out')}
-        />
+        {/* a device signs out from its sign-in group ("Sign out of this device") */}
+        {isDevice ? null : (
+          <ListRow
+            testID="sign-out"
+            title="Sign out"
+            onPress={() => router.push('/account/sign-out')}
+          />
+        )}
       </View>
       <View style={styles.group} testID="account-about">
         <Text variant="heading">About</Text>

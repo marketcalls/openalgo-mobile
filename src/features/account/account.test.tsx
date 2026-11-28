@@ -8,7 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react-native'
 import Constants from 'expo-constants'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
@@ -34,6 +34,7 @@ import {
 } from '~/core/auth/contract'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
+import { ApiError } from '~/core/http/errors'
 import { testLiveFeed } from '~/core/realtime/handshake'
 import { useConnection } from '~/core/services/connection'
 import {
@@ -326,6 +327,8 @@ const ROUTES = {
   index: AccountTab,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/watch': () => <Text>watchlist</Text>,
+  // track B's screen; Account only links to it
+  'account/device-sign-in': () => <Text>device sign-in</Text>,
   'account/server': ServerRoute,
   'account/key': KeyRoute,
   'account/diagnostics': DiagnosticsRoute,
@@ -1007,5 +1010,230 @@ describe('view only (design 8.5)', () => {
 
     await act(async () => auth.set(KEY_STATE))
     expect(screen.queryByTestId('badge-view-only')).toBeNull()
+  })
+})
+
+const UNKNOWN: DeviceAvailability = {
+  kind: 'unknown',
+  error: new ApiError({ kind: 'Network', status: 0, endpoint: 'probe' }),
+}
+const NOT_ON: DeviceAvailability[] = [
+  { kind: 'absent' },
+  { kind: 'off', reason: 'turned_off' },
+  { kind: 'unusable', reason: 'address_mismatch' },
+  UNKNOWN,
+]
+const textOf = (id: string) => {
+  const n = screen.getByTestId(id)
+  return (n.props.children ?? '').toString()
+}
+
+describe('sign-in group (design 12.1)', () => {
+  test('an API key profile reads "API key" with Change API key, and no device rows', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const group = await screen.findByTestId('account-signin')
+    expect(group).toHaveTextContent(/^Sign-in/)
+    expect(screen.getByTestId('account-signin-method')).toHaveTextContent('API key')
+    expect(screen.getByTestId('link-key')).toHaveTextContent('Change API key')
+    for (const id of [
+      'link-device-signin',
+      'account-device-name',
+      'account-device-scopes',
+      'account-device-since',
+      'account-device-viewonly',
+      'device-sign-out',
+      'link-use-key',
+      'account-device-offer',
+      'account-device-check',
+    ]) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    // sign-out stays where it was
+    expect(screen.getByTestId('sign-out')).toBeOnTheScreen()
+  })
+
+  test.each(NOT_ON.filter((a) => a.kind !== 'unknown'))(
+    'no device link while discovery reads %o',
+    async (availability) => {
+      await setup({}, PROFILE, false, { ...KEY_STATE, availability })
+      await renderRouter(ROUTES, { initialUrl: '/' })
+      await screen.findByTestId('account-signin')
+      expect(screen.queryByTestId('link-device-signin')).toBeNull()
+      expect(screen.queryByTestId('account-device-offer')).toBeNull()
+      expect(screen.queryByTestId('account-device-check')).toBeNull()
+    },
+  )
+
+  test('once discovery is on, link-device-signin opens the in-app switch', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    expect(screen.queryByTestId('link-device-signin')).toBeNull()
+    await act(async () => auth.set({ ...KEY_STATE, availability: ON }))
+    const link = screen.getByTestId('link-device-signin')
+    expect(link).toHaveTextContent('Sign in with this device instead')
+    await userEvent.press(link)
+    expect(screen).toHavePathname('/account/device-sign-in')
+  })
+
+  test('a device profile: This device, its name, its permissions in the app order and the date', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    expect(textOf('account-signin-method')).toBe('This device')
+    expect(textOf('account-device-name')).toBe("'Pixel 8'")
+    expect(textOf('account-device-scopes')).toBe('Permissions: Market data · Account · Trading')
+    // T0 is 09:30 IST on 24 Nov
+    expect(textOf('account-device-since')).toBe('Signed in 24 Nov 2026')
+    expect(screen.queryByTestId('account-device-viewonly')).toBeNull()
+    // a key action has no place here, and the device id is never shown (design 12.1)
+    expect(screen.queryByTestId('link-key')).toBeNull()
+    expect(screen.queryByTestId('link-device-signin')).toBeNull()
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+    expect(screen.queryByText(/dev-0f3a9c/)).toBeNull()
+    expect(screen.getByTestId('account-screen')).not.toHaveTextContent(/dev-0f3a9c/)
+  })
+
+  test('the sign-in date is the IST calendar day', async () => {
+    // 20:00 UTC on 27 Nov is 01:30 IST on 28 Nov
+    const late = { ...PIXEL, signedInAt: Date.UTC(2026, 10, 27, 20, 0) }
+    await setup({}, PROFILE, false, deviceState({ device: late }))
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('account-device-since')).toHaveTextContent(
+      'Signed in 28 Nov 2026',
+    )
+  })
+
+  test('a device profile signs out of this device or switches to the API key', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const out = await screen.findByTestId('device-sign-out')
+    expect(out).toHaveTextContent('Sign out of this device')
+    // one way out on this profile: the row in the sign-in group
+    expect(screen.queryByTestId('sign-out')).toBeNull()
+    await userEvent.press(out)
+    expect(screen).toHavePathname('/account/sign-out')
+    await act(async () => router.back())
+    const useKey = await screen.findByTestId('link-use-key')
+    expect(useKey).toHaveTextContent('Use an API key instead')
+    await userEvent.press(useKey)
+    expect(screen).toHavePathname('/account/key')
+  })
+
+  test('a view-only device says why and what to do, and lists only what it was given', async () => {
+    const watching = { ...PIXEL, scopes: ['read:account', 'read:market'] as const }
+    await setup({}, PROFILE, false, deviceState({ viewOnly: true, device: watching }))
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('account-device-viewonly')).toHaveTextContent(
+      'View only: Trading was not ticked. To trade here, sign out of this device and sign in again with Trading ticked.',
+    )
+    expect(textOf('account-device-scopes')).toBe('Permissions: Market data · Account')
+  })
+
+  test('the dense rows wrap at font scale 1.3 instead of clipping (ux-bar G9)', async () => {
+    await setup({}, PROFILE, false, deviceState({ viewOnly: true }))
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    for (const id of [
+      'account-signin-method',
+      'account-device-name',
+      'account-device-scopes',
+      'account-device-since',
+      'account-device-viewonly',
+    ]) {
+      const t = screen.getByTestId(id)
+      expect([id, t.props.maxFontSizeMultiplier, t.props.numberOfLines]).toEqual([
+        id,
+        1.3,
+        undefined,
+      ])
+    }
+  })
+})
+
+describe('trading mode on a device (design 8.5)', () => {
+  test('the switch gives way to a note; the mode line stays', async () => {
+    await setup({}, PROFILE, true, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('analyzer-device')).toHaveTextContent(
+      'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.',
+    )
+    expect(screen.queryByTestId('analyzer-toggle')).toBeNull()
+    // the server's mode is still read and shown
+    await waitFor(() => expect(calls('/analyzer')).toHaveLength(1))
+    expect(screen.getByText('LIVE')).toBeOnTheScreen()
+  })
+
+  test('an API key profile keeps the switch', async () => {
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('analyzer-toggle')).toBeOnTheScreen()
+    expect(screen.queryByTestId('analyzer-device')).toBeNull()
+  })
+})
+
+describe('the 0.1.0 migration offer (design 13)', () => {
+  test('on an API key profile whose server offers device sign-in: one card, both actions', async () => {
+    await setup({}, PROFILE, false, { ...KEY_STATE, availability: ON })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const card = await screen.findByTestId('account-device-offer')
+    expect(card).toHaveTextContent(/^Sign in without the API key/)
+    expect(card).toHaveTextContent(
+      'This server can approve this phone with a code instead. The phone then stops holding your API key, and you can sign it out from the OpenAlgo web at any time.',
+      { exact: false },
+    )
+    expect(screen.getByTestId('account-device-offer-dismiss')).toHaveTextContent('Not now')
+    const go = screen.getByTestId('account-device-offer-go')
+    expect(go).toHaveTextContent('Sign in with this device')
+    await userEvent.press(go)
+    expect(screen).toHavePathname('/account/device-sign-in')
+  })
+
+  test('"Not now" keeps it away for this profile, after a reload too; the link stays', async () => {
+    await setup({}, PROFILE, false, { ...KEY_STATE, availability: ON })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await userEvent.press(await screen.findByTestId('account-device-offer-dismiss'))
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+    await waitFor(() => expect(kv.data.get(`oa.${PID}.deviceOfferDismissed`)).toBe('true'))
+    expect(screen.getByTestId('link-device-signin')).toBeOnTheScreen()
+
+    // the app restarts on the same profile
+    await cleanup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('link-device-signin')).toBeOnTheScreen()
+    await act(async () => {})
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+  })
+
+  test('a device profile is never offered it', async () => {
+    await setup({}, PROFILE, false, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    await act(async () => {})
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+  })
+
+  test('when the last reading is unknown, "Check again" reads discovery once', async () => {
+    await setup({}, PROFILE, false, { ...KEY_STATE, availability: UNKNOWN })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const check = await screen.findByTestId('account-device-check')
+    expect(check).toHaveTextContent('Check again')
+    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+    auth.control.refreshAvailability.mockImplementationOnce(async () => {
+      auth.set({ ...KEY_STATE, availability: ON })
+      return ON
+    })
+    await userEvent.press(check)
+    expect(auth.control.refreshAvailability).toHaveBeenCalledTimes(1)
+    expect(await screen.findByTestId('account-device-offer')).toBeOnTheScreen()
+    expect(screen.queryByTestId('account-device-check')).toBeNull()
+  })
+
+  test('a device profile with an unknown reading is not asked to check', async () => {
+    await setup({}, PROFILE, false, deviceState({ availability: UNKNOWN }))
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    expect(screen.queryByTestId('account-device-check')).toBeNull()
   })
 })
