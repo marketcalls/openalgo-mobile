@@ -1,7 +1,14 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-import { AccessibilityInfo, StyleSheet } from 'react-native'
+import {
+  AccessibilityInfo,
+  Dimensions,
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native'
 import { withTiming } from 'react-native-reanimated'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -764,6 +771,20 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     expect(rowColumns(412, 1.3).mids).toBe(true)
     // the scale stops at 1.3
     expect(rowColumns(412, 2)).toEqual(rowColumns(412, 1.3))
+    // The zones hold what they show (the widths Chrome draws in SF, the wider of SF and Roboto,
+    // measured 2026-11-28): the spread % up to '+999.99%' at 16 sp 600, and the mid line
+    // 'B 1,32,456.00'. At 412 dp a '+225.31%' once read '+225.3…' in a 72 dp zone.
+    const widest = {
+      1: { pct: 81.9, mid: 88.6 },
+      1.3: { pct: 103.9, mid: 110.1 },
+    }
+    for (const [scale, w] of Object.entries(widest)) {
+      for (const width of [360, 412]) {
+        const cols = rowColumns(width, Number(scale))
+        expect(cols.right).toBeGreaterThanOrEqual(w.pct)
+        if (cols.mids) expect(cols.mid).toBeGreaterThanOrEqual(w.mid)
+      }
+    }
   })
 
   test('a snapshot re-ranks only at the top, idle, with no sheet open; otherwise the Re-rank pill (ARB-L3)', async () => {
@@ -781,6 +802,17 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
       await passLive(61_000)
       expect(listed()).toEqual(first)
       expect(screen.getByTestId('arb-rerank')).toBeTruthy()
+      // docked in the filter bar's first row, beside the search: never over a row's numbers
+      expect(within(screen.getByTestId('arb-filter-bar')).getByTestId('arb-rerank')).toBeTruthy()
+      expect(StyleSheet.flatten(screen.getByTestId('arb-rerank').props.style).position).not.toBe(
+        'absolute',
+      )
+      expect(hitArea('arb-rerank').height).toBeGreaterThanOrEqual(44)
+      // the search gives way to it, so its clear never runs under it
+      expect(StyleSheet.flatten(screen.getByTestId('arb-search').props.style)).toMatchObject({
+        flex: 1,
+        minWidth: 0,
+      })
       // the pill re-ranks and goes to the top
       await press('arb-rerank')
       expect(listed()[0]).toBe(`NFO:${rich}:near-next`)
@@ -1111,6 +1143,147 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(screen.getByTestId('arb-near-price').props.value).toBe('132456')
   })
 
+  test('a focused price scrolls into view above the keyboard: the near leg as the far, and on a switch with the keyboard up (ARB-T1)', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {})
+    const scrollToEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {})
+    const shown: (() => void)[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      if (name === 'keyboardDidShow') shown.push(fn as () => void)
+      return addListener(name, fn)
+    })
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    const layout = (id: string, y: number, height: number) =>
+      fireEvent(screen.getByTestId(id), 'layout', {
+        nativeEvent: { layout: { x: 0, y, width: 328, height } },
+      })
+    const keyboardShows = () =>
+      act(async () => {
+        for (const fn of shown) fn()
+      })
+    const scrolled = () => scrollTo.mock.calls.map(([to]) => (to as { y: number }).y)
+    // A 360 x 740 phone: the near leg 168 dp down the form, the far under it, each price at the
+    // foot of its leg (the near price at 294-338, the far at 476-520).
+    await layout('arb-near-leg', 168, 170)
+    await layout('arb-near-price', 126, 44)
+    await layout('arb-far-leg', 350, 170)
+    await layout('arb-far-price', 126, 44)
+    await layout('arb-trade-sheet-body', 0, 520)
+
+    // focused with the keyboard down, the near price shows: nothing moves
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    expect(scrolled()).toEqual([])
+    // the keyboard leaves the body 230 dp: the near leg comes up, its price 8 dp above the edge
+    await layout('arb-trade-sheet-body', 0, 230)
+    await keyboardShows()
+    expect(scrolled()).toEqual([116])
+    // the far price with the keyboard up (the new field's focus lands before the old one's blur)
+    await fireEvent(screen.getByTestId('arb-far-price'), 'focus')
+    await fireEvent(screen.getByTestId('arb-near-price'), 'blur')
+    expect(scrolled()).toEqual([116, 298])
+    // back to the near one: its leg's top comes down into view
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    await fireEvent(screen.getByTestId('arb-far-price'), 'blur')
+    expect(scrolled()).toEqual([116, 298, 160])
+    // scrolled to the top by hand, a keyboard shown again brings it back
+    await fireEvent.scroll(screen.getByTestId('arb-trade-sheet-body'), {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    })
+    await keyboardShows()
+    expect(scrolled()).toEqual([116, 298, 160, 116])
+    // a body too short for the whole leg (font 1.3 on a small phone) shows the price itself
+    await layout('arb-trade-sheet-body', 0, 120)
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 226, animated: true })
+    expect(scrollToEnd).not.toHaveBeenCalled()
+  })
+
+  test('an edge-to-edge Android window that does not shrink for the keyboard pads the sheet by it, so the body and Review end above it (ARB-T1)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    type Listener = (e: { endCoordinates: { height: number } }) => void
+    const listeners: { name: string; fn: Listener }[] = []
+    const addListener = Keyboard.addListener.bind(Keyboard)
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+      listeners.push({ name, fn: fn as Listener })
+      return addListener(name, fn)
+    })
+    const window = { width: 360, height: 740, scale: 3, fontScale: 1 }
+    jest.spyOn(Dimensions, 'get').mockImplementation(() => window)
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    // the sheet's KeyboardAvoidingView: the nearest view over it with a bottom padding
+    const sheet = () => {
+      let n = screen.getByTestId('arb-trade-sheet').parent
+      while (n && StyleSheet.flatten(n.props.style)?.paddingBottom === undefined) n = n.parent
+      return StyleSheet.flatten(n?.props.style) ?? {}
+    }
+    const keyboard = (name: string) =>
+      act(async () => {
+        for (const l of listeners) if (l.name === name) l.fn({ endCoordinates: { height: 300 } })
+      })
+    expect(sheet().paddingBottom).toBe(0)
+
+    // the window stays 740 high: the sheet ends at the keyboard's top
+    await keyboard('keyboardDidShow')
+    expect(sheet().paddingBottom).toBe(300)
+    await keyboard('keyboardDidHide')
+    expect(sheet().paddingBottom).toBe(0)
+    // the window resized for it: no pad
+    window.height = 440
+    await keyboard('keyboardDidShow')
+    expect(sheet().paddingBottom).toBe(0)
+  })
+
+  test('every control on the list and the sheet is a 44 dp target; the bid and the ask are two 44 dp rows (G4, ARB-T7)', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    // the search's clear: 44 x 44 (it was a 16 dp icon, 4 dp padding and an 8 dp slop: 40)
+    expect(hitArea('arb-search-clear')).toEqual({ width: 44, height: 44 })
+    expect(hitArea('arb-filters')).toEqual({ width: 44, height: 44 })
+    // a chip is 32 dp with a 6 dp slop, and the slop lies inside its scroller, which would clip it
+    expect(hitArea('arb-ex-NFO').height).toBe(44)
+    let scroller = buttonOf('arb-ex-NFO').parent
+    while (scroller && scroller.type !== 'RCTScrollView') scroller = scroller.parent
+    expect(
+      StyleSheet.flatten(scroller?.props.contentContainerStyle)?.paddingVertical,
+    ).toBeGreaterThanOrEqual(6)
+
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    for (const id of [
+      'arb-dir-short',
+      'arb-limit',
+      'arb-mis',
+      'arb-lots-dec',
+      'arb-lots-inc',
+      'arb-prices-live',
+    ]) {
+      expect(hitArea(id).height).toBeGreaterThanOrEqual(44)
+    }
+    // each bid and ask is its own 44 dp row with no slop reaching into the other
+    for (const leg of ['near', 'far']) {
+      const bid = buttonOf(`arb-${leg}-bid`)
+      const ask = buttonOf(`arb-${leg}-ask`)
+      expect(bid).not.toBe(ask)
+      expect(hitArea(`arb-${leg}-bid`)).toMatchObject({ height: 44 })
+      expect(hitArea(`arb-${leg}-ask`)).toMatchObject({ height: 44 })
+    }
+    // a tap on each fills its own side: SHORT buys the near leg, at its ask by default
+    await fireEvent.press(buttonOf('arb-near-bid'))
+    await pass(20)
+    expect(screen.getByTestId('arb-near-price').props.value).toBe('26012')
+    await fireEvent.press(buttonOf('arb-near-ask'))
+    await pass(20)
+    expect(screen.getByTestId('arb-near-price').props.value).toBe('26012.8')
+  })
+
   test('the sheet’s bid and ask flash once per 400 ms as they move; the list rows never do (ARB-L11, G14)', async () => {
     await setup()
     await open()
@@ -1203,6 +1376,33 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(text('arb-near-bid')).toBe('Bid 26,012.00 × 450')
   })
 })
+
+/** The nearest element at or above `id` that is a control: what a tap on it lands on. */
+function buttonOf(id: string) {
+  let n: ReturnType<typeof screen.getByTestId> | null = screen.getByTestId(id)
+  while (n && !['button', 'radio'].includes(n.props.accessibilityRole)) n = n.parent
+  if (!n) throw new Error(`${id} is in no control`)
+  return n
+}
+
+/** A button's hit area in dp: its box (width or minWidth, height or minHeight) and its hitSlop. */
+function hitArea(id: string): { width: number; height: number } {
+  const n = buttonOf(id)
+  const st = StyleSheet.flatten(n.props.style) ?? {}
+  const raw = n.props.hitSlop as
+    | number
+    | Partial<Record<'top' | 'bottom' | 'left' | 'right', number>>
+  const slop =
+    typeof raw === 'number'
+      ? { top: raw, bottom: raw, left: raw, right: raw }
+      : { top: 0, bottom: 0, left: 0, right: 0, ...raw }
+  const size = (a: unknown, b: unknown) =>
+    typeof a === 'number' ? a : typeof b === 'number' ? b : 0
+  return {
+    width: size(st.width, st.minWidth) + slop.left + slop.right,
+    height: size(st.height, st.minHeight) + slop.top + slop.bottom,
+  }
+}
 
 /** The tint of the box that holds `id`'s text (the nearest View above it), or null. */
 function cellTint(id: string): string | null {

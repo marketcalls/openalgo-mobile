@@ -1,7 +1,8 @@
-// The soft keyboard never covers a page's picker search or the field being typed in (design 7.7
-// "Phone layout"). Android resizes the window for the keyboard, so the WebView shrinks above it,
-// except edge to edge, where it may not: then the page's container is padded by the keyboard's
-// height until it hides. iOS pads it through KeyboardAvoidingView (the screen's).
+// The soft keyboard never covers the field being typed in: a tool page's picker search (design
+// 7.7 "Phone layout", ruling T12-13) or a form in a sheet (Arbitrage's trade sheet, ARB-T1).
+// Android resizes the window for the keyboard, so the content shrinks above it, except edge to
+// edge, where it may not: then the container is padded by the keyboard's height until it hides.
+// iOS pads it through KeyboardAvoidingView (the screen's).
 import { useEffect, useState } from 'react'
 import { Dimensions, Keyboard, Platform, type ScaledSize } from 'react-native'
 

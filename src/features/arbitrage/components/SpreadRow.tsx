@@ -13,11 +13,15 @@ import { useTheme } from '~/ui/theme'
 /** Dense numeric rows stop growing with the OS font scale here (G9). */
 export const MAX_SCALE = 1.3
 const SIDE = 16
-const GAP = 12
-/** The zones' widths at font scale 1: the underlying's least, the mids, the spread. */
+const GAP = 8
+/**
+ * The zones' widths at font scale 1: the underlying's least, the mids, the spread. MID holds
+ * 'B 1,32,456.00' (13 sp) and RIGHT '+999.99%' (16 sp 600) in SF, the wider of SF and Roboto
+ * (Chrome measures 88.6 and 81.9 dp); at 412 dp and 1.3 the mids still fit (ARB-L2).
+ */
 const LEFT = 100
-const MID = 96
-const RIGHT = 72
+const MID = 92
+const RIGHT = 84
 /** A stale row's numbers (ux-bar ARB-L9). */
 const STALE_OPACITY = 0.6
 

@@ -342,3 +342,17 @@ test('a footer sits below the scrolling body, padded by the safe area, and the b
   expect(screen.getByTestId('s-footer')).toHaveStyle({ paddingBottom: 24 })
   expect([body.props.contentContainerStyle].flat()).toContainEqual({ paddingBottom: 0 })
 })
+
+test('the scrolling body tells its height as laid out and its offset as it scrolls (ARB-T1)', async () => {
+  const onBodyLayout = jest.fn()
+  const onBodyScroll = jest.fn()
+  await renderSheet({ onBodyLayout, onBodyScroll })
+  const body = screen.getByTestId('s-body')
+  await fireEvent(body, 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 230 } },
+  })
+  await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 116 } } })
+  expect(onBodyLayout).toHaveBeenCalledWith(230)
+  expect(onBodyScroll).toHaveBeenCalledWith(116)
+  expect(body.props.scrollEventThrottle).toBe(16)
+})

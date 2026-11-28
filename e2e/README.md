@@ -236,7 +236,9 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   polling, "NFO closed · showing MCX" after NFO's close), `arb-legend` (the marks' legend at the
   line's end, "Live" by `arb-legend-live` and "Stale" by `arb-legend-stale`; it gives way to
   `badge-http` and `badge-broker`)
-- the filters: `arb-filter-bar`, `arb-search`, `arb-search-clear`, `arb-filters` (opens the
+- the filters: `arb-filter-bar`, `arb-search`, `arb-search-clear`, `arb-rerank` ("Re-rank", in
+  the bar's first row beside `arb-filters` while a snapshot that could not re-rank under the
+  reader has a new order), `arb-filters` (opens the
   filters sheet), `arb-filters-count` (how many of its filters are on), `arb-ex-{EXCHANGE}`
   (`ALL`, `NFO`, `MCX`), `arb-type-{TYPE}` (`ALL`, `NEAR-NEXT`, `NEAR-THIRD`); the sheet:
   `arb-filters-sheet`, `arb-min` (minimum spread %), `arb-liquid` ("Two-sided quotes only"),
@@ -245,8 +247,7 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   `arb-row-NFO-NIFTY-NEAR-NEXT`; a ranked list may not mount a row below the fold: search for it
   first), and in each row `arb-row-fresh-{ID}`, `arb-row-near-{ID}`, `arb-row-far-{ID}` (the mids,
   when the row is wide enough), `arb-row-pct-{ID}` (spread %), `arb-row-net-{ID}` (net per unit),
-  where `{ID}` is the row's `{EXCHANGE}-{UNDERLYING}-{TYPE}`; `arb-rerank` ("Re-rank", while a
-  snapshot that could not re-rank under the reader has a new order)
+  where `{ID}` is the row's `{EXCHANGE}-{UNDERLYING}-{TYPE}`
 - states: `arb-skeleton`, `arb-downloading` ("Downloading the NFO and MCX contract lists…"),
   `arb-no-master` (with `arb-retry`), `arb-snapshot-error` (with Retry), `arb-no-match` (with
   `arb-clear-filters`), `arb-closed` ("NFO is closed (opens 09:15 IST). …")

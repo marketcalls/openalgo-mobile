@@ -5,7 +5,9 @@
 // basket's review (BasketReview), which sends it once, never again, with the ticket's safety.
 // While it is on its way nothing closes the sheet; its outcome stays until Done. A typed price is
 // read on its leg's tick wherever it is used, so a press with the field still focused reviews and
-// sends what the blur would have shown. The best bid and ask flash as they move (ARB-L11).
+// sends what the blur would have shown. A focused price scrolls into view above the keyboard. The
+// best bid and ask are 44 dp cells (a tap makes one the leg's limit) that flash as they move
+// (ARB-L11).
 import { type Href, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -47,6 +49,7 @@ import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { useKeyboardPad } from '~/ui/useKeyboardPad'
 import { MAX_SCALE } from './SpreadRow'
 
 /** One snap, nearly the whole screen: the form and its pinned action (ARB-T1). */
@@ -127,6 +130,35 @@ function top(
 
 /** Lots as typed: a whole number, else NaN. */
 const lotsOf = (t: string): number => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : Number.NaN)
+
+/** The room kept between a price brought into view and the body's edge, in dp. */
+const REVEAL_MARGIN = 8
+
+/**
+ * The body's scroll offset that brings a focused leg price into view with the least move, or
+ * null when it shows already (ux-bar ARB-T1). The leg shows from its top (its side, bid and ask)
+ * down to its price when that fits the body, else the price alone. All in dp, in the body's
+ * content; `viewport` is what shows of the body, above the footer and the keyboard.
+ */
+export function revealOffset(p: {
+  legTop: number
+  fieldTop: number
+  fieldBottom: number
+  offset: number
+  viewport: number
+}): number | null {
+  const m = REVEAL_MARGIN
+  const top = p.fieldBottom - p.legTop + 2 * m <= p.viewport ? p.legTop : p.fieldTop
+  let to = p.offset
+  if (p.fieldBottom + m > to + p.viewport) to = p.fieldBottom + m - p.viewport
+  if (top - m < to) to = top - m
+  // never past the top; the far price has the nets under it, so never past the end either
+  to = Math.max(0, to)
+  return Math.abs(to - p.offset) < 1 ? null : to
+}
+
+/** Where a leg and its price sit: the leg in the form, the price in the leg (onLayout's y). */
+type LegPlace = { legY?: number; fieldY?: number; fieldHeight?: number }
 
 export function TradeSheet(p: {
   pair: ArbPair
@@ -210,15 +242,39 @@ export function TradeSheet(p: {
     setPrices((v) => ({ ...v, [which]: String(n) }))
   }
 
-  // A price field focused near the bottom of the form scrolls into view above the keyboard.
+  // A focused price scrolls into view above the keyboard (ARB-T1): when it is focused (a switch
+  // from the other leg with the keyboard up), when the keyboard shows, and when the body's height
+  // changes under it (Android resizes the window for the keyboard or the sheet is padded for it,
+  // iOS pads the sheet for it).
   const body = useRef<ScrollViewInstance>(null)
-  const focused = useRef(false)
-  useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => {
-      if (focused.current) body.current?.scrollToEnd({ animated: false })
+  const focused = useRef<'near' | 'far' | null>(null)
+  const view = useRef({ height: 0, offset: 0 })
+  const places = useRef<Record<'near' | 'far', LegPlace>>({ near: {}, far: {} })
+  const reveal = useRef(() => {})
+  reveal.current = () => {
+    const at = focused.current === null ? null : places.current[focused.current]
+    if (!at || at.legY === undefined || at.fieldY === undefined) return
+    if (at.fieldHeight === undefined || view.current.height <= 0) return
+    const fieldTop = at.legY + at.fieldY
+    const to = revealOffset({
+      legTop: at.legY,
+      fieldTop,
+      fieldBottom: fieldTop + at.fieldHeight,
+      offset: view.current.offset,
+      viewport: view.current.height,
     })
+    if (to === null) return
+    view.current.offset = to
+    body.current?.scrollTo({ y: to, animated: !p.reduceMotion })
+  }
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => reveal.current())
     return () => sub.remove()
   }, [])
+  // An edge-to-edge Android window may not shrink for the keyboard: the sheet is then padded by
+  // its height, so the body (and the footer under it) ends above it, as iOS's padding does. The
+  // sheet covers the whole window, so the whole height (its footer holds the bottom inset).
+  const keyboardPad = useKeyboardPad(0)
 
   const begin = () => {
     sendingNow.current = true
@@ -303,24 +359,36 @@ export function TradeSheet(p: {
     pricetype,
     reduceMotion: p.reduceMotion,
     onPick: pick,
-    onFocusPrice: () => {
-      focused.current = true
+    onFocusPrice: (which: 'near' | 'far') => {
+      focused.current = which
+      reveal.current()
     },
     onBlurPrice: (which: 'near' | 'far') => {
-      focused.current = false
+      // a switch to the other leg may focus it before this blur
+      if (focused.current === which) focused.current = null
       snap(which)
+    },
+    onPlace: (which: 'near' | 'far', at: LegPlace) => {
+      places.current[which] = { ...places.current[which], ...at }
     },
   }
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { paddingBottom: keyboardPad }]}
     >
       <BottomSheet
         testID="arb-trade-sheet"
         snapPoints={SNAP}
         persistTaps
         bodyRef={body}
+        onBodyLayout={(height) => {
+          view.current.height = height
+          reveal.current()
+        }}
+        onBodyScroll={(y) => {
+          view.current.offset = y
+        }}
         onClose={close}
         header={
           <View style={styles.head}>
@@ -581,9 +649,11 @@ function LegBlock(p: {
   price: string
   onPrice(text: string): void
   onPick(which: 'near' | 'far', price: number | undefined): void
-  onFocusPrice(): void
+  onFocusPrice(which: 'near' | 'far'): void
   /** Left the field: its price goes onto the tick. */
   onBlurPrice(which: 'near' | 'far'): void
+  /** Where the leg sits in the form and its price in the leg, as they lay out (ARB-T1). */
+  onPlace(which: 'near' | 'far', at: LegPlace): void
 }) {
   const { c, trade, status } = useTheme()
   const { which, leg } = p
@@ -602,7 +672,11 @@ function LegBlock(p: {
       ? none
       : `${word} ${fmtPrice(q.price)}${q.qty !== undefined ? ` × ${fmtQty(q.qty)}` : ''}`
   return (
-    <View testID={ids.leg} style={[styles.leg, { borderColor: c.border }]}>
+    <View
+      testID={ids.leg}
+      onLayout={(e) => p.onPlace(which, { legY: e.nativeEvent.layout.y })}
+      style={[styles.leg, { borderColor: c.border }]}
+    >
       <View style={styles.legTop}>
         <View style={styles.legLeft}>
           <View style={styles.legHead}>
@@ -644,23 +718,25 @@ function LegBlock(p: {
               ['ask', ask, 'Ask', 'No offers'],
             ] as const
           ).map(([k, q, word, none]) => (
+            // a 44 dp cell each, with no slop: a tap meant for one side never fills the other (G4)
             <Pressable
               key={k}
               accessibilityRole="button"
               accessibilityHint={`Uses it as the ${which} leg's limit`}
               disabled={q.price === undefined}
-              hitSlop={4}
               onPress={() => p.onPick(which, q.price)}
-              style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}
+              style={[styles.quoteCell, { borderColor: c.border }]}
             >
-              <Text
-                testID={ids[k]}
-                variant="mono"
-                maxFontSizeMultiplier={MAX_SCALE}
-                style={[styles.quote, q.price === undefined && { color: status.onWarning }]}
-              >
-                {side(q, word, none)}
-              </Text>
+              <View style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}>
+                <Text
+                  testID={ids[k]}
+                  variant="mono"
+                  maxFontSizeMultiplier={MAX_SCALE}
+                  style={[styles.quote, q.price === undefined && { color: status.onWarning }]}
+                >
+                  {side(q, word, none)}
+                </Text>
+              </View>
             </Pressable>
           ))}
           <Text
@@ -668,7 +744,7 @@ function LegBlock(p: {
             variant="mono"
             tone="muted"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={styles.quote}
+            style={[styles.quote, styles.qty]}
           >
             {`${qty} (${whole ? p.lots : '--'} × ${lot > 0 ? fmtQty(lot) : '--'})`}
           </Text>
@@ -680,8 +756,14 @@ function LegBlock(p: {
           accessibilityLabel={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
           value={p.price}
           onChangeText={p.onPrice}
-          onFocus={p.onFocusPrice}
+          onFocus={() => p.onFocusPrice(which)}
           onBlur={() => p.onBlurPrice(which)}
+          onLayout={(e) =>
+            p.onPlace(which, {
+              fieldY: e.nativeEvent.layout.y,
+              fieldHeight: e.nativeEvent.layout.height,
+            })
+          }
           placeholder={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
           placeholderTextColor={c.mutedForeground}
           keyboardType="decimal-pad"
@@ -787,10 +869,22 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 12, fontWeight: '700' },
   legName: { fontSize: 15, fontWeight: '600' },
   symbol: { fontSize: 12 },
-  legRight: { alignItems: 'flex-end', gap: 2 },
+  legRight: { alignItems: 'flex-end', gap: 4 },
   quote: { fontSize: 13 },
-  // the tint reaches past the text, which stays aligned with the quantity under it
+  // a bordered 44 dp cell the column's width, its text at the right
+  quoteCell: {
+    alignSelf: 'stretch',
+    minHeight: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  // the flash's tint reaches just past the text, as on the option chain's prices
   quoteBox: { borderRadius: 4, paddingHorizontal: 4, marginHorizontal: -4 },
+  // in line with the cells' text above it
+  qty: { paddingRight: 8 },
   priceInput: {
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
