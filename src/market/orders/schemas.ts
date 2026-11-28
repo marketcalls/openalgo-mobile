@@ -58,8 +58,11 @@ export const splitBody = (o: OrderSpec, size: number) => ({ ...placeBody(o), spl
 
 export type PositionToClose = Pick<PositionRow, 'symbol' | 'exchange' | 'product' | 'quantity'>
 
-/** Closes one net position at market: position_size 0 for the row's own product. */
-export function smartCloseBody(row: PositionToClose, s: Strategy = STRATEGY) {
+/**
+ * Closes one net position exactly: position_size 0 for the row's own product, so the server sizes
+ * it from the position when it sends. At `price` it is a LIMIT there; with none, at market.
+ */
+export function smartCloseBody(row: PositionToClose, s: Strategy = STRATEGY, price?: number) {
   return {
     strategy: s,
     exchange: row.exchange,
@@ -69,8 +72,8 @@ export function smartCloseBody(row: PositionToClose, s: Strategy = STRATEGY) {
     action: row.quantity > 0 ? 'SELL' : 'BUY',
     quantity: '0',
     position_size: '0',
-    pricetype: 'MARKET',
-    price: '0',
+    pricetype: price === undefined ? 'MARKET' : 'LIMIT',
+    price: price === undefined ? '0' : String(price),
     trigger_price: '0',
     disclosed_quantity: '0',
   }

@@ -40,8 +40,11 @@ export function createOrderApi(api: Api) {
       api.call('placeorder', placeBody(o), PlaceReplySchema, opts),
     split: (o: OrderSpec, size: number, opts?: RequestOptions) =>
       api.call('splitorder', splitBody(o, size), SplitReplySchema, opts),
-    smartClose: (row: PositionToClose, { strategy, ...opts }: WriteOptions = {}) =>
-      api.call('placesmartorder', smartCloseBody(row, strategy), SmartReplySchema, opts),
+    /** At `price`, a LIMIT smart close; with none, at market. */
+    smartClose: (
+      row: PositionToClose,
+      { strategy, price, ...opts }: WriteOptions & { price?: number } = {},
+    ) => api.call('placesmartorder', smartCloseBody(row, strategy, price), SmartReplySchema, opts),
     modify: (row: OrderRow, change: ModifyChange, { strategy, ...opts }: WriteOptions = {}) =>
       api.call('modifyorder', modifyBody(row, change, strategy), IdReplySchema, opts),
     cancel: (orderid: string, { strategy, ...opts }: WriteOptions = {}) =>

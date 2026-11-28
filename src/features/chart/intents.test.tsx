@@ -22,7 +22,6 @@ import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
 import { SemiAutoBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
 import type { InstrumentMeta } from '~/market/instruments/meta'
-import { ticketHref } from '~/market/links'
 import {
   ALL_POSITIONS,
   holdOrder,
@@ -602,59 +601,55 @@ describe('intents', () => {
     expect(toast()).toBe(NO_POSITION)
     expect(redraws).toBe(2)
 
-    // the position's close opens the ticket for its exit (controller ruling 2026-11-28): the
-    // closing side and the net quantity, no type (LIMIT at the LTP), sent as mobile-chart
-    const asks = asked.length
     await send({ inst: NIFTY_FUT, type: 'close', product: 'NRML' })
-    // the book is read first, for an order already closing it
+    // the book is read first, for an order already closing it, and the tick for its price
     await pass(1_000)
-    expect(mockRouter.push).toHaveBeenLastCalledWith(
-      ticketHref({
-        exchange: 'NFO',
-        symbol: FUT,
-        action: 'SELL',
-        product: 'NRML',
-        quantity: 130,
-        source: 'chart',
-      }),
-    )
-    expect(asked).toHaveLength(asks)
-    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(asked.at(-1)).toMatchObject({
+      title: `LIVE · Close ${FUT} NRML?`,
+      ok: 'Close position',
+    })
+    expect(bodyOf('placesmartorder')).toMatchObject({
+      symbol: FUT,
+      exchange: 'NFO',
+      product: 'NRML',
+      strategy: 'mobile-chart',
+    })
+    // the notices are the last write's: the close's line now
+    expect(text('write-outcome-text')).toBe('Close order sent')
+    await pass(2_100)
+    expect(text('write-outcome-text')).toBe('Position is closed')
     expect(requests('placeorder')).toHaveLength(0)
   })
 
   // The duplicate close that reverses a position (rulings 5): the Positions tab's Close waits for
   // the session's hold, and so does the chart's, which no button state guards.
-  test("a chart close while another screen's close of the position, or close all, is out opens nothing", async () => {
-    let tab: object = {}
-    const scope = onPosition({ exchange: 'NSE', symbol: 'RELIANCE', product: 'CNC' })
-    let holdOnRead = false
-    let release = () => {}
+  test("a chart close while another screen's close of the position, or close all, is out sends nothing", async () => {
     await setup({
       'POST /api/v1/positionbook': positions([position()]),
-      'POST /api/v1/orderbook': () => {
-        // another screen's close goes while the chart reads the book for a working exit
-        if (holdOnRead) release = holdOrder(trading as Trading, tab, scope)
-        return book([])
-      },
+      'POST /api/v1/placesmartorder': ok({ status: 'success', orderid: 'P1' }),
     })
     await show(RELIANCE, chartMeta(RELIANCE_META))
+    const tab = {}
+    const scope = onPosition({ exchange: 'NSE', symbol: 'RELIANCE', product: 'CNC' })
     for (const held of [scope, ALL_POSITIONS]) {
-      const off = holdOrder(trading as Trading, tab, held)
+      const release = holdOrder(trading as Trading, tab, held)
       await send({ inst: RELIANCE, type: 'close', product: 'CNC' })
       await pass(300)
       expect(toast()).toBe(CLOSE_OUT)
-      off()
+      release()
     }
-    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(asked).toHaveLength(0)
 
-    tab = {}
-    holdOnRead = true
+    // the tab's close goes while the chart's confirm is up: the chart's still sends nothing
+    let release = () => {}
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons?: AlertButton[]) => {
+      release = holdOrder(trading as Trading, tab, scope)
+      buttons?.find((x) => x.style !== 'cancel')?.onPress?.()
+    })
     await send({ inst: RELIANCE, type: 'close', product: 'CNC' })
     await pass(300)
     expect(toast()).toBe(CLOSE_OUT)
-    expect(mockRouter.push).not.toHaveBeenCalled()
-    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
     release()
   })
 

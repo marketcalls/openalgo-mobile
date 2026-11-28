@@ -224,7 +224,7 @@ export function useChartIntents(o: {
             return
           }
           setLast('positions')
-          positions.exit(row, go, { source: 'chart' })
+          positions.closeOne(row, { strategy: 'mobile-chart' })
         })
         return
       case 'depth':

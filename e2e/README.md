@@ -42,7 +42,7 @@ Writing a flow:
 |---|---|---|
 | `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the disclosure, then the server, key and live-feed steps; the watchlist shows a price within 10 s |
 | `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
-| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet (the ticket opens on LIMIT at the LTP; 100 is typed over it) reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position (`pos-close-*` opens the ticket for the exit on LIMIT; MARKET is tapped so the sandbox fills it), sell a holding (opens on LIMIT) |
+| `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet (the ticket opens on LIMIT at the LTP; 100 is typed over it) reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position (the smart close at a LIMIT price; the mock's `fillWorking` fills it), sell a holding (opens on LIMIT) |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding); `PROFILE` 2.0.3.5 only | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
 | `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
@@ -128,9 +128,10 @@ Order ticket and review
   tick (or the first quote's, unless a price was typed first); `ticket-review` stays disabled with
   `ticket-issue-{ISSUE}` (ISSUE `price_required`) until a price exists. A flow that types a price
   erases the field first; one that wants a market order taps `ticket-type-MARKET`. Every entry
-  point opens this way: depth's buttons, the chart's BUY and SELL, a holding's Sell and a
-  position's Close (`pos-close-*`, the ticket for the exit; it opens nothing while an order
-  already closing the position is working). An option leg with no bid, ask or LTP (its leg sheet
+  point opens this way: depth's buttons, the chart's BUY and SELL and a holding's Sell. A
+  position's Close (`pos-close-*`) is no ticket: it is the server-sized smart close behind a
+  confirm, priced LIMIT at the LTP ("at ₹x (limit)"; "at market (no quote)" with none), and it
+  asks nothing while an order already closing the position is working. An option leg with no bid, ask or LTP (its leg sheet
   caption reads "no quote: enter a price") opens on LIMIT with no price, and no quote fills it:
   Review waits for a typed one. Only one-tap sends MARKET.
 

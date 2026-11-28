@@ -206,7 +206,7 @@ export function PortfolioScreen() {
                 closeDisabled={
                   blocked || writes.busy || out.has(onPosition(row)) || out.has(ALL_POSITIONS)
                 }
-                onClose={() => writes.exit(row, go)}
+                onClose={() => writes.closeOne(row)}
                 onChart={() => go(chartHref(row.exchange, row.symbol))}
               />
             )}
