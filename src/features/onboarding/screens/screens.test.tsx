@@ -25,6 +25,7 @@ import {
   type DeviceEndpoints,
   type DeviceKit,
   DeviceKitContext,
+  type SignInCheck,
   type TokenSet,
 } from '~/core/auth/contract'
 import { asyncStorageKV } from '~/core/config/bindings'
@@ -951,6 +952,32 @@ describe('device sign-in', () => {
     expect(await screen.findByTestId('feed-url')).toBeOnTheScreen()
     expect(kit.check).toHaveBeenCalledTimes(2)
     expect(kit.start).toHaveBeenCalledTimes(1)
+  })
+
+  test('leaving while the sign-in is checked revokes it, and the check that ends after goes nowhere', async () => {
+    const kit = answering({ kind: 'approved', tokens: tokens() })
+    let answer: (r: SignInCheck) => void = () => {}
+    kit.check.mockImplementation(
+      () =>
+        new Promise<SignInCheck>((resolve) => {
+          answer = resolve
+        }),
+    )
+    await toDevice(kit)
+    await waitFor(() => expect(kit.check).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('device-status')).toHaveTextContent(DEVICE_COPY.checking)
+    expect(screen.queryByTestId('device-cancel')).toBeNull()
+    // the header's back (Android's back pops the same way): the approval is ended on the server
+    await act(() => router.back())
+    await screen.findByTestId('server-url')
+    expect(kit.revoke.mock.calls).toEqual([[LAN_ENDPOINTS, REFRESH]])
+    // funds and ping answer only now: nothing of the revoked sign-in goes on
+    await act(async () => answer({ kind: 'ok', brokerSession: 'active', broker: 'zerodha' }))
+    await act(() => jest.advanceTimersByTimeAsync(1000))
+    expect(screen).toHavePathname('/server')
+    expect(screen.queryByTestId('feed-url')).toBeNull()
+    expect(kit.revoke).toHaveBeenCalledTimes(1)
+    expect(kit.save).not.toHaveBeenCalled()
   })
 
   test('without Trading: accepted, and the feed step says the phone is view only', async () => {

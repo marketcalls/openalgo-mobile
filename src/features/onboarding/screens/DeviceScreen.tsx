@@ -30,16 +30,21 @@ export function DeviceScreen() {
   const [after, setAfter] = useState<After>({ kind: 'checking' })
   // An approval not yet in the draft: leaving the screen ends it on the server, best effort.
   const unsaved = useRef<DeviceSignIn | null>(null)
-  useEffect(
-    () => () => {
+  // False once the screen is gone: a check that answers after that changes nothing and goes
+  // nowhere (the router is global, so a late replace would still navigate).
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
       const s = unsaved.current
+      unsaved.current = null
       if (!s) return
       kit.revoke(s.endpoints, s.tokens.refreshToken).catch(() => {
         log.warn('onboarding', 'could not revoke an unused sign-in')
       })
-    },
-    [kit],
-  )
+    }
+  }, [kit])
 
   const server = draft.server
   const device = server?.device
@@ -52,6 +57,8 @@ export function DeviceScreen() {
     setAfter({ kind: 'checking' })
     try {
       const r = await kit.check(server.url, s.tokens)
+      // left while it ran: the sign-in was revoked on the way out
+      if (!live.current) return
       if (r.kind === 'error') {
         const banned = r.error instanceof ApiError && r.error.kind === 'IpBanned'
         const text = r.error instanceof ApiError ? userMessage(r.error) : COPY.failed
@@ -66,6 +73,7 @@ export function DeviceScreen() {
       if (r.brokerSession === 'logged_out') setAfter({ kind: 'logged_out' })
       else router.replace('/feed')
     } catch {
+      if (!live.current) return
       log.warn('onboarding', 'the sign-in check failed')
       setAfter({ kind: 'error', text: COPY.failed, retry: true })
     }
