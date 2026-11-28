@@ -1,5 +1,7 @@
-// The real-server check's basket steps (realBasket.ts) against a fake server: what goes, how often,
-// and what is left for the owner, when the mode flips to LIVE around a send.
+// The real-server check's writes (realBasket.ts) against a fake server: what goes, how often, and
+// what is said to the owner, when the mode flips to LIVE around a send. The fake answers the
+// sends, the mode reads and the three books from scripts.
+import type { OrderRow, PositionRow, TradeRow } from '~/market/books/schemas'
 import {
   type BasketLeg,
   type BasketReply,
@@ -7,11 +9,18 @@ import {
   type BasketSpec,
 } from '~/market/orders/basket'
 import {
+  cancelAtBroker,
+  cancelInSandbox,
   closeBasket,
+  closeExact,
+  type Mode,
   mayHaveOpened,
+  type Opened,
   openBasket,
+  ownerMessage,
   type RealBasketDeps,
   undoAtBroker,
+  undoConfirmed,
 } from './realBasket'
 
 const NEAR = 'NIFTY29DEC26FUT'
@@ -34,8 +43,13 @@ const SPEC: BasketSpec = {
 }
 
 type Result = 'ok' | 'error' | 'noid'
-/** The server's per-leg reply: `analyze` adds the sandbox tag. */
-function reply(analyze: boolean, symbols: string[], results: Result[] = symbols.map(() => 'ok')) {
+/** The server's per-leg reply: `analyze` adds the sandbox tag; leg i's order id is `ids[i]`. */
+function reply(
+  analyze: boolean,
+  symbols: string[],
+  results: Result[] = symbols.map(() => 'ok'),
+  ids: string[] = symbols.map((_, i) => `${i + 1}`),
+) {
   return BasketReplySchema.parse({
     status: 'success',
     ...(analyze ? { mode: 'analyze' } : {}),
@@ -44,23 +58,84 @@ function reply(analyze: boolean, symbols: string[], results: Result[] = symbols.
         ? { symbol, status: 'error', message: 'rejected' }
         : results[i] === 'noid'
           ? { symbol, exchange: 'NFO', status: 'success' }
-          : { symbol, exchange: 'NFO', status: 'success', orderid: `${i + 1}` },
+          : { symbol, exchange: 'NFO', status: 'success', orderid: ids[i] },
     ),
   })
 }
 
+const order = (orderid: string, symbol: string, status: string, action = 'BUY'): OrderRow => ({
+  orderid,
+  symbol,
+  exchange: 'NFO',
+  action: action as 'BUY' | 'SELL',
+  product: 'NRML',
+  pricetype: 'MARKET',
+  quantity: 75,
+  price: undefined,
+  trigger_price: undefined,
+  timestamp: '',
+  status,
+  placedAt: null,
+})
+const trade = (orderid: string, symbol: string, quantity = 75, action = 'BUY'): TradeRow => ({
+  orderid,
+  symbol,
+  exchange: 'NFO',
+  action: action as 'BUY' | 'SELL',
+  product: 'NRML',
+  quantity,
+  average_price: undefined,
+  trade_value: undefined,
+  timestamp: '',
+})
+/** Net quantities of [NEAR, NEXT] as the positionbook's rows. */
+const rows = ([near, next]: number[]): PositionRow[] =>
+  [
+    [NEAR, near],
+    [NEXT, next],
+  ].flatMap(([symbol, quantity]) =>
+    quantity === undefined
+      ? []
+      : [
+          {
+            symbol: symbol as string,
+            exchange: 'NFO',
+            product: 'NRML',
+            quantity: quantity as number,
+            average_price: undefined,
+            ltp: undefined,
+            pnl: undefined,
+            pnlpercent: undefined,
+            lot_size: undefined,
+            today_realized_pnl: undefined,
+          },
+        ],
+  )
+
+const A: Mode = 'analyze'
+const L: Mode = 'live'
+
 /**
- * A fake server: `replies` answer the sends in turn (an Error rejects), `modes` the mode reads in
- * turn (the last one repeats), `nets` the positionbook reads in turn (the last one repeats). The
- * clock moves 1 s per sleep.
+ * A fake server. Each script answers its reads in turn and repeats its last answer: `modes` the
+ * mode reads, `nets` the positionbook ([NEAR, NEXT]), `orders` the orderbook, `trades` the
+ * tradebook; `replies` answer the sends in turn (an Error rejects). The clock moves per sleep.
  */
-function server(o: { replies?: Array<BasketReply | Error>; modes?: boolean[]; nets?: number[][] }) {
+function server(o: {
+  replies?: Array<BasketReply | Error>
+  modes?: Mode[]
+  nets?: number[][]
+  orders?: OrderRow[][]
+  trades?: TradeRow[][]
+}) {
   const sent: BasketSpec[] = []
   const log: string[] = []
   let clock = 0
   const replies = [...(o.replies ?? [])]
-  const modes = [...(o.modes ?? [true])]
+  const next = <T>(q: T[], fallback: T): T => (q.length > 1 ? (q.shift() as T) : (q[0] ?? fallback))
+  const modes = [...(o.modes ?? [A])]
   const nets = [...(o.nets ?? [[0, 0]])]
+  const orders = [...(o.orders ?? [[]])]
+  const trades = [...(o.trades ?? [[]])]
   const deps: RealBasketDeps = {
     async send(spec) {
       sent.push(spec)
@@ -70,13 +145,21 @@ function server(o: { replies?: Array<BasketReply | Error>; modes?: boolean[]; ne
       if (r instanceof Error) throw r
       return r
     },
-    async isAnalyzer() {
+    async mode() {
       log.push('mode')
-      return (modes.length > 1 ? modes.shift() : modes[0]) ?? false
+      return next(modes, null)
     },
-    async net() {
-      log.push('net')
-      return (nets.length > 1 ? nets.shift() : nets[0]) ?? [0, 0]
+    async positions() {
+      log.push('positions')
+      return rows(next(nets, [0, 0]))
+    },
+    async orders() {
+      log.push('orders')
+      return next(orders, [])
+    },
+    async trades() {
+      log.push('trades')
+      return next(trades, [])
     },
     async sleep(ms) {
       clock += ms
@@ -88,10 +171,23 @@ function server(o: { replies?: Array<BasketReply | Error>; modes?: boolean[]; ne
   return { deps, sent, log, legsOf, elapsed: () => clock }
 }
 
+/** Both legs filled at the broker, the net showing them. */
+const FILLED = {
+  orders: [[order('1', NEAR, 'complete'), order('2', NEXT, 'complete')]],
+  trades: [[trade('1', NEAR), trade('2', NEXT)]],
+  nets: [[75, 75]],
+}
+
 describe('openBasket', () => {
   test('in LIVE before the send, nothing goes', async () => {
-    const s = server({ modes: [false] })
+    const s = server({ modes: [L] })
     expect(await openBasket(s.deps, SPEC)).toEqual({ kind: 'refused' })
+    expect(s.sent).toEqual([])
+  })
+
+  test('a mode that cannot be read is not the analyzer: nothing goes', async () => {
+    const s = server({ modes: [null] })
+    expect((await openBasket(s.deps, SPEC)).kind).toBe('refused')
     expect(s.sent).toEqual([])
   })
 
@@ -104,50 +200,148 @@ describe('openBasket', () => {
     expect(s.log).toEqual(['mode', 'send'])
   })
 
-  test('a reply without the sandbox tag: both legs sold back at once, in one send, the mode not read again', async () => {
-    const s = server({ replies: [reply(false, [NEAR, NEXT]), reply(false, [NEAR, NEXT])] })
-    expect(await openBasket(s.deps, SPEC)).toEqual({ kind: 'live', left: [] })
-    expect(s.log).toEqual(['mode', 'send', 'send'])
-    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
-  })
-
-  test('LIVE with one leg placed and one unclear: only the placed one is sold back, the other is named', async () => {
+  test('a LIVE reply whose legs filled: sold back once, as far as the books confirm, and said', async () => {
     const s = server({
-      replies: [reply(false, [NEAR, NEXT], ['ok', 'noid']), reply(false, [NEAR])],
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT]), reply(false, [NEAR, NEXT], undefined, ['8', '9'])],
+      ...FILLED,
     })
     const opened = await openBasket(s.deps, SPEC)
-    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`])
+    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
+    expect(s.sent).toHaveLength(2)
     expect(opened).toEqual({
       kind: 'live',
-      left: [`may be at the broker (unclear): BUY 75 NFO:${NEXT} NRML`],
+      undone: [
+        `sold back at the broker (order 8): SELL 75 NFO:${NEAR} NRML`,
+        `sold back at the broker (order 9): SELL 75 NFO:${NEXT} NRML`,
+      ],
+      left: [],
     })
+    // the books are read in LIVE, and the mode again just before the undo
+    expect(s.log).toEqual(['mode', 'send', 'mode', 'orders', 'trades', 'positions', 'mode', 'send'])
   })
 
-  test('LIVE with a failed leg: nothing is sent for it', async () => {
+  test('a LIVE reply the broker then rejected (accepted, then RMS): nothing is sold, so no short opens', async () => {
     const s = server({
-      replies: [reply(false, [NEAR, NEXT], ['ok', 'error']), reply(false, [NEAR])],
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT])],
+      orders: [[order('1', NEAR, 'rejected'), order('2', NEXT, 'rejected')]],
+      trades: [[]],
+      nets: [[0, 0]],
     })
-    expect(await openBasket(s.deps, SPEC)).toEqual({ kind: 'live', left: [] })
-    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`])
+    const opened = await openBasket(s.deps, SPEC)
+    expect(s.sent).toHaveLength(1)
+    expect(opened).toEqual({
+      kind: 'live',
+      undone: [
+        `nothing to undo: order 1 rejected, none filled: BUY 75 NFO:${NEAR} NRML`,
+        `nothing to undo: order 2 rejected, none filled: BUY 75 NFO:${NEXT} NRML`,
+      ],
+      left: [],
+    })
   })
 
-  test('an undo with no reply is never sent again, and says what is left at the broker', async () => {
-    const s = server({ replies: [reply(false, [NEAR, NEXT]), new Error('timeout')] })
+  test('the owner holds the contract short: a fill the net does not show is not sold, it is named', async () => {
+    const s = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT]), reply(false, [NEXT], undefined, ['9'])],
+      orders: FILLED.orders,
+      trades: FILLED.trades,
+      // the owner was short 75 NEAR at the broker: after the buy the net is 0
+      nets: [[0, 75]],
+    })
     const opened = await openBasket(s.deps, SPEC)
-    expect(s.sent).toHaveLength(2)
-    expect(opened.kind).toBe('live')
+    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEXT}`])
     expect(opened.kind === 'live' && opened.left).toEqual([
-      `at the broker, not undone (the undo got no reply: timeout): BUY 75 NFO:${NEAR} NRML`,
-      `at the broker, not undone (the undo got no reply: timeout): BUY 75 NFO:${NEXT} NRML`,
+      `order 1 filled 75 but the positionbook confirms 0 open: check NFO:${NEAR} NRML at the broker`,
     ])
   })
 
-  test('an undo the sandbox took (the mode flipped back) says the broker still holds the legs', async () => {
-    const s = server({ replies: [reply(false, [NEAR, NEXT]), reply(true, [NEAR, NEXT])] })
+  test('a fill is capped at the basket quantity, and a partial fill sells only what filled', async () => {
+    const s = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT]), reply(false, [NEAR, NEXT], undefined, ['8', '9'])],
+      orders: FILLED.orders,
+      trades: [[trade('1', NEAR, 50), trade('1', NEAR, 100), trade('2', NEXT, 25)]],
+      nets: [[300, 300]],
+    })
+    await openBasket(s.deps, SPEC)
+    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`, `SELL 25 ${NEXT}`])
+  })
+
+  test('an order still working, or not in the book, is named and never touched', async () => {
+    const s = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT])],
+      orders: [[order('1', NEAR, 'open')]],
+      trades: [[]],
+      nets: [[0, 0]],
+    })
     const opened = await openBasket(s.deps, SPEC)
-    expect(opened.kind === 'live' && opened.left.length).toBe(2)
-    expect(opened.kind === 'live' && opened.left[0]).toMatch(/went to the sandbox/)
-    expect(s.sent).toHaveLength(2)
+    expect(s.sent).toHaveLength(1)
+    expect(opened.kind === 'live' && opened.left).toEqual([
+      `order 1 is still open at the broker, not undone: BUY 75 NFO:${NEAR} NRML: cancel it there`,
+      `order 2 is not in the broker's order book, not undone: BUY 75 NFO:${NEXT} NRML: check it there`,
+    ])
+    // the book is read again for a bounded time while an order works
+    expect(s.elapsed()).toBeLessThanOrEqual(10_000)
+    expect(s.log.filter((x) => x === 'orders').length).toBeGreaterThan(1)
+  })
+
+  test('a placed leg without an order id, or an unclear one, is named for the owner, never sold', async () => {
+    const s = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT], ['ok', 'noid']), reply(false, [NEAR], undefined, ['8'])],
+      orders: [[order('1', NEAR, 'complete')]],
+      trades: [[trade('1', NEAR)]],
+      nets: [[75, 0]],
+    })
+    const opened = await openBasket(s.deps, SPEC)
+    expect(s.legsOf(1)).toEqual([`SELL 75 ${NEAR}`])
+    expect(opened.kind === 'live' && opened.left).toEqual([
+      `may be at the broker (no order id): BUY 75 NFO:${NEXT} NRML: check it there`,
+    ])
+  })
+
+  test('back in the analyzer before the books are read: nothing is undone, every order is named', async () => {
+    const s = server({ modes: [A, A], replies: [reply(false, [NEAR, NEXT])], ...FILLED })
+    const opened = await openBasket(s.deps, SPEC)
+    expect(s.sent).toHaveLength(1)
+    expect(opened.kind === 'live' && opened.undone).toEqual([])
+    expect(opened.kind === 'live' && opened.left[0]).toMatch(
+      /^order 1 not undone: the server no longer reads LIVE, so the broker's books cannot be read: BUY 75 NFO:NIFTY29DEC26FUT NRML: check it at the broker$/,
+    )
+  })
+
+  test('back in the analyzer just before the undo: it is not sent', async () => {
+    const s = server({ modes: [A, L, A], replies: [reply(false, [NEAR, NEXT])], ...FILLED })
+    const opened = await openBasket(s.deps, SPEC)
+    expect(s.sent).toHaveLength(1)
+    expect(opened.kind === 'live' && opened.left).toEqual([
+      `not sold back (the server no longer reads LIVE): SELL 75 NFO:${NEAR} NRML: still at the broker`,
+      `not sold back (the server no longer reads LIVE): SELL 75 NFO:${NEXT} NRML: still at the broker`,
+    ])
+  })
+
+  test('an undo with no reply is never sent again; one the sandbox took is named', async () => {
+    const lost = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT]), new Error('timeout')],
+      ...FILLED,
+    })
+    const a = await openBasket(lost.deps, SPEC)
+    expect(lost.sent).toHaveLength(2)
+    expect(a.kind === 'live' && a.left).toEqual([
+      `not sold back (the undo got no reply: timeout): SELL 75 NFO:${NEAR} NRML: check the broker`,
+      `not sold back (the undo got no reply: timeout): SELL 75 NFO:${NEXT} NRML: check the broker`,
+    ])
+    const sandbox = server({
+      modes: [A, L],
+      replies: [reply(false, [NEAR, NEXT]), reply(true, [NEAR, NEXT])],
+      ...FILLED,
+    })
+    const b = await openBasket(sandbox.deps, SPEC)
+    expect(b.kind === 'live' && b.left[0]).toMatch(/the undo went to the sandbox/)
   })
 
   test('no reply, or a queued basket: the outcome is unknown', async () => {
@@ -173,16 +367,20 @@ describe('mayHaveOpened', () => {
       75, 75,
     ])
     expect(mayHaveOpened(SPEC, { kind: 'unknown', why: 'x' })).toEqual([75, 75])
-    expect(mayHaveOpened(SPEC, { kind: 'live', left: [] })).toEqual([0, 0])
+    expect(mayHaveOpened(SPEC, { kind: 'live', undone: [], left: [] })).toEqual([0, 0])
     expect(mayHaveOpened(SPEC, { kind: 'refused' })).toEqual([0, 0])
   })
 })
 
+const PLACED: Opened = { kind: 'sandbox', states: ['placed', 'placed'] }
+const UNKNOWN: Opened = { kind: 'unknown', why: 'x' }
+
 describe('closeBasket', () => {
   test('the close is capped at what this run sent: a larger change in the same contract stays', async () => {
     const s = server({ nets: [[150, 75]], replies: [reply(true, [NEAR, NEXT])] })
-    expect(await closeBasket(s.deps, SPEC, [75, 75], [0, 0], 15_000)).toEqual({
+    expect(await closeBasket(s.deps, SPEC, PLACED, [0, 0], 15_000)).toEqual({
       live: false,
+      undone: [],
       left: [],
     })
     expect(s.legsOf(0)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
@@ -190,13 +388,13 @@ describe('closeBasket', () => {
 
   test('a change the other way (someone sold) is never bought back', async () => {
     const s = server({ nets: [[-75, 75]], replies: [reply(true, [NEXT])] })
-    await closeBasket(s.deps, SPEC, [75, 75], [0, 0], 3_000)
+    await closeBasket(s.deps, SPEC, PLACED, [0, 0], 3_000)
     expect(s.legsOf(0)).toEqual([`SELL 75 ${NEXT}`])
   })
 
   test('an owner position held before stays: only the change since is closed', async () => {
     const s = server({ nets: [[225, 75]], replies: [reply(true, [NEAR, NEXT])] })
-    await closeBasket(s.deps, SPEC, [75, 75], [150, 0], 15_000)
+    await closeBasket(s.deps, SPEC, PLACED, [150, 0], 15_000)
     expect(s.legsOf(0)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
   })
 
@@ -210,77 +408,248 @@ describe('closeBasket', () => {
       ],
       replies: [reply(true, [NEAR, NEXT])],
     })
-    await closeBasket(
-      s.deps,
-      SPEC,
-      mayHaveOpened(SPEC, { kind: 'unknown', why: 'x' }),
-      [0, 0],
-      30_000,
-    )
-    expect(s.log.filter((x) => x === 'net')).toHaveLength(4)
+    await closeBasket(s.deps, SPEC, UNKNOWN, [0, 0], 30_000)
+    expect(s.log.filter((x) => x === 'positions')).toHaveLength(4)
     expect(s.legsOf(0)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
   })
 
-  test('the wait is bounded: nothing shows, nothing is sent', async () => {
+  test('a lost reply with nothing in the sandbox: bounded, nothing sent, and the owner told to check the broker', async () => {
     const s = server({ nets: [[0, 0]] })
-    expect(await closeBasket(s.deps, SPEC, [75, 75], [0, 0], 30_000)).toEqual({
-      live: false,
-      left: [],
-    })
+    const r = await closeBasket(s.deps, SPEC, UNKNOWN, [0, 0], 30_000)
     expect(s.sent).toEqual([])
     expect(s.elapsed()).toBe(30_000)
+    expect(r.left).toEqual([
+      `the basket's outcome is unknown and the sandbox shows 0 of BUY 75 NFO:${NEAR} NRML: check the broker's orders and positions for it`,
+      `the basket's outcome is unknown and the sandbox shows 0 of BUY 75 NFO:${NEXT} NRML: check the broker's orders and positions for it`,
+    ])
   })
 
   test('nothing to close: no read and no send', async () => {
     const s = server({})
-    expect(await closeBasket(s.deps, SPEC, [0, 0], [0, 0], 15_000)).toEqual({
+    expect(await closeBasket(s.deps, SPEC, { kind: 'refused' }, [0, 0], 15_000)).toEqual({
       live: false,
+      undone: [],
       left: [],
     })
     expect(s.log).toEqual([])
   })
 
   test('in LIVE before the reads, or before the close, nothing is sent', async () => {
-    const before = server({ modes: [false] })
-    const r1 = await closeBasket(before.deps, SPEC, [75, 75], [0, 0], 15_000)
+    const before = server({ modes: [L] })
+    const r1 = await closeBasket(before.deps, SPEC, PLACED, [0, 0], 15_000)
     expect(r1.live).toBe(false)
-    expect(r1.left[0]).toMatch(/server is in LIVE/)
+    expect(r1.left[0]).toMatch(/server is not in the analyzer/)
     expect(before.log).toEqual(['mode'])
 
-    const flipped = server({ modes: [true, false], nets: [[75, 75]] })
-    const r2 = await closeBasket(flipped.deps, SPEC, [75, 75], [0, 0], 15_000)
-    expect(r2.left[0]).toMatch(/went LIVE before the close/)
+    const flipped = server({ modes: [A, L], nets: [[75, 75]] })
+    const r2 = await closeBasket(flipped.deps, SPEC, PLACED, [0, 0], 15_000)
+    expect(r2.left[0]).toMatch(/left the analyzer before the close/)
     expect(flipped.sent).toEqual([])
     // the mode is read last, just before the send would go
     expect(flipped.log.at(-1)).toBe('mode')
   })
 
-  test('a close without the sandbox tag went to the broker: bought back at once, and it says LIVE', async () => {
+  test('a close without the sandbox tag went to the broker: bought back as far as the books confirm, and the sandbox legs named', async () => {
     const s = server({
-      nets: [[75, 75]],
-      replies: [reply(false, [NEAR, NEXT]), reply(false, [NEAR, NEXT])],
+      modes: [A, A, L],
+      replies: [
+        reply(false, [NEAR, NEXT], undefined, ['5', '6']),
+        reply(false, [NEAR, NEXT], undefined, ['7', '8']),
+      ],
+      nets: [
+        [75, 75],
+        [-75, -75],
+      ],
+      orders: [[order('5', NEAR, 'complete', 'SELL'), order('6', NEXT, 'complete', 'SELL')]],
+      trades: [[trade('5', NEAR, 75, 'SELL'), trade('6', NEXT, 75, 'SELL')]],
     })
-    expect(await closeBasket(s.deps, SPEC, [75, 75], [0, 0], 15_000)).toEqual({
-      live: true,
-      left: [],
-    })
+    const r = await closeBasket(s.deps, SPEC, PLACED, [0, 0], 15_000)
     expect(s.legsOf(0)).toEqual([`SELL 75 ${NEAR}`, `SELL 75 ${NEXT}`])
     expect(s.legsOf(1)).toEqual([`BUY 75 ${NEAR}`, `BUY 75 ${NEXT}`])
-    expect(s.log).toEqual(['mode', 'net', 'mode', 'send', 'send'])
+    expect(r.live).toBe(true)
+    expect(r.undone).toEqual([
+      `bought back at the broker (order 7): BUY 75 NFO:${NEAR} NRML`,
+      `bought back at the broker (order 8): BUY 75 NFO:${NEXT} NRML`,
+    ])
+    expect(r.left).toEqual([
+      `the sandbox still holds what the close was for: BUY 75 NFO:${NEAR} NRML`,
+      `the sandbox still holds what the close was for: BUY 75 NFO:${NEXT} NRML`,
+    ])
   })
 
   test('a close with no reply is never sent again', async () => {
     const s = server({ nets: [[75, 75]], replies: [new Error('timeout')] })
-    const r = await closeBasket(s.deps, SPEC, [75, 75], [0, 0], 15_000)
+    const r = await closeBasket(s.deps, SPEC, PLACED, [0, 0], 15_000)
     expect(s.sent).toHaveLength(1)
     expect(r.left[0]).toMatch(/the close got no reply/)
   })
+})
+
+describe('undoConfirmed', () => {
+  test('nothing placed: no read and no send', async () => {
+    const s = server({})
+    expect(await undoConfirmed(s.deps, 'x', [], [])).toEqual({ undone: [], left: [] })
+    expect(s.log).toEqual([])
+  })
 
   test('undoAtBroker sends nothing when no leg was placed', async () => {
-    const s = server({})
+    const s = server({ modes: [L] })
     const r = reply(false, [NEAR, NEXT], ['error', 'error'])
     if (r.kind !== 'basket') throw new Error('not a basket')
-    expect(await undoAtBroker(s.deps, SPEC, r)).toEqual([])
+    expect(await undoAtBroker(s.deps, SPEC, r)).toEqual({ undone: [], left: [] })
     expect(s.sent).toEqual([])
+  })
+})
+
+describe('cancelAtBroker and cancelInSandbox', () => {
+  const WHAT = 'order 42 BUY 1 NSE:RELIANCE LIMIT CNC'
+
+  test('a cancel the broker took is said as undone', async () => {
+    expect(await cancelAtBroker(async () => ({ kind: 'ok', analyze: false }), WHAT)).toEqual({
+      undone: [`cancelled at the broker: ${WHAT}`],
+      left: [],
+    })
+  })
+
+  test('a cancel that failed, went to the sandbox or was unclear names what may still be at the broker', async () => {
+    const failed = await cancelAtBroker(async () => {
+      throw new Error('502')
+    }, WHAT)
+    expect(failed.left).toEqual([
+      `NOT cancelled (the cancel got no reply: 502): ${WHAT} may still be at the broker: cancel it there`,
+    ])
+    const sandbox = await cancelAtBroker(async () => ({ kind: 'ok', analyze: true }), WHAT)
+    expect(sandbox.left[0]).toMatch(/the cancel went to the sandbox/)
+    const noId = await cancelAtBroker(async () => ({ kind: 'no_id' }), WHAT)
+    expect(noId.left[0]).toMatch(/the cancel answered no_id/)
+  })
+
+  test('a sandbox cleanup goes only in the analyzer, and says what it could not do', async () => {
+    let sent = 0
+    const ok = async () => {
+      sent++
+      return { kind: 'ok', analyze: true }
+    }
+    expect(await cancelInSandbox(async () => A, ok, WHAT)).toEqual([])
+    expect(sent).toBe(1)
+    expect(await cancelInSandbox(async () => L, ok, WHAT)).toEqual([
+      `left open in the sandbox (the server is not in the analyzer): ${WHAT}`,
+    ])
+    expect(sent).toBe(1)
+    expect(
+      await cancelInSandbox(
+        async () => A,
+        async () => {
+          throw new Error('timeout')
+        },
+        WHAT,
+      ),
+    ).toEqual([`left open in the sandbox (the cancel got no reply: timeout): ${WHAT}`])
+  })
+})
+
+describe('closeExact (the RELIANCE close: one exact order, never a smart close of the whole net)', () => {
+  const SELL1: BasketLeg = {
+    ...leg('RELIANCE', 'SELL', 1),
+    exchange: 'NSE',
+    product: 'CNC',
+  }
+  const placed = (analyze: boolean, orderid = '77') => ({
+    kind: 'placed' as const,
+    orderid,
+    analyze,
+  })
+
+  test('in the analyzer: one exact SELL of what the test bought, its tag checked', async () => {
+    const s = server({})
+    const sent: BasketLeg[] = []
+    const r = await closeExact(
+      s.deps,
+      async (l) => {
+        sent.push(l)
+        return placed(true)
+      },
+      SELL1,
+    )
+    expect(sent).toEqual([SELL1])
+    expect(r).toEqual({
+      live: false,
+      undone: ['closed in the sandbox (order 77): SELL 1 NSE:RELIANCE CNC'],
+      left: [],
+    })
+    expect(s.log).toEqual(['mode'])
+  })
+
+  test('not in the analyzer just before: nothing is placed, and the open position is named', async () => {
+    const s = server({ modes: [L] })
+    let calls = 0
+    const r = await closeExact(
+      s.deps,
+      async () => {
+        calls++
+        return placed(true)
+      },
+      SELL1,
+    )
+    expect(calls).toBe(0)
+    expect(r.left).toEqual([
+      'not closed (the server is not in the analyzer): the sandbox still holds BUY 1 NSE:RELIANCE CNC',
+    ])
+  })
+
+  test('a close without the sandbox tag went to the broker: bought back as far as its books confirm', async () => {
+    const s = server({
+      modes: [A, L],
+      replies: [
+        BasketReplySchema.parse({
+          status: 'success',
+          results: [{ symbol: 'RELIANCE', exchange: 'NSE', status: 'success', orderid: '91' }],
+        }),
+      ],
+      orders: [
+        [{ ...order('77', 'RELIANCE', 'complete', 'SELL'), exchange: 'NSE', product: 'CNC' }],
+      ],
+      trades: [[{ ...trade('77', 'RELIANCE', 1, 'SELL'), exchange: 'NSE', product: 'CNC' }]],
+    })
+    // the broker shows the fresh short of 1
+    s.deps.positions = async () =>
+      [
+        { ...rows([0, 0])[0], symbol: 'RELIANCE', exchange: 'NSE', product: 'CNC', quantity: -1 },
+      ] as PositionRow[]
+    const r = await closeExact(s.deps, async () => placed(false), SELL1)
+    expect(s.legsOf(0)).toEqual(['BUY 1 RELIANCE'])
+    expect(r).toEqual({
+      live: true,
+      undone: ['bought back at the broker (order 91): BUY 1 NSE:RELIANCE CNC'],
+      left: ['the sandbox still holds what the close was for: BUY 1 NSE:RELIANCE CNC'],
+    })
+  })
+
+  test('a close that got no reply, or no order, is named and never sent again', async () => {
+    const s = server({})
+    let calls = 0
+    const r = await closeExact(
+      s.deps,
+      async () => {
+        calls++
+        throw new Error('timeout')
+      },
+      SELL1,
+    )
+    expect(calls).toBe(1)
+    expect(r.left).toEqual([
+      'the close got no reply (timeout): SELL 1 NSE:RELIANCE CNC: check the sandbox and the broker',
+    ])
+  })
+})
+
+describe('ownerMessage', () => {
+  test('says what was undone and what is left, after the reason', () => {
+    expect(ownerMessage('It went to the broker.', { undone: ['a'], left: ['b', 'c'] })).toBe(
+      'It went to the broker.\nUndone:\n  - a\nStill to check:\n  - b\n  - c',
+    )
+    expect(ownerMessage('It went to the broker.', { undone: [], left: [] })).toBe(
+      'It went to the broker.\nUndone: nothing\nStill to check: nothing',
+    )
   })
 })
