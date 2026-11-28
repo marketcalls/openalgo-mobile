@@ -3,8 +3,8 @@
 // A route reads the fields it needs from the page's body, so the page's `apikey` placeholder
 // never travels: the HTTP client adds the real key. Errors reach the page as the server's error
 // envelope with the app's own copy, never as a 401: web code would redirect to /login. A page
-// has at most MAX_DOM_INFLIGHT requests in flight, so a buggy or hostile page cannot crowd the
-// app's own read lane.
+// has a cap on its requests in flight (MAX_DOM_INFLIGHT, MAX_TOOL_INFLIGHT on a tool page), so a
+// buggy or hostile page cannot crowd the app's own read lane.
 import type { z } from 'zod'
 import { ApiError, type ApiErrorKind, userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'

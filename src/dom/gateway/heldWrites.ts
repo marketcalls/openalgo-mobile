@@ -72,9 +72,10 @@ export const CANCELLED_COPY = 'Order cancelled in the app.'
 export const ONE_AT_A_TIME = 'Another order from this tool is waiting for your review.'
 export const TOOL_ORDERS_LATER = "This tool's orders aren't supported in this build."
 /**
- * The writes one page may have held at once, the one on show included. Half the page's request
- * cap, since held writes count toward it (conflict 17): the page's reads still go while its
- * orders wait. Raise it only by constant.
+ * The writes one page may have held at once, the one on show included. Held writes count toward
+ * the page's request cap (conflict 17), so this is half the smallest cap (MAX_DOM_INFLIGHT; 4 of
+ * a tool page's 16, MAX_TOOL_INFLIGHT): the page's reads still go while its orders wait. Raise it
+ * only by constant.
  */
 export const MAX_HELD_WRITES = MAX_DOM_INFLIGHT / 2
 
