@@ -4,6 +4,9 @@ export const DEFAULT_PROFILE = '2.0.3.5'
 export const DEFAULT_API_KEY = 'ab'.repeat(32)
 export const DEFAULT_BROKER = 'zerodha'
 export const USER_ID = 'mock'
+/** Device sign-in's grantable scopes in catalogue order, and the reserved ones (PRD "Scopes"). */
+export const DEVICE_SCOPES = Object.freeze(['read:market', 'read:account', 'write:orders'])
+export const RESERVED_SCOPES = Object.freeze(['read:charts', 'write:charts'])
 
 const initial = (profile, broker) => ({
   profile,
@@ -31,11 +34,42 @@ const initial = (profile, broker) => ({
   thinToolReplies: false,
   basketFail: null,
   basketStall: false,
+  // Device sign-in (design section 16): on the 2.0.3.7 profile only; mcp on any profile.
+  deviceAuth: 'on',
+  deviceWrite: true,
+  deviceAccessTtlS: 900,
+  deviceCodeTtlS: 600,
+  deviceInterval: 5,
+  deviceAutoApprove: null,
+  deviceRefuseTokens: false,
+  deviceRequireTls: false,
+  deviceWsLoopback: false,
+  deviceWsGraceMs: 30_000,
+  mcp: false,
 })
 
 const oneOf = (values) => (v) => values.includes(v) || `must be one of ${JSON.stringify(values)}`
 const isBool = (v) => typeof v === 'boolean' || 'must be a boolean'
 const optionalBool = (v) => v === undefined || typeof v === 'boolean'
+const intIn = (lo, hi) => (v) =>
+  (Number.isInteger(v) && v >= lo && v <= hi) || `must be a whole number from ${lo} to ${hi}`
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+const onlyKeys = (v, keys) => Object.keys(v).every((k) => keys.includes(k))
+const isScopes = (v) =>
+  Array.isArray(v) && v.length > 0 && v.every((s) => DEVICE_SCOPES.includes(s))
+const SCOPES_RULE = `a non-empty array of ${DEVICE_SCOPES.join(', ')}`
+/** true, or an object with only `keys`, each passing its rule. */
+const trueOr = (rules) => (v) => {
+  if (v === true) return true
+  const names = Object.keys(rules)
+  const shape = `true or {${names.map((k) => `${k}?`).join(', ')}}`
+  if (!isObject(v) || !onlyKeys(v, names)) return `must be ${shape}`
+  for (const [k, rule] of Object.entries(rules)) {
+    if (v[k] !== undefined && !rule(v[k])) return `must be ${shape} (${k} is not valid)`
+  }
+  return true
+}
+const isString = (v) => typeof v === 'string' && v.length > 0
 const STORED = {
   profile: oneOf(Object.keys(PROFILES)),
   broker: (v) =>
@@ -81,6 +115,35 @@ const STORED = {
   // are booked and the answer is a 502 after 2 s (the request outlives the proxy).
   basketFail: (v) => v === null || typeof v === 'string' || 'must be null or a symbol',
   basketStall: isBool,
+  // 'off' unregisters the device endpoints (discovery says turned_off) and the gate and the feed
+  // refuse tokens as turned off; 'not_ready' is the same with discovery's server_not_ready and
+  // the server's "not ready" sentence (a short pepper, or a failed startup).
+  deviceAuth: oneOf(['on', 'off', 'not_ready']),
+  // false: write:orders is left out of discovery, refused when asked for or approved, and ignored
+  // in any token (DEVICE_AUTH_WRITE_ENABLED=False).
+  deviceWrite: isBool,
+  deviceAccessTtlS: intIn(1, 900),
+  deviceCodeTtlS: intIn(1, 600),
+  deviceInterval: intIn(1, 60),
+  // Approves every pending request on its Nth poll, with the requested scopes unless given.
+  deviceAutoApprove: (v) =>
+    v === null ||
+    (isObject(v) &&
+      onlyKeys(v, ['afterPolls', 'scopes']) &&
+      Number.isInteger(v.afterPolls) &&
+      v.afterPolls >= 1 &&
+      (v.scopes === undefined || isScopes(v.scopes))) ||
+    `must be null or {afterPolls (1 or more), scopes? (${SCOPES_RULE})}`,
+  // The gate refuses every token, fresh or not.
+  deviceRefuseTokens: isBool,
+  // The code and token endpoints refuse a request that did not come over TLS.
+  deviceRequireTls: isBool,
+  // Discovery's websocket.reachable_from_network is false (WEBSOCKET_HOST on loopback).
+  deviceWsLoopback: isBool,
+  // The feed's 1 s sweep closes a device socket this long past its token's exp, with 4401.
+  deviceWsGraceMs: intIn(0, 3_600_000),
+  // Serve the Remote MCP stubs (mcp.mjs); their hits are counted either way.
+  mcp: isBool,
 }
 // One-shot actions: the feed, the order engine or the GTT engine carries them out, and they are
 // not stored.
@@ -96,6 +159,17 @@ const ACTIONS = {
   fillWorking: (v) => v === true || 'must be true',
   // The GTT engine triggers every active GTT.
   fireGtts: (v) => v === true || 'must be true',
+  // Device sign-in (deviceAuth.mjs carries them out; a request or grant they name must exist).
+  // The newest pending request, or the one with this user_code, approved with the requested
+  // scopes unless given (a subset of them).
+  deviceApprove: trueOr({ user_code: isString, scopes: isScopes }),
+  deviceDeny: trueOr({ user_code: isString }),
+  deviceExpireCodes: (v) => v === true || 'must be true',
+  // The next poll answers slow_down (and its request's interval grows by 5 s).
+  deviceSlowDown: (v) => v === true || 'must be true',
+  // Every live grant, or the one with this device_id: REST 401, refresh invalid_grant, 4403.
+  deviceRevoke: trueOr({ device_id: isString }),
+  deviceExpireAccess: (v) => v === true || 'must be true',
 }
 
 export class ControlError extends Error {}
@@ -118,7 +192,23 @@ export function pathKey(pathname) {
   return p.startsWith('/api/v1/') ? p.slice('/api/v1/'.length) : p
 }
 
-const emptyStats = () => ({ requests: {}, wsConnections: 0, wsAuthAttempts: 0, lastBody: {} })
+// stats.device's counters; the server's snapshot adds `pending` and `grants` (deviceAuth.mjs).
+// `lastAuth` is the credential each /api/v1 endpoint last carried, never the credential itself.
+const emptyDeviceStats = () => ({
+  codeRequests: 0,
+  polls: 0,
+  refreshes: 0,
+  revokes: 0,
+  lastAuth: {},
+  mcpHits: {},
+})
+const emptyStats = () => ({
+  requests: {},
+  wsConnections: 0,
+  wsAuthAttempts: 0,
+  lastBody: {},
+  device: emptyDeviceStats(),
+})
 
 export function createState({ profile = DEFAULT_PROFILE, broker = DEFAULT_BROKER } = {}) {
   if (!PROFILES[profile]) throw new ControlError(`unknown profile ${profile}`)
@@ -127,6 +217,7 @@ export function createState({ profile = DEFAULT_PROFILE, broker = DEFAULT_BROKER
   let current = initial(profile, broker)
   let stats = emptyStats()
   const listeners = new Set()
+  const checks = new Set()
   const take = (control, pathname) => {
     const c = current[control]
     if (!c || pathKey(c.path) !== pathKey(pathname)) return null
@@ -148,9 +239,13 @@ export function createState({ profile = DEFAULT_PROFILE, broker = DEFAULT_BROKER
     snapshot() {
       return { ...structuredClone(current), stats: structuredClone(stats) }
     },
-    /** Validates and merges a control patch, then tells the listeners. Throws ControlError. */
+    /**
+     * Validates and merges a control patch, then tells the listeners. Throws ControlError, from
+     * the field rules or from a check (onCheck), before anything is merged.
+     */
     patch(p) {
       check(p)
+      for (const fn of checks) fn(p)
       const prev = current
       const next = { ...current }
       for (const k of Object.keys(p)) if (k in STORED) next[k] = p[k]
@@ -160,6 +255,11 @@ export function createState({ profile = DEFAULT_PROFILE, broker = DEFAULT_BROKER
     onPatch(fn) {
       listeners.add(fn)
       return () => listeners.delete(fn)
+    },
+    /** `fn(patch)` runs before a valid patch is merged and may refuse it with a ControlError. */
+    onCheck(fn) {
+      checks.add(fn)
+      return () => checks.delete(fn)
     },
     countRequest(pathname) {
       const key = pathKey(pathname)

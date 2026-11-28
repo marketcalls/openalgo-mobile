@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { SCOPE_MAP } from './deviceAuth.mjs'
 import { optionExpiries } from './options.mjs'
-import { PROFILES } from './profiles.mjs'
+import { endpointsOf, GET_ROUTES, PROFILES } from './profiles.mjs'
 import { startMockServer } from './server.mjs'
-import { runMain } from './test-helpers.mjs'
+import { bearer, postForm, runMain, signIn } from './test-helpers.mjs'
 
 const KEY = 'ab'.repeat(32)
 const WRONG_KEY = 'cd'.repeat(32)
@@ -14,6 +15,9 @@ const UNEXPECTED = { status: 'error', message: 'An unexpected error occurred' }
 const INVALID_KEY = { status: 'error', message: 'Invalid openalgo apikey' }
 const MISSING = ['Missing data for required field.']
 const UNKNOWN = ['Unknown field.']
+// 2.0.3.7 is 2.0.3.5 plus device sign-in (deviceAuth.test.mjs).
+const FROM_2035 = ['2.0.3.5', '2.0.3.7']
+const FROM_2020 = ['2.0.2.0', ...FROM_2035]
 
 const ORDER = {
   strategy: 'mobile',
@@ -148,7 +152,7 @@ function assertHtml(r, status) {
 
 // The answer each profile gives for an endpoint it does not have (S6).
 function assertMissing(r, profile, path) {
-  if (profile === '2.0.3.5') {
+  if (FROM_2035.includes(profile)) {
     assert.equal(r.status, 404)
     assert.deepEqual(r.json, { status: 'error', message: 'Not found', path })
   } else {
@@ -158,8 +162,20 @@ function assertMissing(r, profile, path) {
 
 // --- Profile table: one test per column, ✓ and – rows alike ------------------
 
-test('profiles are exactly the five table rows', () => {
-  assert.deepEqual(Object.keys(PROFILES), ['1.0.0.41', '2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0.3.5'])
+test('profiles are exactly the six table rows', () => {
+  assert.deepEqual(Object.keys(PROFILES), [
+    '1.0.0.41',
+    '2.0.0.0',
+    '2.0.1.6',
+    '2.0.2.0',
+    '2.0.3.5',
+    '2.0.3.7',
+  ])
+})
+
+test('column device: deviceAuth on 2.0.3.7 only, which is otherwise 2.0.3.5', () => {
+  for (const [id, p] of Object.entries(PROFILES)) assert.equal(p.deviceAuth, id === '2.0.3.7', id)
+  assert.deepEqual({ ...PROFILES['2.0.3.7'], deviceAuth: false }, PROFILES['2.0.3.5'])
 })
 
 test('column app-info: 404 html on 1.0.0.41, the version JSON from 2.0.0.0', async (t) => {
@@ -174,7 +190,7 @@ test('column app-info: 404 html on 1.0.0.41, the version JSON from 2.0.0.0', asy
   }
 })
 
-test('column missing endpoint: 404 html, then 200 html, then 404 JSON on 2.0.3.5', async (t) => {
+test('column missing endpoint: 404 html, then 200 html, then 404 JSON from 2.0.3.5', async (t) => {
   for (const profile of Object.keys(PROFILES)) {
     const m = await mock(t, { profile })
     const r = await post(m, 'nosuchendpoint', { apikey: KEY })
@@ -186,7 +202,7 @@ test('column with_greeks: optionchain refuses the field before 2.0.2.0 (S7 third
   for (const profile of Object.keys(PROFILES)) {
     const m = await mock(t, { profile })
     const r = await post(m, 'optionchain', { ...withKey('optionchain'), with_greeks: true })
-    if (['2.0.2.0', '2.0.3.5'].includes(profile)) {
+    if (FROM_2020.includes(profile)) {
       assert.equal(r.status, 200)
       assert.equal(r.json.status, 'success')
     } else {
@@ -205,7 +221,7 @@ test('column portfolio+sip: portfolio/backtest and sip/backtest exist from 2.0.2
     const m = await mock(t, { profile })
     for (const endpoint of ['portfolio/backtest', 'sip/backtest']) {
       const r = await post(m, endpoint, {})
-      if (['2.0.2.0', '2.0.3.5'].includes(profile)) {
+      if (FROM_2020.includes(profile)) {
         assert.equal(r.status, 400)
         assert.equal(r.json.message.apikey[0], MISSING[0])
       } else assertMissing(r, profile, `/api/v1/${endpoint}`)
@@ -213,11 +229,11 @@ test('column portfolio+sip: portfolio/backtest and sip/backtest exist from 2.0.2
   }
 })
 
-test('column sectorrotation: present on 2.0.3.5 only', async (t) => {
+test('column sectorrotation: present from 2.0.3.5', async (t) => {
   for (const profile of Object.keys(PROFILES)) {
     const m = await mock(t, { profile })
     const r = await post(m, 'sectorrotation', {})
-    if (profile === '2.0.3.5') {
+    if (FROM_2035.includes(profile)) {
       assert.equal(r.status, 400)
       assert.equal(r.json.status, 'error')
     } else assertMissing(r, profile, '/api/v1/sectorrotation')
@@ -257,8 +273,8 @@ test('swagger lists each profile’s endpoints in the S9 form', async (t) => {
     for (const id of ['symbol', 'orderbook', 'placeorder', 'splitorder', 'margin']) {
       assert.equal(ids.includes(id), profile !== '1.0.0.41', `${profile} ${id}`)
     }
-    assert.equal(ids.includes('portfolio/backtest'), ['2.0.2.0', '2.0.3.5'].includes(profile))
-    assert.equal(ids.includes('sectorrotation'), profile === '2.0.3.5')
+    assert.equal(ids.includes('portfolio/backtest'), FROM_2020.includes(profile))
+    assert.equal(ids.includes('sectorrotation'), FROM_2035.includes(profile))
   }
 })
 
@@ -566,10 +582,423 @@ test('POST /__mock/reset restores the start state and clears the stats', async (
     wsConnections: 0,
     wsAuthAttempts: 0,
     lastBody: {},
+    device: {
+      codeRequests: 0,
+      polls: 0,
+      refreshes: 0,
+      revokes: 0,
+      pending: [],
+      grants: [],
+      lastAuth: {},
+      mcpHits: {},
+    },
     orders: {},
   })
   assert.equal((await post(m, 'funds', withKey('funds'))).status, 200)
   assert.equal((await call(m, 'GET', '/auth/app-info')).json.version, '2.0.2.0')
+})
+
+// --- Device sign-in: the /api/v1 gate (2.0.3.7; design section 16) ------------------------
+
+const device = (t, o = {}) => mock(t, { profile: '2.0.3.7', ...o })
+const challenge = (error, scope) =>
+  `Bearer realm="openalgo", error="${error}"${scope ? `, scope="${scope}"` : ''}`
+// The PRD's sentences, and the server's (utils/device_auth/guard.py, api_gate.py) where the
+// PRD gives none.
+const TURNED_OFF = 'Device sign-in is turned off on this server.'
+const NOT_READY = 'Device sign-in is not ready on this server. Use your API key for now.'
+const NO_SIGN_IN = 'This request did not carry a valid sign-in. Sign in again from the app.'
+const NOT_VALID = "This device's sign-in is not valid. Sign in again from the app."
+const EXPIRED = "This device's sign-in has expired. The app renews it on its own; try again."
+const SIGNED_OUT = 'This device was signed out. Sign in again from the app.'
+const UNMAPPED = 'Signed-in devices cannot use this part of the API. Use your API key for it.'
+const NO_TRADING =
+  'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.'
+const NO_MARKET =
+  'This device was not allowed to read market data. Sign it out and sign it in again with ' +
+  'Market data ticked.'
+const NO_ACCOUNT =
+  'This device was not allowed to see your account. Sign it out and sign it in again with ' +
+  'Account ticked.'
+const TRADING_OFF = 'Trading from signed-in devices is turned off on this server.'
+const NOTHING_GRANTED = 'This device has no permissions left. Sign it out and sign it in again.'
+const UNREADABLE = 'The app sent a request this server cannot read. Update the app and try again.'
+
+/** A refusal: the API's body with the OAuth error, the RFC 6750 challenge, and no-store. */
+function assertRefused(r, status, error, message, scope) {
+  assert.equal(r.status, status, r.text)
+  assert.deepEqual(r.json, { status: 'error', message, error })
+  assert.equal(r.headers.get('www-authenticate'), challenge(error, scope))
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+}
+
+async function lastAuth(m) {
+  return (await call(m, 'GET', '/__mock/control')).json.stats.device.lastAuth
+}
+
+test('gate precedence: an API key anywhere takes today’s path, and the Bearer is not verified', async (t) => {
+  const m = await device(t)
+  const junk = 'not.a.token'
+  // In the body: the key decides, right or wrong.
+  const ok = await bearer(m, 'POST', 'funds', junk, { apikey: KEY })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.json.status, 'success')
+  assert.deepEqual(
+    (await bearer(m, 'POST', 'funds', junk, { apikey: WRONG_KEY })).json,
+    INVALID_KEY,
+  )
+  // In the query or X-API-KEY: today's path, whose body then lacks the key.
+  for (const [path, headers] of [
+    ['funds?apikey=x', {}],
+    ['funds', { 'X-API-KEY': KEY }],
+  ]) {
+    const r = await bearer(m, 'POST', path, junk, {}, headers)
+    assert.equal(r.status, 400, path)
+    assert.deepEqual(r.json, { status: 'error', message: { apikey: MISSING } }, path)
+  }
+  const csv = await bearer(m, 'GET', `instruments?apikey=${KEY}&format=csv`, junk)
+  assert.equal(csv.status, 200)
+  assert.match(csv.type, /^text\/csv/)
+  // Not Bearer: today's path.
+  const basic = await call(m, 'POST', '/api/v1/funds', {})
+  assert.equal(basic.status, 400)
+  const other = await fetch(`${m.origin}/api/v1/funds`, {
+    method: 'POST',
+    headers: { Authorization: 'Basic dXNlcjpwYXNz', 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(other.status, 400)
+  assert.deepEqual(await lastAuth(m), { funds: 'none', instruments: 'apikey' })
+  // A key in a body not sent as JSON counts too (the server parses the raw body): today's path,
+  // where Flask refuses request.json without a JSON Content-Type.
+  const plain = await fetch(`${m.origin}/api/v1/funds`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${junk}`, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ apikey: KEY }),
+  })
+  assert.equal(plain.status, 500)
+  assert.equal(plain.headers.get('www-authenticate'), null)
+  assert.equal((await lastAuth(m)).funds, 'apikey')
+  // A token is read from the Authorization header only, never from the query or the body.
+  const { access_token: token } = await signIn(m)
+  for (const [path, body] of [
+    [`funds?access_token=${token}`, {}],
+    ['funds', { access_token: token }],
+  ]) {
+    // Today's validation: the key is missing (and a body access_token is an unknown field).
+    const r = await call(m, 'POST', `/api/v1/${path}`, body)
+    assert.equal(r.status, 400, path.slice(0, 5))
+    assert.deepEqual(r.json.message.apikey, MISSING)
+    assert.equal('error' in r.json, false)
+  }
+  // A key still works whatever the device controls say.
+  await control(m, { deviceAuth: 'off', deviceRefuseTokens: true })
+  assert.equal((await bearer(m, 'POST', 'ping', junk, { apikey: KEY })).status, 200)
+  assert.equal((await lastAuth(m)).ping, 'apikey')
+  // OPTIONS and a wrong method never reach the gate.
+  assert.equal((await bearer(m, 'OPTIONS', 'funds', junk)).status, 405)
+  assert.equal((await bearer(m, 'GET', 'funds', junk)).status, 405)
+  // Before 2.0.3.7 there is no gate: a Bearer without a key is today's validation error.
+  const old = await mock(t, { profile: '2.0.3.5' })
+  const tokenless = await bearer(old, 'POST', 'funds', junk, {})
+  assert.deepEqual(tokenless.json, { status: 'error', message: { apikey: MISSING } })
+  assert.equal((await lastAuth(old)).funds, 'bearer')
+})
+
+test('gate refusals: off, malformed, unknown, expired, refused, revoked, each with its sentence', async (t) => {
+  const m = await device(t)
+  const tokens = await signIn(m)
+  const funds = (token = tokens.access_token, o) => bearer(m, 'POST', 'funds', token, {}, o)
+  assert.equal((await funds()).status, 200)
+  assert.equal((await lastAuth(m)).funds, 'bearer')
+
+  for (const [mode, sentence] of [
+    ['off', TURNED_OFF],
+    ['not_ready', NOT_READY],
+  ]) {
+    await control(m, { deviceAuth: mode })
+    assertRefused(await funds(), 401, 'invalid_token', sentence)
+  }
+  await control(m, { deviceAuth: 'on' })
+  for (const header of ['Bearer', 'Bearer a b', 'Bearer a,b', 'bearer "quoted"']) {
+    const r = await fetch(`${m.origin}/api/v1/funds`, {
+      method: 'POST',
+      headers: { Authorization: header, 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    assertRefused(
+      { status: r.status, headers: r.headers, text: header, json: await r.json() },
+      401,
+      'invalid_request',
+      NO_SIGN_IN,
+    )
+  }
+  assertRefused(await funds('abc.def.ghi'), 401, 'invalid_token', NOT_VALID)
+  // The scheme is case-insensitive.
+  assert.equal(
+    (await funds(undefined, { Authorization: `bearer ${tokens.access_token}` })).status,
+    200,
+  )
+  await control(m, { deviceRefuseTokens: true })
+  assertRefused(await funds(), 401, 'invalid_token', NOT_VALID)
+  await control(m, { deviceRefuseTokens: false })
+  assert.equal((await funds()).status, 200)
+
+  await control(m, { deviceExpireAccess: true })
+  assertRefused(await funds(), 401, 'invalid_token', EXPIRED)
+  const fresh = await signIn(m)
+  assert.equal((await funds(fresh.access_token)).status, 200)
+  await control(m, { deviceRevoke: { device_id: fresh.device_id } })
+  assertRefused(await funds(fresh.access_token), 401, 'invalid_token', SIGNED_OUT)
+  // The scope check comes before the grant check (PRD steps 4 and 5).
+  assertRefused(
+    await bearer(m, 'POST', 'analyzer/toggle', fresh.access_token, { mode: true }),
+    403,
+    'insufficient_scope',
+    UNMAPPED,
+  )
+})
+
+test('gate scopes: each route needs its scope; Trading counts for nothing while deviceWrite is off', async (t) => {
+  const m = await device(t)
+  const market = (await signIn(m, { scopes: ['read:market'] })).access_token
+  const account = (await signIn(m, { scopes: ['read:account'] })).access_token
+  const all = (await signIn(m)).access_token
+  assertRefused(
+    await bearer(m, 'POST', 'funds', market, {}),
+    403,
+    'insufficient_scope',
+    NO_ACCOUNT,
+    'read:account',
+  )
+  assertRefused(
+    await bearer(m, 'POST', 'quotes', account, BODIES.quotes),
+    403,
+    'insufficient_scope',
+    NO_MARKET,
+    'read:market',
+  )
+  assertRefused(
+    await bearer(m, 'POST', 'placeorder', account, ORDER),
+    403,
+    'insufficient_scope',
+    NO_TRADING,
+    'write:orders',
+  )
+  assertRefused(
+    await bearer(m, 'GET', 'instruments?format=csv', account),
+    403,
+    'insufficient_scope',
+    NO_MARKET,
+    'read:market',
+  )
+  // ping takes any scope.
+  for (const token of [market, account]) {
+    assert.equal((await bearer(m, 'POST', 'ping', token, {})).status, 200)
+  }
+  // Not for devices, whatever the token holds; HEAD is unmapped.
+  for (const [method, path, body] of [
+    ['POST', 'analyzer/toggle', { mode: true }],
+    ['GET', 'swagger.json'],
+    ['HEAD', 'instruments'],
+  ]) {
+    const r = await bearer(m, method, path, all, body)
+    assert.equal(r.status, 403, path)
+    assert.equal(r.headers.get('www-authenticate'), challenge('insufficient_scope'), path)
+    if (method !== 'HEAD')
+      assert.deepEqual(r.json, { status: 'error', message: UNMAPPED, error: 'insufficient_scope' })
+  }
+  assert.equal((await call(m, 'GET', '/__mock/control')).json.analyzer, false)
+  // DEVICE_AUTH_WRITE_ENABLED=False: Trading is refused in any token, and a token that held only
+  // Trading holds nothing.
+  const tradingOnly = (await signIn(m, { scopes: ['write:orders'] })).access_token
+  await control(m, { deviceWrite: false })
+  for (const token of [all, tradingOnly]) {
+    assertRefused(
+      await bearer(m, 'POST', 'placeorder', token, ORDER),
+      403,
+      'insufficient_scope',
+      TRADING_OFF,
+      'write:orders',
+    )
+  }
+  assert.equal((await bearer(m, 'POST', 'funds', all, {})).status, 200)
+  assertRefused(
+    await bearer(m, 'POST', 'ping', tradingOnly, {}),
+    403,
+    'insufficient_scope',
+    NOTHING_GRANTED,
+  )
+  await control(m, { deviceWrite: true })
+  assert.equal((await bearer(m, 'POST', 'ping', tradingOnly, {})).status, 200)
+})
+
+test('gate scopes follow the grant: a narrowing refresh limits the older access tokens too', async (t) => {
+  const m = await device(t)
+  const wide = await signIn(m)
+  assert.equal((await bearer(m, 'POST', 'funds', wide.access_token, {})).status, 200)
+  const narrow = await postForm(m, '/oauth/device/token', {
+    grant_type: 'refresh_token',
+    refresh_token: wide.refresh_token,
+    client_id: 'openalgo-mobile',
+    scope: 'read:market',
+  })
+  assert.equal(narrow.json.scope, 'read:market')
+  for (const token of [wide.access_token, narrow.json.access_token]) {
+    assertRefused(
+      await bearer(m, 'POST', 'funds', token, {}),
+      403,
+      'insufficient_scope',
+      NO_ACCOUNT,
+      'read:account',
+    )
+    assert.equal((await bearer(m, 'POST', 'quotes', token, BODIES.quotes)).status, 200)
+  }
+})
+
+test('scope map: the PRD’s 77 pairs plus restx’s two, and every route a profile serves is in it', async (t) => {
+  const byScope = {}
+  for (const scope of Object.values(SCOPE_MAP)) byScope[scope] = (byScope[scope] ?? 0) + 1
+  assert.deepEqual(byScope, {
+    'write:orders': 17,
+    'read:account': 17,
+    'read:market': 25,
+    any: 1,
+    not_for_devices: 19,
+  })
+  for (const profile of Object.keys(PROFILES)) {
+    const v = PROFILES[profile]
+    for (const id of endpointsOf(v)) assert.ok(`POST ${id}` in SCOPE_MAP, `${profile} POST ${id}`)
+    for (const [id, served] of Object.entries(GET_ROUTES)) {
+      if (served(v)) assert.ok(`GET ${id}` in SCOPE_MAP, `${profile} GET ${id}`)
+    }
+  }
+  // Through the gate with every scope: each served route reaches its handler (which then
+  // validates the empty body), except the toggle.
+  const m = await device(t)
+  const token = (await signIn(m)).access_token
+  for (const id of endpointsOf(PROFILES['2.0.3.7'])) {
+    const r = await bearer(m, 'POST', id, token, {})
+    if (id === 'analyzer/toggle') assert.equal(r.status, 403, id)
+    else {
+      assert.notEqual(r.status, 401, id)
+      assert.notEqual(r.json?.error, 'insufficient_scope', id)
+      assert.notEqual(r.json?.error, 'invalid_token', id)
+    }
+  }
+  for (const id of Object.keys(GET_ROUTES)) {
+    assert.equal((await bearer(m, 'GET', id, token)).status, 200, id)
+  }
+})
+
+test('substitution: today’s handlers answer a token as they answer the key', async (t) => {
+  const m = await device(t)
+  const { access_token: token } = await signIn(m)
+  const limit = { ...ORDER, pricetype: 'LIMIT', price: 100 }
+  const { orderid } = (await bearer(m, 'POST', 'placeorder', token, limit)).json
+  assert.ok(orderid)
+  for (const endpoint of ENDPOINTS.filter((e) => e !== 'analyzer/toggle')) {
+    const body = NEEDS_ORDER.includes(endpoint)
+      ? { ...BODIES[endpoint], orderid }
+      : BODIES[endpoint]
+    const r = await bearer(m, 'POST', endpoint, token, body)
+    assert.equal(r.status, 200, `${endpoint}: ${r.text.slice(0, 200)}`)
+    if (HTML_REPLY.includes(endpoint)) assert.match(r.type, /^text\/html/, endpoint)
+    else assert.equal(r.json.status, 'success', endpoint)
+  }
+  for (const id of ['instruments', 'portfolio/benchmarks']) {
+    assert.equal((await bearer(m, 'GET', id, token)).json.status, 'success', id)
+  }
+  // The validation errors are the key's own (the key is in the body the handler sees).
+  assert.deepEqual((await bearer(m, 'POST', 'analyzer', token, { extra: 1 })).json, {
+    status: 'error',
+    message: "{'extra': ['Unknown field.']}",
+  })
+  // A body that is not a JSON object has nowhere to put the key.
+  const funds = (body, headers) =>
+    fetch(`${m.origin}/api/v1/funds`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, ...headers },
+      body,
+    })
+  for (const [body, type] of [
+    ['[1]', 'application/json'],
+    ['not json', 'application/json'],
+    ['"text"', 'text/plain'],
+  ]) {
+    const sent = await funds(body, { 'Content-Type': type })
+    const r = { status: sent.status, headers: sent.headers, text: body, json: await sent.json() }
+    assertRefused(r, 400, 'invalid_request', UNREADABLE)
+  }
+  // An object, or no body at all, gets the key whatever the Content-Type says: the gate replaces
+  // the request's parsed JSON, which the endpoint then reads.
+  for (const [body, headers] of [
+    ['{}', { 'Content-Type': 'text/plain' }],
+    ['{}', {}],
+    ['', { 'Content-Type': 'application/json' }],
+    [undefined, {}],
+  ]) {
+    const sent = await funds(body, headers)
+    assert.equal(sent.status, 200, JSON.stringify([body, headers]))
+    assert.equal((await sent.json()).status, 'success')
+  }
+  const stats = (await call(m, 'GET', '/__mock/control')).json.stats
+  assert.equal(stats.device.lastAuth.placeorder, 'bearer')
+  assert.equal(stats.device.lastAuth.instruments, 'bearer')
+  // The body as sent: the substituted key is not kept.
+  assert.deepEqual(stats.lastBody.placeorder, ORDER)
+})
+
+test('substitution keeps every control: analyzer, semiAuto and brokerLoggedOut answer as for the key', async (t) => {
+  const m = await device(t)
+  const { access_token: token } = await signIn(m)
+  await control(m, { analyzer: true })
+  const placed = await bearer(m, 'POST', 'placeorder', token, ORDER)
+  const keyed = await post(m, 'placeorder', { apikey: KEY, ...ORDER })
+  assert.equal(placed.status, keyed.status)
+  assert.deepEqual(Object.keys(placed.json).sort(), Object.keys(keyed.json).sort())
+  assert.equal(placed.json.mode, 'analyze')
+  const book = (await bearer(m, 'POST', 'orderbook', token, {})).json.data.orders
+  assert.ok(book.some((o) => o.orderid === placed.json.orderid))
+  await control(m, { analyzer: false, semiAuto: true })
+  const queued = await bearer(m, 'POST', 'placeorder', token, ORDER)
+  const queuedKey = await post(m, 'placeorder', { apikey: KEY, ...ORDER })
+  assert.equal(queued.status, queuedKey.status)
+  assert.equal(queued.json.mode, queuedKey.json.mode)
+  assert.equal(queued.json.status, queuedKey.json.status)
+  await control(m, { semiAuto: false, brokerLoggedOut: true })
+  for (const endpoint of ['funds', 'quotes', 'placeorder', 'orderbook', 'ping']) {
+    const r = await bearer(m, 'POST', endpoint, token, BODIES[endpoint])
+    assert.equal(r.status, 403, endpoint)
+    assert.deepEqual(r.json, INVALID_KEY, endpoint)
+    assert.equal(r.headers.get('www-authenticate'), null, endpoint)
+  }
+  assert.equal((await bearer(m, 'POST', 'search', token, BODIES.search)).status, 200)
+  // The 429s answer a token as they answer the key.
+  await control(m, { brokerLoggedOut: false, rateLimited: 'restx' })
+  assert.deepEqual((await bearer(m, 'POST', 'funds', token, {})).json, {
+    message: '10 per 1 second',
+  })
+  // nginx answers before the app, so before the gate.
+  await control(m, { rateLimited: 'nginx' })
+  assert.equal((await bearer(m, 'POST', 'funds', 'junk', {})).status, 429)
+  await control(m, { rateLimited: 'restx' })
+  assert.equal((await bearer(m, 'POST', 'funds', 'junk', {})).status, 401)
+})
+
+test('no secret in lastBody, lastAuth or the snapshot after Bearer requests', async (t) => {
+  const m = await device(t)
+  const tokens = await signIn(m)
+  await bearer(m, 'POST', 'placeorder', tokens.access_token, ORDER)
+  await bearer(m, 'GET', 'instruments', tokens.access_token)
+  await bearer(m, 'POST', 'funds', 'junk.token.here', {})
+  const text = (await call(m, 'GET', '/__mock/control')).text
+  for (const secret of [tokens.access_token, tokens.refresh_token, KEY]) {
+    assert.ok(!text.includes(secret))
+  }
+  assert.ok(!text.includes('junk.token.here'))
+  const { lastAuth: auth } = JSON.parse(text).stats.device
+  assert.deepEqual(auth, { placeorder: 'bearer', instruments: 'bearer', funds: 'bearer' })
 })
 
 // --- main.mjs ---------------------------------------------------------------------
