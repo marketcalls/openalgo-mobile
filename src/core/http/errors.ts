@@ -11,9 +11,21 @@ export type ApiErrorKind =
   | 'Server'
   | 'Network'
   | 'MaybePlaced'
+  // Device sign-in (design 8.3): none of them is ever a reply from an order's own endpoint.
+  /** The server ended this device's sign-in (a refresh answered `invalid_grant`). */
+  | 'SignedOut'
+  /** Device sign-in is turned off, no longer offered, or refusing this phone (`signIn` says which). */
+  | 'SignInUnavailable'
+  /** The device may not do this: a 403 `insufficient_scope`, or refused unsent (view only, the toggle). */
+  | 'NotPermitted'
+  /** An order the gate refused with 401 `invalid_token`: nothing reached the broker; review and send again. */
+  | 'AuthRetry'
 
 /** Which of the two ban replies the server sent (S4). */
 export type BanForm = 'text' | 'json'
+
+/** Why a device profile's sign-in does not work now (design 10.2); the tokens stay. */
+export type SignInProblem = 'turned_off' | 'not_offered' | 'refused'
 
 /** One contract a request named. */
 export type SymbolRef = { exchange: string; symbol: string }
@@ -36,6 +48,8 @@ export type ApiErrorInit = {
   banForm?: BanForm
   /** A RateLimited order the scheduler refused unsent: the seconds until its 429 gate opens. */
   retryInSec?: number
+  /** SignInUnavailable: which of the three statuses. */
+  signIn?: SignInProblem
 }
 
 export class ApiError extends Error {
@@ -48,6 +62,7 @@ export class ApiError extends Error {
   readonly refusedAt?: number[]
   readonly banForm?: BanForm
   readonly retryInSec?: number
+  readonly signIn?: SignInProblem
 
   constructor(init: ApiErrorInit) {
     super(`${init.endpoint}: ${init.kind} (${init.status})`)
@@ -61,6 +76,7 @@ export class ApiError extends Error {
     this.refusedAt = init.refusedAt
     this.banForm = init.banForm
     this.retryInSec = init.retryInSec
+    this.signIn = init.signIn
   }
 }
 
@@ -139,16 +155,41 @@ const FIXED: Record<ApiErrorKind, string> = {
   // Used only when the server sent no message:
   SemiAutoBlocked: 'This server uses Semi-Auto mode, so the web Action Center must approve this.',
   Validation: 'The server did not accept this request.',
+  SignedOut: 'This device was signed out. Sign in again.',
+  SignInUnavailable: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+  NotPermitted:
+    'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
+  AuthRetry: 'Not sent: this phone was renewing its sign-in. Review and send again.',
 }
 
+/** The banner sentence for each sign-in status that keeps the tokens (design 6, 10.2). */
+export const SIGN_IN_COPY: Record<SignInProblem, string> = {
+  turned_off:
+    'Device sign-in is turned off on this server. Turn it on in OpenAlgo, or use your API key.',
+  not_offered: 'This server no longer offers device sign-in. Use your API key.',
+  refused: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+}
+
+/** NotPermitted for the mode switch, which the PRD files "not for devices" (design 8.5). */
+export const TOGGLE_NOT_FOR_DEVICES =
+  'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.'
+
 /**
- * The text to show for `e`. SemiAutoBlocked and Validation show the server's reason; an order
- * refused behind a 429 gate says when to try again.
+ * The text to show for `e`. SemiAutoBlocked, Validation, NotPermitted and SignInUnavailable show
+ * the server's reason when it sent one; an order refused behind a 429 gate says when to try again.
  */
 export function userMessage(e: ApiError): string {
-  if ((e.kind === 'SemiAutoBlocked' || e.kind === 'Validation') && e.serverMessage) {
+  if (
+    (e.kind === 'SemiAutoBlocked' ||
+      e.kind === 'Validation' ||
+      e.kind === 'NotPermitted' ||
+      e.kind === 'SignInUnavailable') &&
+    e.serverMessage
+  ) {
     return e.serverMessage
   }
+  if (e.kind === 'NotPermitted' && e.endpoint === 'analyzer/toggle') return TOGGLE_NOT_FOR_DEVICES
+  if (e.kind === 'SignInUnavailable') return SIGN_IN_COPY[e.signIn ?? 'refused']
   if (e.kind === 'RateLimited' && e.retryInSec !== undefined) {
     return `The server is busy. Try again in ${e.retryInSec} s.`
   }

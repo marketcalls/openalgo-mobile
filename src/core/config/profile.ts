@@ -1,5 +1,35 @@
 import { z } from 'zod'
+import { DEVICE_SCOPES } from '~/core/auth/contract'
 import type { KV } from './storage'
+
+const ScopesSchema = z.array(z.enum(DEVICE_SCOPES))
+
+/** Discovery's URLs once validated against the profile's origin (contract `DeviceEndpoints`). */
+export const DeviceEndpointsSchema = z.object({
+  origin: z.string(),
+  authorization: z.string(),
+  token: z.string(),
+  revocation: z.string(),
+  verification: z.string(),
+  scopes: ScopesSchema,
+  websocket: z.object({ url: z.string().nullable(), reachableFromNetwork: z.boolean() }),
+})
+
+/**
+ * A device profile's sign-in record (design 7.1). Not secret: the tokens live in the secure store
+ * (core/auth/tokenStore.ts). Absent means the API key, as on every 0.1.0 profile.
+ */
+export const ProfileAuthSchema = z.object({
+  method: z.literal('device'),
+  /** The `device_name` this app sent, which the web's Connected devices list shows. */
+  deviceName: z.string(),
+  /** The grant's public id; never logged. */
+  deviceId: z.string(),
+  scopes: ScopesSchema,
+  endpoints: DeviceEndpointsSchema,
+  signedInAt: z.number(),
+})
+export type ProfileAuth = z.infer<typeof ProfileAuthSchema>
 
 export const ServerProfileSchema = z.object({
   id: z.string(),
@@ -11,6 +41,11 @@ export const ServerProfileSchema = z.object({
   broker: z.string().nullable(),
   createdAt: z.number(),
   lastFeedRetryAt: z.number().nullable(),
+  /**
+   * Optional (design 19.2): absent is the API key. A record this app cannot read counts as absent,
+   * so the profile, its watchlists and its address survive it (the unlock then finds no key).
+   */
+  auth: ProfileAuthSchema.optional().catch(undefined),
 })
 export type ServerProfile = z.infer<typeof ServerProfileSchema>
 
