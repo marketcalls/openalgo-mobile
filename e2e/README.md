@@ -115,8 +115,11 @@ Device sign-in (onboarding's `/device`, the signed-out screen, and Account's swi
   `device-retry` ("Try again", or "Start again" after a denial or an error), `device-denied`,
   `device-expired`, `device-restart` ("Get a new code"), `device-scopes-missing` (Market data or
   Account left out: the sign-in is revoked, never saved), `device-signin-again`
-- after the approval, on onboarding's screen: `device-broker` (the broker is logged out),
-  `device-continue`
+- after the approval, on onboarding's screen and Account's switch: the broker check with the new
+  token (`device-status` "Approved. Checking the sign-in…"; when it fails `device-error` with
+  `device-retry` and `device-cancel`, which revokes the approval), `device-broker` (the broker is
+  logged out), `device-continue`; on the switch also `device-viewonly-note` (Trading was not
+  ticked), shown before the API key leaves the phone
 - the signed-out screen: `signedout-screen` * ("This device was signed out"), `signedout-reason` *,
   `signedout-signin` * ("Sign in again": the saved address's server step, then `device-screen`),
   `signedout-use-key` ("Use an API key instead")
