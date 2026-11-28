@@ -413,8 +413,16 @@ describe('allowlists', () => {
       'local DELETE /api/strategy-portfolio/:id',
     ]
     expect(rows('strategybuilder')).toEqual(strategy)
-    // one list for both: a page's link to the other one of the pair keeps every route it needs
-    expect(TOOL_ALLOWLIST['strategybuilder-portfolio']).toBe(TOOL_ALLOWLIST.strategybuilder)
+    // the portfolio is its own entry (ruling 7), linking to the builder through native: its own
+    // list, from its API module (api/strategy-portfolio.ts) and the legs' one multiquotes seed
+    expect(rows('strategybuilder-portfolio')).toEqual([
+      'pass POST /api/v1/multiquotes',
+      'local GET /api/strategy-portfolio',
+      'local GET /api/strategy-portfolio/:id',
+      'local POST /api/strategy-portfolio',
+      'local PUT /api/strategy-portfolio/:id',
+      'local DELETE /api/strategy-portfolio/:id',
+    ])
 
     const F_PAGES: readonly ToolPageId[] = [
       'strikeprofile',
@@ -493,7 +501,23 @@ describe('allowlists', () => {
     expect(await gateway('maxpain').send(request('DELETE', '/api/strategy-portfolio/1'))).toEqual(
       REFUSED,
     )
+    // and the builder's reads are not the portfolio's: refused, and nothing is sent
+    for (const [method, path] of [
+      ['POST', '/api/v1/margin'],
+      ['POST', '/api/v1/optionchain'],
+      ['POST', '/api/v1/quotes'],
+      ['POST', '/api/v1/expiry'],
+      ['POST', '/strategybuilder/api/strategy-chart'],
+      ['POST', '/strategybuilder/api/multi-strike-oi'],
+      ['GET', '/strategybuilder/api/intervals'],
+      ['GET', '/scalping/api/futures'],
+      ['GET', '/search/api/underlyings'],
+    ] as const) {
+      const body = method === 'POST' ? { body: { apikey: NATIVE_KEY } } : {}
+      expect([path, await g.send(request(method, path, body))]).toEqual([path, REFUSED])
+    }
     expect(g.sent()).toEqual([])
+    expect(g.call).not.toHaveBeenCalled()
   })
 
   test('the pass-through tools list their /api/v1 calls as the tool contract does', () => {

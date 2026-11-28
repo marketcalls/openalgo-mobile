@@ -1159,16 +1159,11 @@ describe('the gateway', () => {
         .filter((r) => r.page.startsWith('strategybuilder'))
         .map((r) => [r.path, LONG_PASS.has(r.path)]),
     ).toEqual(
-      [
-        'expiry',
-        'quotes',
-        'multiquotes',
-        'margin',
-        'expiry',
-        'quotes',
-        'multiquotes',
-        'margin',
-      ].map((id) => [`/api/v1/${id}`, false]),
+      // the builder's four, then the portfolio's one (its own list)
+      ['expiry', 'quotes', 'multiquotes', 'margin', 'multiquotes'].map((id) => [
+        `/api/v1/${id}`,
+        false,
+      ]),
     )
   })
 

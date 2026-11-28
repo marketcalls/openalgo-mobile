@@ -39,12 +39,21 @@ const BENCHMARKS = route('GET', 'lookup', '/api/v1/portfolio/benchmarks')
 /** The backtesters' symbol picker (components/portfolio/SymbolSearchInput.tsx). */
 const CHARTINK = route('GET', 'device', '/chartink/search')
 const ITEM_PATH = `${PORTFOLIO_PATH}/:id`
+const MULTIQUOTES = route('POST', 'pass', '/api/v1/multiquotes')
+/** The saved-strategy list on the phone, as api/strategy-portfolio.ts calls it. */
+const PORTFOLIO_ROUTES: readonly ToolRouteSpec[] = [
+  route('GET', 'local', PORTFOLIO_PATH),
+  route('GET', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  route('POST', 'local', PORTFOLIO_PATH),
+  route('PUT', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+]
 /**
- * Strategy Builder's and Strategy Portfolio's, one list for both (the tool contract): the
- * builder's underlyings (oiProfileApi.getUnderlyings), FUTURE legs' contracts, its two chart
- * tabs and their intervals; the /api/v1 reads it makes itself (apiClient: expiries, the
- * reference's quote, the legs' multiquotes, the margin), its chain through the Greeks adapter;
- * and the portfolio's list on the phone. Its basket is the held write, as every page's is.
+ * Strategy Builder's (the tool contract): its underlyings (oiProfileApi.getUnderlyings), FUTURE
+ * legs' contracts, its two chart tabs and their intervals; the /api/v1 reads it makes itself
+ * (apiClient: expiries, the reference's quote, the legs' multiquotes, the margin), its chain
+ * through the Greeks adapter; and the saved list it loads and saves to. Its basket is the held
+ * write, as every page's is.
  */
 const STRATEGY_ROUTES: readonly ToolRouteSpec[] = [
   route('GET', 'device', '/search/api/underlyings'),
@@ -54,14 +63,10 @@ const STRATEGY_ROUTES: readonly ToolRouteSpec[] = [
   route('GET', 'device', '/strategybuilder/api/intervals'),
   route('POST', 'pass', '/api/v1/expiry'),
   route('POST', 'pass', '/api/v1/quotes'),
-  route('POST', 'pass', '/api/v1/multiquotes'),
+  MULTIQUOTES,
   route('POST', 'pass', '/api/v1/margin'),
   route('POST', 'optionchain', '/api/v1/optionchain'),
-  route('GET', 'local', PORTFOLIO_PATH),
-  route('GET', 'local', ITEM_PATH, PORTFOLIO_ITEM),
-  route('POST', 'local', PORTFOLIO_PATH),
-  route('PUT', 'local', ITEM_PATH, PORTFOLIO_ITEM),
-  route('DELETE', 'local', ITEM_PATH, PORTFOLIO_ITEM),
+  ...PORTFOLIO_ROUTES,
 ]
 
 export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[]>> = {
@@ -113,9 +118,12 @@ export const TOOL_ALLOWLIST: Readonly<Record<ToolPageId, readonly ToolRouteSpec[
     route('GET', 'device', '/straddlepnl/api/lotsize'),
     route('GET', 'device', '/straddlepnl/api/intervals'),
   ],
-  // Two entries (plan F ruling 7) with one list: each page links to the other through native.
+  // Two entries (plan F ruling 7), each with its own list: they link to each other through
+  // native. The portfolio lists and deletes its entries (StrategyPortfolio.tsx:227-228, 380 at
+  // c8b2896) from its API module, and seeds its legs' prices with one multiquotes (:294-298),
+  // which is also the market data manager's REST fallback; nothing of the builder's.
   strategybuilder: STRATEGY_ROUTES,
-  'strategybuilder-portfolio': STRATEGY_ROUTES,
+  'strategybuilder-portfolio': [MULTIQUOTES, ...PORTFOLIO_ROUTES],
 }
 
 /** The server's body on a pass-through: any JSON object with a string `status`, kept whole. */

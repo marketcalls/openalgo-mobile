@@ -304,7 +304,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
         return
       case 'toolRoute':
         // the entry's other page: this header's only when the entry hosts it (the allowlist stays
-        // the opened page's, as the two strategy pages share theirs)
+        // the opened page's)
         if (TOOL_ENTRY[e.page] !== TOOL_ENTRY[page]) {
           log.warn('tool', `${page} sent toolRoute ${e.page}: not its entry`)
           return
