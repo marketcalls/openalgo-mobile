@@ -228,7 +228,9 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   10 s of the last snapshot it sends nothing and the status line says "Updated 4 s ago");
   `arb-status` (the line under it, with `badge-http` and `badge-broker` at its end),
   `arb-status-text` ("212 of 604 pairs · ranked 14:32:05", " · visible rows every 5 s" when
-  polling, "NFO closed · showing MCX" after NFO's close)
+  polling, "NFO closed · showing MCX" after NFO's close), `arb-legend` (the marks' legend at the
+  line's end, "Live" by `arb-legend-live` and "Stale" by `arb-legend-stale`; it gives way to
+  `badge-http` and `badge-broker`)
 - the filters: `arb-filter-bar`, `arb-search`, `arb-search-clear`, `arb-filters` (opens the
   filters sheet), `arb-filters-count` (how many of its filters are on), `arb-ex-{EXCHANGE}`
   (`ALL`, `NFO`, `MCX`), `arb-type-{TYPE}` (`ALL`, `NEAR-NEXT`, `NEAR-THIRD`); the sheet:
@@ -250,8 +252,9 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
   `arb-limit`, `arb-market`, `arb-nrml`, `arb-mis`, `arb-lots`, `arb-lots-inc`, `arb-lots-dec`
 - each leg: `arb-near-leg`, `arb-near-action` (BUY or SELL), `arb-near-bid` ("Bid 26,010.00 × 450",
   or "No bids"), `arb-near-ask` ("Ask 26,012.80 × 75", or "No offers"; a tap on either makes it
-  the limit), `arb-near-qty` ("75 (1 × 75)"), `arb-near-price` (LIMIT only), and the same
+  the limit; each flashes for 400 ms as it moves, never under reduced motion), `arb-near-qty` ("75 (1 × 75)"), `arb-near-price` (LIMIT only), and the same
   `arb-far-leg`, `arb-far-action`, `arb-far-bid`, `arb-far-ask`, `arb-far-qty`, `arb-far-price`
+  (a price is read on its leg's tick: Review with the field still focused reviews it there)
 - `arb-net` ("Net +167.30 per unit · 0.64% of near mid"), `arb-net-mine` ("At your prices
   +167.30", LIMIT only), `arb-prices-live` ("Use live prices"); `arb-review` opens the Basket
   review in the same sheet

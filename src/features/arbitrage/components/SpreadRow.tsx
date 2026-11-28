@@ -118,15 +118,10 @@ export const SpreadRowView = memo(function SpreadRowView({
     >
       <View style={styles.left}>
         <View style={styles.nameLine}>
-          <View
+          <FreshMark
             testID={`arb-row-fresh-${id}`}
-            accessibilityLabel={row.fresh ? 'live' : 'stale'}
-            style={[
-              styles.mark,
-              row.fresh
-                ? { backgroundColor: c.foreground }
-                : { borderWidth: 1.5, borderColor: c.mutedForeground },
-            ]}
+            fresh={row.fresh}
+            label={row.fresh ? 'live' : 'stale'}
           />
           <Text numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE} style={styles.name}>
             {pair.underlying}
@@ -178,6 +173,26 @@ export const SpreadRowView = memo(function SpreadRowView({
     </Pressable>
   )
 })
+
+/**
+ * Freshness read by shape (ux-bar ARB-L9): a filled dot while live, a hollow ring when stale.
+ * The rows and the status line's legend draw the same mark.
+ */
+export function FreshMark(p: { fresh: boolean; testID?: string; label?: string }) {
+  const { c } = useTheme()
+  return (
+    <View
+      testID={p.testID}
+      accessibilityLabel={p.label}
+      style={[
+        styles.mark,
+        p.fresh
+          ? { backgroundColor: c.foreground }
+          : { borderWidth: 1.5, borderColor: c.mutedForeground },
+      ]}
+    />
+  )
+}
 
 /** Two skeleton bars where the numbers will be. */
 function Bars({ color }: { color: string }) {

@@ -294,3 +294,38 @@ test('spreadBasket SHORT sells far and buys near, lots × lotsize, a price only 
     )
   }
 })
+
+test('spreadBasket puts each LIMIT price on its own leg’s tick, however it was typed; one that rounds to nothing is the web message', () => {
+  const base = { dir: 'SHORT_SPREAD', lots: 1, pricetype: 'LIMIT', product: 'NRML' } as const
+  const prices = (b: ReturnType<typeof spreadBasket>) => {
+    if (typeof b === 'string') throw new Error(b)
+    return b.legs.map((l) => l.price)
+  }
+  // NIFTY's tick is 0.10: 26,012.43 would be refused by the broker while the far leg fills
+  expect(
+    prices(spreadBasket({ ...base, pair: NIFTY, nearPrice: 26012.43, farPrice: 26180.16 })),
+  ).toEqual([26012.4, 26180.2])
+  // GOLD's tick is 1; each leg keeps its own (a far leg at 0.05 here)
+  const gold = pair('GOLD', 'near-next', { exchange: 'MCX' })
+  const mixed = {
+    ...gold,
+    near: { ...gold.near, tick_size: 1 },
+    far: { ...gold.far, tick_size: 0.05 },
+  }
+  expect(
+    prices(spreadBasket({ ...base, pair: mixed, nearPrice: 132455.6, farPrice: 133100.07 })),
+  ).toEqual([132456, 133100.05])
+  // no tick: to the paisa
+  const loose = { ...NIFTY, near: { ...NIFTY.near, tick_size: null } }
+  expect(
+    prices(spreadBasket({ ...base, pair: loose, nearPrice: 101.236, farPrice: 26180.1 })),
+  ).toEqual([101.24, 26180.1])
+  // a price that is on no tick above zero goes nowhere
+  expect(spreadBasket({ ...base, pair: NIFTY, nearPrice: 0.04, farPrice: 26180.1 })).toBe(
+    'Enter valid limit prices for both legs',
+  )
+  // MARKET still carries no price
+  expect(
+    prices(spreadBasket({ ...base, pair: NIFTY, pricetype: 'MARKET', nearPrice: 26012.43 })),
+  ).toEqual([0, 0])
+})

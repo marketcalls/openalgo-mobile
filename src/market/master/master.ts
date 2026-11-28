@@ -29,6 +29,8 @@ export type SymbolMaster = {
    * exchange: 'today' once it is stored, else what is stored ('earlier' or 'none'). Never rejects.
    */
   ensure(exchange: string): Promise<MasterState>
+  /** What is stored for the exchange now ('today', 'earlier' or 'none'); never downloads. */
+  stored(exchange: string): Promise<MasterState>
   /**
    * The options underlyings now, never waiting for a download: today's master, else an earlier
    * one, else the web's defaults; a download starts in the background when it is not today's.
@@ -159,6 +161,13 @@ export function createSymbolMaster(d: {
 
   return {
     ensure,
+
+    async stored(exchange) {
+      if (!isMasterExchange(exchange)) return 'none'
+      await clearing
+      // the module's stored() above (a method's name binds nothing in scope)
+      return stored(exchange)
+    },
 
     async underlyingsNow(exchange) {
       const store = await db

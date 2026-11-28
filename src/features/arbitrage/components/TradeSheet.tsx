@@ -3,7 +3,9 @@
 // lots, price type and product, the limit prices prefilled at the side each leg trades at, and the
 // net it would make, live. "Review spread", pinned above the keyboard, turns the sheet into the
 // basket's review (BasketReview), which sends it once, never again, with the ticket's safety.
-// While it is on its way nothing closes the sheet; its outcome stays until Done.
+// While it is on its way nothing closes the sheet; its outcome stays until Done. A typed price is
+// read on its leg's tick wherever it is used, so a press with the field still focused reviews and
+// sends what the blur would have shown. The best bid and ask flash as they move (ARB-L11).
 import { type Href, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -79,6 +81,17 @@ const LEG_IDS = {
 
 const priceText = (n: number | null): string => (n === null ? '' : String(n))
 
+/** A typed price as it goes: read as the ticket reads it, on the leg's tick (ARB-T5). */
+function onTick(text: string, tick: number | null): number | undefined {
+  const n = numberOf(text)
+  return n === undefined ? undefined : roundToTick(n, tick)
+}
+
+/** A bid or ask's flash (ux G14, ARB-L11), as the option chain's LTP flash. */
+export const FLASH_MS = 400
+/** The flash's tint: the move's colour at 18 %, under text that keeps its own colour (G20). */
+export const flashTint = (hex: string): string => `${hex.slice(0, 7)}2e`
+
 /** `29 Dec` from `29-DEC-26`. */
 function dayMonth(expiry: string): string {
   const [dd = '', mmm = ''] = expiry.split('-')
@@ -121,6 +134,8 @@ export function TradeSheet(p: {
   row: SpreadRow | undefined
   /** The socket carries prices: the sheet holds its two legs at Depth. */
   feeding: boolean
+  /** The system's reduce-motion setting: no flash with it on (G14). */
+  reduceMotion: boolean
   onClose(): void
 }) {
   const { pair, row } = p
@@ -159,8 +174,9 @@ export function TradeSheet(p: {
   const farTick = useQuoteFrom(store, legKey(pair.far), true)
 
   const lots = lotsOf(lotsText)
-  const nearPrice = numberOf(prices.near)
-  const farPrice = numberOf(prices.far)
+  // on the tick here, not only on blur: Review sits outside the form and keeps the field focused
+  const nearPrice = onTick(prices.near, pair.near.tick_size)
+  const farPrice = onTick(prices.far, pair.far.tick_size)
   const built = spreadBasket({ pair, dir, lots, pricetype, product, nearPrice, farPrice })
   const credit = creditOf(dir, row?.near, row?.far)
   const issue = typeof built === 'string' ? built : credit === undefined ? NO_QUOTE : null
@@ -187,11 +203,11 @@ export function TradeSheet(p: {
     setPricetype('LIMIT')
     setPrices((v) => ({ ...v, [which]: String(price) }))
   }
+  /** Left the field: it shows the price on the tick, the one that goes. */
   const snap = (which: 'near' | 'far') => {
-    const n = numberOf(prices[which])
+    const n = which === 'near' ? nearPrice : farPrice
     if (n === undefined) return
-    const tick = which === 'near' ? pair.near.tick_size : pair.far.tick_size
-    setPrices((v) => ({ ...v, [which]: String(roundToTick(n, tick)) }))
+    setPrices((v) => ({ ...v, [which]: String(n) }))
   }
 
   // A price field focused near the bottom of the form scrolls into view above the keyboard.
@@ -285,6 +301,7 @@ export function TradeSheet(p: {
   const legProps = {
     lots,
     pricetype,
+    reduceMotion: p.reduceMotion,
     onPick: pick,
     onFocusPrice: () => {
       focused.current = true
@@ -560,6 +577,7 @@ function LegBlock(p: {
   row: ArbQuote | undefined
   lots: number
   pricetype: 'LIMIT' | 'MARKET'
+  reduceMotion: boolean
   price: string
   onPrice(text: string): void
   onPick(which: 'near' | 'far', price: number | undefined): void
@@ -572,6 +590,10 @@ function LegBlock(p: {
   const ids = LEG_IDS[which]
   const bid = top(p.tick, p.row, 'buy')
   const ask = top(p.tick, p.row, 'sell')
+  const flash = {
+    bid: useFlash(`${leg.exchange}:${leg.symbol}:bid`, bid.price, p.reduceMotion),
+    ask: useFlash(`${leg.exchange}:${leg.symbol}:ask`, ask.price, p.reduceMotion),
+  }
   const lot = leg.lotsize ?? 0
   const whole = Number.isInteger(p.lots) && p.lots >= 1
   const qty = whole && lot > 0 ? fmtQty(p.lots * lot) : '--'
@@ -629,6 +651,7 @@ function LegBlock(p: {
               disabled={q.price === undefined}
               hitSlop={4}
               onPress={() => p.onPick(which, q.price)}
+              style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}
             >
               <Text
                 testID={ids[k]}
@@ -669,6 +692,39 @@ function LegBlock(p: {
       ) : null}
     </View>
   )
+}
+
+/**
+ * A tint for FLASH_MS when the price of the same leg and side moves, at most once per FLASH_MS
+ * (ux G14): a move while one shows changes nothing, so a busy book never flickers green and red.
+ * None under reduced motion, and none when a price first shows or goes.
+ */
+function useFlash(key: string, price: number | undefined, reduceMotion: boolean): string | null {
+  const { trade } = useTheme()
+  const last = useRef({ key, price })
+  /** When the flash on show ends. */
+  const until = useRef(0)
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    const prev = last.current
+    last.current = { key, price }
+    if (prev.key !== key || reduceMotion) {
+      until.current = 0
+      setFlash(null)
+      return
+    }
+    if (prev.price === undefined || price === undefined || prev.price === price) return
+    if (Date.now() < until.current) return
+    until.current = Date.now() + FLASH_MS
+    setFlash(flashTint(price > prev.price ? trade.profit : trade.loss))
+  }, [key, price, reduceMotion, trade])
+  // it ends FLASH_MS after it began, whatever moves meanwhile
+  useEffect(() => {
+    if (flash === null) return
+    const t = setTimeout(() => setFlash(null), Math.max(0, until.current - Date.now()))
+    return () => clearTimeout(t)
+  }, [flash])
+  return flash
 }
 
 const styles = StyleSheet.create({
@@ -733,6 +789,8 @@ const styles = StyleSheet.create({
   symbol: { fontSize: 12 },
   legRight: { alignItems: 'flex-end', gap: 2 },
   quote: { fontSize: 13 },
+  // the tint reaches past the text, which stays aligned with the quantity under it
+  quoteBox: { borderRadius: 4, paddingHorizontal: 4, marginHorizontal: -4 },
   priceInput: {
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,

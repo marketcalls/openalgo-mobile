@@ -52,7 +52,7 @@ import {
   NO_FILTERS,
   toFilter,
 } from '../components/ArbFilters'
-import { MAX_SCALE, rowColumns, SpreadRowView } from '../components/SpreadRow'
+import { FreshMark, MAX_SCALE, rowColumns, SpreadRowView } from '../components/SpreadRow'
 import { TradeSheet } from '../components/TradeSheet'
 import { useSpreadFeed } from '../hooks/useSpreadFeed'
 import { useUniverse } from '../hooks/useUniverse'
@@ -191,7 +191,7 @@ export function ArbitrageScreen(): JSX.Element {
         logged.current = true
         log.info(
           'arbitrage',
-          `open arbitrage ${Date.now() - openedAt} ms, pairs ${pairs.length}, master ${uni.master}`,
+          `open arbitrage ${Date.now() - openedAt} ms, pairs ${pairs.length}, master ${uni.fetched}`,
         )
       }
       return
@@ -420,6 +420,9 @@ export function ArbitrageScreen(): JSX.Element {
           >
             {uni.kind === 'ready' ? status : ''}
           </Text>
+          {uni.kind === 'ready' && transport !== 'http' && brokerSession !== 'logged_out' ? (
+            <Legend />
+          ) : null}
           {transport === 'http' ? (
             <Badge testID="badge-http" label="Not encrypted" tone="warning" />
           ) : null}
@@ -477,9 +480,36 @@ export function ArbitrageScreen(): JSX.Element {
           pair={tradePair}
           row={rows.get(tradePair.id)}
           feeding={active && !polling}
+          reduceMotion={reduceMotion}
           onClose={() => setSheet(null)}
         />
       ) : null}
+    </View>
+  )
+}
+
+/**
+ * The marks' one legend, at the end of the status line (ux-bar ARB-L9). It gives way to the G16
+ * warnings, which need the room at 360 dp; the line's text truncates before it does.
+ */
+function Legend() {
+  const { c } = useTheme()
+  const word = [styles.legendWord, { color: c.mutedForeground }]
+  return (
+    <View
+      testID="arb-legend"
+      accessible
+      accessibilityLabel="A filled dot is a live price, a ring a stale one"
+      style={styles.legend}
+    >
+      <FreshMark testID="arb-legend-live" fresh />
+      <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
+        Live
+      </Text>
+      <FreshMark testID="arb-legend-stale" fresh={false} />
+      <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
+        Stale
+      </Text>
     </View>
   )
 }
@@ -498,6 +528,8 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   status: { flex: 1, fontSize: 12, fontVariant: ['tabular-nums'] },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
+  legendWord: { fontSize: 12, marginRight: 4 },
   closed: { fontSize: 12, paddingHorizontal: 16, paddingVertical: 6 },
   skeleton: { paddingTop: 8 },
   downloading: { paddingHorizontal: 16, paddingVertical: 8 },

@@ -82,6 +82,8 @@ test("an earlier master: yesterday's expired FUT drops out and the next three pa
   expect(gets).toEqual(['NFO', 'MCX'])
   if (read.kind !== 'ready') throw new Error(`no universe: ${read.kind}`)
   expect(read.master).toBe('earlier')
+  // nothing new came down for this open: the stored one answered
+  expect(read.fetched).toBe('cached')
   expect(read.universe.pairs.map((p) => [p.id, p.near.expiry, p.far.expiry])).toEqual([
     ['NFO:NIFTY:near-next', '29-DEC-26', '26-JAN-27'],
     ['NFO:NIFTY:near-third', '29-DEC-26', '23-FEB-27'],
@@ -113,19 +115,58 @@ test('no master on either exchange: none; one exchange alone still lists its pai
   const read = await readUniverse(masterOver(db, now).master)
   if (read.kind !== 'ready') throw new Error(`no universe: ${read.kind}`)
   expect(read.master).toBe('today')
+  expect(read.fetched).toBe('cached')
   expect(read.universe.pairs.map((p) => p.id)).toEqual(['MCX:GOLD:near-next'])
   expect(read.universe.message).toBe('Found 1 calendar pairs across 2 futures in MCX')
 })
 
-/** The app's symbol master over `db`, whose downloads all fail; `gets` lists what it tried. */
-function masterOver(db: ReturnType<typeof createMemoryMasterDb>, now: number) {
+test('the read says whether this open downloaded a master or found today’s stored (ux-bar ARB-L12)', async () => {
+  const now = Date.UTC(2026, 10, 24, 4, 30)
+  // MCX's list downloads for this open (a whole master: 50 options and GOLD's three futures);
+  // NFO's cannot be had, so only MCX's pairs list
+  const options = Array.from(
+    { length: 50 },
+    (_, i) =>
+      `GOLD03DEC26${130000 + 100 * Math.floor(i / 2)}${i % 2 ? 'PE' : 'CE'},GOLD,MCX,03-DEC-26,${130000 + 100 * Math.floor(i / 2)}.0,1,${i % 2 ? 'PE' : 'CE'},1`,
+  )
+  const futures = ['03-DEC-26', '05-JAN-27', '05-FEB-27'].map(
+    (e) => `GOLD${e.replaceAll('-', '')}FUT,GOLD,MCX,${e},0.0,1,FUT,1`,
+  )
+  const csv = `${['symbol,name,exchange,expiry,strike,lotsize,instrumenttype,tick_size', ...options, ...futures].join('\r\n')}\r\n`
+  const { master, gets } = masterOver(createMemoryMasterDb(), now, { MCX: csv })
+  const first = await readUniverse(master)
+  expect(gets).toEqual(['NFO', 'MCX'])
+  if (first.kind !== 'ready') throw new Error(`no universe: ${first.kind}`)
+  expect(first.universe.pairs.map((p) => p.id)).toEqual([
+    'MCX:GOLD:near-next',
+    'MCX:GOLD:near-third',
+  ])
+  expect([first.master, first.fetched]).toEqual(['today', 'downloaded'])
+  // the next open finds today's stored (and NFO's next try waits its 15 minutes)
+  const again = await readUniverse(master)
+  expect(gets).toEqual(['NFO', 'MCX'])
+  if (again.kind !== 'ready') throw new Error(`no universe: ${again.kind}`)
+  expect([again.master, again.fetched]).toEqual(['today', 'cached'])
+})
+
+/**
+ * The app's symbol master over `db`; `gets` lists what it tried. A download answers `csv`'s text
+ * for its exchange, and fails for every other.
+ */
+function masterOver(
+  db: ReturnType<typeof createMemoryMasterDb>,
+  now: number,
+  csv: Readonly<Record<string, string>> = {},
+) {
   const gets: string[] = []
   expectLog('warn', / WARN \[master\] \w+: the instruments CSV was not stored/)
   const master = createSymbolMaster({
     api: {
-      get: async (_id, q) => {
+      get: async (_id, q, schema) => {
         gets.push(String(q.exchange))
-        throw new Error('offline')
+        const text = csv[String(q.exchange)]
+        if (text === undefined) throw new Error('offline')
+        return schema.parse(text)
       },
     },
     db: Promise.resolve(db),

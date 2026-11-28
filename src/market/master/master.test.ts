@@ -509,6 +509,21 @@ describe('SymbolMaster', () => {
     expect(RETRY_AFTER_MS).toBe(900_000)
   })
 
+  test('stored says what is stored now, never downloading: none, then today, then earlier on the next day', async () => {
+    const h = setup()
+    expect(await h.master.stored('NFO')).toBe('none')
+    expect(await h.master.stored('NSE')).toBe('none')
+    expect(h.calls).toHaveLength(0)
+    h.reply('NFO', FULL)
+    expect(await h.master.ensure('NFO')).toBe('today')
+    expect(await h.master.stored('NFO')).toBe('today')
+    h.setNow(DAY2)
+    expect(await h.master.stored('NFO')).toBe('earlier')
+    expect(h.calls).toHaveLength(1)
+    await h.master.clear()
+    expect(await h.master.stored('NFO')).toBe('none')
+  })
+
   test('one download per exchange per IST day; the next day downloads again', async () => {
     const h = setup()
     h.reply('NFO', FULL, FULL)

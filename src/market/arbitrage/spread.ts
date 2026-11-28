@@ -206,7 +206,9 @@ export const ARB_STRATEGY = 'calendar_arbitrage'
 
 /**
  * submitTrade's basket: near first, then far, each lots × its lot size, the price only on a
- * LIMIT leg. A string is the web's refusal, word for word.
+ * LIMIT leg, on that leg's tick however it was typed (an off-tick leg is refused by the broker
+ * while the other fills, which leaves the spread half on). A string is the web's refusal, word
+ * for word; a price with no tick above zero is one.
  */
 export function spreadBasket(o: {
   pair: ArbPair
@@ -223,8 +225,10 @@ export function spreadBasket(o: {
   const farLot = far.lotsize ?? 0
   if (nearLot <= 0 || farLot <= 0) return 'Missing lot size for one of the legs'
   const limit = o.pricetype === 'LIMIT'
-  const nearPx = limit ? (o.nearPrice ?? Number.NaN) : 0
-  const farPx = limit ? (o.farPrice ?? Number.NaN) : 0
+  const onTick = (price: number | undefined, l: ArbLeg) =>
+    price === undefined ? Number.NaN : roundToTick(price, l.tick_size)
+  const nearPx = limit ? onTick(o.nearPrice, near) : 0
+  const farPx = limit ? onTick(o.farPrice, far) : 0
   if (limit && (!(nearPx > 0) || !(farPx > 0))) return 'Enter valid limit prices for both legs'
   const legOf = (l: ArbLeg, action: Side, quantity: number, price: number): BasketLeg => ({
     symbol: l.symbol,

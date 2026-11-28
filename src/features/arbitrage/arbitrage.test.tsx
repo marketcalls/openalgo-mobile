@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
+import { AccessibilityInfo, StyleSheet } from 'react-native'
 import { withTiming } from 'react-native-reanimated'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -39,7 +40,7 @@ import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { ArbitrageScreen } from '.'
 import { rowColumns } from './components/SpreadRow'
-import { NO_QUOTE } from './components/TradeSheet'
+import { FLASH_MS, flashTint, NO_QUOTE } from './components/TradeSheet'
 import { DOWNLOADING, NO_MASTER, NO_MATCH } from './screens/ArbitrageScreen'
 
 /** Whether the screen is in front (focused, the app active), as the test sets it. */
@@ -539,10 +540,10 @@ test('snapshot: two multiquotes calls at open, one round per 60 s while shown, n
   await setActive(true)
   await pass(300)
   expect(quoted().map((s) => s.length)).toEqual([500, 406, 500, 406, 500, 406])
-  // the first ranked render was logged (ux-bar ARB-L12)
+  // the first ranked render was logged (ux-bar ARB-L12): both lists were stored today
   expect(
     getLogLines().filter((l) =>
-      /\[arbitrage\] open arbitrage \d+ ms, pairs 604, master today$/.test(l),
+      /\[arbitrage\] open arbitrage \d+ ms, pairs 604, master cached$/.test(l),
     ),
   ).toHaveLength(1)
 })
@@ -936,6 +937,35 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     expect(status.getByTestId('badge-broker')).toBeTruthy()
     expect(screen.queryByTestId('badge-polling')).toBeNull()
   })
+
+  test('the status line carries the one legend of the marks: a filled dot is live, a ring stale (ARB-L9)', async () => {
+    await setup()
+    await open()
+    const status = within(screen.getByTestId('arb-status'))
+    const legend = within(status.getByTestId('arb-legend'))
+    expect(legend.getByText('Live')).toBeTruthy()
+    expect(legend.getByText('Stale')).toBeTruthy()
+    expect(screen.getAllByTestId('arb-legend')).toHaveLength(1)
+    expect(screen.getByTestId('arb-legend').props.accessibilityLabel).toBe(
+      'A filled dot is a live price, a ring a stale one',
+    )
+    // the legend's marks are the rows' own
+    const mark = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(mark('arb-legend-live')).toMatchObject({ backgroundColor: tokens.dark.foreground })
+    expect(mark('arb-legend-stale')).toMatchObject({
+      borderWidth: 1.5,
+      borderColor: tokens.dark.mutedForeground,
+    })
+    const live = listed()[0]?.split(':').join('-').toUpperCase()
+    expect(mark(`arb-row-fresh-${live}`)).toEqual(mark('arb-legend-live'))
+    await fireEvent.changeText(screen.getByTestId('arb-search'), SILENT)
+    await pass(800)
+    expect(mark(`arb-row-fresh-NFO-${SILENT}-NEAR-NEXT`)).toEqual(mark('arb-legend-stale'))
+    // a warning takes its room at the end of the line (G16 before a should)
+    await act(async () => useConnection.getState().set({ transport: 'http' }))
+    expect(screen.queryByTestId('arb-legend')).toBeNull()
+    expect(status.getByTestId('badge-http')).toBeTruthy()
+  })
 })
 
 describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
@@ -1039,4 +1069,144 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(text('arb-near-bid')).toBe('No bids')
     expect(text('arb-near-ask')).toBe('No offers')
   })
+
+  test('one press of Review with a price still focused reviews it, and sends it, on the tick (ARB-T1, ARB-T5)', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    // typed off NIFTY's 0.10 tick, and the field never left: no blur comes before the press
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    await fireEvent.changeText(screen.getByTestId('arb-near-price'), '26012,43')
+    await pass(20)
+    // what it would make reads the price that goes
+    expect(text('arb-net-mine')).toBe('At your prices +167.70')
+    await press('arb-review')
+    expect(text('basket-title')).toBe('NIFTY calendar spread')
+    expect(text('basket-leg-1')).toContain('LMT 26,012.40')
+    expect(text('basket-leg-1')).not.toContain('26,012.43')
+    await pass(300)
+    await press('basket-confirm')
+    await pass(300)
+    expect(requests('basketorder')).toHaveLength(1)
+    const sent = requests('basketorder')[0]?.body as { orders?: { price: number }[] } | undefined
+    expect(sent?.orders?.map((o) => o.price)).toEqual([26012.4, 26180.1])
+    await press('basket-done')
+    await pass(300)
+
+    // GOLD, whose tick is 1: 1,32,455.6 is reviewed at 1,32,456
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'GOLD')
+    await pass(20)
+    await press('arb-row-MCX-GOLD-NEAR-NEXT')
+    await fireEvent(screen.getByTestId('arb-near-price'), 'focus')
+    await fireEvent.changeText(screen.getByTestId('arb-near-price'), '132455.6')
+    await pass(20)
+    await press('arb-review')
+    expect(text('basket-leg-1')).toContain('LMT 1,32,456.00')
+    // Back: the form again, the price shown as it went
+    await press('basket-back')
+    await fireEvent(screen.getByTestId('arb-near-price'), 'blur')
+    await pass(20)
+    expect(screen.getByTestId('arb-near-price').props.value).toBe('132456')
+  })
+
+  test('the sheet’s bid and ask flash once per 400 ms as they move; the list rows never do (ARB-L11, G14)', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    /** The near leg's book moves; the store tells the sheet at the next frame. */
+    const book = async (bid: number, ask: number) => {
+      await act(async () =>
+        services?.store.put(
+          'NFO:NIFTY26NOV26FUT',
+          {
+            ltp: bid,
+            depth: {
+              buy: [{ price: bid, quantity: 450 }],
+              sell: [{ price: ask, quantity: 75 }],
+              levels: 1,
+            },
+          },
+          'ws',
+        ),
+      )
+      await pass(20)
+    }
+    await book(26010, 26012.8)
+    await pass(800)
+    const up = flashTint(tokens.trade.dark.profit)
+    const down = flashTint(tokens.trade.dark.loss)
+    expect(cellTint('arb-near-bid')).toBeNull()
+    // the bid rises: its tint, the ask (unchanged) none
+    await book(26011, 26012.8)
+    expect(cellTint('arb-near-bid')).toBe(up)
+    expect(cellTint('arb-near-ask')).toBeNull()
+    // the text on the tint keeps its colour (G20)
+    expect(screen.getByTestId('arb-near-bid')).not.toHaveStyle({
+      color: tokens.dark.mutedForeground,
+    })
+    // a fall 100 ms later, while the rise shows: still the one flash, which ends on time
+    await pass(80)
+    await book(26009, 26012.8)
+    expect(cellTint('arb-near-bid')).toBe(up)
+    expect(text('arb-near-bid')).toBe('Bid 26,009.00 × 450')
+    await pass(FLASH_MS - 110)
+    expect(cellTint('arb-near-bid')).toBeNull()
+    // past the 400 ms the next move flashes; the ask's fall its own
+    await book(26008, 26012.6)
+    expect(cellTint('arb-near-bid')).toBe(down)
+    expect(cellTint('arb-near-ask')).toBe(down)
+    await pass(FLASH_MS)
+    expect(cellTint('arb-near-bid')).toBeNull()
+    expect(cellTint('arb-near-ask')).toBeNull()
+
+    // the list's rows, which recompute every 750 ms, carry no tint
+    await press('arb-trade-sheet-backdrop')
+    await pass(300)
+    await book(26020, 26022)
+    await pass(800)
+    expect(cellTint('arb-row-pct-NFO-NIFTY-NEAR-NEXT')).toBeNull()
+    expect(cellTint('arb-row-near-NFO-NIFTY-NEAR-NEXT')).toBeNull()
+  })
+
+  test('under reduced motion the sheet’s bid and ask never flash (G14)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true)
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    for (const [i, bid] of [26010, 26011, 26009, 26012].entries()) {
+      await act(async () =>
+        services?.store.put(
+          'NFO:NIFTY26NOV26FUT',
+          {
+            ltp: bid,
+            depth: {
+              buy: [{ price: bid, quantity: 450 }],
+              sell: [{ price: 26012.8 + i, quantity: 75 }],
+              levels: 1,
+            },
+          },
+          'ws',
+        ),
+      )
+      await pass(20)
+      expect(text('arb-near-bid')).toBe(`Bid ${bid.toLocaleString('en-IN')}.00 × 450`)
+      expect(cellTint('arb-near-bid')).toBeNull()
+      expect(cellTint('arb-near-ask')).toBeNull()
+      await pass(500)
+    }
+    expect(text('arb-near-bid')).toBe('Bid 26,012.00 × 450')
+  })
 })
+
+/** The tint of the box that holds `id`'s text (the nearest View above it), or null. */
+function cellTint(id: string): string | null {
+  let n = screen.getByTestId(id).parent
+  while (n && n.type !== 'View') n = n.parent
+  return (StyleSheet.flatten(n?.props.style)?.backgroundColor as string | undefined) ?? null
+}

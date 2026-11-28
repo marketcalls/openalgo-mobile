@@ -150,17 +150,29 @@ export function buildUniverse(
 export type UniverseRead =
   /** Neither exchange's master is stored: nothing to scan yet. */
   | { kind: 'none' }
-  /** `master` 'earlier' when a stored master is not today's. */
-  | { kind: 'ready'; universe: ArbUniverse; master: 'today' | 'earlier' }
+  /**
+   * `master` 'earlier' when a stored master is not today's; `fetched` 'downloaded' when this read
+   * waited for a list to come down, 'cached' when every list was already stored (ux-bar ARB-L12).
+   */
+  | {
+      kind: 'ready'
+      universe: ArbUniverse
+      master: 'today' | 'earlier'
+      fetched: 'cached' | 'downloaded'
+    }
 
 /**
  * The universe from the symbol master: each exchange's master is made sure of (downloaded unless
  * today's is stored), then its unexpired futures are read. An exchange with no master is left
- * out; with neither, none.
+ * out; with neither, none. What was stored is read first, so the read says if it downloaded.
  */
 export async function readUniverse(
-  master: Pick<SymbolMaster, 'ensure' | 'futures'>,
+  master: Pick<SymbolMaster, 'stored' | 'ensure' | 'futures'>,
 ): Promise<UniverseRead> {
+  // only the log's wording hangs on it: a read that fails counts as nothing stored
+  const before: MasterState[] = await Promise.all(
+    ARB_EXCHANGES.map((ex) => master.stored(ex).catch((): MasterState => 'none')),
+  )
   const states: MasterState[] = await Promise.all(ARB_EXCHANGES.map((ex) => master.ensure(ex)))
   const rows: Record<string, readonly MasterRow[]> = {}
   let earlier = false
@@ -171,5 +183,11 @@ export async function readUniverse(
     if (states[i] !== 'today') earlier = true
   }
   if (Object.keys(rows).length === 0) return { kind: 'none' }
-  return { kind: 'ready', universe: buildUniverse(rows), master: earlier ? 'earlier' : 'today' }
+  const downloaded = states.some((st, i) => st === 'today' && before[i] !== 'today')
+  return {
+    kind: 'ready',
+    universe: buildUniverse(rows),
+    master: earlier ? 'earlier' : 'today',
+    fetched: downloaded ? 'downloaded' : 'cached',
+  }
 }
