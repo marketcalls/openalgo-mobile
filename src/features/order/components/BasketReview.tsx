@@ -17,7 +17,13 @@ import { ModeBadge } from '~/market/components/ModeBadge'
 import { useInstrument } from '~/market/instruments/useInstrument'
 import { ordersHref } from '~/market/links'
 import { parseOptionSymbol } from '~/market/options/expiry'
-import { type BasketLeg, type BasketSpec, LEGGING_RISK, netPremium } from '~/market/orders/basket'
+import {
+  type BasketLeg,
+  type BasketNet,
+  type BasketSpec,
+  LEGGING_RISK,
+  netPremium,
+} from '~/market/orders/basket'
 import { CHECKING, NOT_CHECKED, sandboxed } from '~/market/orders/outcome'
 import { waitText } from '~/market/orders/result'
 import { liveSurpriseText } from '~/market/orders/submit'
@@ -88,15 +94,25 @@ function terms(l: BasketLeg): { short: string; spoken: string } {
 
 const legsWord = (n: number) => (n === 1 ? 'leg' : 'legs')
 
-/** BR-4: neutral words for the net, whichever way it goes. */
-function netLine(net: ReturnType<typeof netPremium>, atMarket: number): string {
-  if (net === null) {
-    return atMarket > 0
-      ? `Net premium at market (${atMarket} ${legsWord(atMarket)} at market)`
-      : 'Net premium --'
-  }
-  if (net.kind === 'flat') return 'Net premium ₹0.00'
-  return `Net ${net.kind} ₹${fmtPrice(net.value)}`
+/**
+ * BR-4: neutral words for the net, whichever way it goes. A premium is the option legs' alone (a
+ * future carries none); a basket of futures only reads as its spread, signed as the Arbitrage
+ * sheet's net (sold less bought). An amount with a leg priced at its LTP is an estimate at market:
+ * "≈" and how many legs go at market, never a firm credit or debit.
+ */
+function netLine(net: BasketNet | null): string {
+  if (net === null) return 'No option premium'
+  const name = net.basis === 'premium' ? 'premium' : 'spread'
+  const market = `(${net.atMarket} ${legsWord(net.atMarket)} at market)`
+  const { amount } = net
+  if (amount === null)
+    return net.atMarket > 0 ? `Net ${name} at market ${market}` : `Net ${name} --`
+  const sign = net.basis === 'spread' ? { credit: '+', debit: '-', flat: '' }[amount.kind] : ''
+  const head =
+    net.basis === 'spread' || amount.kind === 'flat' ? `Net ${name}` : `Net ${amount.kind}`
+  const estimate = net.atMarket > 0
+  const line = `${head} ${estimate ? '≈ ' : ''}${sign}₹${fmtPrice(amount.value)}`
+  return estimate ? `${line} ${market}` : line
 }
 
 /** The line above the legs once the basket has gone. */
@@ -206,7 +222,6 @@ export function BasketReview(p: {
   }, [])
 
   const { outcome } = sub
-  const atMarket = legs.filter((l) => l.pricetype === 'MARKET').length
   const net = netPremium(spec, (key) => ltps.get(key))
   const ready =
     !sub.sending &&
@@ -347,7 +362,7 @@ export function BasketReview(p: {
         ) : (
           <>
             <Text testID="basket-net" variant="mono" maxFontSizeMultiplier={MAX_SCALE}>
-              {netLine(net, atMarket)}
+              {netLine(net)}
             </Text>
             {margin !== null ? (
               <Text

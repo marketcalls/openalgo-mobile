@@ -114,8 +114,9 @@ Basket review (a tool's held basket, Arbitrage's trade sheet)
   where the legs differ), `basket-mode-badge`, `basket-legs` (the legs' scroll)
 - `basket-leg-{N}` (`{N}` from 1, the legs' order), `basket-leg-side-{N}` (BUY or SELL, in its
   colour)
-- the footer: `basket-footer`, `basket-net` ("Net credit ₹…", "Net debit ₹…" or "Net premium at
-  market (…)"), `basket-margin`, `basket-legging` (2 or more legs), `basket-notice`,
+- the footer: `basket-footer`, `basket-net` (the option legs' premium, a future counting 0:
+  "Net credit ₹…", "Net debit ₹…", "Net credit ≈ ₹… (1 leg at market)" or "Net premium at
+  market (…)"; futures only: "Net spread +₹…"; one future: "No option premium"), `basket-margin`, `basket-legging` (2 or more legs), `basket-notice`,
   `basket-earlier`, `basket-reason` (why confirm waits), `basket-confirm` ("Place 2 orders"),
   `basket-back`
 - once it has gone: `basket-result-text` ("Sandbox · 2 of 2 legs placed"), `basket-wait`,

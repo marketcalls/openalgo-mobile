@@ -7,6 +7,7 @@ import { quoteKey } from '~/core/realtime/protocol'
 import type { JSONValue } from '~/dom/bridge/protocol'
 import { orderId, side } from '../books/schemas'
 import { ALL_EXCHANGES, isQuoteOnly } from '../instruments/exchanges'
+import { parseOptionSymbol } from '../options/expiry'
 import type { Side } from '../types'
 import { NoIdReply, priceFields, QueuedReply } from './schemas'
 
@@ -254,26 +255,51 @@ export function matchBasketResults(s: BasketSpec, results: readonly LegResult[])
   })
 }
 
+/** Which way a net goes, and how much: `value` is never negative. */
+export type NetAmount = { value: number; kind: 'credit' | 'debit' | 'flat' }
+
 /**
- * The basket's net premium: Σ (SELL +, BUY −) price · quantity, to the paisa. LIMIT and SL legs at
- * their price, SL-M at its trigger, MARKET at its LTP (`ltp` takes a `quoteKey`). `value` is the
- * amount, never negative; `kind` says which way it goes. Null when any leg has no price above 0.
+ * What the review's net line reads. `basis` 'premium' is the option legs' premium: a future, or
+ * any leg that is not an option, carries none and counts 0, as the web builder's netCredit
+ * ("Futures legs contribute 0 (no premium)", frontend/src/lib/strategyMath.ts:382-395 at
+ * c8b2896). 'spread' is a basket of no option and two or more legs (Arbitrage's calendar): every
+ * leg counts, and the amount is the spread, never a premium. `atMarket` is how many legs counted
+ * go at MARKET, each priced at its LTP: the amount is then an estimate. `amount` is null when a
+ * counted leg has no price above 0 (a MARKET leg's LTP not heard yet).
+ */
+export type BasketNet = {
+  basis: 'premium' | 'spread'
+  atMarket: number
+  amount: NetAmount | null
+}
+
+/**
+ * The basket's net: Σ (SELL +, BUY −) price · quantity over the legs `BasketNet` counts, to the
+ * paisa. LIMIT and SL legs at their price, SL-M at its trigger, MARKET at its LTP (`ltp` takes a
+ * `quoteKey`). Null for a single leg that is not an option: it has no premium and no spread.
  */
 export function netPremium(
   s: BasketSpec,
   ltp: (key: string) => number | undefined,
-): { value: number; kind: 'credit' | 'debit' | 'flat' } | null {
+): BasketNet | null {
+  const options = s.legs.filter((l) => parseOptionSymbol(l.symbol) !== null)
+  const basis = options.length > 0 ? 'premium' : 'spread'
+  const counted = basis === 'premium' ? options : s.legs
+  if (basis === 'spread' && counted.length < 2) return null
+  const atMarket = counted.filter((l) => l.pricetype === 'MARKET').length
   let sum = 0
-  for (const l of s.legs) {
+  for (const l of counted) {
     const at =
       l.pricetype === 'MARKET'
         ? ltp(quoteKey(l.exchange, l.symbol))
         : l.pricetype === 'SL-M'
           ? l.trigger_price
           : l.price
-    if (at === undefined || !Number.isFinite(at) || at <= 0) return null
+    if (at === undefined || !Number.isFinite(at) || at <= 0)
+      return { basis, atMarket, amount: null }
     sum += (l.action === 'SELL' ? at : -at) * l.quantity
   }
   const value = Math.round(Math.abs(sum) * 100) / 100
-  return { value, kind: value === 0 ? 'flat' : sum > 0 ? 'credit' : 'debit' }
+  const kind = value === 0 ? 'flat' : sum > 0 ? 'credit' : 'debit'
+  return { basis, atMarket, amount: { value, kind } }
 }

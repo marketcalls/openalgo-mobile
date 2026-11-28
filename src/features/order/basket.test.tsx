@@ -323,6 +323,67 @@ test('one leg: no legging warning, "Place 1 order"; a MARKET leg with no LTP yet
   expect(screen.getByTestId('basket-leg-side-1')).toHaveStyle({ color: tokens.trade.dark.buy })
 })
 
+test('a MARKET leg priced at its LTP makes the net an estimate at market, never a firm credit', async () => {
+  await setup()
+  const s = services as Services
+  await review({
+    ...STRADDLE,
+    legs: [leg({ pricetype: 'MARKET', price: 0 }), leg({ symbol: PE, price: 98.25 })],
+  })
+  expect(text('basket-net')).toBe('Net premium at market (1 leg at market)')
+  await act(async () => s.store.put(`NFO:${CE}`, { ltp: 121 }, 'ws'))
+  await pass(50)
+  expect(text('basket-leg-1')).toContain('MKT ≈ 121.00')
+  // (121 + 98.25) × 75, an estimate at the leg's LTP
+  expect(text('basket-net')).toBe('Net credit ≈ ₹16,443.75 (1 leg at market)')
+})
+
+test('a future carries no premium: the net counts the option legs; futures alone show the spread', async () => {
+  const FUT = 'NIFTY29DEC26FUT'
+  const FAR = 'NIFTY26JAN27FUT'
+  await setup()
+  // BUY 1 lot NIFTY FUT @ 26,000 and SELL 1 lot 26,500 CE @ 100: the builder's Net credit ₹7,500
+  await review({
+    ...STRADDLE,
+    legs: [
+      leg({ symbol: FUT, action: 'BUY', price: 26_000 }),
+      leg({ symbol: 'NIFTY01DEC2626500CE', price: 100 }),
+    ],
+  })
+  expect(text('basket-net')).toBe('Net credit ₹7,500.00')
+  await cleanup()
+  // one future alone: no premium to net
+  await review({ ...STRADDLE, legs: [leg({ symbol: FUT, action: 'BUY', price: 26_000 })] })
+  expect(text('basket-net')).toBe('No option premium')
+  await cleanup()
+  // a calendar spread: SELL far − BUY near, 75 each, signed as the Arbitrage sheet's net
+  await review({
+    ...STRADDLE,
+    legs: [
+      leg({ symbol: FUT, action: 'BUY', price: 26_012.4 }),
+      leg({ symbol: FAR, action: 'SELL', price: 26_180.1 }),
+    ],
+  })
+  expect(text('basket-net')).toBe('Net spread +₹12,577.50')
+  expect(screen.getByTestId('basket-net')).toHaveStyle({ color: tokens.dark.foreground })
+  await cleanup()
+  await review({
+    ...STRADDLE,
+    legs: [
+      leg({ symbol: FUT, action: 'SELL', pricetype: 'MARKET', price: 0 }),
+      leg({ symbol: FAR, action: 'BUY', pricetype: 'MARKET', price: 0 }),
+    ],
+  })
+  expect(text('basket-net')).toBe('Net spread at market (2 legs at market)')
+  const s = services as Services
+  await act(async () => {
+    s.store.put(`NFO:${FUT}`, { ltp: 26_000 }, 'ws')
+    s.store.put(`NFO:${FAR}`, { ltp: 26_150 }, 'ws')
+  })
+  await pass(50)
+  expect(text('basket-net')).toBe('Net spread ≈ -₹11,250.00 (2 legs at market)')
+})
+
 test('twelve legs: confirm stays in the footer, outside the scrolling legs', async () => {
   await setup()
   const legs = Array.from({ length: 12 }, (_, i) =>

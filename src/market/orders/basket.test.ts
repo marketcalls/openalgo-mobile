@@ -392,37 +392,99 @@ describe('BasketReplySchema', () => {
 describe('netPremium', () => {
   const quotes: Record<string, number> = { [`NFO:${CE}`]: 121, [`NFO:${PE}`]: 97.5 }
   const ltp = (key: string) => quotes[key]
+  const FUT = 'NIFTY29DEC26FUT'
+  const FAR = 'NIFTY26JAN27FUT'
 
-  test('netPremium: a short straddle at LIMIT is a credit; MARKET uses the LTP; an unknown LTP gives null', () => {
+  test('netPremium: a short straddle at LIMIT is a credit; MARKET uses the LTP and says so; an unknown LTP gives no amount', () => {
     const short = spec(leg(), leg({ symbol: PE, price: 98.25 }))
     // (120.50 + 98.25) × 75 received
-    expect(netPremium(short, ltp)).toEqual({ value: 16406.25, kind: 'credit' })
+    expect(netPremium(short, ltp)).toEqual({
+      basis: 'premium',
+      atMarket: 0,
+      amount: { value: 16406.25, kind: 'credit' },
+    })
     const long = spec(
       leg({ action: 'BUY', pricetype: 'MARKET', price: 0 }),
       leg({ symbol: PE, action: 'BUY', price: 98.25 }),
     )
-    // 121 × 75 + 98.25 × 75 paid: the amount, with the kind saying which way
-    expect(netPremium(long, ltp)).toEqual({ value: 16443.75, kind: 'debit' })
+    // 121 × 75 + 98.25 × 75 paid: the amount, with the kind saying which way; one leg priced at
+    // its LTP, so the amount is an estimate
+    expect(netPremium(long, ltp)).toEqual({
+      basis: 'premium',
+      atMarket: 1,
+      amount: { value: 16443.75, kind: 'debit' },
+    })
     const unknown = spec(
       leg(),
       leg({ symbol: 'NIFTY01DEC2624600CE', pricetype: 'MARKET', price: 0 }),
     )
-    expect(netPremium(unknown, ltp)).toBeNull()
+    expect(netPremium(unknown, ltp)).toEqual({ basis: 'premium', atMarket: 1, amount: null })
   })
 
-  test('equal premiums both ways are flat, to the paisa; SL takes its price and SL-M its trigger; an unpriced leg is null', () => {
+  test('equal premiums both ways are flat, to the paisa; SL takes its price and SL-M its trigger; an unpriced leg has no amount', () => {
     const flat = spec(
       leg({ price: 0.1, quantity: 3 }),
       leg({ action: 'BUY', price: 0.3, quantity: 1 }),
     )
-    expect(netPremium(flat, ltp)).toEqual({ value: 0, kind: 'flat' })
+    expect(netPremium(flat, ltp)?.amount).toEqual({ value: 0, kind: 'flat' })
     const stops = spec(
       leg({ pricetype: 'SL', price: 100, trigger_price: 99 }),
       leg({ action: 'BUY', pricetype: 'SL-M', price: 0, trigger_price: 90 }),
     )
-    expect(netPremium(stops, ltp)).toEqual({ value: 750, kind: 'credit' })
-    expect(netPremium(spec(leg({ price: 0 })), ltp)).toBeNull()
-    expect(netPremium(spec(leg({ pricetype: 'MARKET' })), () => Number.NaN)).toBeNull()
+    expect(netPremium(stops, ltp)?.amount).toEqual({ value: 750, kind: 'credit' })
+    expect(netPremium(spec(leg({ price: 0 })), ltp)?.amount).toBeNull()
+    expect(netPremium(spec(leg({ pricetype: 'MARKET' })), () => Number.NaN)?.amount).toBeNull()
+  })
+
+  test('a future carries no premium: it counts 0 beside options, as the web builder nets them', () => {
+    // BUY 1 lot NIFTY FUT @ 26,000 and SELL 1 lot 26,500 CE @ 100: the page's Net credit ₹7,500
+    // (frontend/src/lib/strategyMath.ts netCredit at c8b2896), never a debit of ₹19,42,500
+    const hedged = spec(
+      leg({ symbol: FUT, action: 'BUY', price: 26_000 }),
+      leg({ symbol: 'NIFTY01DEC2626500CE', price: 100 }),
+    )
+    expect(netPremium(hedged, ltp)).toEqual({
+      basis: 'premium',
+      atMarket: 0,
+      amount: { value: 7500, kind: 'credit' },
+    })
+    // a future at MARKET beside an option is not priced, so the net is no estimate for it
+    const atMarket = spec(leg({ symbol: FUT, action: 'BUY', pricetype: 'MARKET', price: 0 }), leg())
+    expect(netPremium(atMarket, () => undefined)).toEqual({
+      basis: 'premium',
+      atMarket: 0,
+      amount: { value: 9037.5, kind: 'credit' },
+    })
+    // one future alone has no premium and no spread
+    expect(netPremium(spec(leg({ symbol: FUT, action: 'BUY', price: 26_000 })), ltp)).toBeNull()
+  })
+
+  test('futures only (a calendar spread) net as the spread, MARKET legs at their LTP', () => {
+    // SHORT_SPREAD: BUY near @ 26,012.40, SELL far @ 26,180.10, 75 each: +167.70 × 75
+    const calendar = spec(
+      leg({ symbol: FUT, action: 'BUY', price: 26_012.4 }),
+      leg({ symbol: FAR, action: 'SELL', price: 26_180.1 }),
+    )
+    expect(netPremium(calendar, ltp)).toEqual({
+      basis: 'spread',
+      atMarket: 0,
+      amount: { value: 12577.5, kind: 'credit' },
+    })
+    const market = spec(
+      leg({ symbol: FUT, action: 'SELL', pricetype: 'MARKET', price: 0 }),
+      leg({ symbol: FAR, action: 'BUY', pricetype: 'MARKET', price: 0 }),
+    )
+    const ltps: Record<string, number> = { [`NFO:${FUT}`]: 26_000, [`NFO:${FAR}`]: 26_150 }
+    expect(netPremium(market, (k) => ltps[k])).toEqual({
+      basis: 'spread',
+      atMarket: 2,
+      amount: { value: 11250, kind: 'debit' },
+    })
+    expect(netPremium(market, () => undefined)).toEqual({
+      basis: 'spread',
+      atMarket: 2,
+      amount: null,
+    })
   })
 })
 
