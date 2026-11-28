@@ -13,7 +13,8 @@ import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Linking } from 'react-native'
+import { Alert, Linking, Text } from 'react-native'
+import TabsLayout from '~/app/(app)/(tabs)/_layout'
 import AccountTab from '~/app/(app)/(tabs)/account'
 import BackupRoute from '~/app/(app)/account/backup'
 import DiagnosticsRoute from '~/app/(app)/account/diagnostics'
@@ -22,8 +23,18 @@ import LostPhoneRoute from '~/app/(app)/account/lost-phone'
 import ServerRoute from '~/app/(app)/account/server'
 import SignOutRoute from '~/app/(app)/account/sign-out'
 import HelpRoute from '~/app/(app)/help'
+import {
+  type AuthControl,
+  AuthControlContext,
+  type AuthDiagnostics,
+  type AuthState,
+  type DeviceAvailability,
+  type DeviceEndpoints,
+  type DeviceInfo,
+} from '~/core/auth/contract'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
+import { testLiveFeed } from '~/core/realtime/handshake'
 import { useConnection } from '~/core/services/connection'
 import {
   type AppDeps,
@@ -36,6 +47,7 @@ import {
 import { COPY, DISCLOSURE_LINES, wsHostDiffers } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
+import { ToastHost } from '~/ui/Toast'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
@@ -79,6 +91,15 @@ jest.mock('expo-clipboard', () => ({
   getStringAsync: jest.fn(async () => ''),
   setStringAsync: jest.fn(async () => true),
 }))
+// The native tab bar has no jest renderer: its screens render in a plain slot under the header.
+jest.mock('expo-router/native-tabs', () => {
+  const { createElement } = jest.requireActual('react')
+  const { Slot } = jest.requireActual('expo-router')
+  const none = () => null
+  const NativeTabs = () => createElement(Slot)
+  NativeTabs.Trigger = Object.assign(none, { Label: none, Icon: none })
+  return { NativeTabs }
+})
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
@@ -115,6 +136,120 @@ const OK_ROUTES: Record<string, Route> = {
   },
 }
 
+/** The API key path's sign-in, as every 0.1.0 profile has it. */
+const KEY_STATE: AuthState = {
+  method: 'apikey',
+  device: null,
+  availability: null,
+  status: 'ok',
+  viewOnly: false,
+}
+const ENDPOINTS: DeviceEndpoints = {
+  origin: ORIGIN,
+  authorization: `${ORIGIN}/oauth/device/code`,
+  token: `${ORIGIN}/oauth/device/token`,
+  revocation: `${ORIGIN}/oauth/device/revoke`,
+  verification: `${ORIGIN}/device`,
+  scopes: ['read:market', 'read:account', 'write:orders'],
+  websocket: { url: 'wss://algo.example.com/ws', reachableFromNetwork: true },
+}
+const ON: DeviceAvailability = { kind: 'on', endpoints: ENDPOINTS }
+const PIXEL: DeviceInfo = {
+  name: 'Pixel 8',
+  // in the server's order, not the app's: Account sorts them
+  scopes: ['write:orders', 'read:account', 'read:market'],
+  signedInAt: T0,
+  deviceId: 'dev-0f3a9c',
+}
+const deviceState = (o: Partial<AuthState> = {}): AuthState => ({
+  method: 'device',
+  device: PIXEL,
+  availability: ON,
+  status: 'ok',
+  viewOnly: false,
+  ...o,
+})
+const DIAG: AuthDiagnostics = {
+  method: 'device',
+  status: 'ok',
+  scopes: ['read:market', 'read:account', 'write:orders'],
+  accessValidForS: 742,
+  lastRefreshAgoS: 158,
+  refreshFailures: 0,
+}
+
+type Fn<K extends keyof AuthControl> = AuthControl[K]
+const mockOf = <K extends keyof AuthControl>(
+  impl: (...args: Parameters<Fn<K>>) => ReturnType<Fn<K>>,
+) => jest.fn<ReturnType<Fn<K>>, Parameters<Fn<K>>>(impl)
+
+/**
+ * The running group's sign-in, as track A's AuthControl answers (design 19.3), with a state the
+ * test sets. `order` records the calls that change something, in the order they were made. On the
+ * API key path `wipe` does what `vault.wipe()` did, and the feed test uses the vault's key.
+ */
+function fakeAuth(initial: AuthState) {
+  let state = initial
+  const listeners = new Set<() => void>()
+  const order: string[] = []
+  const control = {
+    getState: () => state,
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => {
+        listeners.delete(fn)
+      }
+    },
+    refreshAvailability: mockOf<'refreshAvailability'>(async () => {
+      order.push('refreshAvailability')
+      return state.availability ?? { kind: 'absent' }
+    }),
+    revokeAtServer: mockOf<'revokeAtServer'>(async () => {
+      order.push('revokeAtServer')
+      return state.method === 'device' ? 'revoked' : 'not_needed'
+    }),
+    wipe: mockOf<'wipe'>(async () => {
+      order.push('wipe')
+      await services?.vault.wipe()
+    }),
+    adoptDeviceSignIn: mockOf<'adoptDeviceSignIn'>(async () => {
+      throw new Error('not in these tests')
+    }),
+    adoptApiKey: mockOf<'adoptApiKey'>(async () => {
+      order.push('adoptApiKey')
+      return { revoked: 'revoked' }
+    }),
+    testFeed: mockOf<'testFeed'>((url) =>
+      testLiveFeed(url, services?.vault.get() ?? '', { WebSocketImpl: sockets.WebSocketImpl }),
+    ),
+    moveTo: mockOf<'moveTo'>(async () => {
+      order.push('moveTo')
+      return 'ok'
+    }),
+    diagnostics: mockOf<'diagnostics'>(() =>
+      state.method === 'device'
+        ? DIAG
+        : {
+            method: 'apikey',
+            status: 'ok',
+            scopes: null,
+            accessValidForS: null,
+            lastRefreshAgoS: null,
+            refreshFailures: 0,
+          },
+    ),
+  } satisfies AuthControl
+  return {
+    control,
+    order,
+    set(next: AuthState) {
+      state = next
+      for (const fn of [...listeners]) fn()
+    },
+  }
+}
+
+let auth = fakeAuth(KEY_STATE)
 let services: Services | null = null
 let kv = memoryKV()
 let secureKV = memoryKV()
@@ -127,7 +262,9 @@ async function setup(
   routes: Record<string, Route> = {},
   profile: ServerProfile = PROFILE,
   unlockApp = false,
+  state: AuthState = KEY_STATE,
 ) {
+  auth = fakeAuth(state)
   liveRoutes = { ...OK_ROUTES, ...routes }
   fetchFake = scriptedFetch(liveRoutes)
   sockets = fakeSockets()
@@ -161,19 +298,25 @@ async function setup(
 const wrapper = ({ children }: { children: ReactNode }) =>
   services ? (
     <ServicesProvider value={services}>
-      <QueryClientProvider client={services.queryClient}>{children}</QueryClientProvider>
+      <AuthControlContext.Provider value={auth.control}>
+        <QueryClientProvider client={services.queryClient}>{children}</QueryClientProvider>
+      </AuthControlContext.Provider>
     </ServicesProvider>
   ) : null
 
+/** The app group as AppShell builds it, with the sign-in the test sets (design 19.3). */
 function Layout() {
   if (!services) return null
   return (
     <ServicesProvider value={services}>
-      <TradingProvider now={() => T0}>
-        <QueryClientProvider client={services.queryClient}>
-          <Stack />
-        </QueryClientProvider>
-      </TradingProvider>
+      <AuthControlContext.Provider value={auth.control}>
+        <TradingProvider now={() => T0}>
+          <QueryClientProvider client={services.queryClient}>
+            <Stack />
+            <ToastHost />
+          </QueryClientProvider>
+        </TradingProvider>
+      </AuthControlContext.Provider>
     </ServicesProvider>
   )
 }
@@ -181,6 +324,8 @@ function Layout() {
 const ROUTES = {
   _layout: Layout,
   index: AccountTab,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/watch': () => <Text>watchlist</Text>,
   'account/server': ServerRoute,
   'account/key': KeyRoute,
   'account/diagnostics': DiagnosticsRoute,
@@ -839,5 +984,28 @@ describe('server settings', () => {
     })
     expect(await screen.findByText(COPY.feedLive)).toBeOnTheScreen()
     expect((await createProfileRepo(kv).load())?.wsUrl).toBe('wss://feed.example.net/ws')
+  })
+})
+
+describe('view only (design 8.5)', () => {
+  test('the tabs header shows badge-view-only while the sign-in is view only, before the mode', async () => {
+    usePrefs.setState({ updateCheck: false })
+    await setup({}, PROFILE, true, deviceState())
+    await renderRouter(ROUTES, { initialUrl: '/watch' })
+    expect(await screen.findByText('watchlist')).toBeOnTheScreen()
+    await waitFor(() => expect(screen.getByTestId('mode-badge')).toHaveTextContent('LIVE'))
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
+
+    await act(async () =>
+      auth.set(deviceState({ viewOnly: true, device: { ...PIXEL, scopes: ['read:market'] } })),
+    )
+    expect(screen.getByTestId('badge-view-only')).toHaveTextContent('View only')
+    const order = screen.getAllByTestId(/^(badge-|mode-badge)/).map((n) => n.props.testID)
+    expect(order).toEqual(['badge-view-only', 'mode-badge'])
+    // one LIVE badge on the screen (ux-bar G16)
+    expect(screen.getAllByText('LIVE')).toHaveLength(1)
+
+    await act(async () => auth.set(KEY_STATE))
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
   })
 })

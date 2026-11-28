@@ -327,6 +327,8 @@ Account
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
 - `server-save`, `key-save`, `broker-status`, `broker-login`
+- `badge-view-only` (in the tabs header, between `badge-broker` and `mode-badge`: "View only", a
+  device signed in without Trading, whose orders are refused unsent)
 - `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
 - `pref-chart-onetap` (the chart's one-tap switch), `pref-chart-onetap-caption` (it sends MARKET orders), `pref-app-lock`, `pref-confirm-live`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `confirm-live-unavailable`, `lock-after-{MS}`, `theme-{MODE}`
