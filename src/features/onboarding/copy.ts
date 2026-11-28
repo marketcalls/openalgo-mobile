@@ -26,6 +26,19 @@ export const COPY = {
   saveFailed: 'Could not save this server on the phone. Try again.',
 } as const
 
+/**
+ * What the app is, shown once before the server step and always in Help (owner decision
+ * 2026-11-28, word for word). It claims no registration, empanelment or affiliation: only the
+ * owner can confirm those.
+ */
+export const DISCLOSURE_TITLE = 'Before you start'
+export const DISCLOSURE_LINES = [
+  'OpenAlgo Mobile works with your own OpenAlgo server. You need one running to use the app.',
+  'Orders go from your OpenAlgo server to your own broker account. The app is not a broker.',
+  'Nothing in the app is investment advice. Trading in securities and derivatives can lose you money.',
+] as const
+export const DISCLOSURE_ACK = 'I understand'
+
 const URL_ERRORS: Record<UrlError, string> = {
   cleartext_public: 'This address needs https. http is allowed only on your home network.',
   dev_host_in_release:

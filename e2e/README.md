@@ -38,7 +38,7 @@ Writing a flow:
 
 | Flow | Mock server | What it checks |
 |---|---|---|
-| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | server, key and live-feed steps; the watchlist shows a price within 10 s |
+| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the disclosure, then the server, key and live-feed steps; the watchlist shows a price within 10 s |
 | `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
 | `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position, sell a holding |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
@@ -63,6 +63,9 @@ that varies: an upper-case instrument id such as `NSE-ITC` (`{ID}`, `{EXCHANGE}`
 product or order type, or a number.
 
 Onboarding
+- `disclosure` * (a new install's first screen: what the app is, before the server step),
+  `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again, nor to an install with a
+  saved profile)
 - `server-url` *, `server-using`, `server-continue` *, `http-ack` *
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
@@ -293,6 +296,9 @@ Account
 - `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
   `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
+
+Help (Setup help, from onboarding's feed step and the polling banner)
+- `help-disclosure` (About: the disclosure's three lines, always shown)
 
 Update banner (tabs)
 - `update-banner`, `update-view`, `update-dismiss`

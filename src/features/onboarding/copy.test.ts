@@ -2,6 +2,9 @@ import { ApiError } from '~/core/http/errors'
 import { POLLING_BANNER } from '~/core/services/services'
 import {
   COPY,
+  DISCLOSURE_ACK,
+  DISCLOSURE_LINES,
+  DISCLOSURE_TITLE,
   ENV_LINES,
   HELP,
   keyErrorText,
@@ -15,6 +18,20 @@ const ENV_SENTENCE =
   "If OpenAlgo runs on this PC with a stock .env, it listens only on 127.0.0.1. In .env set FLASK_HOST_IP='0.0.0.0' and WEBSOCKET_HOST='0.0.0.0', then restart OpenAlgo."
 const LOCAL_NETWORK =
   'Also allow Local Network for OpenAlgo in Settings > Privacy & Security > Local Network.'
+
+test('the disclosure, word for word (owner decision 2026-11-28), with no claim only the owner can make', () => {
+  expect(DISCLOSURE_TITLE).toBe('Before you start')
+  expect(DISCLOSURE_LINES).toEqual([
+    'OpenAlgo Mobile works with your own OpenAlgo server. You need one running to use the app.',
+    'Orders go from your OpenAlgo server to your own broker account. The app is not a broker.',
+    'Nothing in the app is investment advice. Trading in securities and derivatives can lose you money.',
+  ])
+  expect(DISCLOSURE_ACK).toBe('I understand')
+  // SEBI registration, empanelment and affiliations are the owner's to state, so none is claimed
+  expect([DISCLOSURE_TITLE, ...DISCLOSURE_LINES].join(' ')).not.toMatch(
+    /SEBI|regist|empanel|affiliat|partner|approved/i,
+  )
+})
 
 test('the http warning and its button', () => {
   expect(COPY.httpWarning).toBe(
