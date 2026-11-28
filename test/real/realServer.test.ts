@@ -817,17 +817,26 @@ function suite({ url, key, wsUrl }: TestEnv) {
       expect(of('MCX').length).toBeGreaterThan(0)
     }, 120_000)
 
-    // The two legs are opened with one basketorder and closed with the opposite basketorder of what
-    // the positionbook then shows (never placesmartorder, which would close the whole net position
-    // of the symbol across strategies), in analyzer mode only.
+    // The two legs are opened with one basketorder and closed with the opposite basketorder of
+    // what this test opened (the positionbook's change since before it opened, per symbol), never
+    // placesmartorder and never the whole net: a position the owner already holds in these
+    // contracts stays as it was. Analyzer mode only.
     test('part F: a two-leg analyzer basket (NIFTY near and next FUT, 1 lot) is placed, matched and closed', async () => {
       safe()
       await stillAnalyzer()
       const { master } = toolDeps()
       expect(await master.ensure('NFO')).toBe('today')
+      // near and next by expiry date (DD-MMM-YY strings do not sort as text), live ones only
+      const expiryAt = (e: string) => expiryInstantMs(e, optionsExchangeOf('NFO'))
+      const now = Date.now()
       const futures = ((await master.futures('NFO')) ?? [])
         .filter((r) => r.name === 'NIFTY')
-        .sort((a, b) => (a.expiry < b.expiry ? -1 : 1))
+        .flatMap((r) => {
+          const at = expiryAt(r.expiry)
+          return at !== null && at >= now ? [{ r, at }] : []
+        })
+        .sort((a, b) => a.at - b.at)
+        .map((x) => x.r)
       const [near, next] = futures
       if (!near || !next) throw new Error('no NIFTY near and next future')
       const leg = (
@@ -859,7 +868,10 @@ function suite({ url, key, wsUrl }: TestEnv) {
             pb.rows.find((r) => r.symbol === symbol && r.product === 'NRML')?.quantity ?? 0,
         )
       }
+      // what the owner's sandbox already holds in these two contracts
+      const netBefore = await netOf()
       let sent = false
+      let placed: boolean[] = []
       try {
         const before = await book.orderbook({ fresh: true })
         const knownIds = new Set(before.orders.map((o) => o.orderid))
@@ -870,10 +882,9 @@ function suite({ url, key, wsUrl }: TestEnv) {
         if (reply.kind !== 'basket') throw new Error(`the basket answered ${reply.kind}`)
         // a reply without the sandbox tag went to the broker (C4)
         if (!reply.analyze) throw new Error(LIVE_REPLY)
-        expect(matchBasketResults(spec, reply.results).map((l) => l.state)).toEqual([
-          'placed',
-          'placed',
-        ])
+        const states = matchBasketResults(spec, reply.results).map((l) => l.state)
+        placed = states.map((st) => st === 'placed')
+        expect(states).toEqual(['placed', 'placed'])
         const found = await reconcileBasket({
           fetchOrders: () => book.orderbook({ fresh: true }),
           legs: spec.legs,
@@ -884,10 +895,24 @@ function suite({ url, key, wsUrl }: TestEnv) {
         expect(found.found.map((r) => r !== null)).toEqual([true, true])
       } finally {
         if (sent) {
-          // what the positionbook shows for the two symbols, closed by the opposite basket
-          const net = await netOf()
+          // what this test opened: each placed leg's quantity must show in the positionbook,
+          // then the change since before is closed per symbol by the opposite basket
+          const opened = spec.legs.map((l, i) => (placed[i] ? l.quantity : 0))
+          const delta = async () => {
+            const now = await netOf()
+            return now.map((q, i) => q - (netBefore[i] ?? 0))
+          }
+          let change = await delta()
+          const until = Date.now() + 15_000
+          while (
+            Date.now() < until &&
+            !opened.every((q, i) => q === 0 || Math.abs(change[i] ?? 0) >= q)
+          ) {
+            await wait(1000)
+            change = await delta()
+          }
           const closing = spec.legs.flatMap((l, i) => {
-            const q = net[i] ?? 0
+            const q = change[i] ?? 0
             return q === 0
               ? []
               : [
@@ -913,15 +938,15 @@ function suite({ url, key, wsUrl }: TestEnv) {
           }
         }
       }
-      // flat for these two symbols only
-      let flat: number[] = []
+      // back to what it was for these two symbols ([0, 0] when nothing was held)
+      let back: number[] = []
       const end = Date.now() + 15_000
       while (Date.now() < end) {
-        flat = await netOf()
-        if (flat.every((q) => q === 0)) break
+        back = await netOf()
+        if (back.every((q, i) => q === netBefore[i])) break
         await wait(1000)
       }
-      expect(flat).toEqual([0, 0])
+      expect(back).toEqual(netBefore)
     }, 120_000)
 
     // Plan B: the checks below arrive with the screens they cover.

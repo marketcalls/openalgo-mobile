@@ -466,6 +466,16 @@ const READY: Record<FPage, RegExp> = {
 }
 
 /** An option page's pickers: popovers and selects each opened and closed in turn. */
+/** The crosshair readout as the page leaves it after a move (inline display, left and top). */
+function showTooltip(id: string) {
+  const tip = q(`[data-testid="${id}"]`)
+  if (!tip) throw new Error(`the page has no ${id}`)
+  tip.style.cssText = 'display: block; left: 212px; top: 140px'
+  // its rows, which the page writes into it on a move
+  tip.innerHTML =
+    '<div class="flex justify-between gap-4"><span>Spot</span><span>24000</span></div>'.repeat(6)
+}
+
 async function openLayers(scan: () => void) {
   for (const trigger of qa('[data-slot="popover-trigger"]')) {
     await click(trigger)
@@ -516,12 +526,18 @@ const STATES: Record<FPage, (scan: () => void) => Promise<void>> = {
     await waitFor(() => text().includes('Straddle Price'), 'the straddle', 40_000, scan)
     await settle(800)
     scan()
+    // the crosshair readout shown
+    showTooltip('straddle-tooltip')
+    scan()
     await openLayers(scan)
   },
   straddlepnl: async (scan) => {
     scan()
     await pressUntil('Simulate', () => q('table'), 'the simulation')
     await settle(500)
+    scan()
+    // the crosshair readout shown
+    showTooltip('straddle-pnl-tooltip')
     scan()
     await openLayers(scan)
   },
@@ -603,7 +619,7 @@ const STATES: Record<FPage, (scan: () => void) => Promise<void>> = {
       await settle()
       scan()
     }
-    expect(qa('li table')).toHaveLength(2)
+    expect(qa('li table')).toHaveLength(3)
     // a leg is eight cells, which the phone stylesheet's nth-child guards read
     const legs = qa('li > .border-t > table tbody tr')
     expect(legs.map((r) => r.children.length)).toEqual(legs.map(() => 8))
@@ -619,6 +635,7 @@ test.each(Object.keys(ENTRY_OF) as FPage[])(
       const gw = await gatewayFor(page)
       await gw.send('POST', '/api/strategy-portfolio', { body: STORED })
       await gw.send('POST', '/api/strategy-portfolio', { body: CLOSED })
+      await gw.send('POST', '/api/strategy-portfolio', { body: { ...STORED, name: 'Third' } })
     }
     const { unmount, render } = await mountOver(page)
     injectCss(ENTRY_OF[page])

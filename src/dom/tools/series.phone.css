@@ -93,7 +93,7 @@
 
   /* The crosshair readout sits top left, never under the finger: when shown, two columns of
      three, about 60 px (ST2, CS5). */
-  /* @pages none */
+  /* @pages straddle straddlepnl */
   #oa-tool :is([data-testid="straddle-tooltip"], [data-testid="straddle-pnl-tooltip"]) {
     /* biome-ignore lint/complexity/noImportantStyles: the readout's inline left, set per move */
     left: 6px !important;
@@ -102,7 +102,7 @@
     max-width: calc(100% - 12px);
     font-size: 12px;
   }
-  /* @pages none */
+  /* @pages straddle straddlepnl */
   #oa-tool
     :is(
       [data-testid="straddle-tooltip"],
@@ -115,7 +115,7 @@
     row-gap: 2px;
     white-space: normal;
   }
-  /* @pages none */
+  /* @pages straddle straddlepnl */
   #oa-tool :is([data-testid="straddle-tooltip"], [data-testid="straddle-pnl-tooltip"]) > div {
     gap: 6px;
     margin: 0;
