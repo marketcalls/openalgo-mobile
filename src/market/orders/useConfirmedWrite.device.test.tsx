@@ -208,7 +208,7 @@ beforeEach(() => {
   check.mockClear()
   useConnection.getState().reset()
   useSession.setState({ status: 'ready', profileId: PID })
-  usePrefs.setState({ confirmLiveWrites: false, liveRiskAck: true })
+  usePrefs.setState({ liveRiskAck: true })
   jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons?: AlertButton[]) => {
     buttons?.find((x) => x.style !== 'cancel')?.onPress?.()
   })
