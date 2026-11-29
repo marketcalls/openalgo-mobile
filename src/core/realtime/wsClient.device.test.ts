@@ -153,6 +153,17 @@ test('re-auth at the refresh point on the open socket; subscriptions untouched',
   expect(h.t.auth.token).toHaveBeenCalledTimes(3)
 })
 
+test('a token that lasts longer than a timer can wait is renewed late, never at once', async () => {
+  const h = setup(tokens({ reauthInMs: 300 * 24 * 60 * MIN }))
+  h.rt.start()
+  const s = await opened(h.f, 1)
+  s.serverSend(DEVICE_OK)
+  await jest.advanceTimersByTimeAsync(24 * 60 * MIN)
+  expect(h.t.auth.token).toHaveBeenCalledTimes(1)
+  expect(s.actions().filter((a) => a === 'authenticate')).toHaveLength(1)
+  h.rt.stop()
+})
+
 test('no answer to the renewal in 10 s: the socket is released and reopened', async () => {
   const h = setup(tokens({ reauthInMs: MIN }))
   h.rt.start()

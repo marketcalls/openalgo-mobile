@@ -170,6 +170,11 @@ const REAUTH_WAIT_MS = 10_000
 const REAUTH_RETRY_MS = 15_000
 /** A second 4401, or a second 4403 after a spurious one, inside this falls back (design 9). */
 const REPEAT_CLOSE_MS = 60_000
+/**
+ * The longest delay a timer keeps (2^31 - 1 ms, about 24.8 days): a longer one fires at once on
+ * every platform, so a token with a long life would re-authenticate in a loop.
+ */
+const MAX_TIMER_MS = 2_147_483_647
 
 const kindOf = (e: unknown) => (e instanceof ApiError ? e.kind : null)
 
@@ -230,10 +235,13 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     timers.get(name)?.()
     timers.set(
       name,
-      setTimer(() => {
-        timers.delete(name)
-        fn()
-      }, ms),
+      setTimer(
+        () => {
+          timers.delete(name)
+          fn()
+        },
+        Math.min(ms, MAX_TIMER_MS),
+      ),
     )
   }
 
