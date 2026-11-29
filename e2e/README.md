@@ -5,10 +5,10 @@ Maestro flows for the Android release build. They run only in CI (the `e2e-andro
 runs the flows in an API 34 emulator with the Pixel 6 profile (1080 x 2400), where the host is
 `10.0.2.2`. The app needs OpenAlgo 2.0.3.7 or later and signs in with device sign-in only
 (device-only design 8.4): every flow signs in with a code that the mock approves, as the trader
-would on the OpenAlgo web, and none holds an API key. The job hides system error dialogs on the emulator (`hide_error_dialogs`): after a
-slow boot, a "Pixel Launcher isn't responding" dialog once covered every screen. A failed flow
-does not stop the next one; the job fails at the end and uploads
-`e2e-debug-<PROFILE>`: Maestro's output for each run (`maestro/`: screenshots, the commands with
+would on the OpenAlgo web, and none holds an API key. The job hides system error dialogs on the
+emulator (`hide_error_dialogs`): after a slow boot, a "Pixel Launcher isn't responding" dialog
+once covered every screen. A failed flow does not stop the next one; the job fails at the end and
+uploads `e2e-debug-<PROFILE>`: Maestro's output for each run (`maestro/`: screenshots, the commands with
 the UI hierarchy at the failure, its log), each mock start's log, and the device log and activity
 stack of each failed flow.
 
