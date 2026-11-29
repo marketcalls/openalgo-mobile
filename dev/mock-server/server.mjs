@@ -1,5 +1,6 @@
 // startMockServer: the REST port, the WS proxy port and the /__mock control routes.
 import http from 'node:http'
+import { createChartSync } from './chartSync.mjs'
 import { createDeviceAuth } from './deviceAuth.mjs'
 import { createFeed } from './feed.mjs'
 import { createGttEngine } from './gtt.mjs'
@@ -75,13 +76,16 @@ export async function startMockServer(o = {}) {
   let feedPort = null
   const device = createDeviceAuth({ state, wsPort: () => feedPort, now })
   const mcp = createMcp({ state, now })
-  const rest = createRest({ state, prices, apiKey, orders, gtt, device, mcp })
+  const chartSync = createChartSync({ state, device, now })
+  const rest = createRest({ state, prices, apiKey, orders, gtt, device, mcp, chartSync })
   const snapshot = () => {
     const s = state.snapshot()
     s.stats.orders = orders.counts()
     const { codeRequests, polls, refreshes, revokes, lastAuth, mcpHits } = s.stats.device
     const { pending, grants } = device.views()
     s.stats.device = { codeRequests, polls, refreshes, revokes, pending, grants, lastAuth, mcpHits }
+    // Chart sync's counters, on the one profile that has chart sync (chartSync.mjs).
+    if (!state.version.deviceAuth) delete s.stats.chartSync
     return s
   }
 
@@ -102,6 +106,7 @@ export async function startMockServer(o = {}) {
         gtt.reset()
         device.reset()
         mcp.reset()
+        chartSync.reset()
         return reply(res, 200, snapshot())
       }
       return reply(res, 404, { error: `no mock route ${req.method} ${pathname}` })

@@ -1,8 +1,9 @@
 // The stock server's HTTP side: /auth/app-info, /api/v1/swagger.json and the POST
 // endpoints, with the error shapes of openalgo at c8b2896 (plan contract S2-S9). The trading
 // endpoints' validation and handlers live in orders.mjs, and the GTT endpoints' in gtt.mjs; this
-// file routes them, with device sign-in's paths (deviceAuth.mjs), the Remote MCP stubs
-// (mcp.mjs) and, on the 2.0.3.7 profile, the /api/v1 gate for Bearer tokens (gateRequest).
+// file routes them, with device sign-in's paths (deviceAuth.mjs), chart sync's (chartSync.mjs),
+// the Remote MCP stubs (mcp.mjs) and, on the 2.0.3.7 profile, the /api/v1 gate for Bearer tokens
+// (gateRequest).
 import { STATUS_CODES } from 'node:http'
 import {
   HISTORY_INTERVALS,
@@ -88,7 +89,9 @@ function failureReply(f) {
   }
 }
 
+/** Writes a reply: a string or a Buffer at once, or a reply that streams itself (`stream`). */
 function send(res, r) {
+  if (r.stream) return r.stream(res)
   res.writeHead(r.status, { 'Content-Type': r.contentType, ...r.headers })
   res.end(r.body)
 }
@@ -616,7 +619,7 @@ function servedMethod(id, version, s) {
   return endpointsOf(version).includes(id) ? 'POST' : null
 }
 
-export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) {
+export function createRest({ state, prices, apiKey, orders, gtt, device, mcp, chartSync }) {
   /**
    * The /api/v1 gate (design section 16), for a request with the route's own method (or HEAD on
    * a GET route; OPTIONS and a wrong method never reach it): null for today's path (an API key
@@ -688,6 +691,9 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
     const api = pathname.startsWith('/api/v1/')
     if (device.isPath(pathname)) {
       return device.route(req, pathname, body) ?? missingReply(version, pathname)
+    }
+    if (chartSync?.isPath(pathname)) {
+      return chartSync.route(req, pathname) ?? missingReply(version, pathname)
     }
     if (mcp.isPath(pathname))
       return mcp.route(req, pathname, body) ?? missingReply(version, pathname)
@@ -764,7 +770,7 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp }) 
         await sleep(BASKET_STALL_MS)
         r = jsonReply(502, { status: 'error', message: 'Bad gateway' })
       }
-      if (!res.destroyed) send(res, r)
+      if (!res.destroyed) await send(res, r)
     },
 
     /** A WebSocket upgrade on the REST port: Flask answers it as a missing route, 404 html. */

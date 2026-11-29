@@ -2,7 +2,8 @@
 // PROFILE (2.0.3.5; 2.0.3.7 adds device sign-in, profiles.mjs), MOCK_API_KEY ('ab' x 32), RATE
 // (10 ticks/s per connection), AUTH_GRACE_MS (15000) and BROKER (zerodha: the ping and WS auth
 // broker, kept across /__mock/reset). Prints `MOCK_READY rest=<origin> ws=<url|off>` once
-// listening. Device sign-in's and Remote MCP's switches are controls (state.mjs), not env.
+// listening. Device sign-in's, chart sync's and Remote MCP's switches are controls (state.mjs),
+// not env.
 import { PROFILES } from './profiles.mjs'
 import { startMockServer } from './server.mjs'
 import { DEFAULT_API_KEY, DEFAULT_BROKER, DEFAULT_PROFILE } from './state.mjs'
