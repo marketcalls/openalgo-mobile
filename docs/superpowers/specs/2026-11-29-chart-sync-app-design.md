@@ -236,9 +236,12 @@ chart fresh), as does the next `cold`/`long` open.
   `SOURCE_WAIT_MS = 3_000` for its sources before posting `chart.init` (`src/features/chart/screens/ChartScreen.tsx:70, 325-347`);
   the setup is one more source in that same window.
 - The screen holds `chartMounted()` while its page is mounted.
-- **The one remount:** a chart mounted at a `cold` open before the apply (a deep link, a restored route) sees the epoch
-  bump of that apply, and its page is remounted once (DomHost keyed by epoch, 12.1). No other path bumps the epoch while a
-  chart is mounted.
+- **The one remount:** a chart mounted at a `cold` or `long` open (a deep link, a restored route, a chart left on screen
+  while the app was away two minutes or more) sees the epoch bump of that open's apply, and its page is remounted once
+  (DomHost keyed by epoch, 12.1) over the web's setup, so the phone's changes go at every open (owner decisions 4 and 8).
+  A later answer of the same open, or a quick return, never bumps it under a mounted chart: it is stored as pending
+  (5.3). (Final review fix wave: the first build deferred a `long` open's apply while a chart was mounted, which left the
+  phone's changes in place under "Chart setup comes from OpenAlgo web".)
 
 ### 5.5 What each result leaves (the line's state, contract `ChartSyncStatus`)
 

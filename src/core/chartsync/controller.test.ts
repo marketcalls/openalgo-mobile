@@ -406,16 +406,44 @@ describe('when it syncs (design 5)', () => {
     expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced' } })
   })
 
-  test('a long return with a chart on screen waits for the next chart opened fresh', async () => {
+  test('a long return with a chart on screen applies: the epoch moves and the screen posts its page again', async () => {
     const s = setup()
     await cold(s)
     const release = s.c.chartMounted()
+    await s.draw(1)
     await s.away(LONG_BACKGROUND_MS)
-    // no epoch bump under a mounted chart but the cold one (design 5.4)
-    expect(s.c.getState()).toMatchObject({ epoch: 1, status: { kind: 'synced' } })
+    // every open puts the web's setup back (owner decisions 4 and 8): the chart on screen too, as
+    // its page is keyed by the epoch (design 5.4)
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced', asOf: null } })
+    expect(await s.keys()).not.toContain(PHONE_DRAWING)
+    expect((await s.draw(1)).status).toBe(403)
+    expect((await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }))?.epoch).toBe(2)
     release()
-    await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
+  })
+
+  test('a late answer after a long apply, a chart on screen: stored and changed, no second bump', async () => {
+    const s = setup()
+    await cold(s)
+    const release = s.c.chartMounted()
+    s.server.save()
+    s.server.next.push('hang')
+    s.c.open('long')
+    await jest.advanceTimersByTimeAsync(OPEN_WAIT_MS)
     expect(s.c.getState().epoch).toBe(2)
+    s.server.pending[0]?.answer({
+      status: 200,
+      body: JSON.stringify({ status: 'success', data: s.server.doc }),
+      headers: { etag: s.server.etag },
+    })
+    await s.c.idle()
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'changed' } })
+    release()
+    const fresh = s.c.chartMounted()
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toMatchObject({
+      revision: 43,
+      epoch: 3,
+    })
+    fresh()
   })
 
   test('one sync at a time: an open during a sync joins it', async () => {

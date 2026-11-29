@@ -77,7 +77,10 @@ export type ChartSyncStatus =
    * after one that did not (offline, a 503, a timeout) it is when the copy in use was fetched.
    */
   | { kind: 'synced'; asOf: number | null }
-  /** A newer revision was found on a quick return while a chart was on screen: stored, not applied. */
+  /**
+   * A newer revision was found on a quick return, or after an open's apply, while a chart was on
+   * screen: stored, not applied until the next chart opened fresh or the next open.
+   */
   | { kind: 'changed' }
   /** The setup is one this build cannot read (envelope, chart state or library major newer). */
   | { kind: 'update_app' }
@@ -110,8 +113,8 @@ export type ChartSyncState = {
   status: ChartSyncStatus
   report: ChartSyncReport
   /**
-   * The chart-storage epoch now (design 10.1). The host keys its page by it, so the one bump an
-   * open may make while a chart is on screen (a cold start, within OPEN_WAIT_MS) remounts it once.
+   * The chart-storage epoch now (design 10.1). The host keys its page by it, so the one bump a
+   * cold or long open makes while a chart is on screen remounts it once over the web's setup.
    */
   epoch: number
 }

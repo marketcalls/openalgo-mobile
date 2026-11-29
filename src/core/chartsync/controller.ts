@@ -3,8 +3,9 @@
 // writes to the server. An open (`cold` when the group mounts, `long` after two minutes or more
 // in the background, `quick` before) fetches the web's setup with the device token once the app
 // is unlocked and talking; a cold or long open then resets the chart storage to the best local
-// copy, behind the epoch, so the phone's temporary changes go. API key profiles send nothing,
-// keep no file and stay at epoch 0; the one thing they may show is the offer to sign in.
+// copy, behind the epoch, so the phone's temporary changes go, a chart on screen included (its
+// page is keyed by the epoch and posted again). API key profiles send nothing, keep no file and
+// stay at epoch 0; the one thing they may show is the offer to sign in.
 //
 // Size (design 15): only the four flows that wait in several steps (an open, the state read, the
 // apply, prepareChart) are async functions; everything else is synchronous or a promise chain,
@@ -525,14 +526,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     return mine
   }
 
-  /** A cold open applies; a long one only with no chart on screen, or it waits (design 5.4). */
-  function applyFor(kind: OpenKind): Promise<void> {
-    if (kind === 'cold' || mounted === 0) return apply()
-    pendingApply = true
-    emit()
-    return Promise.resolve()
-  }
-
   // --- The opens ----------------------------------------------------------------------------
 
   /** A timer as a promise, and its cancel. */
@@ -556,13 +549,16 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     const wait = deadline(OPEN_WAIT_MS)
     await Promise.race([fetching, wait.done])
     wait.cancel()
-    // The best local copy: the new one when the fetch settled in time, else the last one.
+    // The best local copy: the new one when the fetch settled in time, else the last one. A cold
+    // or long open applies with a chart on screen too: its page is keyed by the epoch, so the
+    // screen posts it again over the web's setup (design 5.4), and the phone's changes go.
     const applied = r.apply
-    if (applied) await applyFor(r.kind)
+    if (applied) await apply()
     r.markReady()
     if (!settled) await fetching
-    if (r.apply && !applied) await applyFor(r.kind)
-    // A late answer, or a quick return, with a revision the storage does not hold.
+    if (r.apply && !applied) await apply()
+    // A late answer, or a quick return, with a revision the storage does not hold: applied at
+    // once with no chart on screen, else on the next chart opened fresh (one bump per open).
     if (newerThanApplied() && !disposed) {
       if (r.apply && mounted === 0) await apply()
       else pendingApply = true
