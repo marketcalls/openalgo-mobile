@@ -295,6 +295,24 @@ test('a calculation that throws, runs past 2 s, or gives values the page refuses
   js.dispose()
 }, 15_000)
 
+test("a first module native does not serve leaves no worker behind: the probe's ends", async () => {
+  const gone = mod('gone.js', indicator('gone', 'return {}'))
+  const { client, setup } = world([gone])
+  // native serves nothing under that hash (the file changed on OpenAlgo)
+  const refusing = createDomClient(async (m) => {
+    const msg = m as DomToNative
+    return msg.kind === 'request' ? { status: 404, body: { status: 'error' } } : client.call(msg)
+  })
+  const js = await loadCustomModules(refusing, setup, workerDeps())
+  expect(js.probe).toBe('ok')
+  expect(js.modules.get('gone.js')).toEqual({
+    ok: false,
+    reason: 'module_failed',
+    detail: 'not served by the app (404)',
+  })
+  expect(fakeWorkers.all.map((w) => w.terminated)).toEqual([true])
+})
+
 test('custom JavaScript off, or no module listed, loads nothing', async () => {
   for (const [modules, customJs] of [
     [[{ ref: VWAP, text: fixtureFile('vwap_bands.js') }], false],

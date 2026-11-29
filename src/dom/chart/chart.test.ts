@@ -1007,6 +1007,9 @@ describe('ChartDom', () => {
     test("the fixture's setup opens with rsi, the OpenScript study, NSE:INFY's drawings and the web's settings, no toast", async () => {
       const built = jest.spyOn(glue, 'attachTrading')
       const store = fixtureStore()
+      // the web's own favourites, unlike the widget's defaults (its intervals), with a custom one
+      const timeframes = JSON.stringify({ version: 1, favorites: ['15m', 'D'], custom: ['2h'] })
+      store.set(WIDGET_KEYS.timeframes, timeframes)
       const asked: DomToNative[] = []
       const page = await mountChart({ answer: nativeWith(store, asked) })
       page.push(CHART_TOPICS.init, withSetup(fixtureSetup()) as never)
@@ -1057,8 +1060,15 @@ describe('ChartDom', () => {
         'rsi',
         'openscript:rsi_div',
       ])
-      // the reset's interval favourites are the widget's own key, read as they are
-      expect(store.get(WIDGET_KEYS.timeframes)).toBe(JSON.stringify(SYNC.preferences.timeframes))
+      // the reset's interval favourites are the widget's own key (WIDGET_KEYS.timeframes), which it
+      // reads as the web wrote them (the widget keeps its TimeframePreferences to itself)
+      expect(store.get(WIDGET_KEYS.timeframes)).toBe(timeframes)
+      const prefs = (
+        w as unknown as {
+          _timeframePreferences: { favorites(): readonly string[]; custom(): readonly string[] }
+        }
+      )._timeframePreferences
+      expect([prefs.favorites(), prefs.custom()]).toEqual([['15m', 'D'], ['2h']])
       expect(page.errors()).toEqual([])
     })
 

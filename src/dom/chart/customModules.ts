@@ -483,11 +483,11 @@ export async function loadCustomModules(
     ref: ChartModuleRef,
     i: number,
   ): Promise<{ mod: Module; decl: Declared[] } | Outcome> => {
-    const fail = (detail: string, reason: DroppedReason = 'module_failed'): Outcome => ({
-      ok: false,
-      reason,
-      detail,
-    })
+    const fail = (detail: string, reason: DroppedReason = 'module_failed'): Outcome => {
+      // the probe's worker is the first module's: with no module it has nothing to do
+      if (i === 0) ch.worker.terminate()
+      return { ok: false, reason, detail }
+    }
     if (i >= MODULES_MAX) return fail(`more than ${MODULES_MAX} indicators`)
     let code: string
     try {
