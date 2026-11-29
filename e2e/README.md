@@ -417,7 +417,10 @@ Account
   `signout-revoke-failed` (OpenAlgo could not be reached to sign it out there) and
   `signout-anyway` ("Sign out on this phone", in place of `sign-out-confirm`)
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
-  `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
+  `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`,
+  `backup-sync-note` (on a device whose chart follows OpenAlgo web: "Chart drawings restored here
+  are replaced by OpenAlgo web's at the next open."), `backup-before-sync` ("Chart setup from
+  before OpenAlgo web sync": the chart records from before the first sync, shared as a backup file)
 
 Help (Setup help, from onboarding's feed step and the polling banner)
 - `help-disclosure` (About: the disclosure's three lines, always shown)

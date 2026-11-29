@@ -4,13 +4,15 @@ import { Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { Alert } from 'react-native'
 import BackupRoute from '~/app/(app)/account/backup'
+import { ChartSyncContext, type ChartSyncStatus } from '~/core/chartsync/contract'
 import { profileStorage } from '~/core/config/storage'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { TradingProvider } from '~/market/trading'
 import type { Watchlists } from '~/market/watchlists/model'
+import { type FakeChartSync, fakeChartSync } from '../../../test/helpers/fakeChartSync'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { BACKUP_KIND } from './format'
+import { BACKUP_KIND, parseBackup } from './format'
 import { pickBackup, shareBackup } from './io'
 import { BACKUP_COPY } from './screens/BackupScreen'
 
@@ -58,14 +60,18 @@ const backupText = (content: unknown = { watchlists: FILE }, schema = 1) =>
 
 let kv: ReturnType<typeof memoryKV>
 let services: Services
+/** The app group's chart sync (track A's): none unless a test sets it. */
+let chartSync: FakeChartSync | null = null
 
 function Layout() {
   return (
-    <ServicesProvider value={services}>
-      <TradingProvider now={Date.now}>
-        <Stack />
-      </TradingProvider>
-    </ServicesProvider>
+    <ChartSyncContext.Provider value={chartSync}>
+      <ServicesProvider value={services}>
+        <TradingProvider now={Date.now}>
+          <Stack />
+        </TradingProvider>
+      </ServicesProvider>
+    </ChartSyncContext.Provider>
   )
 }
 const saved = () => JSON.parse(kv.data.get('oa.p1.watchlists') ?? 'null') as Watchlists
@@ -88,7 +94,10 @@ const choose = async (text: string | null) => {
   await userEvent.press(screen.getByTestId('backup-restore'))
 }
 
-beforeEach(() => share.mockClear())
+beforeEach(() => {
+  share.mockClear()
+  chartSync = null
+})
 afterEach(() => jest.restoreAllMocks())
 
 test('create builds the file from the lists and shares it under the IST name', async () => {
@@ -388,4 +397,68 @@ test('lists and strategies restore together', async () => {
   await waitFor(() => expect(screen.queryByTestId('backup-found')).toBeNull())
   expect(saved().lists).toHaveLength(4)
   expect(stored().map((s) => s.name)).toEqual(['A'])
+})
+
+describe('chart sync (design 7.4, 12.5)', () => {
+  const COPY = {
+    drawings: [{ k: DRAW, v: 'mine' }],
+    prefs: [{ k: 'oac-widget:chart:state', v: 'my state' }],
+  }
+
+  test('the copy from before sync is offered and shared as a backup of those chart records alone', async () => {
+    chartSync = fakeChartSync()
+    chartSync.copy = COPY
+    await open()
+    await userEvent.press(await screen.findByTestId('backup-before-sync'))
+    expect(screen.getByTestId('backup-before-sync')).toHaveTextContent(
+      'Chart setup from before OpenAlgo web sync',
+    )
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+    const [text, name] = share.mock.calls[0] ?? []
+    expect(name).toMatch(/^openalgo-chart-before-sync-\d{8}-\d{4}\.json$/)
+    // the backup format as it is: its restore offers these chart items and no lists
+    const parsed = parseBackup(text ?? '')
+    expect(parsed.ok && parsed.file.kind).toBe(BACKUP_KIND)
+    expect(parsed.ok && parsed.file.content).toEqual({
+      chartDrawings: COPY.drawings,
+      chartPrefs: COPY.prefs,
+    })
+    // the trader's own backup still holds what the phone has now
+    await userEvent.press(screen.getByTestId('backup-create'))
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(share.mock.calls[1]?.[0] ?? '').content.watchlists).toEqual(MINE)
+  })
+
+  test('no copy, or no chart sync: nothing more is offered', async () => {
+    chartSync = fakeChartSync()
+    await open()
+    expect(screen.queryByTestId('backup-before-sync')).toBeNull()
+    chartSync = null
+    await open()
+    expect(screen.queryByTestId('backup-before-sync')).toBeNull()
+    expect(screen.queryByTestId('backup-sync-note')).toBeNull()
+  })
+
+  test.each<[ChartSyncStatus, boolean]>([
+    [{ kind: 'synced', asOf: null }, true],
+    [{ kind: 'synced', asOf: 1 }, true],
+    [{ kind: 'changed' }, true],
+    [{ kind: 'waiting' }, false],
+    [{ kind: 'empty' }, false],
+    [{ kind: 'offer' }, false],
+    [{ kind: 'off' }, false],
+  ])(
+    "under the restore on a %o profile: the web's setup replaces restored drawings (%s)",
+    async (status, shown) => {
+      chartSync = fakeChartSync({ status })
+      await open()
+      const note = screen.queryByTestId('backup-sync-note')
+      expect(note !== null).toBe(shown)
+      if (note) {
+        expect(note).toHaveTextContent(
+          "Chart drawings restored here are replaced by OpenAlgo web's at the next open.",
+        )
+      }
+    },
+  )
 })
