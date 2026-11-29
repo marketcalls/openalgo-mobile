@@ -1,17 +1,12 @@
 // The services container (design 7.4): one per server profile, built when the app group mounts
-// and disposed when it unmounts. It owns the wiring between the layers: bans and a bad key stop
-// all traffic, lock and unlock start and stop the feed, and the feed reports to the connection
-// store. A device profile signs in with its tokens instead of the key (device sign-in design 7-10).
+// and disposed when it unmounts. It owns the wiring between the layers: a ban stops all traffic,
+// lock and unlock start and stop the feed, and the feed reports to the connection store. Every
+// request and the live feed carry this device's tokens (device sign-in design 7-10).
 // It imports no native module, so the compat suite builds it with Node's fetch and `ws`.
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext } from 'react'
 import { create } from 'zustand'
-import type {
-  AuthControl,
-  AuthMethod,
-  DeviceAvailability,
-  DeviceEndpoints,
-} from '~/core/auth/contract'
+import type { AuthControl, DeviceAvailability, DeviceEndpoints } from '~/core/auth/contract'
 import { createAuthControl } from '~/core/auth/control'
 import { createAvailabilityCache, readDiscovery } from '~/core/auth/discovery'
 import { writeSignedOutNotice } from '~/core/auth/notice'
@@ -25,7 +20,6 @@ import type { ChartSyncFiles } from '~/core/chartsync/files'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { type KV, type ProfileStorage, profileStorage } from '~/core/config/storage'
 import { pollNetwork } from '~/core/config/urlRules'
-import { createKeyStore, type SecureKV } from '~/core/credentials/keyStore'
 import {
   type AppStateName,
   createLockController,
@@ -33,10 +27,11 @@ import {
   type LockDeps,
   type PromptResult,
 } from '~/core/credentials/lock'
+import type { SecureKV } from '~/core/credentials/secureKV'
 import { type BrokerStatus, createBrokerStatus } from '~/core/credentials/status'
-import { createKeyVault, type KeyVault } from '~/core/credentials/vault'
 import { createApi, type FieldGate, type KeyedApi } from '~/core/http/api'
 import { createHttpClient, type HttpClient } from '~/core/http/client'
+import { keylessClient } from '~/core/http/clients'
 import type { XhrFactory } from '~/core/http/conditional'
 import { ApiError, SIGN_IN_COPY, userMessage } from '~/core/http/errors'
 import { createScheduler, type Scheduler } from '~/core/http/scheduler'
@@ -104,25 +99,24 @@ export type Lifecycle = {
    * lifted it also checks the broker and refetches this profile's queries.
    */
   retryAfterBan(): Promise<void>
-  /** The lock overlay's way out when the stored key cannot be read; see `forgetStoredKey`. */
-  forgetKey(): Promise<void>
+  /** The lock overlay's way out when the stored sign-in cannot be read; see `forgetStoredSignIn`. */
+  forgetSignIn(): Promise<void>
   /**
    * The sign-in banner's "Try again" (device sign-in design 10.2): discovery again and, when it
-   * is on, one refresh. Nothing on the API key path.
+   * is on, one refresh.
    */
   retrySignIn(): Promise<void>
   /**
    * Account's device sign-out was left without signing out after `auth.revokeAtServer()`
    * answered 'unreachable' (device sign-in design 12.4): the sign-in the revoke quietened works
-   * again, and what the server says about it is heard again. Nothing on the API key path, after
-   * a revoke that was confirmed and signed out, or once these services are disposed.
+   * again, and what the server says about it is heard again. Nothing after a revoke that was
+   * confirmed and signed out, or once these services are disposed.
    */
   cancelSignOut(): void
 }
 
 export type Services = {
   profile: ProfileHandle
-  vault: KeyVault
   lock: LockController
   http: HttpClient
   scheduler: Scheduler
@@ -140,11 +134,11 @@ export type Services = {
   /** Every `order_update` the feed delivers, once each (design 7.6); each one refreshes the books. */
   orderEvents: OrderEventBus
   lifecycle: Lifecycle
-  /** The sign-in (contract AuthControl): the key or this device's tokens, never shown. */
+  /** The sign-in (contract AuthControl): this device's tokens, never shown. */
   auth: AuthControl
   /**
    * Chart sync (chart sync design 4.3, 4.4): the contract's ChartSync, which the app group
-   * provides as ChartSyncContext, driven by the lifecycle here. Never sees the key.
+   * provides as ChartSyncContext, driven by the lifecycle here. Never sees a token.
    */
   chartSync: ChartSyncController
 }
@@ -156,7 +150,7 @@ type SessionState = {
   set: (patch: Partial<Pick<SessionState, 'status' | 'profileId'>>) => void
 }
 
-/** Which group the root stack shows. Never holds the key. */
+/** Which group the root stack shows. Never holds a token. */
 export const useSession = create<SessionState>()((set) => ({
   status: 'loading',
   profileId: null,
@@ -164,19 +158,16 @@ export const useSession = create<SessionState>()((set) => ({
 }))
 
 /**
- * `ready` when a profile exists and its key or device marker is set, else `onboarding`. It reads
- * only the markers: the key or the tokens are read by the unlock, after the lock.
+ * `ready` when a profile with its sign-in record exists and its device marker is set, else
+ * `onboarding`. It reads only the profile and the marker: the tokens are read by the unlock, after
+ * the lock.
  */
 export async function bootSession(d: Pick<AppDeps, 'kv' | 'secureKV'>): Promise<void> {
   let profile: ServerProfile | null = null
   let ready = false
   try {
     profile = await createProfileRepo(d.kv).load()
-    if (profile !== null) {
-      ready =
-        (await createKeyStore(d.secureKV, d.kv, profile.id).hasKey()) ||
-        (await createTokenStore(d.secureKV, d.kv, profile.id).hasDevice())
-    }
+    if (profile?.auth) ready = await createTokenStore(d.secureKV, d.kv, profile.id).hasDevice()
   } catch (e) {
     log.warn(TAG, 'could not read the saved profile', e)
   }
@@ -186,38 +177,20 @@ export async function bootSession(d: Pick<AppDeps, 'kv' | 'secureKV'>): Promise<
 }
 
 /**
- * The way out when the stored key or sign-in cannot be used: deletes the key, a device's tokens
- * and their markers, each whether or not the other deletes work (a broken keystore must not keep
- * a marker, or every start would come back to the lock), then goes to onboarding. Never rejects.
+ * The way out when the stored sign-in cannot be used: deletes the device's tokens and its marker,
+ * each whether or not the other delete works (a broken keystore must not keep the marker, or every
+ * start would come back to the lock), then goes to onboarding. Never rejects.
  */
-export async function forgetStoredKey(
+export async function forgetStoredSignIn(
   d: Pick<AppDeps, 'kv' | 'secureKV'>,
   pid: string,
 ): Promise<void> {
-  try {
-    await createKeyStore(d.secureKV, d.kv, pid).forget()
-  } catch (e) {
-    log.warn(TAG, 'could not delete the stored key', e)
-  }
   try {
     await createTokenStore(d.secureKV, d.kv, pid).forget()
   } catch (e) {
     log.warn(TAG, 'could not delete the stored sign-in', e)
   }
   useSession.getState().set({ status: 'onboarding' })
-}
-
-/**
- * Remounts the app group on the next tick (a server change, a switch of sign-in method): the
- * root layout unmounts the old group before the new one mounts, and a toast survives it.
- */
-export function restartAppGroup(pid: string): void {
-  setTimeout(() => {
-    const status = useSession.getState().status
-    if (status !== 'ready') return
-    useSession.getState().set({ status: 'loading' })
-    setTimeout(() => useSession.getState().set({ status, profileId: pid }), 0)
-  }, 0)
 }
 
 /** Two endpoint sets that say the same thing. */
@@ -239,8 +212,6 @@ function createProfileHandle(kv: KV, initial: ServerProfile): ProfileHandle {
     },
   }
 }
-
-const KEY_INVALID = () => new ApiError({ kind: 'KeyInvalid', status: 403, endpoint: 'search' })
 
 /** How long a REST outcome says whether the server can be reached (the reconnects take ~3 min). */
 const REST_EVIDENCE_MS = 300_000
@@ -269,10 +240,6 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   const profile = createProfileHandle(deps.kv, initial)
   const pid = initial.id
   const storage = profileStorage(deps.kv, pid)
-  const keyStore = createKeyStore(deps.secureKV, deps.kv, pid)
-  const keys = createKeyVault(keyStore)
-  // Device sign-in (design 7): a profile with a sign-in record holds tokens, not the key.
-  const method: AuthMethod = initial.auth?.method === 'device' ? 'device' : 'apikey'
   const tokenStore = createTokenStore(deps.secureKV, deps.kv, pid)
   const wire = createDeviceWire({ fetch: deps.fetch, now: deps.now })
   const availabilityCache = createAvailabilityCache(storage)
@@ -281,37 +248,43 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     if (!a) throw new ApiError({ kind: 'SignedOut', status: 0, endpoint: 'device-sign-in' })
     return a
   }
-  const session: DeviceSession | null =
-    method === 'device'
-      ? createDeviceSession({
-          store: tokenStore,
-          wire,
-          endpoints: () => deviceAuth().endpoints,
-          scopes: () => profile.get().auth?.scopes ?? [],
-          onScopes: (scopes) => {
-            const a = profile.get().auth
-            if (a) void profile.update({ auth: { ...a, scopes: [...scopes] } })
-          },
-          readDiscovery: () => readAvailability(),
-          deviceName: () => profile.get().auth?.deviceName ?? '',
-          signedOut: {
-            // Design 10.1: the feed and every queued request stop; the group then unmounts.
-            halt: (e) => {
-              scheduler.halt(e)
-              realtime.stop()
-            },
-            notice: (n) => writeSignedOutNotice(deps.kv, n),
-            leave: () => useSession.getState().set({ status: 'onboarding' }),
-          },
-          onBan: (e) => {
-            try {
-              guard(e)
-            } catch {}
-          },
-          now: deps.now,
-        })
-      : null
-  const lock = createLockController({ ...deps.lock, now: deps.now, vault: session ?? keys })
+  const session: DeviceSession = createDeviceSession({
+    store: tokenStore,
+    wire,
+    endpoints: () => deviceAuth().endpoints,
+    scopes: () => profile.get().auth?.scopes ?? [],
+    onScopes: (scopes) => {
+      const a = profile.get().auth
+      if (a) void profile.update({ auth: { ...a, scopes: [...scopes] } })
+    },
+    readDiscovery: () => readAvailability(),
+    deviceName: () => profile.get().auth?.deviceName ?? '',
+    signedOut: {
+      // Design 10.1: the feed and every queued request stop; the group then unmounts.
+      halt: (e) => {
+        scheduler.halt(e)
+        realtime.stop()
+      },
+      notice: (n) => writeSignedOutNotice(deps.kv, n),
+      leave: () => useSession.getState().set({ status: 'onboarding' }),
+    },
+    onBan: (e) => {
+      try {
+        guard(e)
+      } catch {}
+    },
+    now: deps.now,
+  })
+  // What the lock opens. A profile with no sign-in record (bootSession never makes one ready) has
+  // nothing to open: its unlock is 'none', which goes to onboarding.
+  const lock = createLockController({
+    ...deps.lock,
+    now: deps.now,
+    credential: {
+      unlock: async () => (profile.get().auth ? session.unlock() : false),
+      lock: () => session.lock(),
+    },
+  })
   const caps = createCapabilityStore(storage)
   const scheduler = createScheduler({ now: deps.now })
   const store = createTickStore(tickSchedule)
@@ -327,12 +300,9 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     rest = { at: deps.now(), replied }
   }
 
-  /** Neither a ban nor a bad key has stopped all traffic. */
-  const reachable = () => {
-    const c = conn.getState()
-    return c.banned === null && c.keyState !== 'invalid'
-  }
-  /** ...and a device profile's sign-in works (design 10.2: its statuses stop the feed too). */
+  /** No ban has stopped all traffic. */
+  const reachable = () => conn.getState().banned === null
+  /** ...and the sign-in works (device sign-in design 10.2: its statuses stop the feed too). */
   const talking = () => reachable() && conn.getState().signIn === 'ok'
   const syncPause = () => (appActive && !lock.isLocked() ? scheduler.resume() : scheduler.pause())
   /** Ruling 7: price polls stop in the background and while the broker is logged out. */
@@ -346,10 +316,10 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
    * A broker logged in on the web while the app stays open in front: nothing else asks again
    * (price polls stop while it is logged out, ruling 7), so while the session is logged_out and
    * the app is in front, unlocked and talking, `broker.check()` runs once a minute: one funds
-   * call, whose 403 the 30 s cached search splits (a device's 403 is the broker's at once, device
-   * sign-in design 8.3). Turning active then starts the feed, names the broker and resumes polling
-   * (the connection listener below). Stopped in the background, while locked, banned, with a bad
-   * key or a sign-in status (talking), once the session is anything but logged_out, and on dispose;
+   * call, whose 403 is the broker's logout at once (device sign-in design 8.3). Turning active
+   * then starts the feed, names the broker and resumes polling (the connection listener below).
+   * Stopped in the background, while locked, banned or with a sign-in status (talking), once the
+   * session is anything but logged_out, and on dispose;
    * while the app's own revoke is out the halted scheduler sends nothing for it;
    * a check still out when the minute comes round is not joined by another. A check that gets no
    * answer leaves the session logged_out (broker.check), so the next minute asks again.
@@ -391,9 +361,9 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   const clock = createServerClock(deps.now)
   const raw = createHttpClient({
     origin: initial.restOrigin,
-    ...(session ? { auth: session.requestAuth } : { getKey: () => keys.get() }),
+    auth: session.requestAuth,
     fetch: deps.fetch,
-    resolveAuth403: () => broker.resolveAuth403(),
+    onBrokerLoggedOut: () => broker.loggedOut(),
     onResponse: (_id, res) => {
       noteRest(true)
       markSemiAuto(res.json)
@@ -426,7 +396,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     probe: (id) => raw.probe(id).catch(guard),
   }
   const api = createApi({ http, scheduler, fields: caps })
-  const broker = createBrokerStatus({ api, http, conn, now: deps.now, device: method === 'device' })
+  const broker = createBrokerStatus({ api, conn })
 
   /**
    * Discovery at this profile's origin (device sign-in design 4.1), keyless: the cache keeps it,
@@ -454,8 +424,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   /**
    * Ruling 11's residue: the feed's auth reply names the broker, and else only onboarding's ping,
    * which needs a logged-in broker (c8b2896 services/ping_service.py:47-50 answers 403 otherwise).
-   * A profile onboarded while the broker was logged out and run in polling mode (a v0.1.0 one
-   * too) would never learn it, and GTT would stay "the broker is not known yet". So when the
+   * A profile onboarded while the broker was logged out and run in polling mode would never learn
+   * it, and GTT would stay "the broker is not known yet". So when the
    * broker session turns active with no broker named, one ping names it (the connection's, at
    * once), and the profile keeps it, as onboarding would have. A failed ping waits for the next
    * time the session turns active.
@@ -499,23 +469,16 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   const realtime: Realtime = createRealtime({
     url: () => profile.get().wsUrl,
     feedMode: () => profile.get().feedMode,
-    ...(session
-      ? {
-          auth: {
-            token: (o?: { after?: string }) => session.socketToken(o),
-            confirmRevocation: () => session.confirmRevocation(),
-          },
-        }
-      : { getKey: () => keys.get() }),
+    auth: {
+      token: (o?: { after?: string }) => session.socketToken(o),
+      confirmRevocation: () => session.confirmRevocation(),
+    },
     WebSocketImpl: deps.WebSocketImpl,
     lastFeedRetryAt: () => profile.get().lastFeedRetryAt,
     store,
     caps,
     isExchangeOpen,
     onBrokerError: () => broker.check(),
-    onKeyInvalid: () => {
-      broker.resolveAuth403().catch((e) => log.warn(TAG, 'key check failed', e))
-    },
     on1012: () => {
       void reprobe().then(() => (talking() ? broker.check() : undefined))
     },
@@ -567,7 +530,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     void queryClient.invalidateQueries({ queryKey: qk.root(pid) })
   }
 
-  /** Ruling 5: the key is in memory again, so everything that needs it starts. */
+  /** Ruling 5: the sign-in is in memory again, so everything that needs it starts. */
   function onUnlocked() {
     syncPause()
     // A token can be had now: the open's fetch may start (chart sync design 4.3).
@@ -581,49 +544,32 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   }
 
   const auth = createAuthControl({
-    method,
     profile,
-    keys,
-    keyStore,
     session,
-    tokenStore,
     wire,
     readAvailability: () => readAvailability(),
     readDiscoveryAt: (origin) =>
-      readDiscovery(
-        createHttpClient({
-          origin,
-          fetch: deps.fetch,
-          getKey: () => {
-            throw new Error('Discovery is keyless')
-          },
-          resolveAuth403: async () => 'key_invalid',
-        }),
-        origin,
-        { allowDevHosts: deps.allowDevHosts },
-      ),
-    wipeKey: () => keys.wipe(),
+      readDiscovery(keylessClient(origin, deps.fetch), origin, {
+        allowDevHosts: deps.allowDevHosts,
+      }),
     testLiveFeed: (wsUrl, a) => testLiveFeed(wsUrl, a, { WebSocketImpl: deps.WebSocketImpl }),
     fetch: deps.fetch,
-    restart: () => restartAppGroup(pid),
     quiet,
     resume,
   })
 
   // Chart sync (chart sync design 4.3): the device token for each read, a request only while
-  // unlocked and talking, a ban through the guard. An API key profile's sends nothing at all.
+  // unlocked and talking, a ban through the guard.
   const chartSync = createChartSyncController({
     profile: () => profile.get(),
     availability: () => auth.control.getState().availability,
     storage,
     platform: deps.chartSync ?? null,
-    bearer: session
-      ? {
-          token: () => session.access('read'),
-          rejected: (token) => session.rejected(token),
-          accepted: (token) => session.accepted(token),
-        }
-      : null,
+    bearer: {
+      token: () => session.access('read'),
+      rejected: (token) => session.rejected(token),
+      accepted: (token) => session.accepted(token),
+    },
     canSend: () => !disposed && !lock.isLocked() && talking(),
     onBan: (e) => {
       try {
@@ -648,17 +594,15 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       syncStale()
     }),
     polling.onHealth(syncStale),
-    session
-      ? session.subscribe(() => {
-          const c = conn.getState()
-          const signIn = session.status()
-          const signInMessage = session.statusMessage()
-          if (c.signIn !== signIn || c.signInMessage !== signInMessage) {
-            c.set({ signIn, signInMessage })
-          }
-          auth.changed()
-        })
-      : () => {},
+    session.subscribe(() => {
+      const c = conn.getState()
+      const signIn = session.status()
+      const signInMessage = session.statusMessage()
+      if (c.signIn !== signIn || c.signInMessage !== signInMessage) {
+        c.set({ signIn, signInMessage })
+      }
+      auth.changed()
+    }),
     conn.subscribe((st, prev) => {
       // Design 10.2: a sign-in that stopped working stops the feed; back on, everything resumes.
       if (st.signIn !== 'ok' && prev.signIn === 'ok') realtime.stop()
@@ -672,10 +616,6 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       if (st.brokerSession !== prev.brokerSession) {
         syncStale()
         syncPolling()
-      }
-      if (st.keyState === 'invalid' && prev.keyState !== 'invalid') {
-        scheduler.halt(KEY_INVALID())
-        realtime.stop()
       }
       if (st.brokerSession === 'active' && prev.brokerSession !== 'active') {
         startFeed()
@@ -741,10 +681,10 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       syncPolling()
       syncRecheck()
       // Design 10.2: a sign-in status is tried again once on each return to the foreground.
-      if (appActive && session && conn.getState().signIn !== 'ok' && reachable()) {
+      if (appActive && conn.getState().signIn !== 'ok' && reachable()) {
         await session.retrySignIn()
       }
-      // Ruling 6: no traffic at all while banned or with a bad key.
+      // Ruling 6: no traffic at all while banned or while the sign-in does not work.
       if (!appActive || !talking()) return
       // The re-probe is keyless, so it runs even when this resume has just locked the app: after
       // a day away it always has (lockAfterMs is at most 15 min), and an unlock never re-probes.
@@ -752,32 +692,32 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
       if (caps.needsReprobe({ now: deps.now(), host: profile.get().restOrigin, version })) {
         await reprobe()
       }
-      // The broker check needs the key; while locked, the unlock runs it (onUnlocked).
+      // The broker check needs the sign-in; while locked, the unlock runs it (onUnlocked).
       if (!lock.isLocked() && talking()) await broker.check()
     },
 
     async retryAfterBan() {
       conn.getState().set({ banned: null })
-      if (conn.getState().keyState !== 'invalid') scheduler.unhalt()
+      scheduler.unhalt()
       await reprobe()
-      // The probe hit the ban again (`guard` has re-halted) or the key is bad: send nothing more.
+      // The probe hit the ban again (`guard` has re-halted) or the sign-in does not work: send
+      // nothing more.
       if (!talking()) return
       startFeed()
-      // The broker check needs the key; while locked, the unlock runs it (onUnlocked).
+      // The broker check needs the sign-in; while locked, the unlock runs it (onUnlocked).
       if (lock.isLocked()) return
       await broker.check()
       // What failed during the ban is stale: refetch this profile's queries.
       if (talking()) void queryClient.invalidateQueries({ queryKey: qk.root(pid) })
     },
 
-    async forgetKey() {
-      keys.lock()
-      session?.lock()
-      await forgetStoredKey(deps, pid)
+    async forgetSignIn() {
+      session.lock()
+      await forgetStoredSignIn(deps, pid)
     },
 
     async retrySignIn() {
-      if (!session || !reachable()) return
+      if (!reachable()) return
       await session.retrySignIn()
     },
 
@@ -786,28 +726,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     },
   }
 
-  const vault: KeyVault = {
-    ...keys,
-    /**
-     * The wiring row for a new key: forget the old split, then let traffic go again. As after a
-     * ban, what failed with the old key is stale: the broker is checked and this profile's
-     * queries (the analyzer badge among them) are fetched again.
-     */
-    async replace(next) {
-      await keys.replace(next)
-      broker.reset()
-      conn.getState().set({ keyState: 'ok' })
-      if (conn.getState().banned === null) scheduler.unhalt()
-      startFeed()
-      if (!talking() || lock.isLocked()) return
-      void broker.check()
-      void queryClient.invalidateQueries({ queryKey: qk.root(pid) })
-    },
-  }
-
   const s: Services = {
     profile,
-    vault,
     lock,
     http,
     scheduler,
@@ -829,13 +749,13 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   disposers.set(s, () => {
     disposed = true
     for (const off of unsubs.splice(0)) off()
-    session?.lock()
-    session?.dispose()
+    session.lock()
+    session.dispose()
   })
   return s
 }
 
-/** Stops the feed and every request, then drops the ticks, the queries and the key. */
+/** Stops the feed and every request, then drops the ticks, the queries and the tokens. */
 export function disposeServices(s: Services): void {
   disposers.get(s)?.()
   s.books.dispose()
@@ -844,7 +764,6 @@ export function disposeServices(s: Services): void {
   s.scheduler.halt(new Error('These services were disposed'))
   s.store.reset()
   s.queryClient.clear()
-  s.vault.lock()
 }
 
 const ServicesContext = createContext<Services | null>(null)
@@ -860,7 +779,7 @@ export function useServices(): Services {
 }
 
 export type ShellBanner = {
-  testID: 'banner-banned' | 'banner-key' | 'banner-device-off' | 'banner-polling'
+  testID: 'banner-banned' | 'banner-device-off' | 'banner-polling'
   tone: 'danger' | 'warning'
   text: string
   action: { label: string; onPress: () => void }
@@ -868,13 +787,12 @@ export type ShellBanner = {
 
 /** How a banner leaves the shell: a route in the app. */
 export type ShellNav = {
-  go: (href: '/help' | '/account/key') => void
+  go: (href: '/help') => void
 }
 
 export const POLLING_BANNER = 'Live feed unavailable: prices refresh every few seconds'
 
-const copyOf = (kind: 'IpBanned' | 'KeyInvalid') =>
-  userMessage(new ApiError({ kind, status: 0, endpoint: 'app' }))
+const BANNED_COPY = userMessage(new ApiError({ kind: 'IpBanned', status: 0, endpoint: 'app' }))
 
 /**
  * The banners the connection state calls for, most serious first. None can be dismissed. A
@@ -890,28 +808,18 @@ export function shellBanners(
     out.push({
       testID: 'banner-banned',
       tone: 'danger',
-      text: copyOf('IpBanned'),
+      text: BANNED_COPY,
       action: { label: 'Try again', onPress: () => void s.lifecycle.retryAfterBan() },
     })
   }
-  if (c.keyState === 'invalid') {
-    out.push({
-      testID: 'banner-key',
-      tone: 'danger',
-      text: copyOf('KeyInvalid'),
-      action: { label: 'Enter key', onPress: () => nav.go('/account/key') },
-    })
-  }
   if (c.signIn !== 'ok') {
-    // Device sign-in design 6 and 10.2: the tokens are kept; requests fail fast meanwhile.
+    // Device sign-in design 6 and 10.2: the tokens are kept; requests fail fast meanwhile. Every
+    // status's way out is on the server, so the banner tries again (device-only design 4.2).
     out.push({
       testID: 'banner-device-off',
       tone: 'danger',
       text: (c.signIn === 'refused' ? c.signInMessage : null) ?? SIGN_IN_COPY[c.signIn],
-      action:
-        c.signIn === 'not_offered'
-          ? { label: 'Use API key', onPress: () => nav.go('/account/key') }
-          : { label: 'Try again', onPress: () => void s.lifecycle.retrySignIn() },
+      action: { label: 'Try again', onPress: () => void s.lifecycle.retrySignIn() },
     })
   }
   if (c.feed === 'polling') {

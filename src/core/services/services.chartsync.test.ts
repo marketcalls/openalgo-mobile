@@ -1,7 +1,6 @@
 // Chart sync in the services container (chart sync design 4.3, 4.4): the cold start is an open
 // whose fetch waits for the unlock, the AppState changes decide quick and long returns on the
-// lock's monotonic clock, API key profiles and servers without chart sync send nothing, and
-// dispose stops it.
+// lock's monotonic clock, servers without chart sync send nothing, and dispose stops it.
 import type { DeviceEndpoints, DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { LONG_BACKGROUND_MS } from '~/core/chartsync/contract'
@@ -18,7 +17,8 @@ import { type AppDeps, createServices, disposeServices, type Services } from './
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
+/** The account's own API key, which the server's gate puts in for the token: never the app's. */
+const ACCOUNT_KEY = 'ab'.repeat(32)
 const T0 = Date.UTC(2026, 10, 29, 4, 0)
 const S = 1000
 const CS = {
@@ -92,11 +92,10 @@ function chartSyncServer() {
 
 const made: Services[] = []
 
-function setup(o: { device?: boolean; chartSync?: boolean } = {}) {
-  const device = o.device ?? true
+function setup(o: { chartSync?: boolean } = {}) {
   const fake = fakeDeviceAuth({
     origin: ORIGIN,
-    apiKey: KEY,
+    apiKey: ACCOUNT_KEY,
     now: () => Date.now(),
     routes: {
       'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
@@ -131,18 +130,14 @@ function setup(o: { device?: boolean; chartSync?: boolean } = {}) {
     broker: 'zerodha',
     createdAt: T0,
     lastFeedRetryAt: null,
-    ...(device
-      ? {
-          auth: {
-            method: 'device' as const,
-            deviceName: 'Pixel 8',
-            deviceId: grant.device_id,
-            scopes: ALL,
-            endpoints: E,
-            signedInAt: T0,
-          },
-        }
-      : {}),
+    auth: {
+      method: 'device' as const,
+      deviceName: 'Pixel 8',
+      deviceId: grant.device_id,
+      scopes: ALL,
+      endpoints: E,
+      signedInAt: T0,
+    },
   }
   const kv = memoryKV({
     'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [profile] }),
@@ -153,21 +148,17 @@ function setup(o: { device?: boolean; chartSync?: boolean } = {}) {
       origin: ORIGIN,
       availability: { kind: 'on', endpoints: E },
     }),
-    ...(device ? { [`oa.${PID}.hasDevice`]: '1' } : { [`oa.${PID}.hasKey`]: '1' }),
+    [`oa.${PID}.hasDevice`]: '1',
   })
-  const secure = memoryKV(
-    device
-      ? {
-          [`oa.${PID}.device`]: JSON.stringify({
-            v: 1,
-            refresh: grant.refresh_token,
-            access: grant.access_token,
-            accessExpiresInS: 900,
-            accessReceivedAt: Date.now(),
-          }),
-        }
-      : { [`oa.${PID}.apikey`]: KEY },
-  )
+  const secure = memoryKV({
+    [`oa.${PID}.device`]: JSON.stringify({
+      v: 1,
+      refresh: grant.refresh_token,
+      access: grant.access_token,
+      accessExpiresInS: 900,
+      accessReceivedAt: Date.now(),
+    }),
+  })
   const server = chartSyncServer()
   const files = testFiles()
   let mono = 0
@@ -247,17 +238,6 @@ test('back after 119 s: a conditional read and no apply; after 120 s: applied', 
   await t.away(LONG_BACKGROUND_MS)
   expect(t.server.stateReads()).toBe(3)
   expect(t.s.chartSync.getState().epoch).toBe(2)
-})
-
-test('an API key profile sends nothing and keeps no file', async () => {
-  const t = setup({ device: false })
-  await t.s.lifecycle.coldStart()
-  await t.s.lock.unlock()
-  await t.s.chartSync.idle()
-  await t.away(LONG_BACKGROUND_MS)
-  expect(t.server.xhr).not.toHaveBeenCalled()
-  expect([...t.files.data.keys()]).toEqual([])
-  expect(t.s.chartSync.getState()).toMatchObject({ status: { kind: 'offer' }, epoch: 0 })
 })
 
 test('a server without chart sync sends nothing', async () => {

@@ -1,6 +1,7 @@
 import { createHttpClient } from '~/core/http/client'
 import { ApiError, type ApiErrorKind } from '~/core/http/errors'
 import { FundsSchema } from '~/core/http/schemas'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { createQueryClient } from './queryClient'
 
@@ -24,7 +25,6 @@ describe('createQueryClient', () => {
   })
 
   it.each([
-    'KeyInvalid',
     'BrokerLoggedOut',
     'IpBanned',
     'Unsupported',
@@ -32,6 +32,10 @@ describe('createQueryClient', () => {
     'Validation',
     'MaybePlaced',
     'RateLimited',
+    'SignedOut',
+    'SignInUnavailable',
+    'NotPermitted',
+    'AuthRetry',
   ] as ApiErrorKind[])('never retries %s', (kind) => {
     expect(retry(0, err(kind, 400))).toBe(false)
   })
@@ -40,24 +44,22 @@ describe('createQueryClient', () => {
     expect(retry(0, err('Server', status))).toBe(false)
   })
 
-  it('never retries a 403 read whose key check failed at the network (GC: never 401/403/404)', async () => {
+  it("never retries a read the broker's logout refused (GC: never 401/403/404)", async () => {
     jest.spyOn(console, 'info').mockImplementation(() => {})
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     const http = createHttpClient({
       origin: 'https://algo.example.com',
-      getKey: () => 'ab'.repeat(32),
+      auth: fixedTokenAuth(),
       fetch: scriptedFetch({
         'POST /api/v1/funds': {
           status: 403,
           body: { status: 'error', message: 'Invalid openalgo apikey' },
         },
       }),
-      resolveAuth403: async () => {
-        throw new ApiError({ kind: 'Network', status: 0, endpoint: 'search' })
-      },
     })
     const e = await http.request('funds', {}, FundsSchema).catch((x: unknown) => x)
     expect(e).toBeInstanceOf(ApiError)
+    expect(e).toMatchObject({ kind: 'BrokerLoggedOut' })
     expect(retry(0, e)).toBe(false)
     jest.restoreAllMocks()
   })
