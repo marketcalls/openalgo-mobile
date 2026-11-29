@@ -51,7 +51,7 @@ describe('serializeDiagnostics', () => {
   test('holds no 64-hex string and no apikey value, even when a log line or a field has one', () => {
     // defence only: the phone holds no key, but a server's message or a page body may name one
     const report = buildDiagnostics({
-      appVersion: '0.1.0',
+      appVersion: '0.2.0',
       server: {
         origin: 'https://algo.example.com',
         version: '2.0.1.6',
@@ -78,7 +78,7 @@ describe('serializeDiagnostics', () => {
     const text = serializeDiagnostics(report)
     expect(text).not.toMatch(/[0-9a-f]{64}/i)
     expect(text).not.toContain('apikey":"')
-    expect(JSON.parse(text).appVersion).toBe('0.1.0')
+    expect(JSON.parse(text).appVersion).toBe('0.2.0')
   })
 
   test('keeps the last 200 log lines', () => {
@@ -169,7 +169,7 @@ describe('no token in the copied report (design 14)', () => {
 function base() {
   return {
     signIn: DEVICE_SIGN_IN,
-    appVersion: '0.1.0',
+    appVersion: '0.2.0',
     server: { origin: 'o', version: null, broker: null, feedMode: 'polling' as const, wsUrl: null },
     caps: null,
     feed: {

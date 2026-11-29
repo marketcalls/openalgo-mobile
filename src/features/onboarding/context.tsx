@@ -16,9 +16,10 @@ import { log } from '~/core/log/logger'
 import type { BrokerSession } from '~/core/services/connection'
 import type { AppDeps } from '~/core/services/services'
 
+/** The live-feed test and the token store are the device kit's: onboarding needs only these. */
 export type OnboardingDeps = Pick<
   AppDeps,
-  'fetch' | 'WebSocketImpl' | 'kv' | 'secureKV' | 'uuid' | 'now' | 'allowDevHosts'
+  'fetch' | 'kv' | 'secureKV' | 'uuid' | 'now' | 'allowDevHosts'
 >
 
 export type Draft = {
