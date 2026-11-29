@@ -6,18 +6,32 @@ import { fileURLToPath } from 'node:url'
 
 const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
+/** A policy declaration of src/dom/web/csp.ts, its quoted parts joined. */
+function policyOf(csp, name) {
+  const decl = new RegExp(`export const ${name} =([\\s\\S]*?)\\n\\n`).exec(csp)
+  if (!decl) throw new Error(`src/dom/web/csp.ts: no ${name} declaration`)
+  return [...decl[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('')
+}
+
 /** What the prelude puts in every page (design 7.7), read from the app's own source: the release
- *  policy (src/dom/web/csp.ts DOM_CSP) and the prelude's literal (src/dom/web/prelude.ts). */
+ *  policy of the tool pages (src/dom/web/csp.ts DOM_CSP) and of the chart page (DOM_CSP_CHART,
+ *  chart sync design 11.7), and the preludes' literal (src/dom/web/prelude.ts). */
 export function preludeNeedles(root = APP_ROOT) {
   const csp = readFileSync(join(root, 'src/dom/web/csp.ts'), 'utf8')
-  const decl = /export const DOM_CSP =([\s\S]*?)\n\n/.exec(csp)
-  if (!decl) throw new Error('src/dom/web/csp.ts: no DOM_CSP declaration')
-  const policy = [...decl[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('')
   const prelude = /export const PRELUDE = '([^']+)'/.exec(
     readFileSync(join(root, 'src/dom/web/prelude.ts'), 'utf8'),
   )
   if (!prelude) throw new Error('src/dom/web/prelude.ts: no PRELUDE literal')
-  return { policy, prelude: prelude[1] }
+  return {
+    policy: policyOf(csp, 'DOM_CSP'),
+    chartPolicy: policyOf(csp, 'DOM_CSP_CHART'),
+    prelude: prelude[1],
+  }
+}
+
+/** The needles one page is held to: the chart page holds its own policy, every other DOM_CSP. */
+export function pageNeedles(page, needles) {
+  return { ...needles, policy: page.marker === 'chartDom' ? needles.chartPolicy : needles.policy }
 }
 
 /** The import.meta.env seed (src/dom/web/env.ts VITE_ENV): the frontend's api/client reads
@@ -117,8 +131,10 @@ export function checkDomExport(dir, needles = preludeNeedles()) {
       }
     }
     if (p.scripts.length === 0) continue
-    if (!js.includes(needles.policy)) {
-      problems.push(`${p.name}: its JS holds no release Content-Security-Policy (DOM_CSP)`)
+    const own = pageNeedles(p, needles).policy
+    if (!js.includes(own)) {
+      const name = own === needles.chartPolicy ? 'DOM_CSP_CHART' : 'DOM_CSP'
+      problems.push(`${p.name}: its JS holds no release Content-Security-Policy (${name})`)
     }
     if (!ENV_SEED.test(js)) {
       problems.push(`${p.name}: its JS holds no import.meta.env seed (VITE_ENV)`)

@@ -12,12 +12,16 @@
 // check (scripts/check-dom-export.mjs) finds the policy, the env seed and this literal in each
 // exported page, and loads each page in jsdom, a tool page with localStorage null and told
 // tool.init, as on Android.
-import { installCsp } from './csp'
+//
+// The chart page imports ./preludeChart instead: the same steps with its own policy (chart sync
+// design 11.7). Both remove the WebRTC names (csp.ts removeWebRtc) before any other module.
+import { installCsp, removeWebRtc } from './csp'
 import { seedImportMetaEnv } from './env'
 import { ensureLocalStorage } from './memoryStorage'
 
 seedImportMetaEnv()
 installCsp(document, __DEV__)
+removeWebRtc(window)
 // Before any store module: the frontend's persisted stores read window.localStorage once, as each
 // is made, and Android's WebView has none (./memoryStorage).
 ensureLocalStorage(window)

@@ -6,7 +6,7 @@
 //
 // A 'use dom' file exports only its default component (types aside), so the page's lifecycle
 // lives here unexported; the pieces it puts together are in the modules beside it.
-import { PRELUDE } from '~/dom/web/prelude'
+import { PRELUDE } from '~/dom/web/preludeChart'
 import './eagerChunks'
 import './tiers'
 
