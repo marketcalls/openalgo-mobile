@@ -263,12 +263,17 @@ describe('chart sync: the epoch gate (design 10.2)', () => {
     epoch = 2
     const release = gate.hold()
     const order: string[] = []
-    const read = gate.handler(2)(msg({ op: 'get', key: DRAW })).then((r) => {
-      order.push('read')
-      return r
-    })
+    const read = gate
+      .handler(2)(msg({ op: 'get', key: DRAW }))
+      .then((r) => {
+        order.push('read')
+        return r
+      })
     const held = gate.held().then(() => order.push('held'))
-    expect(await gate.handler(1)(msg({ op: 'get', key: DRAW }))).toEqual({ status: 403, body: null })
+    expect(await gate.handler(1)(msg({ op: 'get', key: DRAW }))).toEqual({
+      status: 403,
+      body: null,
+    })
     // what the reset does under the hold is never seen half done
     await new Promise((r) => setTimeout(r, 0))
     expect(order).toEqual([])
@@ -281,7 +286,10 @@ describe('chart sync: the epoch gate (design 10.2)', () => {
     await held
     expect(order.sort()).toEqual(['held', 'read'])
     // released: today's handler again, and nothing to wait for
-    expect(await gate.handler(2)(msg({ op: 'get', key: DRAW }))).toEqual({ status: 200, body: 'web' })
+    expect(await gate.handler(2)(msg({ op: 'get', key: DRAW }))).toEqual({
+      status: 200,
+      body: 'web',
+    })
     await expect(gate.held()).resolves.toBeUndefined()
   })
 

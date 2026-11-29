@@ -107,7 +107,7 @@ export function createGatedChartStorage(
   const gate: GatedChartStorage = {
     ungated: base,
     handler: (pageEpoch) =>
-      function send(m) {
+      function send(m: DomStorageMsg): Promise<DomReply> {
         if (pageEpoch !== epoch()) return Promise.resolve(STALE)
         // asked again once released: the epoch may have moved on meanwhile
         if (holding) return holding.then(() => send(m))
