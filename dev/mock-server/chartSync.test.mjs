@@ -156,7 +156,7 @@ test('the guard, in the server order, with its sentences', async (t) => {
   assert.deepEqual(r.json, { status: 'error', message: NO_CHARTS, error: 'insufficient_scope' })
   assert.match(r.headers['www-authenticate'], /error="insufficient_scope", scope="read:charts"/)
   for (const path of [
-    '/chart-sync/api/modules/' + VWAP_SHA,
+    `/chart-sync/api/modules/${VWAP_SHA}`,
     '/chart-sync/api/instrument?symbol=INFY&exchange=NSE',
   ]) {
     assert.equal(
