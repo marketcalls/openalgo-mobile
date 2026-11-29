@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { Alert, type AlertButton, Linking } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
+import { ChartSyncContext } from '~/core/chartsync/contract'
 import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { qk } from '~/core/query/keys'
@@ -41,15 +42,18 @@ import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
+import { type FakeChartSync, fakeChartSync, fakeSetup } from '../../../test/helpers/fakeChartSync'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import ChartRoute from '../../app/(app)/chart/[key]'
 import { WRONG_SYMBOL } from './hooks/useChartIntents'
+import { HINT_MS, SETUP_COPY } from './hooks/useChartSetupNote'
 import {
   CHART_READY_TIMEOUT_MS,
   ChartScreen,
   GONE_COPY,
+  LINKS_OFF_COPY,
   POLLING_NOTE,
   TIMEOUT_COPY,
 } from './screens/ChartScreen'
@@ -331,22 +335,26 @@ async function setup(
 
 /** The device's safe area: none unless a test sets it. */
 let insets = { top: 0, bottom: 0, left: 0, right: 0 }
+/** The app group's chart sync (track A provides the real one): none unless a test sets it. */
+let chartSync: FakeChartSync | null = null
 const tree = (s: Services, node: ReactElement | null) => (
   <SafeAreaInsetsContext.Provider value={insets}>
-    <ServicesProvider value={s}>
-      <TradingProvider now={Date.now}>
-        <QueryClientProvider client={s.queryClient}>
-          <TickStoreContext.Provider value={s.store}>
-            <LiveContext.Provider
-              value={{ realtime: s.realtime, polling: s.polling, store: s.store }}
-            >
-              {node}
-              <ToastHost />
-            </LiveContext.Provider>
-          </TickStoreContext.Provider>
-        </QueryClientProvider>
-      </TradingProvider>
-    </ServicesProvider>
+    <ChartSyncContext.Provider value={chartSync}>
+      <ServicesProvider value={s}>
+        <TradingProvider now={Date.now}>
+          <QueryClientProvider client={s.queryClient}>
+            <TickStoreContext.Provider value={s.store}>
+              <LiveContext.Provider
+                value={{ realtime: s.realtime, polling: s.polling, store: s.store }}
+              >
+                {node}
+                <ToastHost />
+              </LiveContext.Provider>
+            </TickStoreContext.Provider>
+          </QueryClientProvider>
+        </TradingProvider>
+      </ServicesProvider>
+    </ChartSyncContext.Provider>
   </SafeAreaInsetsContext.Provider>
 )
 
@@ -527,6 +535,7 @@ beforeEach(() => {
   })
   mockFocus.on = true
   mockParams = {}
+  chartSync = null
   mockDom.mounts = 0
   mockDom.host = null
   delivered = []
@@ -1252,5 +1261,302 @@ describe('symbol', () => {
     await intent({ inst: { exchange: 'NASDAQ', symbol: 'AAPL' }, type: 'symbol' })
     expect(mockRouter.setParams).toHaveBeenCalledTimes(1)
     expect(screen.getByText('INFY')).toBeTruthy()
+  })
+})
+
+describe('chart sync', () => {
+  const MOD = 'a'.repeat(64)
+  const WITH_MODULE = fakeSetup({
+    modules: { indicators: [{ sha256: MOD, file: 'vwap_bands.js' }], openscript: [] },
+    customIds: { vwap_bands: 'vwap_bands.js' },
+    customJs: true,
+  })
+
+  /** A storage message from the page, answered by the host's handler. */
+  async function store(op: 'set' | 'remove', key: string) {
+    const m =
+      op === 'set'
+        ? ({ v: 1, kind: 'storage', op, key, value: '{}' } as const)
+        : ({ v: 1, kind: 'storage', op, key } as const)
+    let reply: DomReply | undefined
+    await act(async () => {
+      reply = await host().handlers.storage?.(m)
+    })
+    await pass(20)
+    return reply
+  }
+  /** A GET of the page's own, as it asks native for a module. */
+  async function getNative(rid: number, path: string) {
+    let reply: DomReply | undefined
+    await act(async () => {
+      reply = await host().handlers.request?.(
+        { v: 1, kind: 'request', rid, method: 'GET', path },
+        new AbortController().signal,
+      )
+    })
+    return reply
+  }
+
+  test('prepareChart is one more source: awaited in the window, its setup in chart.init; chartMounted held and released', async () => {
+    chartSync = fakeChartSync({ epoch: 3 })
+    chartSync.answer = 'gate'
+    await setup()
+    await open()
+    expect(chartSync.mounted()).toBe(1)
+    // the page's storage is the sync's handler for the epoch it is posted under
+    expect(chartSync.handlerEpochs.at(-1)).toBe(3)
+    await load()
+    expect(chartSync.prepared).toEqual([RELIANCE])
+    // every other source is in at once (today's instrument cache): the setup holds the init
+    await pass(1_000)
+    expect(pushes(CHART_TOPICS.init)).toEqual([])
+    const posted = fakeSetup({ epoch: 3, customIds: { ema: 'my_ema.js' } })
+    await act(async () => chartSync?.open(posted))
+    await settle()
+    const [init] = pushes(CHART_TOPICS.init) as ChartInit[]
+    expect(init?.setup).toEqual(posted)
+    expect(init?.inst).toEqual(RELIANCE)
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+
+    await store('set', 'oac-widget:chart:state')
+    expect(chartSync.storage.map((x) => x.epoch)).toEqual([3])
+    await view?.unmount()
+    expect(chartSync.mounted()).toBe(0)
+  })
+
+  test('a setup still out when the 3 s window ends holds the init until it comes: it has no fallback', async () => {
+    chartSync = fakeChartSync()
+    chartSync.answer = 'gate'
+    await setup()
+    await open()
+    await load()
+    await pass(3_500)
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toEqual([])
+    await act(async () => chartSync?.open(null))
+    await settle()
+    // prepareChart answered null (this profile has no setup): the init says so
+    expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ setup: null })])
+  })
+
+  test('an epoch change while the page is mounted starts a new page once, posted under the new epoch', async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    await setup()
+    await open()
+    await load()
+    await ready()
+    expect(mockDom.mounts).toBe(1)
+    // the cold start's apply lands while the chart is on screen
+    await act(async () => chartSync?.set({ epoch: 2 }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    expect(chartSync.handlerEpochs.at(-1)).toBe(2)
+    expect(screen.queryByTestId('chart-ready')).toBeNull()
+    await load()
+    expect(chartSync.prepared).toHaveLength(2)
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    // a change that is not the epoch's mounts nothing
+    await act(async () => chartSync?.set({ status: { kind: 'synced', asOf: T0 } }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await store('set', 'oac-widget:chart:state')
+    expect(chartSync.storage.map((x) => x.epoch)).toEqual([2])
+  })
+
+  test("without a provider chart.init has no setup, the storage is today's and no line shows", async () => {
+    await setup()
+    await open()
+    await load()
+    const [init] = pushes(CHART_TOPICS.init) as ChartInit[]
+    expect(init).toBeDefined()
+    expect(init && 'setup' in init).toBe(false)
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    // the chart's own store: a preference by its widget key, in this profile's storage
+    expect(await store('set', 'oac-widget:chart:state')).toEqual({ status: 204, body: null })
+    expect(await services?.storage.names('chartPrefs:')).toEqual([
+      'chartPrefs:oac-widget:chart:state',
+    ])
+    // the native routes are absent
+    expect(await getNative(1, `/native/chart-module/${MOD}`)).toMatchObject({ status: 403 })
+  })
+
+  test('a listed indicator module marks the page before its init: BUY before and after ready opens the ticket with one-tap on, a link is refused, ready clears nothing', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    chartSync = fakeChartSync()
+    chartSync.answer = WITH_MODULE
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    // one-tap's own reads at the mount take the read bucket's first tokens: the intervals wait
+    await pass(1_000)
+    expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ setup: WITH_MODULE })])
+
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 2 })
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=2&source=chart',
+    )
+    // the host refuses the page's links (DomHost toasts the sentence: domHost.test.tsx)
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
+
+    // the page's ready claims no custom code: the mark stays
+    await ready()
+    await pass(2_000)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 1 })
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=1&source=chart',
+    )
+    expect(requests('placeorder')).toHaveLength(0)
+  })
+
+  test('a module request marks a page whose setup listed none; with nothing listed or asked, links and one-tap are as before', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    chartSync = fakeChartSync()
+    chartSync.modules = { indicator: { [MOD]: 'export default () => {}' } }
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    await ready()
+    expect(host().linkPolicy?.()).toBeNull()
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await pass(2_000)
+    // one-tap placed it: no ticket
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(requests('placeorder')).toHaveLength(1)
+
+    expect(await getNative(9, `/native/chart-module/${MOD}`)).toEqual({
+      status: 200,
+      body: 'export default () => {}',
+    })
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
+    await pass(2_000)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=1&source=chart',
+    )
+    expect(requests('placeorder')).toHaveLength(1)
+  })
+
+  test("order frames reach the page only for the instrument of the chart's history request", async () => {
+    chartSync = fakeChartSync()
+    await setup()
+    await open()
+    await load()
+    await subscribed(0)
+    await send(0, { action: 'subscribe_orders' })
+    const history = (symbol: string) =>
+      request(1, '/api/v1/history', {
+        symbol,
+        exchange: 'NSE',
+        interval: 'D',
+        start_date: '2026-11-01',
+        end_date: DAY,
+      })
+    const emit = (symbol: string) =>
+      services?.orderEvents.emit({
+        t: 'order_update',
+        orderid: symbol,
+        symbol,
+        exchange: 'NSE',
+        order_status: 'open',
+      } as never)
+    const orderIds = () =>
+      socketEvents(0).flatMap((m) => {
+        if (m.event !== 'message') return []
+        const f = JSON.parse(m.data) as { type?: string; orderid?: string }
+        return f.type === 'order_update' ? [f.orderid] : []
+      })
+    const first = history('INFY')
+    await pass(1_000)
+    expect(first.reply?.status).toBe(200)
+    await act(async () => {
+      emit('INFY')
+      emit('SBIN')
+    })
+    await settle()
+    expect(orderIds()).toEqual(['INFY'])
+    const second = history('SBIN')
+    await pass(1_000)
+    expect(second.reply?.status).toBe(200)
+    await act(async () => {
+      emit('INFY')
+      emit('SBIN')
+    })
+    await settle()
+    expect(orderIds()).toEqual(['INFY', 'SBIN'])
+  })
+
+  test('the line, the hint after a change made here and its return; the sheet; the ready log line', async () => {
+    chartSync = fakeChartSync({
+      status: { kind: 'synced', asOf: null },
+      report: {
+        drawingsLeftOnWeb: 2,
+        skippedModules: [
+          { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+        ],
+      },
+    })
+    chartSync.answer = fakeSetup({ customIds: { oi_feed: 'oi_feed.js', ema: 'my_ema.js' } })
+    await setup()
+    await open()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    await load()
+    // a write before ready is the page building itself: no hint
+    await store('set', 'oac-widget:chart:state')
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    const opened = expectLog('info', /\[chart\] open \d+ ms, bars 120, csp on, customjs off$/)
+    await event({
+      name: 'ready',
+      info: {
+        bars: 120,
+        indicators: 112,
+        mobile: true,
+        csp: true,
+        customJs: 'off',
+        dropped: [
+          { id: 'oi_feed', reason: 'custom_js_off' },
+          { id: 'ema', reason: 'module_not_loaded', file: 'my_ema.js' },
+        ],
+      },
+    })
+    expect(opened).toHaveLength(1)
+
+    // a drawing made here: the hint for 4 s, then the line again
+    await store('set', 'oac-widget:chart:drawings:NSE:RELIANCE')
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
+    await pass(HINT_MS - 100)
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
+    await pass(200)
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    // a key that is not the web's setup (the phone's own shortcuts) gives no hint
+    await store('set', 'oac-widget:chart:keymap')
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    await store('remove', 'oac-widget:chart:drawings:NSE:RELIANCE')
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
+
+    await press('chart-setup-note')
+    expect(screen.getByTestId('chart-setup-sheet')).toBeTruthy()
+    expect(screen.getAllByTestId('chart-setup-dropped').map((n) => textOf(n))).toEqual([
+      'oi_feed (holds one of your saved keys or tokens, so OpenAlgo did not send it)',
+      'ema (comes from your indicator my_ema.js, which this phone does not run)',
+    ])
+    expect(text('chart-setup-left')).toBe('Drawings on 2 instruments stayed on OpenAlgo web.')
+    await press('chart-setup-sheet-close')
+    expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
+  })
+
+  test('the API-key offer opens device sign-in, and Not now dismisses it', async () => {
+    chartSync = fakeChartSync({ status: { kind: 'offer' } })
+    chartSync.answer = null
+    await setup()
+    await open()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.offer)
+    await press('chart-setup-note')
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/account/device-sign-in')
+    await press('chart-setup-offer-dismiss')
+    expect(chartSync.dismissed).toBe(1)
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
   })
 })
