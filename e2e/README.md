@@ -374,14 +374,16 @@ Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
 
 Status
 - `badge-http`, `badge-polling` *, `badge-broker`, `mode-badge`
-- `banner-banned`, `banner-key`, `banner-broker`, `banner-polling`, `broker-banner-login`,
+- `banner-banned`, `banner-broker`, `banner-polling`, `broker-banner-login`,
   `broker-banner-recheck`
-- `banner-device-off` (a device profile whose sign-in is turned off, no longer offered or
-  refused: "Try again", or "Use API key" when the server no longer offers device sign-in)
+- `banner-device-off` (the device's sign-in turned off on the server, no longer offered, or
+  refused; "Try again" for each: the fix is on the server, `DEVICE_AUTH_ENABLED = 'True'` or
+  OpenAlgo 2.0.3.7 or later)
 - `banner-semi-auto` *, `banner-semi-auto-blocked`, `blocked-open-action-center`
 
 Lock
-- `lock-overlay`, `lock-unlock`, `lock-forget`
+- `lock-overlay`, `lock-unlock`, `lock-forget` ("Forget the saved sign-in and set up again",
+  once the stored sign-in failed to read twice: deletes the tokens and the marker)
 
 Account
 - `account-screen`, `account-url`, `account-version`, `account-feed`, `app-version`
