@@ -458,23 +458,29 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     const before = await readChartRecords(d.storage)
     const p = project(doc, phoneChart(before.prefs))
     epoch = record.epoch + 1
-    await save({ epoch })
-    emit()
-    // What a page admitted under the old epoch lands first; from here every message of it fails.
-    await gate.settled()
-    if (!record.beforeSyncTaken) {
-      const now = await readChartRecords(d.storage)
-      if (now.drawings.length + now.prefs.length > 0) await store.writeBeforeSync(now)
-      await save({ beforeSyncTaken: true })
+    // The new epoch's messages wait for step 3; from here every message of the old one fails.
+    const release = gate.hold()
+    try {
+      await save({ epoch })
+      emit()
+      // What a page admitted under the old epoch lands first.
+      await gate.settled()
+      if (!record.beforeSyncTaken) {
+        const now = await readChartRecords(d.storage)
+        if (now.drawings.length + now.prefs.length > 0) await store.writeBeforeSync(now)
+        await save({ beforeSyncTaken: true })
+      }
+      if (forgotten) return
+      await resetChartStorage(d.storage, {
+        drawings: p.drawings.map(({ k, v }) => ({ k, v })),
+        prefs: p.prefs,
+      })
+      projection = p
+      await save({ applied: { etag, revision: doc.revision, at: d.now(), setup: p.setup } })
+      log.info(TAG, `applied revision ${doc.revision} at epoch ${epoch}`)
+    } finally {
+      release()
     }
-    if (forgotten) return
-    await resetChartStorage(d.storage, {
-      drawings: p.drawings.map(({ k, v }) => ({ k, v })),
-      prefs: p.prefs,
-    })
-    projection = p
-    await save({ applied: { etag, revision: doc.revision, at: d.now(), setup: p.setup } })
-    log.info(TAG, `applied revision ${doc.revision} at epoch ${epoch}`)
     emit()
   }
 
@@ -591,10 +597,11 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   const init = (
     current: { revision: number; setup: AppliedSetup },
+    at: number,
     modules: ChartSetupInit['modules'],
   ): ChartSetupInit => ({
     revision: current.revision,
-    epoch,
+    epoch: at,
     settings: current.setup.settings as ChartSetupInit['settings'],
     customIds: { ...current.setup.customIds },
     modules,
@@ -633,11 +640,15 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         wait.cancel()
         if (mode() !== 'sync') return null
         if (pendingApply && mounted <= 1) await apply()
+        // A reset under way is waited for to its end, past the window (design 10.1): its epoch
+        // is already current. The setup and its epoch are then taken together.
+        await gate.held()
         const current = currentSetup()
+        const at = epoch
         if (!current) return null
         if (current.revision > 0) await admit(inst)
         const { indicators, openscript } = current.setup.modules
-        return init(current, {
+        return init(current, at, {
           indicators: customJs ? await verified(indicators) : [],
           openscript: await verified(openscript),
         })
@@ -645,7 +656,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         wait.cancel()
         log.warn(TAG, 'prepareChart answered what the storage holds', e)
         const current = currentSetup()
-        return current ? init(current, { indicators: [], openscript: [] }) : null
+        return current ? init(current, epoch, { indicators: [], openscript: [] }) : null
       }
     },
 

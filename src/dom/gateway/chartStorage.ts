@@ -77,12 +77,20 @@ export type GatedChartStorage = {
   ungated: (m: DomStorageMsg) => Promise<DomReply>
   /** Resolves when every message admitted so far has been carried out. */
   settled(): Promise<void>
+  /**
+   * From a bump to the end of its reset (design 10.1): the new epoch's messages wait until the
+   * returned release is called, so a page posted under it never sees the storage half reset.
+   */
+  hold(): () => void
+  /** Resolves when no reset holds the gate. */
+  held(): Promise<void>
 }
 
 /**
  * Today's handler (one per profile, so its per-name write queues stay shared), behind the chart
- * sync epoch: a reset bumps `epoch()` first, waits for `settled()`, and only then changes the
- * records, so the write-behind of a page being replaced can never land on the new setup.
+ * sync epoch: a reset bumps `epoch()` and calls `hold()` first, waits for `settled()`, and only
+ * then changes the records, so the write-behind of a page being replaced can never land on the
+ * new setup, and the new page's messages wait for it to be in place.
  */
 export function createGatedChartStorage(
   storage: ProfileStorage,
@@ -90,23 +98,40 @@ export function createGatedChartStorage(
 ): GatedChartStorage {
   const base = createChartStorageHandler(storage)
   let inFlight = 0
+  let holding: Promise<void> | null = null
   const idle: (() => void)[] = []
   const done = () => {
     inFlight--
     if (inFlight === 0) for (const fn of idle.splice(0)) fn()
   }
-  return {
+  const gate: GatedChartStorage = {
     ungated: base,
-    handler: (pageEpoch) => (m) => {
-      if (pageEpoch !== epoch()) return Promise.resolve(STALE)
-      inFlight++
-      const run = base(m)
-      run.then(done, done)
-      return run
-    },
+    handler: (pageEpoch) =>
+      function send(m) {
+        if (pageEpoch !== epoch()) return Promise.resolve(STALE)
+        // asked again once released: the epoch may have moved on meanwhile
+        if (holding) return holding.then(() => send(m))
+        inFlight++
+        const run = base(m)
+        run.then(done, done)
+        return run
+      },
     settled: () =>
       inFlight === 0 ? Promise.resolve() : new Promise<void>((resolve) => idle.push(resolve)),
+    hold() {
+      let release = () => {}
+      const h = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      holding = h
+      return () => {
+        if (holding === h) holding = null
+        release()
+      }
+    },
+    held: () => (holding ? holding.then(gate.held) : Promise.resolve()),
   }
+  return gate
 }
 
 /**

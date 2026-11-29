@@ -814,6 +814,44 @@ describe('the reset behind the epoch (design 10)', () => {
     expect((await s.draw(2)).status).toBe(204)
   })
 
+  test('a chart opened while the reset runs waits for its end: the web state, never the phone', async () => {
+    const base = memoryKV()
+    const stateName = `oa.${PID}.chartPrefs:${WIDGET_KEYS.state}`
+    let slow = true
+    // the reset's delete of the phone's state takes 4 s (a slow phone's storage)
+    const kv = {
+      ...base,
+      async del(key: string) {
+        if (slow && key === stateName) {
+          slow = false
+          await new Promise((r) => setTimeout(r, 4 * S))
+        }
+        await base.del(key)
+      },
+    }
+    const s = setup({ kv })
+    const phone = JSON.stringify({ phone: true })
+    await s.c.storageHandler(0)(msg({ op: 'set', key: WIDGET_KEYS.state, value: phone }))
+    s.c.open('cold')
+    let answered = false
+    const prepared = s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }).then((r) => {
+      answered = true
+      return r
+    })
+    await jest.advanceTimersByTimeAsync(OPEN_WAIT_MS + 2)
+    // the bump is out, the reset is not done: a page posted now waits until step 3
+    expect(s.c.getState().epoch).toBe(1)
+    expect(answered).toBe(false)
+    const read = s.c.storageHandler(1)(msg({ op: 'get', key: WIDGET_KEYS.state }))
+    await jest.advanceTimersByTimeAsync(4 * S)
+    await s.c.idle()
+    const init = await prepared
+    expect(init).toMatchObject({ revision: 42, epoch: 1 })
+    const r = await read
+    expect(r.status).toBe(200)
+    expect(JSON.parse(r.body as string)).toMatchObject({ exchange: 'NSE_INDEX', symbol: 'NIFTY' })
+  })
+
   test("the phone's rail pins stay in the state, under the web pane's magnet and stay", async () => {
     const s = setup()
     await s.c.storageHandler(0)(

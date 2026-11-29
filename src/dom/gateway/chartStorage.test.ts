@@ -253,6 +253,47 @@ describe('chart sync: the epoch gate (design 10.2)', () => {
     expect(settled).toBe(true)
     await expect(gate.settled()).resolves.toBeUndefined()
   })
+
+  test('while a reset holds the gate, the new epoch waits for its end and the old one is refused', async () => {
+    const kv = memoryKV()
+    const s = profileStorage(kv, 'p1')
+    let epoch = 1
+    const gate = createGatedChartStorage(s, () => epoch)
+    expect((await gate.handler(1)(msg({ op: 'set', key: DRAW, value: 'phone' }))).status).toBe(204)
+    epoch = 2
+    const release = gate.hold()
+    const order: string[] = []
+    const read = gate.handler(2)(msg({ op: 'get', key: DRAW })).then((r) => {
+      order.push('read')
+      return r
+    })
+    const held = gate.held().then(() => order.push('held'))
+    expect(await gate.handler(1)(msg({ op: 'get', key: DRAW }))).toEqual({ status: 403, body: null })
+    // what the reset does under the hold is never seen half done
+    await new Promise((r) => setTimeout(r, 0))
+    expect(order).toEqual([])
+    await s.del('chartDrawings:NSE:INFY')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(order).toEqual([])
+    await writeChartRecords(s, { drawings: [{ k: DRAW, v: 'web' }], prefs: [] })
+    release()
+    expect(await read).toEqual({ status: 200, body: 'web' })
+    await held
+    expect(order.sort()).toEqual(['held', 'read'])
+    // released: today's handler again, and nothing to wait for
+    expect(await gate.handler(2)(msg({ op: 'get', key: DRAW }))).toEqual({ status: 200, body: 'web' })
+    await expect(gate.held()).resolves.toBeUndefined()
+  })
+
+  test('a held message whose epoch moved on while it waited is refused', async () => {
+    let epoch = 2
+    const gate = createGatedChartStorage(profileStorage(memoryKV(), 'p1'), () => epoch)
+    const release = gate.hold()
+    const write = gate.handler(2)(msg({ op: 'set', key: DRAW, value: 'late' }))
+    epoch = 3
+    release()
+    expect(await write).toEqual({ status: 403, body: null })
+  })
 })
 
 describe('chart sync: the reset (design 10.1)', () => {
