@@ -1,13 +1,12 @@
 import { log } from '~/core/log/logger'
-import type { KeyVault } from './vault'
 
 const TAG = 'lock'
 
 /** React Native's AppStateStatus, restated so this file stays free of react-native. */
 export type AppStateName = 'active' | 'background' | 'inactive' | 'unknown' | 'extension'
 
-/** `no-key` is final: the stored key is gone and the session goes to onboarding. */
-export type LockState = 'locked' | 'unlocked' | 'no-key'
+/** `none` is final: no sign-in is stored, so the session goes to onboarding. */
+export type LockState = 'locked' | 'unlocked' | 'none'
 
 export interface LockSettings {
   /** The appLock pref. When false, unlock() never prompts and the app never locks. */
@@ -31,15 +30,19 @@ export interface LockDeps {
    * Asked at every unlock while the lock is on, so a passcode removed or set mid-session counts.
    */
   available: () => Promise<boolean>
-  /** The key vault, or a device profile's session (core/auth/session.ts): what the unlock reads. */
-  vault: Pick<KeyVault, 'unlock' | 'lock'>
+  /**
+   * What the unlock opens: the device session (core/auth/session.ts), whose tokens are in memory
+   * only between unlock and lock. `unlock` reads them from the secure store and is false when
+   * none is stored; it rejects when the store cannot be read.
+   */
+  credential: { unlock(): Promise<boolean>; lock(): void }
 }
 
 /**
- * Starts locked. `unlock()` prompts, then reads the key into the vault. It skips the prompt when
+ * Starts locked. `unlock()` prompts, then reads the sign-in into memory. It skips the prompt when
  * the lock is off, or on but unusable (no passcode or biometrics, where every prompt would fail).
- * `LockOverlay` calls it on mount, so in both cases the vault opens at start with no prompt.
- * Coming back to `active` after at least `lockAfterMs` in the background locks and drops the key;
+ * `LockOverlay` calls it on mount, so in both cases the sign-in opens at start with no prompt.
+ * Coming back to `active` after at least `lockAfterMs` in the background locks and drops the tokens;
  * `inactive` (Face ID, Control Center, a call) never locks. A wall clock that went back while away
  * locks too (it fails closed), and so does `lockAfterMs` on the monotonic clock.
  */
@@ -85,21 +88,21 @@ export function createLockController(d: LockDeps) {
     }
     let found: boolean
     try {
-      found = await d.vault.unlock()
+      found = await d.credential.unlock()
     } catch (e) {
       readFailures++
-      log.warn(TAG, 'unlock failed: the stored key could not be read', e)
+      log.warn(TAG, 'unlock failed: the stored sign-in could not be read', e)
       return false
     }
     readFailures = 0
-    setState(found ? 'unlocked' : 'no-key')
+    setState(found ? 'unlocked' : 'none')
     return found
   }
 
   return {
     isLocked: (): boolean => state !== 'unlocked',
-    /** The stored key failed to read twice in a row: the overlay offers to forget it. */
-    keyUnreadable: (): boolean => readFailures >= 2,
+    /** The stored sign-in failed to read twice in a row: the overlay offers to forget it. */
+    unreadable: (): boolean => readFailures >= 2,
     subscribe(fn: (s: LockState) => void): () => void {
       listeners.add(fn)
       return () => {
@@ -124,14 +127,14 @@ export function createLockController(d: LockDeps) {
       const away = d.now() - since
       const monoAway = monoSince !== null && d.monotonicNow ? d.monotonicNow() - monoSince : 0
       if (enabled && (away < 0 || away >= lockAfterMs || monoAway >= lockAfterMs)) {
-        d.vault.lock()
+        d.credential.lock()
         setState('locked')
       }
     },
-    /** Concurrent calls share one prompt. Resolves true once the vault holds the key. */
+    /** Concurrent calls share one prompt. Resolves true once the sign-in is in memory. */
     unlock(): Promise<boolean> {
       if (state === 'unlocked') return Promise.resolve(true)
-      if (state === 'no-key') return Promise.resolve(false)
+      if (state === 'none') return Promise.resolve(false)
       pending ??= attempt().finally(() => {
         pending = null
       })

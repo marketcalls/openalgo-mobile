@@ -1,6 +1,6 @@
 import * as LocalAuthentication from 'expo-local-authentication'
 import * as SecureStore from 'expo-secure-store'
-import type { SecureKV } from './keyStore'
+import type { SecureKV } from './secureKV'
 import type { PromptResult } from './lock'
 
 /** Native bindings for credentials: the only file here that touches expo modules. */

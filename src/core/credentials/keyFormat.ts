@@ -1,3 +1,4 @@
+// TRANSITIONAL (device-only design 9.3): deleted at the merge step.
 /** An OpenAlgo API key: 64 lowercase hex characters (`secrets.token_hex(32)`). */
 export const KEY_RE = /^[0-9a-f]{64}$/
 
