@@ -151,3 +151,14 @@ test('preview.sh starts the mock on its default, approves each code on its first
   assert.match(sh, /Sign in with this device/)
   assert.match(sh, /refusing port \$p/)
 })
+
+test('preview.sh puts the chart runtime beside the DOM pages before it checks them, as export.mjs does', () => {
+  const sh = readFileSync(join(here, 'preview.sh'), 'utf8')
+  const exported = sh.indexOf('--output-dir "$OUT/android"')
+  const copied = sh.indexOf('copyChartRuntime')
+  const checked = sh.indexOf('node scripts/check-dom-export.mjs "$OUT/android"')
+  const toWeb = sh.indexOf('cp -R "$OUT/android/www.bundle" "$OUT/web/www.bundle"')
+  assert.ok(exported > 0 && copied > exported, 'copied after the android export')
+  assert.ok(checked > copied, 'before the DOM export check, which wants chart-runtime/')
+  assert.ok(toWeb > copied, 'so the web copy of www.bundle carries it too')
+})

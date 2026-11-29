@@ -61,6 +61,10 @@ EOF
   echo "== export android (for www.bundle, the DOM pages, tree-shaken as they ship)"
   (cd "$OUT/src" && EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 \
     npx expo export --clear --platform android --output-dir "$OUT/android" >"$OUT/android.log" 2>&1)
+  # The chart runtime files beside the pages (www.bundle/chart-runtime/), as export.mjs ships them
+  # (a REF from before chart sync has neither the files nor the check that wants them).
+  (cd "$OUT/src" && node --input-type=module -e \
+    "import('./scripts/export.mjs').then((m) => m.copyChartRuntime?.('.', process.argv[1]))" "$OUT/android")
   (cd "$OUT/src" && node scripts/check-dom-export.mjs "$OUT/android")
   echo "== export web"
   (cd "$OUT/src" && npx expo export --platform web --output-dir "$OUT/web" >"$OUT/web.log" 2>&1)
