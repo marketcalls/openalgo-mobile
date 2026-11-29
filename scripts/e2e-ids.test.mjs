@@ -95,16 +95,19 @@ test('the trading flows and the mock control script exist and start from a clean
 // A clearState launch kills the app its first launch showed, and Android kills that task's
 // processes again about 1 s later ("Destroy timeout of remove-task"): a relaunch that starts in
 // that second is killed with it, and the flow fails at server-url on the home screen (CI run
-// 46091731232: optionchain-analyzer twice, gtt-analyzer). Each onboarding flow launches the app.
+// 46091731232: optionchain-analyzer twice, gtt-analyzer). Each onboarding flow launches the app:
+// the two that sign in with a device code (device-only design 8.4).
+const ONBOARDING_FLOWS = ['onboarding-live', 'onboarding-polling']
+
 test('no flow launches the app before its onboarding flow does', () => {
-  for (const f of ['onboarding-live', 'onboarding-polling', 'onboarding-device']) {
+  for (const f of ONBOARDING_FLOWS) {
     const text = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
     assert.match(text, /---\n(?:#.*\n)*- launchApp:\n\s+clearState: true/, `${f} launches`)
   }
   const offending = []
   for (const f of readdirSync(e2e).filter((n) => n.endsWith('.yaml'))) {
     const text = readFileSync(join(e2e, f), 'utf8')
-    const onboarding = text.search(/- runFlow: onboarding-(?:live|polling|device)\.yaml/)
+    const onboarding = text.search(/- runFlow: onboarding-(?:live|polling)\.yaml/)
     if (onboarding < 0) continue
     if (/- launchApp\b/.test(text.slice(0, onboarding))) offending.push(f)
   }
@@ -382,40 +385,31 @@ test('account-onetap opens One-tap trading from Account, and CI runs it in both 
   for (const at of [first, phone]) {
     assert.ok(script.lastIndexOf('start_mock 8765', at) > script.lastIndexOf('stop_mock', at))
   }
-  // an API key flow: both runs sit in the block PROFILE 2.0.3.7 skips
-  const others = script.indexOf('if [ "$PROFILE" != "2.0.3.7" ]; then')
-  const device = script.indexOf('if [ "$PROFILE" = "2.0.3.7" ]; then', others)
-  assert.ok(others >= 0 && others < first && phone < device)
 })
 
-// Device sign-in (its design 17): the flows for the mock's 2.0.3.7 profile start from
-// onboarding-device.yaml, which launches with clearState itself. Before it a flow may only set
-// the mock's controls; device-account.yaml (Account's track) is checked once it is in the tree.
-const DEVICE_FLOWS = ['device-signedout', 'trading-device', 'device-account']
+// Device sign-in only (device-only design 8.4): onboarding-live.yaml is the shared device sign-in
+// subflow and every flow signs in through it (or onboarding-polling.yaml). The device duplicates
+// are gone: no flow and no line of the CI job names them (the README says why they went).
+const REMOVED_FLOWS = ['onboarding-device', 'trading-device']
 
-test('the device flows run onboarding-device first, with only mock controls before it', () => {
-  const present = DEVICE_FLOWS.filter((f) => existsSync(join(e2e, `${f}.yaml`)))
-  for (const f of ['device-signedout', 'trading-device']) assert.ok(present.includes(f), f)
-  for (const f of present) {
-    const steps = readFileSync(join(e2e, `${f}.yaml`), 'utf8')
-      .split('\n---\n')[1]
-      .split(/\n(?=- )/)
-      .map((s) => s.replace(/^\s*#.*$/gm, '').trim())
-      .filter(Boolean)
-    const first = steps.indexOf('- runFlow: onboarding-device.yaml')
-    assert.ok(first >= 0, `${f} runs onboarding-device.yaml`)
-    const before = steps.slice(0, first)
-    assert.ok(
-      before.every((s) => /^- runScript:\n\s+file: scripts\/mock\.js/.test(s)),
-      `${f}: only mock controls before onboarding`,
-    )
-  }
-  // the device flows never fall back to the API key onboarding
-  for (const f of present) {
-    assert.ok(
-      !/onboarding-(?:live|polling)\.yaml/.test(readFileSync(join(e2e, `${f}.yaml`), 'utf8')),
-    )
-  }
+test('no flow and no line of CI names the removed device flows', () => {
+  for (const f of REMOVED_FLOWS) assert.ok(!existsSync(join(e2e, `${f}.yaml`)), `${f} is gone`)
+  const texts = readdirSync(e2e)
+    .filter((n) => n.endsWith('.yaml'))
+    .map((n) => [n, readFileSync(join(e2e, n), 'utf8')])
+  texts.push(['ci.yml', readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')])
+  const named = texts.flatMap(([n, t]) =>
+    REMOVED_FLOWS.filter((f) => t.includes(f)).map((f) => `${n}: ${f}`),
+  )
+  assert.deepEqual(named, [])
+})
+
+test('every flow has a row in the flow table', () => {
+  const readme = readFileSync(join(e2e, 'README.md'), 'utf8').split(/^## Test IDs$/m)[0] ?? ''
+  const missing = readdirSync(e2e)
+    .filter((n) => n.endsWith('.yaml'))
+    .filter((n) => !readme.includes(`| \`${n}\` |`))
+  assert.deepEqual(missing, [])
 })
 
 /** Every step of a flow after its `---`, as written. */
@@ -424,37 +418,76 @@ function allStepsOf(f) {
     .split('\n---\n')[1]
     .split(/\n(?=- )/)
     .map((s) => s.replace(/\n\s*#.*$/gm, '').trim())
+    .filter((s) => s && !s.startsWith('#'))
 }
 
-test('onboarding-device shows the code, the QR and Open approval page with no scroll, then approves', () => {
-  const steps = allStepsOf('onboarding-device')
-  assert.match(
-    readFileSync(join(e2e, 'onboarding-device.yaml'), 'utf8'),
-    /---\n- launchApp:\n\s+clearState: true/,
+const isControl = (s) => /^- runScript:\n\s+file: scripts\/mock\.js/.test(s)
+
+// Rulings 15: a flow that is not an onboarding flow and does not launch itself runs the shared
+// onboarding first, with only the mock's controls before it.
+test('every other flow runs onboarding first, with only mock controls before it', () => {
+  const offending = []
+  for (const n of readdirSync(e2e).filter((x) => x.endsWith('.yaml'))) {
+    const f = n.replace(/\.yaml$/, '')
+    if (ONBOARDING_FLOWS.includes(f) || f === 'device-off') continue
+    const steps = allStepsOf(f)
+    const first = steps.findIndex((s) => /^- runFlow: onboarding-(?:live|polling)\.yaml$/.test(s))
+    if (first < 0 || !steps.slice(0, first).every(isControl)) offending.push(f)
+    if (steps.some((s) => /^- launchApp\b/.test(s))) offending.push(`${f} launches`)
+  }
+  assert.deepEqual(offending, [])
+})
+
+/** Onboarding's device steps, from the server address to the price on the watchlist. */
+function deviceOnboarding(f) {
+  const steps = allStepsOf(f)
+  assert.match(steps[0], /^- launchApp:\n\s+clearState: true$/, `${f} launches first`)
+  assert.equal(steps.filter((s) => /^- launchApp\b/.test(s)).length, 1, `${f} launches once`)
+  const ack = stepAt(steps, ['- tapOn:', 'id: http-ack'])
+  const code = stepAt(
+    steps,
+    [
+      '- extendedWaitUntil:',
+      'id: device-code',
+      'text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"',
+    ],
+    ack,
   )
-  const code = stepAt(steps, [
-    '- extendedWaitUntil:',
-    'id: device-code',
-    'text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"',
-  ])
+  // the mock approves what the app asked for: Market data, Account, Trading (and Charts when a
+  // flow turned chart sync on before it)
+  const approve = stepAt(steps, ['scripts/mock.js', `CONTROL: '{"deviceApprove":true}'`], code)
+  const feedTest = stepAt(steps, ['- tapOn:', 'id: feed-test'], approve)
+  // no step of a key screen anywhere
+  assert.ok(!steps.some((s) => /id: key-|API_KEY|apikey/i.test(s)), `${f} holds no key`)
+  return { steps, code, approve, feedTest }
+}
+
+test('onboarding-live signs in with a code: the code, the QR and Open approval page with no scroll, the approval, the live feed', () => {
+  const { steps, code, approve, feedTest } = deviceOnboarding('onboarding-live')
+  stepAt(steps, ['- assertVisible:', 'id: device-screen'], code)
   const qr = stepAt(steps, ['- assertVisible:', 'id: device-qr'], code)
   const open = stepAt(steps, ['- assertVisible:', 'id: device-open'], code)
   const shot = stepAt(steps, ['- takeScreenshot: device-code'], Math.max(qr, open))
+  assert.ok(shot < approve)
   assert.ok(!steps.slice(code, shot).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
-  const approve = stepAt(
-    steps,
-    ['CONTROL: \'{"deviceApprove":{"scopes":["read:market","read:account","write:orders"]}}\''],
-    shot,
-  )
-  const test = stepAt(steps, ['- tapOn:', 'id: feed-test'], approve)
-  const live = stepAt(steps, ['id: feed-live'], test)
+  const live = stepAt(steps, ['id: feed-live'], feedTest)
   const save = stepAt(steps, ['- tapOn:', 'id: onboarding-save'], live)
-  const price = stepAt(steps, ['id: watch-ltp-NSE-RELIANCE'], save)
+  const price = stepAt(steps, ['id: watch-ltp-NSE-RELIANCE', 'timeout: 10000'], save)
   stepAt(steps, ['- assertNotVisible:', 'id: badge-polling'], price)
+  stepAt(steps, ['- assertNotVisible:', 'text: View only'], price)
+})
+
+test('onboarding-polling signs in with a code, then the feed test fails and the profile saves polling', () => {
+  const { steps, feedTest } = deviceOnboarding('onboarding-polling')
+  const help = stepAt(steps, ['- extendedWaitUntil:', 'id: feed-help'], feedTest)
+  const save = stepAt(steps, ['- tapOn:', 'id: onboarding-save'], help)
+  const badge = stepAt(steps, ['- extendedWaitUntil:', 'id: badge-polling'], save)
+  stepAt(steps, ['id: watch-ltp-NSE-RELIANCE'], badge)
 })
 
 test('device-signedout revokes, waits for the signed-out screen and signs in again', () => {
   const steps = stepsOf('device-signedout')
+  assert.equal(steps[0], '- runFlow: onboarding-live.yaml')
   const revoke = stepAt(steps, ['CONTROL: \'{"deviceRevoke":true}\''])
   const screen = stepAt(
     steps,
@@ -466,80 +499,86 @@ test('device-signedout revokes, waits for the signed-out screen and signs in aga
   stepAt(steps, ['id: device-code'], again)
 })
 
-test('CI runs the device flows for PROFILE 2.0.3.7 only, each from a reset mock, and the phone pass', () => {
-  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
-  assert.match(ci, /PROFILE: \["2\.0\.3\.5", "2\.0\.3\.7"\]/)
-  const script = ci.slice(
-    ci.indexOf('cat > "$RUNNER_TEMP/e2e.sh" <<\'SCRIPT\''),
-    ci.indexOf('          SCRIPT\n'),
-  )
-  const at = (s, from = 0) => {
-    const i = script.indexOf(s, from)
-    assert.ok(i >= 0, `the e2e script has ${s}`)
-    return i
-  }
-  // every other flow is behind the not-2.0.3.7 guard; the device flows behind their own
-  const others = at('if [ "$PROFILE" != "2.0.3.7" ]; then')
-  const device = at('if [ "$PROFILE" = "2.0.3.7" ]; then', others)
-  assert.ok(at('run_flow onboarding-live', others) < device)
-  assert.ok(at('run_flow arbitrage-analyzer', others) < device)
-  const block = script.slice(device)
-  assert.ok(!/run_flow (onboarding-live|onboarding-polling|trading-analyzer)/.test(block))
-  assert.match(
-    block,
-    /for flow in onboarding-device device-signedout trading-device device-account; do\n\s+reset_mock\n\s+run_flow "\$flow"\n\s+done/,
-  )
-  // the phone pass: 360 dp, dark, font 1.3, put back in a trap, then onboarding-device again
-  const trap = block.indexOf('trap phone_reset EXIT')
-  assert.ok(trap > 0)
-  const pass = block.indexOf('PASS=360-dark-1.3x', trap)
-  for (const set of [
-    'adb shell wm density 480',
-    'adb shell cmd uimode night yes',
-    'adb shell settings put system font_scale 1.3',
-  ]) {
-    const i = block.indexOf(set, trap)
-    assert.ok(i > trap && i < pass, set)
-  }
-  const again = block.indexOf('reset_mock\n          run_flow onboarding-device', pass)
-  assert.ok(again > pass)
-  assert.ok(block.indexOf('phone_reset\n          trap - EXIT', again) > again)
-  // phone_reset is defined before either block uses it
-  assert.ok(at('phone_reset() {') < others)
-})
-
-// Chart sync (its design 14.6): the flow sets the mock's chart sync before its only launch, signs
-// in with a code as onboarding-device does but with Charts approved (that flow's approval lists no
-// read:charts, which the mock grants without it), then checks the line and its sheet on a chart.
-test('chart-sync-device: chart sync on before its one clearState launch, Charts approved, the line and its sheet', () => {
-  const steps = allStepsOf('chart-sync-device')
-  assert.match(steps[0], /^- runScript:\n\s+file: scripts\/mock\.js/)
-  assert.match(steps[0], /CONTROL: '\{"chartSync":true,"chartSyncDoc":"fixture"\}'/)
-  assert.match(steps[1], /^- launchApp:\n\s+clearState: true$/)
-  assert.equal(steps.filter((s) => /^- launchApp\b/.test(s)).length, 1)
-  assert.ok(!steps.some((s) => /runFlow: onboarding-/.test(s)), 'its own onboarding steps')
-  // onboarding-device's steps, the approval with Charts
-  const code = stepAt(steps, ['- extendedWaitUntil:', 'id: device-code'])
-  const approve = stepAt(
+test('device-account shows This device and its permissions, no key, and signs out to the server step', () => {
+  const text = readFileSync(join(e2e, 'device-account.yaml'), 'utf8')
+  assert.ok(!/link-use-key|key-input|key-save|API_KEY/.test(text), 'no key path')
+  const steps = stepsOf('device-account')
+  assert.equal(steps[0], '- runFlow: onboarding-live.yaml')
+  const tab = stepAt(steps, ['- tapOn:', 'text: "Account"', 'waitToSettleTimeoutMs: 500'])
+  const method = stepAt(steps, ['id: account-signin-method', 'text: "This device"'], tab)
+  stepAt(steps, ['- assertVisible:', 'id: account-device-name'], method)
+  stepAt(
     steps,
-    [
-      'CONTROL: \'{"deviceApprove":{"scopes":["read:market","read:account","write:orders","read:charts"]}}\'',
-    ],
-    code,
+    ['id: account-device-scopes', 'text: "Permissions: Market data · Account · Trading"'],
+    method,
   )
-  const save = stepAt(
-    steps,
-    ['- tapOn:', 'id: onboarding-save'],
-    stepAt(steps, ['id: feed-live'], approve),
-  )
-  const price = stepAt(steps, ['id: watch-ltp-NSE-RELIANCE'], save)
-  // the watchlist and the chart tick: every tap after onboarding settles within 500 ms
-  for (const s of steps.slice(price)) {
+  const noKey = stepAt(steps, ['- assertNotVisible:', 'text: ".*API key.*"'], method)
+  const out = stepAt(steps, ['- tapOn:', 'id: device-sign-out'], noKey)
+  const confirm = stepAt(steps, ['- tapOn:', 'id: sign-out-confirm'], out)
+  const server = stepAt(steps, ['- extendedWaitUntil:', 'id: server-url'], confirm)
+  stepAt(steps, ['- assertNotVisible:', 'id: signedout-screen'], server)
+  for (const s of steps.slice(1)) {
     if (/^- (?:tapOn|scrollUntilVisible|swipe)\b/.test(s)) {
       assert.match(s, /waitToSettleTimeoutMs: 500/, `settles in 500 ms: ${s.split('\n')[0]}`)
     }
   }
-  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], price)
+})
+
+// Device-only design 4.1 and 8.4: a 2.0.3.7 server with device sign-in switched off. Only the
+// mock's control comes before the flow's one launch (rulings 15).
+test('device-off: turned off before its one launch, the reason, the .env line and Check again in view, no key; on again opens the code', () => {
+  const steps = allStepsOf('device-off')
+  assert.ok(isControl(steps[0]))
+  assert.match(steps[0], /CONTROL: '\{"deviceAuth":"off"\}'/)
+  assert.match(steps[1], /^- launchApp:\n\s+clearState: true$/)
+  assert.equal(steps.filter((s) => /^- launchApp\b/.test(s)).length, 1)
+  assert.ok(!steps.some((s) => /runFlow: onboarding-/.test(s)), 'its own server step')
+  const ack = stepAt(steps, ['- tapOn:', 'id: http-ack'])
+  const screen = stepAt(steps, ['- extendedWaitUntil:', 'id: device-off-screen'], ack)
+  const reason = stepAt(
+    steps,
+    [
+      '- assertVisible:',
+      'id: device-off-reason',
+      'text: "Device sign-in is turned off on this server"',
+    ],
+    screen,
+  )
+  const env = stepAt(steps, ['- assertVisible:', 'id: device-off-env'], screen)
+  const check = stepAt(steps, ['- assertVisible:', 'id: device-off-check'], screen)
+  const shot = stepAt(steps, ['- takeScreenshot: device-off'], Math.max(reason, env, check))
+  // the phone pass's device-off-360-dark-1.3x.png: all of it in view with no scroll
+  assert.ok(!steps.slice(screen, shot).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
+  stepAt(steps, ['- assertNotVisible:', 'text: ".*API key.*"'], screen)
+  const on = stepAt(steps, [`CONTROL: '{"deviceAuth":"on"}'`], shot)
+  const again = stepAt(steps, ['- tapOn:', 'id: device-off-check'], on)
+  stepAt(
+    steps,
+    [
+      '- extendedWaitUntil:',
+      'id: device-code',
+      'text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"',
+    ],
+    again,
+  )
+})
+
+// Chart sync (its design 14.6): the flow turns the mock's chart sync on, its only step before the
+// shared onboarding, whose approval grants what the app asked for (Charts among it), then checks
+// the line and its sheet on a chart.
+test('chart-sync-device: chart sync on, then the shared onboarding; the line and its sheet', () => {
+  const steps = allStepsOf('chart-sync-device')
+  assert.ok(isControl(steps[0]))
+  assert.match(steps[0], /CONTROL: '\{"chartSync":true,"chartSyncDoc":"fixture"\}'/)
+  assert.equal(steps[1], '- runFlow: onboarding-live.yaml')
+  assert.ok(!steps.some((s) => /^- launchApp\b/.test(s)), 'onboarding-live launches')
+  // the watchlist and the chart tick: every tap after onboarding settles within 500 ms
+  for (const s of steps.slice(2)) {
+    if (/^- (?:tapOn|scrollUntilVisible|swipe)\b/.test(s)) {
+      assert.match(s, /waitToSettleTimeoutMs: 500/, `settles in 500 ms: ${s.split('\n')[0]}`)
+    }
+  }
+  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], 2)
   const line = stepAt(
     steps,
     ['- extendedWaitUntil:', 'id: chart-setup-note', 'text: "Chart setup comes from OpenAlgo web"'],
@@ -552,23 +591,101 @@ test('chart-sync-device: chart sync on before its one clearState launch, Charts 
   stepAt(steps, ['- tapOn:', 'id: chart-setup-sheet-close'], sheet)
 })
 
-test('CI runs chart-sync-device for PROFILE 2.0.3.7 from a reset mock, and again in its phone pass', () => {
+/** The CI job's e2e script, between its heredoc markers. */
+function e2eScript() {
   const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
-  const script = ci.slice(
+  return ci.slice(
     ci.indexOf('cat > "$RUNNER_TEMP/e2e.sh" <<\'SCRIPT\''),
     ci.indexOf('          SCRIPT\n'),
   )
-  const device = script.indexOf('if [ "$PROFILE" = "2.0.3.7" ]; then')
-  assert.ok(device > 0)
-  const block = script.slice(device)
-  const run = 'reset_mock\n          run_flow chart-sync-device'
-  const first = block.indexOf(run)
-  const pass = block.indexOf('PASS=360-dark-1.3x')
-  assert.ok(first > block.indexOf('run_flow "$flow"') && first < pass, 'the default run has it')
-  assert.ok(block.lastIndexOf('start_mock 8765', first) > block.lastIndexOf('stop_mock', first))
-  const phone = block.indexOf(run, pass)
-  assert.ok(phone > block.indexOf('run_flow onboarding-device', pass), 'the phone pass has it')
-  assert.ok(phone < block.indexOf('phone_reset\n          trap - EXIT', pass))
-  // never on the API key profile's run
-  assert.ok(!script.slice(0, device).includes('chart-sync-device'))
+}
+
+/** The flows `run_flow` runs in a part of the script, in order; each must follow a reset. */
+function runsIn(part) {
+  const lines = part.split('\n').map((l) => l.trim())
+  const runs = []
+  for (const [i, l] of lines.entries()) {
+    const m = /^run_flow (\S+)$/.exec(l)
+    if (!m) continue
+    const before = lines.slice(0, i).filter((x) => x && !x.startsWith('#'))
+    runs.push({ flow: m[1], reset: before.at(-1) === 'reset_mock' })
+  }
+  return runs
+}
+
+// Device-only design 8.4: CI's e2e runs on 2.0.3.7 only, one block of every flow, each from a
+// reset mock, then the phone pass with the turned-off screen and chart sync.
+const DEFAULT_PASS = [
+  'onboarding-live',
+  'onboarding-polling',
+  'trading-analyzer',
+  'trading-semiauto',
+  'watchlist-kite',
+  'gtt-analyzer',
+  'depth-levels',
+  'chart-analyzer',
+  'tools-maxpain',
+  'optionchain-analyzer',
+  'tools-strategy-basket',
+  'arbitrage-analyzer',
+  'account-onetap',
+  'device-signedout',
+  'device-account',
+  'device-off',
+  'chart-sync-device',
+  'tools-polling',
+]
+const PHONE_PASS = [
+  'tools-maxpain',
+  'optionchain-analyzer',
+  'tools-strategy-basket',
+  'arbitrage-analyzer',
+  'account-onetap',
+  'device-off',
+  'chart-sync-device',
+]
+
+test('CI runs every flow on PROFILE 2.0.3.7 in one block, each from a reset mock, then the phone pass', () => {
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+  assert.match(ci, /^\s+PROFILE: \["2\.0\.3\.7"\]$/m)
+  // the artifacts still carry the profile's name
+  assert.match(ci, /artifact: android-apk-e2e-\$\{\{ matrix\.PROFILE \}\}/)
+  assert.match(ci, /name: e2e-debug-\$\{\{ matrix\.PROFILE \}\}/)
+  const script = e2eScript()
+  assert.ok(!/\$PROFILE" [!=]+ "/.test(script), 'no block for another profile')
+  const pass = script.indexOf('PASS=360-dark-1.3x')
+  assert.ok(pass > 0)
+  const first = runsIn(script.slice(0, pass))
+  const phone = runsIn(script.slice(pass))
+  assert.deepEqual(
+    first.map((r) => r.flow),
+    DEFAULT_PASS,
+  )
+  assert.deepEqual(
+    phone.map((r) => r.flow),
+    PHONE_PASS,
+  )
+  assert.deepEqual(
+    [...first, ...phone].filter((r) => !r.reset).map((r) => r.flow),
+    [],
+    'each flow runs after reset_mock',
+  )
+  // every flow in e2e/ runs in the first pass
+  const flows = readdirSync(e2e)
+    .filter((n) => n.endsWith('.yaml'))
+    .map((n) => n.replace(/\.yaml$/, ''))
+  assert.deepEqual([...flows].sort(), [...DEFAULT_PASS].sort())
+  // the polling flows on the mock with its WS proxy off, the others on the live one
+  for (const f of DEFAULT_PASS) {
+    const at = script.indexOf(`run_flow ${f}\n`)
+    const started = script.slice(script.lastIndexOf('start_mock', at), at).split('\n')[0]
+    const off = f === 'onboarding-polling' || f === 'tools-polling'
+    assert.match(started, off ? /^start_mock off$/ : /^start_mock 8765( dhan)?$/, f)
+  }
+  // device-off and chart-sync-device run in the phone pass before the screen is put back
+  const reset = script.indexOf('phone_reset\n          trap - EXIT', pass)
+  for (const f of ['device-off', 'chart-sync-device']) {
+    const at = script.indexOf(`reset_mock\n          run_flow ${f}`, pass)
+    assert.ok(at > pass && at < reset, `${f} in the phone pass`)
+  }
 })

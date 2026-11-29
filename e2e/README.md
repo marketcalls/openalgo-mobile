@@ -3,7 +3,9 @@
 Maestro flows for the Android release build. They run only in CI (the `e2e-android` job in
 `.github/workflows/ci.yml`): the job builds an x86_64 APK, starts the mock server on the runner and
 runs the flows in an API 34 emulator with the Pixel 6 profile (1080 x 2400), where the host is
-`10.0.2.2`. The job hides system error dialogs on the emulator (`hide_error_dialogs`): after a
+`10.0.2.2`. The app needs OpenAlgo 2.0.3.7 or later and signs in with device sign-in only
+(device-only design 8.4): every flow signs in with a code that the mock approves, as the trader
+would on the OpenAlgo web, and none holds an API key. The job hides system error dialogs on the emulator (`hide_error_dialogs`): after a
 slow boot, a "Pixel Launcher isn't responding" dialog once covered every screen. A failed flow
 does not stop the next one; the job fails at the end and uploads
 `e2e-debug-<PROFILE>`: Maestro's output for each run (`maestro/`: screenshots, the commands with
@@ -11,10 +13,10 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
-- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`, or
-  `onboarding-device.yaml` for the device sign-in flows): it launches with `clearState` itself, and the job clears the app before each flow.
-  A flow that carries its own onboarding steps (`chart-sync-device.yaml`) launches once, with
-  `clearState`, as its first launch. A second
+- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
+  launches with `clearState` itself, and the job clears the app before each flow. A flow that
+  carries its own server step (`device-off.yaml`) launches once, with `clearState`, as its first
+  launch, after only the mock's controls. A second
   `clearState` launch kills the app the first one showed, and Android kills that task's processes
   again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
   among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
@@ -42,11 +44,11 @@ Writing a flow:
 
 | Flow | Mock server | What it checks |
 |---|---|---|
-| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the disclosure, then the server, key and live-feed steps; the watchlist shows a price within 10 s |
-| `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
+| `onboarding-live.yaml` | `PORT=5000 WS_PORT=8765` | the shared device sign-in subflow, which every other flow runs first: launches with `clearState`; the disclosure, the server address and the http warning, then `device-screen` with `device-code` matching `[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}`, `device-qr` and `device-open` in view with no scroll (`takeScreenshot: device-code`); control `{"deviceApprove":true}`, the approval of what the app asked for (Market data, Account and Trading, and Charts when a flow turned `chartSync` on first); `feed-test`, `feed-live`, `onboarding-save`; the watchlist shows a price within 10 s; no `badge-polling` and no "View only" badge |
+| `onboarding-polling.yaml` | `PORT=5000 WS_PORT=off` | the same device sign-in, then the feed test fails, the profile saves in polling mode, `badge-polling` shows, and the price updates |
 | `trading-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` | add ITC, a LIMIT buy from its instrument sheet (the ticket opens on LIMIT at the LTP; 100 is typed over it) reviewed as ANALYZE, modify, cancel, the sheet's depth into a ticket, close a position (the smart close at market), sell a holding (opens on LIMIT) |
 | `watchlist-kite.yaml` | `PORT=5000 WS_PORT=8765` | the `7/250` count, sort A to Z (TCS last, below SBIN), a new group and a regroup in edit mode, the held marker, the index strip toggle, the instrument sheet's BUY and quote details |
-| `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding); `PROFILE` 2.0.3.5 only | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
+| `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
 | `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
 | `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
@@ -56,33 +58,37 @@ Writing a flow:
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
 | `account-onetap.yaml` | `PORT=5000 WS_PORT=8765` | the Account tab's `link-one-tap` opens One-tap trading (`onetap-screen`); below the fold, the F&O segment shows `onetap-FNO-NRML`, `onetap-FNO-inc` and its unit `lot`; one-tap stays off (owner 2026-11-28, ux-bar G4, G9) |
-| `onboarding-device.yaml` | `PORT=5000 WS_PORT=8765`; `PROFILE` 2.0.3.7 only | launches with `clearState`; the disclosure, the server address and the http warning, then `device-screen` with `device-code` matching `[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}`, `device-qr` and `device-open` in view with no scroll (`takeScreenshot: device-code`); control `deviceApprove` with Market data, Account and Trading; `feed-test`, `feed-live`, `onboarding-save`; the watchlist shows a price within 10 s; no `badge-polling` and no "View only" badge |
-| `device-signedout.yaml` | the same | after `onboarding-device.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
-| `trading-device.yaml` | the same, control `analyzer` (set before onboarding) | over device sign-in, a LIMIT buy from RELIANCE's instrument sheet reviewed as ANALYZE and placed, then cancelled from the Orders tab: every request with the device's Bearer token |
-| `device-account.yaml` | the same | Account shows `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading"; `link-use-key`, the key, `key-save`, the `toast` "This phone now uses your API key…"; after the restart Account's `account-signin-method` reads "API key" and `link-device-signin` shows |
-| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before the launch) | chart sync (its design 14.6): launches with `clearState` after the control, then `onboarding-device.yaml`'s steps with `deviceApprove` adding Charts (`read:charts`; that flow approves without it, and an approval that lists no `read:charts` is a grant without it); RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
+| `device-signedout.yaml` | `PORT=5000 WS_PORT=8765` | after `onboarding-live.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
+| `device-account.yaml` | the same | Account shows `account-signin-method` "This device", `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading", and no "API key" anywhere; `device-sign-out`, then `sign-out-confirm`: the grant is revoked on the mock and the app is back on the server step (`server-url`), with no `signedout-screen` |
+| `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-env` "DEVICE_AUTH_ENABLED = 'True'" and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}`, then `device-off-check` shows `device-code` |
+| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
-The job runs the flows for `PROFILE` 2.0.3.5: the app needs OpenAlgo 2.0.3.0 or later (owner,
-2026-11-28), so an older profile stops at "Update OpenAlgo" (`gtt-analyzer.yaml` still runs only
-for 2.0.3.5). It also runs them for 2.0.3.7, the mock's device sign-in profile, which runs only
-`onboarding-device`, `device-signedout`, `trading-device`, `device-account` and
-`chart-sync-device`, each from a reset mock, and `onboarding-device` and `chart-sync-device` again
-in the phone pass (`device-code-360-dark-1.3x.png`: the code on one line, the QR and "Open
-approval page" in view with no scroll; `chart-setup-note-360-dark-1.3x.png` and
-`chart-setup-sheet-360-dark-1.3x.png`: chart sync's line and its sheet). The trading flows start with the mock
-restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
-`depth-levels.yaml` needs the mock started with `BROKER=dhan` as well. A flow sets the mock's
-controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with
-`PROFILE=2.0.3.5 npm run mock`, then `maestro test e2e/onboarding-live.yaml` against an emulator
-with the release APK installed.
+`onboarding-device.yaml` and `trading-device.yaml` are gone (device-only design 8.4): the first
+became `onboarding-live.yaml`, which every flow runs, and an analyzer order over the device's
+sign-in is `trading-analyzer.yaml`'s.
+
+The job runs every flow for `PROFILE` 2.0.3.7 only, the mock's release with device sign-in: the
+app needs OpenAlgo 2.0.3.7 or later, so an older profile stops at "Update OpenAlgo to 2.0.3.7 or
+later" (the compat suite holds those refusals). Every flow starts from a reset mock
+(`POST /__mock/reset`), on the mock restarted with `PORT=5000 WS_PORT=8765`, or `WS_PORT=off` for
+`onboarding-polling.yaml` and `tools-polling.yaml`; `depth-levels.yaml` needs the mock started
+with `BROKER=dhan` as well. A flow sets the mock's controls with `scripts/mock.js` (env `CONTROL`,
+a JSON patch for `POST /__mock/control`). Run the mock yourself with `npm run mock` (2.0.3.7 by
+default), then `maestro test e2e/onboarding-live.yaml` against an emulator with the release APK
+installed.
 
 The phone pass (ux-bar T16-02, T16F-03) runs `tools-maxpain`, `optionchain-analyzer`,
-`tools-strategy-basket`, `arbitrage-analyzer` and `account-onetap` again at 360 dp
-(`wm density 480`), dark, font scale 1.3, each from a reset mock. A screenshot is saved as
-`shots/<name>-<pass>.png`, the pass being `default` or `360-dark-1.3x`: the ux-bar's
-`basket-review-360` is `basket-review-360-dark-1.3x.png`, `arb-list-360-fs13` is
-`arb-list-360-dark-1.3x.png`, `arb-trade-sheet-360-fs13` is `arb-trade-sheet-360-dark-1.3x.png`
-and One-tap trading at 360 dp and font 1.3 is `onetap-360-dark-1.3x.png`.
+`tools-strategy-basket`, `arbitrage-analyzer`, `account-onetap`, `device-off` and
+`chart-sync-device` again at 360 dp (`wm density 480`), dark, font scale 1.3, each from a reset
+mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass being `default` or
+`360-dark-1.3x`: the ux-bar's `basket-review-360` is `basket-review-360-dark-1.3x.png`,
+`arb-list-360-fs13` is `arb-list-360-dark-1.3x.png`, `arb-trade-sheet-360-fs13` is
+`arb-trade-sheet-360-dark-1.3x.png` and One-tap trading at 360 dp and font 1.3 is
+`onetap-360-dark-1.3x.png`. Device sign-in's: `device-code-360-dark-1.3x.png` comes from
+`onboarding-live.yaml` in that pass (the code on one line, the QR and "Open approval page" in view
+with no scroll), `device-off-360-dark-1.3x.png` from `device-off.yaml` (the reason, the .env line
+and "Check again" in view with no scroll), and `chart-setup-note-360-dark-1.3x.png` and
+`chart-setup-sheet-360-dark-1.3x.png` from `chart-sync-device.yaml`.
 
 ## Test IDs
 

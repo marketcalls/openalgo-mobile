@@ -1,11 +1,15 @@
-# Onboarding against the mock server with a live feed (CI job e2e-android).
-# The emulator reaches the host's mock at 10.0.2.2, which is in 10.0.0.0/8, so a release
-# build accepts http there after the warning.
+# The shared onboarding (CI job e2e-android, PROFILE 2.0.3.7; device-only design 8.4): device
+# sign-in, the app's one way in. The disclosure, the server address and the http warning, then
+# "Sign in with this device": the mock stands in for the trader approving the code on the
+# OpenAlgo web with the permissions the app asked for (Market data, Account and Trading, and
+# Charts when a flow turned the mock's chart sync on first). Then the live feed is tested with
+# the access token and the profile saved. Every other flow runs it first; it launches with
+# clearState itself (rulings 15). The emulator reaches the host's mock at 10.0.2.2, a home
+# address, so a release build accepts http there after the warning, and discovery's links and its
+# ws:// feed pass the app's URL rules.
 appId: in.openalgo.mobile
 env:
   SERVER_URL: http://10.0.2.2:5000
-  # The mock's default key: 64 characters.
-  API_KEY: abababababababababababababababababababababababababababababababab
 ---
 - launchApp:
     clearState: true
@@ -23,13 +27,32 @@ env:
 # the http warning
 - tapOn:
     id: http-ack
-- tapOn:
-    id: key-input
-- inputText: ${API_KEY}
-- hideKeyboard
-- tapOn:
-    id: key-continue
-# the feed address is filled in from the server address (ws://10.0.2.2:8765)
+# discovery says on: the device screen asks for one code at once
+- extendedWaitUntil:
+    visible:
+      id: device-code
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
+    timeout: 20000
+- assertVisible:
+    id: device-screen
+# the QR and the one primary action are in view with no scroll (at 360 dp and font 1.3 in the
+# phone pass: device-code-360-dark-1.3x.png)
+- assertVisible:
+    id: device-qr
+- assertVisible:
+    id: device-open
+- takeScreenshot: device-code
+# the approval the trader gives on the web, with every permission the app asked for
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceApprove":true}'
+# the next poll (5 s) picks it up; the broker check runs, then the feed step
+- extendedWaitUntil:
+    visible:
+      id: feed-test
+    timeout: 30000
+# the feed address is filled in from discovery (ws://10.0.2.2:8765)
 - tapOn:
     id: feed-test
 - extendedWaitUntil:
@@ -46,3 +69,6 @@ env:
     timeout: 10000
 - assertNotVisible:
     id: badge-polling
+# Trading was approved: no "View only" badge (Account's badge-view-only reads it)
+- assertNotVisible:
+    text: View only

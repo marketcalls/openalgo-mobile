@@ -1,7 +1,7 @@
-# A GTT in analyzer (sandbox) mode against the mock server (CI job e2e-android, PROFILE 2.0.3.5
-# only: the earlier server has no GTT): create a SELL GTT from the instrument sheet, find it in
-# the Orders GTT segment and cancel it. Needs the mock started with PORT=5000 WS_PORT=8765 and
-# reset before the flow, so the first trigger id is 1001.
+# A GTT in analyzer (sandbox) mode against the mock server (CI job e2e-android, PROFILE 2.0.3.7,
+# which has the GTT book with its status field): create a SELL GTT from the instrument sheet, find
+# it in the Orders GTT segment and cancel it. Needs the mock started with PORT=5000 WS_PORT=8765
+# and reset before the flow, so the first trigger id is 1001.
 appId: in.openalgo.mobile
 ---
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE: GTT support is
