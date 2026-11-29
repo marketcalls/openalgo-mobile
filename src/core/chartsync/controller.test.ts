@@ -587,6 +587,108 @@ describe('the answers (design 6)', () => {
     expect(s.files.data.get(`document/chart-sync/${PID}/state.json`)).toBe(written)
   })
 
+  // 1550ac0: a 200 with no ETag names no version, so it is never taken for a 304, even over a copy
+  // stored with no ETag either; and a copy with none is compared with the applied one by its store
+  // and revision.
+  const noEtag = (doc: unknown): Reply => ({
+    status: 200,
+    body: JSON.stringify({ status: 'success', data: doc }),
+  })
+  const stored = (s: ReturnType<typeof setup>) => ({
+    copy: JSON.parse(s.files.data.get(`document/chart-sync/${PID}/state.json`) ?? '{}'),
+    record: JSON.parse(s.kv.data.get(`oa.${PID}.chartSync`) ?? '{}'),
+  })
+
+  test('a 200 with no ETag over a copy stored with none is the new copy, applied at the long open', async () => {
+    const s = setup()
+    s.server.next.push(noEtag(s.server.doc))
+    await cold(s)
+    expect(stored(s).record).toMatchObject({ etag: null, applied: { etag: null, revision: 42 } })
+    await s.draw(1)
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(LONG_BACKGROUND_MS)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(stored(s).record).toMatchObject({
+      etag: null,
+      revision: 43,
+      lastResult: 'ok',
+      applied: { revision: 43 },
+    })
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced', asOf: null } })
+    expect(await s.keys()).not.toContain(PHONE_DRAWING)
+  })
+
+  test('a 200 with no ETag over a stored ETag replaces the copy: it is no 304', async () => {
+    const s = setup()
+    await cold(s)
+    expect(stored(s).record.etag).toBe(s.server.etag)
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(LONG_BACKGROUND_MS)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(stored(s).record).toMatchObject({
+      etag: null,
+      lastResult: 'ok',
+      applied: { revision: 43 },
+    })
+    expect(s.c.getState().epoch).toBe(2)
+  })
+
+  test('a quick return with a new revision and no ETag, a chart on screen: changed, then applied fresh', async () => {
+    const s = setup()
+    s.server.next.push(noEtag(s.server.doc))
+    await cold(s)
+    const release = s.c.chartMounted()
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(60 * S)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(s.c.getState()).toMatchObject({ epoch: 1, status: { kind: 'changed' } })
+    release()
+    const fresh = s.c.chartMounted()
+    const init = await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
+    fresh()
+    expect(init).toMatchObject({ revision: 43, epoch: 2 })
+    expect(s.c.getState().status).toEqual({ kind: 'synced', asOf: null })
+  })
+
+  test('a copy with no ETag newer than the applied one lends no drawing to the storage', async () => {
+    const kv = memoryKV()
+    const files = testFiles()
+    const first = setup({ kv, files })
+    first.server.next.push(noEtag(first.server.doc))
+    await cold(first)
+    const release = first.c.chartMounted()
+    // the web saves three large drawings: the budget leaves NSE:TCS out of revision 43
+    const big = (id: string) => ({
+      version: 2,
+      drawings: [
+        { id, tool: 'text', points: [{ time: 1, price: 1 }], text: { value: 'x'.repeat(500_000) } },
+      ],
+    })
+    first.server.save((d) => {
+      const p0 = d.drawings.grid.p0 as Record<string, unknown>
+      p0['NSE:TCS'] = big('t')
+      p0['NSE:ITC'] = big('i')
+      p0['NSE:SBIN'] = big('s')
+      const changed = d.drawings_changed.grid.p0 as Record<string, string>
+      changed['NSE:TCS'] = '2026-11-28T12:00:00Z'
+      changed['NSE:ITC'] = '2026-11-28T12:01:00Z'
+      changed['NSE:SBIN'] = '2026-11-28T12:02:00Z'
+    })
+    first.server.next.push(noEtag(first.server.doc))
+    await first.away(60 * S)
+    expect(stored(first).copy.revision).toBe(43)
+    release()
+    first.c.dispose()
+    // the next run, still locked: the storage holds revision 42, which has no NSE:TCS
+    const next = setup({ kv, files, canSend: false })
+    await next.c.idle()
+    expect((await next.c.prepareChart({ exchange: 'NSE', symbol: 'TCS' }))?.revision).toBe(42)
+    expect(await next.keys()).not.toContain(`${DRAWINGS_PREFIX}NSE:TCS`)
+  })
+
   test('403 insufficient_scope: no_scope with the server sentence, no request after, nothing reset', async () => {
     const s = setup()
     await cold(s)

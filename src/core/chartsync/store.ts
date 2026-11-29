@@ -43,6 +43,8 @@ const ChartSyncRecordSchema = z.object({
   applied: z
     .object({
       etag: z.string().nullable(),
+      /** Its store: with the revision, what names it when either ETag is missing. */
+      storeId: z.string().nullable().default(null),
       revision: z.number().int().min(0),
       at: z.number(),
       setup: AppliedSetupSchema,

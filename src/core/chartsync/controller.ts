@@ -254,8 +254,18 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   /** A request may be sent: chart sync applies and no 403 stopped it. */
   const mayRequest = () => !disposed && !forgotten && mode() === 'sync' && scopeStopped === null
 
-  const newerThanApplied = () =>
-    copy !== null && copy.revision > 0 && record.etag !== (record.applied?.etag ?? null)
+  /**
+   * Whether the copy is the one the chart storage was last reset to: by ETag when both have one,
+   * else by store and revision (a 200 with no ETag names no version: 1550ac0).
+   */
+  function copyIsApplied(): boolean {
+    const a = record.applied
+    if (!copy || !a) return false
+    if (record.etag !== null && a.etag !== null) return record.etag === a.etag
+    return copy.store_id === a.storeId && copy.revision === a.revision
+  }
+
+  const newerThanApplied = () => copy !== null && copy.revision > 0 && !copyIsApplied()
 
   function statusNow(): ChartSyncStatus {
     const m = mode()
@@ -488,7 +498,15 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         prefs: p.prefs,
       })
       projection = p
-      await save({ applied: { etag, revision: doc.revision, at: d.now(), setup: p.setup } })
+      await save({
+        applied: {
+          etag,
+          storeId: doc.store_id,
+          revision: doc.revision,
+          at: d.now(),
+          setup: p.setup,
+        },
+      })
       log.info(TAG, `applied revision ${doc.revision} at epoch ${epoch}`)
     } finally {
       release()
@@ -595,7 +613,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   /** A chart opens on `inst`: its drawings, when the budget left them out (design 8.5). */
   function admit(inst: Inst): Promise<unknown> {
-    if (!projection && copy && record.applied && record.etag === record.applied.etag) {
+    if (!projection && copy && copyIsApplied()) {
       projection = project(copy, { rail: null, theme: 'dark' })
     }
     const a = projection && admitDrawing(projection, inst)
