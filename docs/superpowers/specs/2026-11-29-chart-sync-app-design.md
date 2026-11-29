@@ -10,6 +10,15 @@ design"), reconciled with the code on this branch's base. **Owner decisions:** `
 (items 1–8). **Extends:** `2026-11-28-device-signin-design.md` (cited "DS n") and `2026-11-23-openalgo-mobile-phase1-design.md`
 (cited "P1 n"). **Base:** `a9f240e` on `phase1/v0.2.0` (device sign-in merged); **branch** `phase1/v0.2.0-chartsync`.
 
+**As built after the device-only change (2026-11-29, `2026-11-29-device-only-design.md` 5.5, 9.6):** the app signs in with
+device sign-in only (OpenAlgo 2.0.3.7+), so every signed-in profile is a device profile and no API-key profile exists. The
+API-key offer this design describes (the `offer` status, `dismissOffer()`, `OFFER_SNOOZE_MS`, the record's
+`offerDismissedAt`, the line's "Not now" `chart-setup-offer-dismiss` and its tap to `/account/device-sign-in`) was removed
+at the device-only merge step, with the controller's `apikey` mode, its `availability` input and `ProfileAuth.method`. A
+profile with no sign-in record (between onboarding's two saves; no app group runs on one) is `off`. A record an earlier
+build wrote with `offerDismissedAt` still loads: the record schema drops a field it does not know. The rows and sentences
+below that name an API-key profile are marked as removed.
+
 **Fixed interfaces** (committed with this design, section 16): `src/core/chartsync/contract.ts`, the chart sync parts of
 `src/dom/bridge/protocol.ts` and `src/dom/bridge/schemas.ts`, `CHART_SYNC_PATHS`/`ChartSyncEndpoints`/`DeviceEndpoints.chartSync`
 in `src/core/auth/contract.ts`, and the shared example `test/fixtures/chartSync/`. **Track briefs:** `2026-11-29-chart-sync-track-{A,B,C}.md`
@@ -31,7 +40,8 @@ Line numbers are at `a9f240e` unless another commit is named.
 - The trader may still add a study or draw a line. Right after such a change the line reads "Changes made here last
   until the app is opened again" for four seconds, then goes back.
 - The next open puts the web's setup back. Nothing the phone does is ever written to the server (owner 2).
-- API-key profiles and servers without chart sync keep today's chart exactly (owner, controller binding rule).
+- Servers without chart sync keep today's chart exactly (owner, controller binding rule). (API-key profiles were in this
+  rule until the device-only change removed them.)
 
 ## 2. Binding rules
 
@@ -47,7 +57,7 @@ Line numbers are at `a9f240e` unless another commit is named.
 | Custom JS runs only in a `blob:` worker, gated per platform by a release-build device test; a platform that fails ships without custom JS only | Mobile PRD "Loading custom indicators safely", owner 8 ("feature-detected") | 11.6 |
 | The token never reaches the WebView, a bridge message, a log or a backup; custom code has no path to the key and no one-tap | Controller | 4.5, 11.6, 12.3 |
 | Order safety unchanged (P1 7.10, DS 8.4) | Controller | 12.3 |
-| API-key profiles and servers without chart sync keep today's behaviour | Controller | 4.1, 11.1 |
+| Servers without chart sync keep today's behaviour (API-key profiles too, until the device-only change removed them) | Controller | 4.1, 11.1 |
 | No new package unless the design proves it; chartDom ≤ 2,330,000 and grows only by what this design states; android/ios 7,000,000 with the 5 % rule | Controller, fixwave rules | 11.2, 15 |
 | Never touch `/Users/openalgo/openmobile/openalgo`, ports 5000/8765 or the OpenAlgo worktrees (read their docs only); mocks on 5099/8799 or ephemeral ports | Controller, fixwave rules | 13, 14 |
 
@@ -138,8 +148,8 @@ client is merged (`b981e62`). Chart sync adds no sign-in code of its own and use
   without `chartSync: ChartSyncEndpointsSchema.nullable().optional()` there, the block is lost on the next profile load and
   the next availability-cache read (`discovery.ts:184`, which stores `DeviceEndpointsSchema` too). Track A adds it.
 - **When it is read:** exactly DS 4.1's triggers; chart sync adds none. At a device sign-in the reading is fresh, so a
-  2.0.3.7 server's block arrives with the sign-in. An API-key profile's reading (`oa.<pid>.deviceAvailability`) is what
-  tells it a server offers chart sync (the `offer` state, 12.4).
+  2.0.3.7 server's block arrives with the sign-in. (As designed, an API-key profile's reading told it a server offers
+  chart sync, the `offer` state; removed with the API key, see the as-built note above.)
 
 ### 4.2 Scopes
 
@@ -172,8 +182,8 @@ client is merged (`b981e62`). Chart sync adds no sign-in code of its own and use
 ### 4.4 Where an open happens (**Reconciled**: PRD cites `services.tsx:422-454`, now `:667`/`:689`)
 
 - `lifecycle.coldStart()` (`services.tsx:667`) runs on every app group mount (`src/app/(app)/_layout.tsx:300`): a cold start,
-  the first group after onboarding (the sign-in import, owner 3), and the restart after `adoptDeviceSignIn`/`adoptApiKey`/a
-  server move (DS 12.2, 12.3, 12.5). All are opens.
+  the first group after onboarding (the sign-in import, owner 3), and the restart after a server move (DS 12.5); as designed
+  also after `adoptDeviceSignIn`/`adoptApiKey` (DS 12.2, 12.3), which the device-only change removed. All are opens.
 - `lifecycle.appState(next)` (`:689`) sees each `background`/`active` change; the background time decides between a quick
   return and a long one (5.1).
 - `onUnlocked()` (`:557`) is when a token can be had; the open's fetch waits for it.
@@ -229,7 +239,8 @@ extra reset to the web's setup, never a lost one. At most one sync runs at a tim
 4. A fetch that settles after the apply with a new revision: if no chart is mounted, apply again at once (nothing is on
    screen); if a chart is mounted, store it and set `changed` (5.3).
 
-An ineligible device profile applies nothing; an API-key profile does nothing at all (no request, no file, epoch 0).
+An ineligible device profile applies nothing. (As designed, an API-key profile did nothing at all: no request, no file,
+epoch 0. As built after the device-only change there is none; a profile with no sign-in record sends nothing and is `off`.)
 
 ### 5.3 A `quick` return
 
@@ -265,11 +276,11 @@ chart fresh), as does the next `cold`/`long` open.
 | New `store_id` | the new setup, applied as any new revision | `synced` |
 | Grant without `read:charts`, or 403 `insufficient_scope` | the phone's own chart | `no_scope {message}` |
 | 401 | as device sign-in handles it | unchanged (`synced` with `asOf`, or `waiting`) |
-| API key, the server's reading offers chart sync, not dismissed in 30 days | the phone's own chart | `offer` |
+| ~~API key, the server's reading offers chart sync, not dismissed in 30 days~~ (removed: no API-key profile exists) | — | ~~`offer`~~ |
 | Older server, no discovery, no or refused `chart_sync` | the phone's own chart | `off` |
 | An envelope `version` other than 1, a pane's `chart.version` > 2, `writer.library` major > 2 | the current setup, not reset | `update_app` |
 
-While the phone shows its own chart (`waiting`, `empty`, `no_scope`, `offer`, `off`) its changes persist as today: there is
+While the phone shows its own chart (`waiting`, `empty`, `no_scope`, `off`) its changes persist as today: there is
 no web setup to go back to.
 
 ## 6. The fetch (`src/core/http/conditional.ts`)
@@ -333,7 +344,8 @@ A refused shape keeps the last copy.
   Android's AsyncStorage holds, so it is a file, `expo-file-system` `File`, as `features/backup/io.ts` and
   `features/tools/files.ts` already use).
 - The record, ProfileStorage name `chartSync` (KV, not `USER_CONTENT`): `{v: 1, origin, etag, storeId, revision, savedAt,
-  fetchedAt, applied: {etag, revision, at} | null, epoch, beforeSyncTaken, offerDismissedAt, lastResult}`. The file is written
+  fetchedAt, applied: {etag, revision, at} | null, epoch, beforeSyncTaken, lastResult}` (as built, `offerDismissedAt` is
+  gone with the offer; the schema drops it from a record an earlier build wrote). The file is written
   first and the record last, so a crash leaves the old record over a file that is at least as new; a record whose `origin` is
   not the profile's `restOrigin` (a server move) is discarded with the files.
 - "Clear data" (keep user content) drops the record: the next open fetches without an ETag and overwrites the file.
@@ -467,7 +479,7 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 
 ### 11.1 Without a setup
 
-`chart.init.setup` absent or null (an API-key profile, a server without chart sync, a device without Charts, `waiting`, and
+`chart.init.setup` absent or null (a server without chart sync, a device without Charts, `waiting`, and
 any status before a first apply): the page builds exactly as today (`ChartDom.tsx:152-176`), byte for byte in behaviour, and
 `ready` carries no `dropped` and no `customJs`.
 
@@ -657,7 +669,7 @@ one line with ellipsis, the sheet scrolls.
 | `changed` | "Chart setup changed on OpenAlgo web. Reopen the chart to see it." | the sheet |
 | `no_scope` | the server's sentence, else "This device was not allowed to read charts. Sign it out and sign it in again with Charts ticked." | — |
 | `update_app` | "Update the app to use your chart setup from OpenAlgo web" | — |
-| `offer` | "Sign in with a code to use your chart setup from OpenAlgo web", with "Not now" (`chart-setup-offer-dismiss`, `dismissOffer()`) | `/account/device-sign-in` |
+| ~~`offer`~~ | removed with the API key (as built, device-only design 5.5): no line offers a sign-in, and no line has a "Not now" | — |
 | `off` | nothing | — |
 
 - **The hint:** after a storage write from a page that has reported `ready` to its state or drawings keys (seen by the host's
@@ -754,8 +766,8 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
   written).
 - **When:** cold start applies; foreground after 119 s fetches but does not apply when unchanged; after 120 s applies; a new revision
   after 60 s with a chart mounted is stored, not applied, status `changed`, then applies at the next `prepareChart` with nothing
-  else mounted; one sync at a time; the sign-in import (a fresh group) applies; an API-key profile and an older server send
-  nothing; the apply waits for the unlock and never runs while not talking.
+  else mounted; one sync at a time; the sign-in import (a fresh group) applies; a profile with no sign-in record (as designed,
+  an API-key profile) and an older server send nothing; the apply waits for the unlock and never runs while not talking.
 - **Before the reset:** a pane `chart.version` 3, or `writer.library` 3.0.0, resets nothing and gives `update_app`; a drawings
   document of version 4 does not stop the reset.
 - **Reset:** the epoch drops a stale page's messages (a write after the bump is not stored); the reset removes drawings, state and
@@ -792,9 +804,9 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
   calls the network and marks the page; the facts route sends the token and no key; the routes are absent without a setup.
 - **Order frames:** with the chart's history on `NSE:INFY`, an update for `NSE:INFY` reaches the page and one for `NSE:SBIN` does
   not; after the chart moves to `NSE:SBIN`, the reverse.
-- **Line and sheet:** each status renders its sentence; the hint shows after a change and returns; the offer hides for 30 days when
-  dismissed; the sheet lists dropped studies with their sentences and the instruments left on the web; 360 dp at font 1.3 with no
-  clipping.
+- **Line and sheet:** each status renders its sentence; the hint shows after a change and returns; no line offers a sign-in or a
+  "Not now" (as built: the offer, which hid for 30 days when dismissed, is gone); the sheet lists dropped studies with their
+  sentences and the instruments left on the web; 360 dp at font 1.3 with no clipping.
 - **Screen:** `prepareChart` is awaited within `SOURCE_WAIT_MS`; `chartMounted` is held and released; an epoch change while mounted
   remounts once; without a provider the screen is today's.
 - **Navigation lock:** the patch applies to the pinned version (a test reads the patched copies for the override and the
@@ -858,7 +870,7 @@ outside `src/dom/(chart|tools)`, imports of either are type-only). Over a figure
 
 | File | What it fixes |
 |---|---|
-| `src/core/chartsync/contract.ts` | constants (`CHART_SYNC_VERSION`, budget, timeouts, module limits, projection limits, `OFFER_SNOOZE_MS`, `CUSTOM_JS_PLATFORMS`), `ChartSyncStatus`, `SkippedModule`, `ChartSyncReport`, `ChartSyncState`, `ChartRecordsCopy`, the `ChartSync` interface, `ChartSyncContext`, `useChartSync()` and `useChartSyncState()` (null without a provider) |
+| `src/core/chartsync/contract.ts` | constants (`CHART_SYNC_VERSION`, budget, timeouts, module limits, projection limits, `CUSTOM_JS_PLATFORMS`; as designed also `OFFER_SNOOZE_MS`, removed with the offer), `ChartSyncStatus`, `SkippedModule`, `ChartSyncReport`, `ChartSyncState`, `ChartRecordsCopy`, the `ChartSync` interface, `ChartSyncContext`, `useChartSync()` and `useChartSyncState()` (null without a provider) |
 | `src/core/auth/contract.ts` | `CHART_SYNC_PATHS`, `ChartSyncEndpoints`, `DeviceEndpoints.chartSync?` |
 | `src/dom/bridge/protocol.ts` | `ChartSetupInit`, `ChartModuleRef`, `ChartScriptRef`, `ChartInit.setup?`, `CHART_NATIVE_PATHS`, `DROPPED_REASONS`/`DroppedStudy`, `CUSTOM_JS_PROBES`/`CustomJsProbe`, `ChartReady.dropped?`/`customJs?` |
 | `src/dom/bridge/schemas.ts` | the `ready` event accepts `dropped` (≤ 256, each `{id ≤ 128, reason, file? ≤ 128, detail? ≤ 200}`) and `customJs`, strictly |
@@ -951,7 +963,7 @@ page reads `setup` (null until C posts it: today's path).
 3. The chart runtime files (≈ 0.6 MB OpenScript, ≈ 0.85 MB indicator worker) ship beside the DOM pages, outside every measured
    bundle. Add a `chartRuntime` budget line at merge (measured + 5 %)?
 4. The API-key profile's "Sign in with a code to use your chart setup from OpenAlgo web" on the chart line (as designed), or only in
-   Settings/Account?
+   Settings/Account? (Settled by the device-only change: no API-key profile exists, and the offer is removed.)
 5. The navigation lock patches `@expo/dom-webview`'s native code, which only CI compiles and only the device test proves. Keep it in
    0.2.0 as defence in depth (dropped if CI cannot build it), or move it after 0.2.0?
 6. Keep "one-tap opens the ticket and links are refused while a custom indicator is on the chart" even with the worker (the server
