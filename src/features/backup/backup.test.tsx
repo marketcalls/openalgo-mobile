@@ -12,7 +12,7 @@ import { TradingProvider } from '~/market/trading'
 import type { Watchlists } from '~/market/watchlists/model'
 import { type FakeChartSync, fakeChartSync } from '../../../test/helpers/fakeChartSync'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { BACKUP_KIND, parseBackup } from './format'
+import { BACKUP_KIND, BACKUP_SCHEMA, parseBackup } from './format'
 import { pickBackup, shareBackup } from './io'
 import { BACKUP_COPY } from './screens/BackupScreen'
 
@@ -41,8 +41,9 @@ const MINE: Watchlists = {
     { id: 'b', name: 'Options', items: [], groups: [], sort: 'added' },
   ],
 }
+// a file this release writes (schema 2, the v2 lists); 0.1.0's formats are not read (device-only 6)
 const FILE = {
-  version: 1,
+  version: 2,
   lists: [
     { id: 'x', name: 'Options', items: [{ exchange: 'NSE', symbol: 'SBIN' }] },
     {
@@ -55,7 +56,7 @@ const FILE = {
     },
   ],
 }
-const backupText = (content: unknown = { watchlists: FILE }, schema = 1) =>
+const backupText = (content: unknown = { watchlists: FILE }, schema = BACKUP_SCHEMA) =>
   JSON.stringify({ kind: BACKUP_KIND, schema, createdAt: 't', appVersion: '1', content })
 
 let kv: ReturnType<typeof memoryKV>
@@ -99,6 +100,15 @@ beforeEach(() => {
   chartSync = null
 })
 afterEach(() => jest.restoreAllMocks())
+
+test('the screen says what a backup holds: never the sign-in or the server address (device-only 4.2)', async () => {
+  await open()
+  expect(BACKUP_COPY.intro).toBe(
+    'A backup holds your watchlists, chart drawings and strategies. It never contains your sign-in or server address.',
+  )
+  expect(screen.getByText(BACKUP_COPY.intro)).toBeOnTheScreen()
+  expect(screen.queryByText(/api key/i)).toBeNull()
+})
 
 test('create builds the file from the lists and shares it under the IST name', async () => {
   await open()
@@ -177,7 +187,7 @@ test('a merge past 50 lists says how many were left out, not only "Backup restor
   await open()
   // 48 lists from the file beside the phone's 2: 46 fit, 2 are left out
   const lists = Array.from({ length: 50 }, (_, i) => ({ id: `l${i}`, name: `L${i}`, items: [] }))
-  await choose(backupText({ watchlists: { version: 1, lists } }))
+  await choose(backupText({ watchlists: { version: 2, lists } }))
   await userEvent.press(await screen.findByTestId('restore-merge'))
   expect(await screen.findByText(BACKUP_COPY.leftOut(2))).toBeOnTheScreen()
   expect(BACKUP_COPY.leftOut(2)).toBe(
@@ -189,7 +199,7 @@ test('a merge past 50 lists says how many were left out, not only "Backup restor
 test('the trimmed note reads as the plan says', async () => {
   await open()
   const lists = Array.from({ length: 60 }, (_, i) => ({ id: `l${i}`, name: `L${i}`, items: [] }))
-  await choose(backupText({ watchlists: { version: 1, lists } }))
+  await choose(backupText({ watchlists: { version: 2, lists } }))
   expect(await screen.findByText(BACKUP_COPY.trimmed(10))).toBeOnTheScreen()
   expect(BACKUP_COPY.trimmed(10)).toBe('10 entries were over the limits and were left out.')
 })
