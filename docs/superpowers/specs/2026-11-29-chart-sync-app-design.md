@@ -195,13 +195,17 @@ only through its `bindings.ts` (as `core/credentials` does), so its logic is tes
 | Event | Kind | Fetch | Apply |
 |---|---|---|---|
 | App group mounts (cold start, after onboarding, after a sign-in switch or server move) | `cold` | once unlocked and talking | yes (5.2) |
-| `active` after ≥ `LONG_BACKGROUND_MS` (120,000 ms) in `background` | `long` | yes | yes |
-| `active` after < 120,000 ms | `quick` | yes (conditional: usually a 304) | no (5.3) |
+| `active` after ≥ `LONG_BACKGROUND_MS` (120,000 ms) in `background` on either clock, or the wall clock went back | `long` | yes | yes |
+| `active` after < 120,000 ms on both clocks | `quick` | yes (conditional: usually a 304) | no (5.3) |
 | `inactive` (iOS), a lock without a background | — | no | no |
 
-The background time is measured from the `background` event to the next `active` on the lock's monotonic clock
-(`LockDeps.monotonicNow`), so a clock change cannot fake a long absence. At most one sync runs at a time: an open during a
-sync is merged into it (a `long` or `cold` merged into a running `quick` makes it apply when it ends).
+The background time is measured from the `background` event to the next `active` on both the wall clock and the lock's
+monotonic clock (`LockDeps.monotonicNow`), and the open is `long` when either reads 120,000 ms or more, or the wall clock
+went back, as the lock reads them (`src/core/credentials/lock.ts`, `handleAppState`). The monotonic clock alone is not
+enough: it may stand still while the phone sleeps, so a phone left with its screen off for many minutes would come back
+`quick` and keep its temporary changes. A wall clock set while away can then at worst make one `quick` return `long`: one
+extra reset to the web's setup, never a lost one. At most one sync runs at a time: an open during a sync is merged into it
+(a `long` or `cold` merged into a running `quick` makes it apply when it ends).
 
 ### 5.2 A `cold` or `long` open
 

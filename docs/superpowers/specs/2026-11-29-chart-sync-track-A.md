@@ -54,7 +54,7 @@ Nothing you write needs their code.
    `writeChartRecords`; `keymap`, `rail`, templates and `oac-widget:oa-mobile:settings-epoch` stay. A bulk delete helper in
    `domStorage.ts` if needed.
 9. **The controller** (design 5, 9, 12.4's statuses): `src/core/chartsync/controller.ts` implementing contract `ChartSync`: opens
-   (`cold`, `long`, `quick` on the lock's monotonic clock), single flight, eligibility (device profile, `chartSync`, `read:charts`
+   (`cold`, `long`, `quick` on either clock, design 5.1), single flight, eligibility (device profile, `chartSync`, `read:charts`
    granted, not stopped by a 403, unlocked, talking), the per-open steps of 5.2 with the `OPEN_WAIT_MS` window, pending revisions on
    a quick return, the version check, the reset with the epoch bump first, `prepareChart(inst)` (waits, applies a pending revision
    with no other chart mounted, writes the opened instrument's record, builds `ChartSetupInit` with `customJs:

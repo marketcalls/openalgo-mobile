@@ -263,11 +263,11 @@ function setup(o: SetupOptions = {}) {
       canSend = v
       c.poke()
     },
-    /** In the background for `ms` on the monotonic clock (the wall clock moves too), then back. */
-    async away(ms: number) {
+    /** In the background for `ms` on the monotonic clock and `wall` on the wall clock, then back. */
+    async away(ms: number, wall = ms) {
       c.appState('background')
       mono += ms
-      now += ms
+      now += wall
       c.appState('active')
       await c.idle()
     },
@@ -344,19 +344,30 @@ describe('when it syncs (design 5)', () => {
     expect(await s.keys()).not.toContain(PHONE_DRAWING)
   })
 
-  test('the time away is on the monotonic clock; inactive is not a background', async () => {
+  test('inactive is not a background', async () => {
     const s = setup()
     await cold(s)
     s.c.appState('inactive')
     s.c.appState('active')
     await s.c.idle()
     expect(s.server.stateReads).toBe(1)
-    // the wall clock jumping a day does not make a short absence long
-    s.c.appState('background')
-    s.tick(86_400_000)
-    s.c.appState('active')
-    await s.c.idle()
-    expect(s.c.getState().epoch).toBe(1)
+  })
+
+  test.each([
+    // the monotonic clock may stand still while the phone sleeps (lock.ts)
+    ['the phone slept: 10 min on the wall clock, none on the monotonic one', 0, 10 * 60 * S],
+    ['120 s monotonic, the wall clock set back an hour', LONG_BACKGROUND_MS, -3600 * S],
+    // a clock change costs at worst one extra reset, as it costs the lock one extra prompt
+    ['10 s away, the wall clock set back an hour', 10 * S, -3600 * S],
+    ['10 s away, the wall clock set a day ahead', 10 * S, 86_400 * S],
+  ])('%s: a long open, the phone changes go', async (_name, mono, wall) => {
+    const s = setup()
+    await cold(s)
+    await s.draw(1)
+    await s.away(mono, wall)
+    expect(s.server.stateReads).toBe(2)
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced', asOf: null } })
+    expect(await s.keys()).not.toContain(PHONE_DRAWING)
   })
 
   test('a new revision found 60 s later with a chart on screen: stored, not applied, changed', async () => {

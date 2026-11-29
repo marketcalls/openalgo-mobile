@@ -88,7 +88,7 @@ export type ChartSyncDeps = {
   /** A ban: the services guard stops all traffic (P1 7.5). */
   onBan: (e: ApiError) => void
   now: () => number
-  /** The lock's clock the user cannot set (LockDeps.monotonicNow), for the time in background. */
+  /** The lock's clock the user cannot set (LockDeps.monotonicNow); with `now`, the time away. */
   monotonicNow: () => number
   setTimer?: (fn: () => void, ms: number) => () => void
 }
@@ -207,7 +207,8 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   let pendingApply = false
   let phoneSkipped: SkippedModule[] = []
   let mounted = 0
-  let backgroundSince: number | null = null
+  /** The monotonic and the wall clock at the last `background`. */
+  let backgroundSince: [number, number] | null = null
   let snapshot: ChartSyncState = {
     status: OFF,
     report: { drawingsLeftOnWeb: 0, skippedModules: [] },
@@ -714,11 +715,14 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     open,
 
     appState(next) {
-      if (next === 'background') backgroundSince ??= d.monotonicNow()
+      if (next === 'background') backgroundSince ??= [d.monotonicNow(), d.now()]
       if (next !== 'active' || backgroundSince === null) return
-      const away = d.monotonicNow() - backgroundSince
+      const mono = d.monotonicNow() - backgroundSince[0]
+      const wall = d.now() - backgroundSince[1]
       backgroundSince = null
-      open(away >= LONG_BACKGROUND_MS ? 'long' : 'quick')
+      // Either clock, as the lock reads them: the monotonic one may stand still while the phone
+      // sleeps, and a wall clock set while away costs at worst one extra reset (design 5.1).
+      open(wall < 0 || Math.max(mono, wall) >= LONG_BACKGROUND_MS ? 'long' : 'quick')
     },
 
     poke() {
