@@ -1,5 +1,6 @@
 // The error model (design 7.5) for the stock server's replies (contract S3-S7).
-import { MIN_SERVER_VERSION } from '~/core/config/constants'
+// Relative, not '~/': scripts/golden.test.mjs loads api.ts and this file with Node's own resolver.
+import { MIN_SERVER_VERSION } from '../config/constants'
 
 export type ApiErrorKind =
   | 'BrokerLoggedOut'
