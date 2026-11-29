@@ -65,6 +65,7 @@ import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { STILL_SENDING, WITHDRAWN } from './components/HeldOrderSheet'
 import { istTime, toolSubtitle } from './components/ToolHeader'
 import { TOOL_ENTRY } from './entries'
@@ -198,7 +199,6 @@ jest.mock('~/dom/tools/StrategyPortfolioDom', () => ({ __esModule: true, default
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE and NFO are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
@@ -283,6 +283,8 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 /** Each fetch's abort signal, by its path. */
 let signals: { path: string; signal: AbortSignal | undefined }[] = []
 let trading: Trading | undefined
@@ -296,6 +298,9 @@ async function setup(
   routes: Record<string, Route> = {},
   o: { caps?: Capabilities; appLock?: boolean } = {},
 ) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   signals = []
   const fetchSpy = ((input: RequestInfo | URL, init?: RequestInit) => {
@@ -304,14 +309,14 @@ async function setup(
   }) as typeof fetch
   const sockets = fakeSockets()
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify(o.caps ?? CAPS),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchSpy,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -324,7 +329,7 @@ async function setup(
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -579,6 +584,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -1339,8 +1357,10 @@ describe('the gateway', () => {
     await act(async () => backtest.open(ok({ status: 'success', metrics: {} })))
     await pass(20)
     expect(r.reply).toEqual({ status: 200, body: { status: 'success', metrics: {} } })
-    // the page's key placeholder never travels; the client adds the real key
-    expect(requests('portfolio/backtest')[0]?.body).toMatchObject({ apikey: KEY })
+    // the page's key placeholder never travels; the client adds the sign-in
+    const [sentBacktest] = requests('portfolio/backtest')
+    expect(sentBacktest?.body).not.toHaveProperty('apikey')
+    expect(sentBacktest && bearerOf(sentBacktest)).toBe(bearer)
   })
 
   test('leaving with a backtest in flight aborts it; an unconfirmed held order is answered cancelled, never sent (RF 5)', async () => {
@@ -2163,7 +2183,6 @@ describe('held order review', () => {
       price: 120.5,
       trigger_price: 0,
       disclosed_quantity: 0,
-      apikey: KEY,
     })
     // while it is on its way: a second tap sends nothing, Cancel and back do nothing
     await press('tool-held-confirm')
@@ -2753,7 +2772,6 @@ describe('held basket review', () => {
         { ...builderLeg(), disclosed_quantity: 0 },
         { ...builderLeg({ symbol: PE, price: 98.25 }), disclosed_quantity: 0 },
       ],
-      apikey: KEY,
     })
     // the page hears the server's reply as it came, which ExecuteBasketDialog reads per leg
     expect(r.reply).toEqual({ status: 200, body: PLACED_BASKET })

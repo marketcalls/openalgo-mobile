@@ -198,7 +198,7 @@ beforeEach(() => {
   keepExpectedLogs()
   screenActive.mockReturnValue(true)
   useConnection.getState().reset()
-  useConnection.getState().set({ brokerSession: 'active', keyState: 'ok', analyzer: 'live' })
+  useConnection.getState().set({ brokerSession: 'active', analyzer: 'live' })
 })
 afterEach(() => {
   jest.useRealTimers()
@@ -236,7 +236,6 @@ describe('book queries', () => {
 
   test.each<[string, Partial<ConnectionState>]>([
     ['a logged-out broker', { brokerSession: 'logged_out' }],
-    ['a refused key', { keyState: 'invalid' }],
     ['a ban', { banned: 'text' }],
   ])('blocked by %s: no read on focus, and polling makes 0 calls in 60 s', async (_, patch) => {
     useConnection.getState().set(patch)

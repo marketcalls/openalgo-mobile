@@ -7,6 +7,7 @@ import { createScheduler } from '~/core/http/scheduler'
 import { createQueryClient } from '~/core/query/queryClient'
 import analyzeFixture from '../../../test/fixtures/openalgo-docs/analyzer-analyze.json'
 import liveFixture from '../../../test/fixtures/openalgo-docs/analyzer-live.json'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import type { OrderRow } from '../books/schemas'
 import { createAnalyzerGate } from './analyzerGate'
@@ -23,7 +24,6 @@ import {
   submitOrderAction,
 } from './submit'
 
-const KEY = 'ab'.repeat(32)
 const SPEC: OrderSpec = {
   exchange: 'NSE',
   symbol: 'RELIANCE',
@@ -90,9 +90,8 @@ function setup(routes: Record<string, Route>, o: { backoffStartMs?: number } = {
   const fetch = scriptedFetch(routes)
   const http = createHttpClient({
     origin: 'https://algo.example.com',
-    getKey: () => KEY,
+    auth: fixedTokenAuth(),
     fetch,
-    resolveAuth403: async () => 'broker_logged_out',
   })
   const scheduler = createScheduler({ backoffStartMs: o.backoffStartMs })
   const api = createApi({ http, scheduler, fields: { adapt: (_id, b) => b, markUnsupported() {} } })

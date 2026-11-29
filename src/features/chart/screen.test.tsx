@@ -46,6 +46,7 @@ import { type FakeChartSync, fakeChartSync, fakeSetup } from '../../../test/help
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import ChartRoute from '../../app/(app)/chart/[key]'
 import { WRONG_SYMBOL } from './hooks/useChartIntents'
 import { HINT_MS, SETUP_COPY } from './hooks/useChartSetupNote'
@@ -135,7 +136,6 @@ jest.mock('~/dom/chart/ChartDom', () => ({ __esModule: true, default: () => null
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE is open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 const DAY = '2026-11-24'
@@ -253,6 +253,8 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 let sockets = fakeSockets()
 let view: { rerender: (el: ReactElement) => Promise<unknown>; unmount: () => unknown } | null = null
 /** What every page was sent, in order, since it loaded. */
@@ -270,8 +272,11 @@ async function setup(
   // a polling profile that just tried the live feed: no retry during the test (B8)
   const profile: ServerProfile =
     o.feedMode === 'polling' ? { ...PROFILE, feedMode: 'polling', lastFeedRetryAt: T0 } : PROFILE
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(profile)
+  bearer = seed.accessToken
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
     [`oa.${PID}.instruments`]: JSON.stringify({
       day: DAY,
@@ -289,11 +294,11 @@ async function setup(
       unknown: [{ k: `${GONE.exchange}:${GONE.symbol}`, at: T0 }],
     }),
   })
-  await createProfileRepo(kv).save(profile)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -305,7 +310,7 @@ async function setup(
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(profile, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   const acquire = s.realtime.acquire.bind(s.realtime)
   jest.spyOn(s.realtime, 'acquire').mockImplementation((r: SubRequest) => {
@@ -553,6 +558,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null

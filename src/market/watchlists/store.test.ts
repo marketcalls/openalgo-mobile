@@ -1,6 +1,6 @@
 import { profileStorage } from '~/core/config/storage'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { addItem, createList, DEFAULT_WATCHLISTS, setSort, WatchlistsSchema } from './model'
+import { addItem, createList, DEFAULT_WATCHLISTS, WatchlistsSchema } from './model'
 import { createWatchlistsStore, loadWatchlists, saveWatchlists } from './store'
 
 const KEY = 'oa.p1.watchlists'
