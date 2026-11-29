@@ -162,7 +162,9 @@ test('the fixture module registers an asynchronous study whose values come from 
   await until(() => study.dataStatus()?.state === 'ready')
   const want = bars(20).map((b) => ((b.high + b.low + b.close) / 3) * 1.01)
   expect(study.values().upper?.length).toBe(20)
-  study.values().upper?.forEach((v, i) => expect(v).toBeCloseTo(want[i] as number, 9))
+  for (const [i, v] of (study.values().upper ?? []).entries()) {
+    expect(v).toBeCloseTo(want[i] as number, 9)
+  }
   // what the worker computed, never code: the page holds no function of the module
   expect(js.failures()).toEqual([])
   await js.settled()
@@ -331,9 +333,10 @@ describe('the probe (design 11.6): each failing case is its customJs value, and 
   test.each([
     ['a document', { document: {} }],
     ['a window', { window: {} }],
-    ['a peer connection', { RTCPeerConnection: () => {} }],
-    ['a webkit peer connection', { webkitRTCPeerConnection: () => {} }],
-    ['a data channel', { RTCDataChannel: () => {} }],
+    // a constructor of each, as a worker that kept the page's would hold it
+    ['a peer connection', Object.fromEntries([['RTCPeerConnection', function peer() {}]])],
+    ['a webkit peer connection', { webkitRTCPeerConnection: function peer() {} }],
+    ['a data channel', Object.fromEntries([['RTCDataChannel', function channel() {}]])],
     [
       'a fetch of data: that answers',
       {

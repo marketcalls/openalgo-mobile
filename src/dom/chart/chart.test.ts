@@ -17,10 +17,12 @@ import { type AsyncStorageLike, createWidget, type Widget } from 'openalgo-chart
 import { act, createElement, type ReactElement } from 'react'
 import {
   type CalendarSpecJson,
+  CHART_NATIVE_PATHS,
   CHART_TOPICS,
   type ChartInit,
   type ChartMeta,
   type ChartReady,
+  type ChartSetupInit,
   DOM_WS_URL,
   type DomReply,
   type DomToNative,
@@ -35,7 +37,19 @@ import { sessionCalendarOf } from './calendars'
 import { createChartFeeds } from './feeds'
 import { ensureInterval, pickInterval, widgetIntervals } from './intervals'
 import { DOM_BUNDLE } from './marker'
+import { SETTINGS_EPOCH_KEY } from './setup'
 import { stubCanvas } from './testCanvas'
+import {
+  fakeWorkers,
+  filesAnswer,
+  fixtureInfyDrawings,
+  fixtureSetup,
+  fixtureStore,
+  SYNC,
+  serveRuntime,
+  storageAnswer,
+  workerDeps,
+} from './testSync'
 import { chartTheme, keepAppPalette } from './theme'
 import * as glue from './trading/glue'
 import { LOADING, savedInterval, widgetOptions } from './widgetOptions'
@@ -528,6 +542,20 @@ describe('ChartDom', () => {
 
   beforeAll(() => {
     win.IS_REACT_ACT_ENVIRONMENT = true
+    // What a WebView has and jsdom does not, before the first page takes its private copies (the
+    // custom indicator workers, testSync.ts's fake): object URLs and a Worker
+    const deps = workerDeps()
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: deps.createObjectURL,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: deps.revokeObjectURL,
+    })
+    ;(window as { Worker?: unknown }).Worker = deps.Worker
   })
   beforeEach(() => {
     // The page runs inside the WebView: expo's hook takes its native path, which registers the
@@ -939,6 +967,245 @@ describe('ChartDom', () => {
     await act(() => new Promise((r) => setTimeout(r, 100)))
     expect(widgetOf(2).symbol()).toBe('TCS')
     expect(widgetOf(2).draw.drawings()).toEqual([])
+  })
+
+  // Chart sync (design 11, 14.2): the round trip above, with the web's setup. Native's storage
+  // holds what its reset wrote for the shared example; chart.init carries the setup prepareChart
+  // builds. The page checks the state before the widget sees it, restores what this phone runs,
+  // applies the web's settings once per epoch, reports what it left out, and writes nothing but
+  // the widget's own keys and the settings marker.
+  describe('with a chart sync setup', () => {
+    const withSetup = (setup: ChartSetupInit): ChartInit => ({ ...INIT, setup })
+    const toasts = () => document.querySelectorAll('.oac-toast').length
+    const studiesOf = (w: Widget) => w.chart.getState().indicators?.map((i) => i.indicatorId)
+    beforeEach(() => {
+      serveRuntime()
+      localStorage.clear()
+    })
+
+    function nativeWith(store: Map<string, string>, asked: DomToNative[] = []): Answer {
+      return (m) => {
+        if (m.kind === 'request' && m.path.startsWith('/native/')) asked.push(m)
+        if (m.kind === 'request' && m.path === CHART_NATIVE_PATHS.instrument) {
+          return ok({
+            status: 'success',
+            instrument: {
+              hasVolume: true,
+              exchange: 'NSE',
+              timezone: 'Asia/Kolkata',
+              tickSize: 0.05,
+              lotSize: 1,
+            },
+          } as never)
+        }
+        return storageAnswer(store, m) ?? filesAnswer(m)
+      }
+    }
+    const setsOf = (page: { sent: DomToNative[] }) =>
+      page.sent.flatMap((m) => (m.kind === 'storage' && m.op === 'set' ? [m] : []))
+
+    test("the fixture's setup opens with rsi, the OpenScript study, NSE:INFY's drawings and the web's settings, no toast", async () => {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const store = fixtureStore()
+      const asked: DomToNative[] = []
+      const page = await mountChart({ answer: nativeWith(store, asked) })
+      page.push(CHART_TOPICS.init, withSetup(fixtureSetup()) as never)
+      await waitFor(page.ready, 8000)
+      const w = built.mock.calls[0]?.[0] as Widget
+      // the tapped instrument, at the web pane's interval
+      expect([w.symbol(), w.exchange(), w.interval()]).toEqual(['INFY', 'NSE', '5m'])
+      expect(studiesOf(w)).toEqual(['rsi', 'openscript:rsi_div'])
+      await waitFor(() => w.draw.drawings().length > 0)
+      expect(w.draw.drawings().map((d) => d.id)).toEqual(['dshared', 'dshared-p1', 'd7'])
+      // the setup pane's flat settings (the web's grid), applied once this epoch
+      expect(w.chart.gridOptions().vertLines).toBe(false)
+      expect(toasts()).toBe(0)
+      expect(page.ready()?.info).toEqual({
+        bars: 3,
+        indicators: 114,
+        mobile: false,
+        csp: true,
+        // custom JavaScript is off on this platform: every study a custom module registered goes
+        dropped: [
+          { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
+          { id: 'vwap_bands', reason: 'custom_js_off', file: 'vwap_bands.js' },
+          { id: 'oi_feed', reason: 'custom_js_off', file: 'oi_feed.js' },
+        ],
+        customJs: 'off',
+      })
+      // the page asked native for the script by hash, and the facts of the instrument on screen
+      expect(asked.map((m) => (m.kind === 'request' ? [m.path, m.query ?? null] : null))).toEqual([
+        [`${CHART_NATIVE_PATHS.script}${fixtureSetup().modules.openscript[0]?.sha256}`, null],
+        [CHART_NATIVE_PATHS.instrument, { symbol: 'INFY', exchange: 'NSE' }],
+      ])
+      // never a module: custom JavaScript is off
+      expect(
+        asked.some((m) => m.kind === 'request' && m.path.startsWith(CHART_NATIVE_PATHS.module)),
+      ).toBe(false)
+      // what it wrote: the widget's state and its rail (the phone's pins with the web pane's magnet
+      // and stay, design 8.2), then the settings marker; no other key
+      await waitFor(() => store.get(SETTINGS_EPOCH_KEY) === '1')
+      expect(new Set(setsOf(page).map((m) => m.key))).toEqual(
+        new Set([WIDGET_KEYS.state, 'oac-widget:chart:rail', SETTINGS_EPOCH_KEY]),
+      )
+      expect(JSON.parse(store.get('oac-widget:chart:rail') as string)).toMatchObject({
+        magnet: 'weak',
+        stay: false,
+      })
+      const saved = JSON.parse(store.get(WIDGET_KEYS.state) as string)
+      expect(saved.chart.indicators.map((i: { indicatorId: string }) => i.indicatorId)).toEqual([
+        'rsi',
+        'openscript:rsi_div',
+      ])
+      // the reset's interval favourites are the widget's own key, read as they are
+      expect(store.get(WIDGET_KEYS.timeframes)).toBe(JSON.stringify(SYNC.preferences.timeframes))
+      expect(page.errors()).toEqual([])
+    })
+
+    test('a phone change lasts within the epoch; a newer epoch drops the journal, and a journaled drawing does not come back', async () => {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const widgetOf = (n: number) => built.mock.calls[n]?.[0] as Widget
+      const store = fixtureStore()
+      const first = await mountChart({ answer: nativeWith(store) })
+      first.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 1 })) as never)
+      await waitFor(first.ready, 8000)
+      await waitFor(() => store.get(SETTINGS_EPOCH_KEY) === '1')
+      // the trader's own changes: a line, and the grid's vertical lines back on
+      const at = Math.floor(Date.now() / 300_000) * 300 - 600
+      const line = widgetOf(0).draw.add({
+        tool: 'horizontal-line',
+        points: [{ time: at, price: 101.5 }],
+        style: { color: '#2962ff' },
+        paneIndex: 0,
+      })
+      await act(async () => widgetOf(0).chart.setGridOptions({ vertLines: true }))
+      await act(async () => widgetOf(0).setInterval('15m'))
+      await waitFor(() => (store.get(WIDGET_KEYS.drawings) ?? '').includes(line.id))
+      await waitFor(() => (store.get(WIDGET_KEYS.state) ?? '').includes('"interval":"15m"'))
+      // the rail key too, which drawing writes (its last tools), the phone's own (design 10)
+      expect(new Set(setsOf(first).map((m) => m.key))).toEqual(
+        new Set([
+          WIDGET_KEYS.state,
+          WIDGET_KEYS.drawings,
+          'oac-widget:chart:rail',
+          SETTINGS_EPOCH_KEY,
+        ]),
+      )
+      await first.unmount()
+
+      // the same epoch: the phone's changes stay, the settings are not applied over them
+      const again = await mountChart({ answer: nativeWith(store) })
+      again.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 1 })) as never)
+      await waitFor(again.ready, 8000)
+      await waitFor(() =>
+        widgetOf(1)
+          .draw.drawings()
+          .some((d) => d.id === line.id),
+      )
+      expect(widgetOf(1).interval()).toBe('15m')
+      expect(widgetOf(1).chart.gridOptions().vertLines).toBe(true)
+      expect(toasts()).toBe(0)
+      await again.unmount()
+
+      // a journaled phone drawing (a write that never landed), then native's reset to the web's
+      // setup and a newer epoch: the journal goes before the storage is built
+      const phone = {
+        ...fixtureInfyDrawings(),
+        drawings: [
+          ...fixtureInfyDrawings().drawings,
+          {
+            id: 'phone-1',
+            tool: 'horizontal-line',
+            points: [{ time: at, price: 99 }],
+            style: { color: '#000000' },
+            paneIndex: 0,
+          },
+        ],
+      }
+      const journaled = JSON.stringify({
+        version: 1,
+        entries: { [WIDGET_KEYS.drawings]: JSON.stringify(phone) },
+        was: { [WIDGET_KEYS.drawings]: [JSON.stringify(fixtureInfyDrawings())] },
+      })
+      const reset = fixtureStore()
+      localStorage.setItem(WIDGET_KEYS.journal, journaled)
+      const fresh = await mountChart({ answer: nativeWith(reset) })
+      fresh.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 2 })) as never)
+      await waitFor(fresh.ready, 8000)
+      expect(localStorage.getItem(WIDGET_KEYS.journal)).toBeNull()
+      expect(localStorage.getItem('oa-chart:epoch')).toBe('2')
+      await waitFor(() => widgetOf(2).draw.drawings().length > 0)
+      expect(
+        widgetOf(2)
+          .draw.drawings()
+          .map((d) => d.id),
+      ).toEqual(['dshared', 'dshared-p1', 'd7'])
+      expect(widgetOf(2).interval()).toBe('5m')
+      // epoch 2's settings apply again
+      expect(widgetOf(2).chart.gridOptions().vertLines).toBe(false)
+      await fresh.unmount()
+
+      // the same journal under the same epoch is the widget's to replay, as without a setup
+      localStorage.setItem(WIDGET_KEYS.journal, journaled)
+      const kept = await mountChart({ answer: nativeWith(fixtureStore()) })
+      kept.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 2 })) as never)
+      await waitFor(kept.ready, 8000)
+      await waitFor(() =>
+        widgetOf(3)
+          .draw.drawings()
+          .some((d) => d.id === 'phone-1'),
+      )
+    })
+
+    test("with custom JavaScript on, the fixture's vwap_bands runs in its worker; ema and oi_feed are not run", async () => {
+      const built = jest.spyOn(glue, 'attachTrading')
+      fakeWorkers.reset()
+      const store = fixtureStore()
+      const asked: DomToNative[] = []
+      const page = await mountChart({ answer: nativeWith(store, asked) })
+      page.push(CHART_TOPICS.init, withSetup(fixtureSetup({ customJs: true })) as never)
+      await waitFor(page.ready, 10_000)
+      const w = built.mock.calls[0]?.[0] as Widget
+      expect(studiesOf(w)).toEqual(['rsi', 'openscript:rsi_div', 'vwap_bands'])
+      expect(page.ready()?.info).toMatchObject({
+        customJs: 'ok',
+        dropped: [
+          // the server lists no my_ema.js: the web's custom ema is never computed as the built-in
+          { id: 'ema', reason: 'module_not_loaded', file: 'my_ema.js' },
+          // the server skipped oi_feed.js for a credential: no module for it here
+          { id: 'oi_feed', reason: 'module_not_loaded', file: 'oi_feed.js' },
+        ],
+      })
+      // its values are the worker's: the band over each bar's typical price
+      const study = w.chart.indicators().find((i) => i.indicatorId === 'vwap_bands')
+      await waitFor(() => study?.dataStatus()?.state === 'ready')
+      expect(study?.values().upper).toHaveLength(3)
+      // the module came from native by hash; two workers' worth of code ran in no page realm
+      expect(
+        asked.some(
+          (m) =>
+            m.kind === 'request' &&
+            m.path === `${CHART_NATIVE_PATHS.module}${SYNC.modules.indicators[0]?.sha256}`,
+        ),
+      ).toBe(true)
+      expect(fakeWorkers.all).toHaveLength(1)
+      await page.unmount()
+      // the page's workers go with it
+      expect(fakeWorkers.all.every((x) => x.terminated)).toBe(true)
+    })
+
+    test('a setup the page cannot read is no setup: the page builds as without chart sync', async () => {
+      const page = await mountChart({ answer: nativeWith(fixtureStore()) })
+      page.push(CHART_TOPICS.init, { ...INIT, setup: { epoch: 'one' } } as never)
+      await waitFor(page.ready, 8000)
+      // no dropped and no customJs without a setup (the registry is this file's, so its count varies)
+      expect(Object.keys(page.ready()?.info ?? {}).sort()).toEqual([
+        'bars',
+        'csp',
+        'indicators',
+        'mobile',
+      ])
+    })
   })
 
   test("a push that throws out of deliver, inside expo's injected script, is reported", async () => {

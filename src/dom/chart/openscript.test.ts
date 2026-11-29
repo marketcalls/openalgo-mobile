@@ -204,11 +204,11 @@ test('nothing listed loads nothing; a runtime that does not load fails each stud
 
 test("an instrument's facts are asked once, answered from the cache, and a listener hears them", async () => {
   const facts: Array<Record<string, string> | undefined> = []
-  const { client, asked } = native((m) =>
-    m.kind === 'request' && m.path === CHART_NATIVE_PATHS.instrument
-      ? (facts.push(m.query), ok(FACTS as never))
-      : undefined,
-  )
+  const { client, asked } = native((m) => {
+    if (m.kind !== 'request' || m.path !== CHART_NATIVE_PATHS.instrument) return undefined
+    facts.push(m.query)
+    return ok(FACTS as never)
+  })
   const f = createFacts(client)
   const heard: string[] = []
   f.subscribe((s, x) => heard.push(`${x}:${s}`))

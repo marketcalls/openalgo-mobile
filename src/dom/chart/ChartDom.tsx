@@ -19,6 +19,8 @@ import {
   CHART_TOPICS,
   type ChartDomProps,
   type ChartInit,
+  type ChartReady,
+  type ChartSetupInit,
   type DomEntryProps,
   type DomEvent,
   type JSONValue,
@@ -28,8 +30,11 @@ import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
 import type { SessionCalendars } from './calendars'
+import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
 import { DOM_BUNDLE } from './marker'
+import { createFacts, registerScripts } from './openscript'
+import { checkJournal, type SetupRun, startSetup } from './setup'
 import { chartTheme, keepAppPalette } from './theme'
 import { attachTrading, holdTradePushes } from './trading/glue'
 import { savedInterval, widgetOptions } from './widgetOptions'
@@ -75,6 +80,20 @@ const messageOf = (x: unknown): string =>
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x)
 
+/** A chart sync setup as the page reads it (design 11.4); anything else is no setup. */
+function isSetup(x: unknown): x is ChartSetupInit {
+  return (
+    isObj(x) &&
+    Number.isInteger(x.epoch) &&
+    (x.settings === null || isObj(x.settings)) &&
+    isObj(x.customIds) &&
+    isObj(x.modules) &&
+    Array.isArray(x.modules.indicators) &&
+    Array.isArray(x.modules.openscript) &&
+    typeof x.customJs === 'boolean'
+  )
+}
+
 /** The fields of chart.init the page reads before it builds anything. */
 function isChartInit(x: unknown): x is ChartInit {
   return (
@@ -101,9 +120,22 @@ const twoFrames = () =>
  * success the user never gets.
  */
 function withoutDownloads(widget: Widget): void {
+  objectUrls()
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: undefined })
   const chart = widget.chart as { takeScreenshot(): HTMLCanvasElement | null }
   chart.takeScreenshot = () => null
+}
+
+/** The page's own object URLs, taken before withoutDownloads takes them from the widget: the
+ *  custom indicator workers' blob: URLs only (chart sync design 11.4). */
+let privateUrls: WorkerDeps | null = null
+function objectUrls(): WorkerDeps {
+  privateUrls ??= {
+    createObjectURL: URL.createObjectURL?.bind(URL),
+    revokeObjectURL: URL.revokeObjectURL?.bind(URL),
+    Worker: typeof Worker === 'function' ? Worker : undefined,
+  }
+  return privateUrls
 }
 
 type Page = { setScheme(scheme: Scheme): void; dispose(): void }
@@ -121,6 +153,10 @@ function openPage(
   let live: OpenAlgoLiveDataFeed | null = null
   let stopPalette: (() => void) | null = null
   let trading: { dispose(): void } | null = null
+  // Chart sync (design 11.4): the web's setup, and the trader's custom indicators' workers.
+  let run: SetupRun | null = null
+  let custom: CustomJs | null = null
+  let finished: Promise<void> = Promise.resolve()
   // The trade pushes that come while the widget is being built, for the trading glue.
   const held = holdTradePushes(client)
   let calendars: SessionCalendars | null = null
@@ -136,22 +172,53 @@ function openPage(
     // The widget's failure events carry an `error` key, even when it has no message.
     if ('error' in e) return fail(e.error ?? 'The chart could not load this instrument.')
     twoFrames()
+      // with a setup: its restore, and the first calculation of each custom study, so the
+      // report says what this phone left out
+      .then(() => Promise.all([finished, custom?.settled()]))
       .then(() => (disposed ? null : probeCsp(window)))
       .then((csp) => {
         if (csp === null || disposed) return
-        const info = {
+        const info: ChartReady = {
           bars: e.bars,
           indicators: registeredIndicators().length,
           mobile: w.root.dataset.mobile === 'true',
           csp,
         }
+        if (run !== null) {
+          const { dropped, customJs } = run.report()
+          const seen = new Set(dropped.map((d) => d.id))
+          for (const d of custom?.failures() ?? []) if (!seen.has(d.id)) dropped.push(d)
+          info.dropped = dropped.slice(0, 256)
+          info.customJs = customJs
+        }
         send({ v: 1, kind: 'event', name: 'ready', info })
       }, fail)
   }
 
+  /** The trader's code (design 11.4 step 2): OpenScript studies, then custom JS modules. */
+  async function registerCode(setup: ChartSetupInit) {
+    const [scripts, js] = await Promise.all([
+      registerScripts(client, setup.modules.openscript, createFacts(client)),
+      loadCustomModules(client, setup, objectUrls()),
+    ])
+    custom = js
+    if (disposed) js.dispose()
+    return { customJs: js.probe, modules: js.modules, scripts }
+  }
+
   async function build(init: ChartInit) {
-    const storage = createBridgedStorage(client, safeLocalStorage())
-    const saved = await savedInterval(storage)
+    // a setup the page cannot read is none: the chart builds as without chart sync
+    const setup = isSetup(init.setup) ? init.setup : null
+    const journal = safeLocalStorage()
+    // chart sync step 1, before the storage is built: a newer epoch drops the journal (10.3)
+    if (setup !== null) checkJournal(journal, setup.epoch)
+    const bridged = createBridgedStorage(client, journal)
+    run =
+      setup === null
+        ? null
+        : await startSetup({ setup, bridged, register: () => registerCode(setup) })
+    const storage = run?.storage ?? bridged
+    const saved = run === null ? await savedInterval(storage) : run.interval
     if (disposed) return
     const feeds = createChartFeeds(client)
     const options = widgetOptions(init, { scheme: scheme(), feed: feeds.cached, storage, saved })
@@ -165,6 +232,7 @@ function openPage(
     stopPalette = keepAppPalette(w)
     trading = attachTrading(w, client, feeds.live, held.seed)
     held.stop()
+    finished = run?.finish(w).catch(() => {}) ?? finished
     let settled = false
     const off = w.on('data', (e) => {
       if (settled) return
@@ -222,6 +290,7 @@ function openPage(
       trading?.dispose()
       widget?.destroy()
       live?.close()
+      custom?.dispose()
     },
   }
 }
