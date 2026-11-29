@@ -221,27 +221,35 @@ async function signIn({ url, wsUrl: envWsUrl }: TestEnv): Promise<SignedIn | { s
     throw new Error(`This device was not signed in: ${why}.`)
   }
   const tokens = poll.tokens
-  const check = await kit.check(step.url, tokens)
-  if (check.kind !== 'ok') {
+  // Until the saved sign-in is the container's, a failure signs this grant out again: the check
+  // never leaves a device signed in on the server.
+  const kept = await (async () => {
+    const check = await kit.check(step.url, tokens)
+    if (check.kind !== 'ok') {
+      throw new Error('The sign-in check (funds, ping) failed with the new token.')
+    }
+    const wsUrl = envWsUrl ?? endpoints.websocket.url
+    const feed = wsUrl ? await deviceFeedStep(wsUrl, tokens.accessToken, kit) : null
+    const saved = await saveOnboarding(
+      {
+        url: step.url,
+        caps: step.caps,
+        broker: check.broker ?? (feed?.mode === 'live' ? feed.broker : null),
+        wsUrl,
+        feedMode: feed?.mode ?? 'polling',
+        httpWarningAcked: true,
+        signIn: { tokens, endpoints, deviceName },
+      },
+      { kv, secureKV, uuid: () => UUID, now, kit },
+    )
+    const profile = await createProfileRepo(kv).load()
+    if (!profile || profile.id !== saved.id) throw new Error('The sign-in was not saved.')
+    return { check, wsUrl, feed, profile }
+  })().catch(async (e: unknown) => {
     await kit.revoke(endpoints, tokens.refreshToken)
-    throw new Error('The sign-in check (funds, ping) failed with the new token.')
-  }
-  const wsUrl = envWsUrl ?? endpoints.websocket.url
-  const feed = wsUrl ? await deviceFeedStep(wsUrl, tokens.accessToken, kit) : null
-  const saved = await saveOnboarding(
-    {
-      url: step.url,
-      caps: step.caps,
-      broker: check.broker ?? (feed?.mode === 'live' ? feed.broker : null),
-      wsUrl,
-      feedMode: feed?.mode ?? 'polling',
-      httpWarningAcked: true,
-      signIn: { tokens, endpoints, deviceName },
-    },
-    { kv, secureKV, uuid: () => UUID, now, kit },
-  )
-  const profile = await createProfileRepo(kv).load()
-  if (!profile || profile.id !== saved.id) throw new Error('The sign-in was not saved.')
+    throw e
+  })
+  const { check, wsUrl, feed, profile } = kept
   const s = createServices(profile, {
     fetch,
     WebSocketImpl: RecordingWebSocket,
