@@ -15,9 +15,13 @@ import {
   useDeviceKit,
 } from './contract'
 
-const API_KEY_STATE: AuthState = {
-  method: 'apikey',
-  device: null,
+const SIGNED_IN: AuthState = {
+  device: {
+    name: 'Pixel 8',
+    scopes: ['read:market', 'read:account', 'write:orders'],
+    signedInAt: 1,
+    deviceId: 'd1',
+  },
   availability: null,
   status: 'ok',
   viewOnly: false,
@@ -39,8 +43,6 @@ function fakeControl(initial: AuthState) {
     refreshAvailability: no,
     revokeAtServer: no,
     wipe: no,
-    adoptDeviceSignIn: no,
-    adoptApiKey: no,
     testFeed: no,
     moveTo: no,
     diagnostics: () => {
@@ -74,6 +76,27 @@ test('device sign-in reaches only /oauth/device/* and /device outside /api/v1, n
   }
 })
 
+test('the contract has one sign-in, the device: no method, no key, no switch', () => {
+  const state: Record<keyof AuthState, true> = {
+    device: true,
+    availability: true,
+    status: true,
+    viewOnly: true,
+  }
+  const actions: Record<keyof AuthControl, true> = {
+    getState: true,
+    subscribe: true,
+    refreshAvailability: true,
+    revokeAtServer: true,
+    wipe: true,
+    testFeed: true,
+    moveTo: true,
+    diagnostics: true,
+  }
+  expect(Object.keys(state)).not.toContain('method')
+  expect(Object.keys(actions)).not.toContain('adoptApiKey')
+})
+
 test('the seams throw without their provider, so a missing wiring fails loudly', async () => {
   const quiet = jest.spyOn(console, 'error').mockImplementation(() => {})
   await expect(renderHook(() => useDeviceKit())).rejects.toThrow('DeviceKitContext is missing')
@@ -91,7 +114,7 @@ test('useDeviceKit returns the provided kit', async () => {
 })
 
 test('useAuthState follows the control: a new snapshot re-renders, the same one does not', async () => {
-  const fake = fakeControl(API_KEY_STATE)
+  const fake = fakeControl(SIGNED_IN)
   let renders = 0
   const wrapper = ({ children }: { children: ReactNode }) => (
     <AuthControlContext.Provider value={fake.control}>{children}</AuthControlContext.Provider>
@@ -103,13 +126,12 @@ test('useAuthState follows the control: a new snapshot re-renders, the same one 
     },
     { wrapper },
   )
-  expect(result.current.method).toBe('apikey')
+  expect(result.current.viewOnly).toBe(false)
   const before = renders
-  await act(() => fake.set(API_KEY_STATE))
+  await act(() => fake.set(SIGNED_IN))
   expect(renders).toBe(before)
   await act(() =>
     fake.set({
-      method: 'device',
       device: {
         name: 'Pixel 8',
         scopes: ['read:market', 'read:account'],
@@ -121,6 +143,6 @@ test('useAuthState follows the control: a new snapshot re-renders, the same one 
       viewOnly: true,
     }),
   )
-  expect(result.current).toMatchObject({ method: 'device', viewOnly: true })
+  expect(result.current).toMatchObject({ viewOnly: true })
   expect(result.current.device?.name).toBe('Pixel 8')
 })

@@ -31,7 +31,7 @@ const HEADERS = {
 }
 const USER_CODE_ALPHABET = /[^BCDFGHJKLMNPQRSTVWXZ]/g
 const ADDRESS_MISMATCH =
-  "This server's sign-in link does not match the address you entered. Use the address you open OpenAlgo with, or your API key."
+  "This server's sign-in link does not match the address you entered. Use the address you open OpenAlgo with."
 
 /** A refresh's answer, as design 7.4's table reads it. */
 export type RefreshResult =

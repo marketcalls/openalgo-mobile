@@ -1,5 +1,5 @@
-// A device profile's sign-in while the app runs (design 7.2-7.5, 10). It takes the key vault's
-// place: the tokens are in memory only between unlock and lock, and every caller (REST, the live
+// A device profile's sign-in while the app runs (design 7.2-7.5, 10). It is what the app lock
+// opens: the tokens are in memory only between unlock and lock, and every caller (REST, the live
 // feed, a 401, the re-auth timer) gets its access token here. One refresh is in flight at a time
 // (two refreshes of one token look like a replay and sign the device out), its result is stored
 // before it is used, and nothing loops: `invalid_grant` signs out, the statuses of 10.2 stop
@@ -95,9 +95,9 @@ export function createDeviceSession(d: SessionDeps) {
   let generation = 0
   let signedOut = false
   /**
-   * The app is ending this sign-in itself (Account's sign-out, the switch to the API key): the
-   * server's revocation closes the socket 4403 and refuses the tokens before it answers, and
-   * none of that may sign the phone out under the user's own sign-out (design 12.3, 12.4).
+   * The app is ending this sign-in itself (Account's sign-out): the server's revocation closes
+   * the socket 4403 and refuses the tokens before it answers, and none of that may sign the phone
+   * out under the user's own sign-out (design 12.3, 12.4).
    */
   let leaving = false
   let status: SignInStatus = 'ok'

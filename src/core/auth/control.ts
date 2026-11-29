@@ -1,54 +1,35 @@
-// The running app group's sign-in (contract AuthControl, design 12): Account, the in-app switch
-// and diagnostics use it, and no caller ever sees a token. The services container builds one per
-// profile, over the key vault on the API key path or the device session on a device profile.
+// The running app group's sign-in (contract AuthControl, design 12): Account and diagnostics use
+// it, and no caller ever sees a token. The services container builds one per profile, over the
+// device session.
 import { z } from 'zod'
 import type { ProfileAuth, ServerProfile } from '~/core/config/profile'
-import type { KeyStore } from '~/core/credentials/keyStore'
-import type { KeyVault } from '~/core/credentials/vault'
-import { createHttpClient } from '~/core/http/client'
+import { tokenClient } from '~/core/http/clients'
 import { ApiError } from '~/core/http/errors'
-import { log } from '~/core/log/logger'
 import type { HandshakeResult } from '~/core/realtime/handshake'
 import type {
   AuthControl,
-  AuthMethod,
   AuthState,
   DeviceAvailability,
   DeviceEndpoints,
   DeviceInfo,
   WireAuth,
 } from './contract'
-import { signInRecord, storedPair } from './kit'
-import { oneTokenAuth } from './oneToken'
 import type { DeviceSession } from './session'
-import type { TokenStore } from './tokenStore'
 import type { DeviceWire } from './wire'
 
-const TAG = 'auth'
-
 export type AuthControlDeps = {
-  method: AuthMethod
   profile: {
     get(): ServerProfile
     update(patch: Partial<Omit<ServerProfile, 'id'>>): Promise<void>
   }
-  /** The key in memory (API key path) and at rest. */
-  keys: Pick<KeyVault, 'get' | 'lock'>
-  keyStore: Pick<KeyStore, 'save' | 'clear'>
-  /** Null on the API key path. */
-  session: DeviceSession | null
-  tokenStore: Pick<TokenStore, 'write' | 'mark' | 'clear'>
+  session: DeviceSession
   wire: Pick<DeviceWire, 'revoke'>
   /** Reads discovery at the profile's origin, caches it and reports it (setAvailability). */
   readAvailability: () => Promise<DeviceAvailability>
   /** Reads discovery at another origin (moveTo), uncached. */
   readDiscoveryAt: (origin: string) => Promise<DeviceAvailability>
-  /** The vault's sign-out for the API key path: memory and the stored key with its marker. */
-  wipeKey: () => Promise<void>
   testLiveFeed: (wsUrl: string, auth: WireAuth) => Promise<HandshakeResult>
   fetch: typeof fetch
-  /** Unmounts and remounts the app group on the next tick, as a server change does (19.3). */
-  restart: () => void
   /**
    * The app revokes this device itself: the feed stops, price polls pause and the scheduler
    * halts, so nothing goes to the server between the revocation and the local sign-out.
@@ -71,7 +52,6 @@ function sameState(a: AuthState, b: AuthState): boolean {
       da.signedInAt === db.signedInAt &&
       da.scopes.join(' ') === db.scopes.join(' '))
   return (
-    a.method === b.method &&
     sameDevice &&
     a.availability === b.availability &&
     a.status === b.status &&
@@ -94,12 +74,11 @@ export function createAuthControl(d: AuthControlDeps) {
   const listeners = new Set<() => void>()
 
   function build(): AuthState {
-    const device = d.method === 'device' ? deviceOf(d.profile.get().auth) : null
+    const device = deviceOf(d.profile.get().auth)
     return {
-      method: d.method,
       device,
       availability,
-      status: d.session?.status() ?? 'ok',
+      status: d.session.status(),
       viewOnly: device !== null && !device.scopes.includes('write:orders'),
     }
   }
@@ -119,12 +98,10 @@ export function createAuthControl(d: AuthControlDeps) {
    * Ends the grant at the server (RFC 7009), the session quietened first (design 12.3, 12.4):
    * OpenAlgo closes a revoked device's socket (4403) and refuses its tokens (401) before it
    * answers the revoke, or answers after the 5 s the app waits; neither may sign the phone out
-   * under the sign-out or the switch the user is running. It stays quiet until the local
-   * sign-out, the switch's restart, or `stay()`.
+   * under the sign-out the user is running. It stays quiet until the local sign-out or `stay()`.
    */
   async function revoke(): Promise<'revoked' | 'unreachable'> {
     const session = d.session
-    if (!session) return 'unreachable'
     session.leave()
     d.quiet()
     const e = endpoints()
@@ -137,7 +114,7 @@ export function createAuthControl(d: AuthControlDeps) {
   /** The sign-out did not go ahead: the quietened sign-in works again. */
   function stay(): void {
     const session = d.session
-    if (!session?.isLeaving() || session.isSignedOut()) return
+    if (!session.isLeaving() || session.isSignedOut()) return
     session.stay()
     d.resume()
   }
@@ -147,12 +124,7 @@ export function createAuthControl(d: AuthControlDeps) {
     origin: string,
     token: string,
   ): Promise<'ok' | 'not_this_server' | 'unreachable'> {
-    const http = createHttpClient({
-      origin,
-      fetch: d.fetch,
-      auth: oneTokenAuth(token),
-      resolveAuth403: async () => 'broker_logged_out',
-    })
+    const http = tokenClient(origin, d.fetch, token)
     try {
       // Any success says the token was taken; what ping says does not matter here.
       await http.request('ping', {}, z.unknown())
@@ -179,66 +151,22 @@ export function createAuthControl(d: AuthControlDeps) {
 
     refreshAvailability: () => d.readAvailability(),
 
-    async revokeAtServer() {
-      if (d.method !== 'device') return 'not_needed'
-      return revoke()
-    },
+    revokeAtServer: () => revoke(),
 
-    async wipe() {
-      if (d.session) await d.session.wipe()
-      else await d.wipeKey()
-    },
-
-    async adoptDeviceSignIn(s) {
-      await d.tokenStore.write(storedPair(s.tokens))
-      await d.profile.update({ auth: signInRecord(s) })
-      await d.tokenStore.mark()
-      // The point of the switch (design 12.2): the API key leaves the phone.
-      d.keys.lock()
-      await d.keyStore.clear()
-      log.info(TAG, 'switched to device sign-in')
-      d.restart()
-    },
-
-    async adoptApiKey(key) {
-      await d.keyStore.save(key)
-      let revoked: 'revoked' | 'unreachable'
-      try {
-        revoked = d.session ? await revoke() : 'revoked'
-        // The profile is the API key's before the tokens go: a stop in between leaves a working
-        // key profile with stray tokens (forgotten with the key), never a sign-in with no tokens.
-        await d.profile.update({ auth: undefined })
-      } catch (e) {
-        // No switch: the device's sign-in goes on (the server says whether the revoke landed).
-        stay()
-        throw e
-      }
-      try {
-        if (d.session) await d.session.wipe()
-        else await d.tokenStore.clear()
-      } catch (e) {
-        log.warn(TAG, 'could not delete the device sign-in after the switch', e)
-      }
-      log.info(TAG, `switched to the API key (${revoked})`)
-      d.restart()
-      return { revoked }
-    },
+    wipe: () => d.session.wipe(),
 
     async testFeed(wsUrl) {
-      let auth: WireAuth
+      let token: string
       try {
-        auth = d.session
-          ? { kind: 'bearer', token: (await d.session.socketToken()).token }
-          : { kind: 'apikey', key: d.keys.get() }
+        token = (await d.session.socketToken()).token
       } catch {
         return { ok: false, reason: 'auth_error' }
       }
-      return d.testLiveFeed(wsUrl, auth)
+      return d.testLiveFeed(wsUrl, { kind: 'bearer', token })
     },
 
     async moveTo(origin) {
       const session = d.session
-      if (!session) return 'ok'
       // Only the access token (minutes, scope-limited) goes to an address not yet proven; it
       // needs a minute left, refreshed here at the current address if it has not.
       let token: string
@@ -259,15 +187,13 @@ export function createAuthControl(d: AuthControlDeps) {
     },
 
     diagnostics() {
-      const s = d.session
-      const diag = s?.diagnostics()
+      const diag = d.session.diagnostics()
       return {
-        method: d.method,
-        status: s?.status() ?? 'ok',
-        scopes: d.method === 'device' ? (d.profile.get().auth?.scopes ?? []) : null,
-        accessValidForS: diag?.accessValidForS ?? null,
-        lastRefreshAgoS: diag?.lastRefreshAgoS ?? null,
-        refreshFailures: diag?.refreshFailures ?? 0,
+        status: d.session.status(),
+        scopes: d.profile.get().auth?.scopes ?? [],
+        accessValidForS: diag.accessValidForS,
+        lastRefreshAgoS: diag.lastRefreshAgoS,
+        refreshFailures: diag.refreshFailures,
       }
     },
   }

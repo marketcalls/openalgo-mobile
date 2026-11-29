@@ -1,11 +1,11 @@
-// Device sign-in before (and outside) an app group (design 5, 12.2): onboarding and the in-app
-// switch reach the server through this kit. It is built over the platform's fetch, secure store
-// and browser (deps.ts binds the native ones; the compat suite passes Node's own), and never
-// shows the approval page in a WebView.
+// Device sign-in before (and outside) an app group (design 5): onboarding reaches the server
+// through this kit. It is built over the platform's fetch, secure store and browser (deps.ts binds
+// the native ones; the compat suite passes Node's own), and never shows the approval page in a
+// WebView.
 import { createProfileRepo, type ProfileAuth } from '~/core/config/profile'
 import type { KV } from '~/core/config/storage'
-import type { SecureKV } from '~/core/credentials/keyStore'
-import { createHttpClient } from '~/core/http/client'
+import type { SecureKV } from '~/core/credentials/secureKV'
+import { keylessClient, tokenClient } from '~/core/http/clients'
 import { ApiError } from '~/core/http/errors'
 import { FundsSchema, PingSchema } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
@@ -15,7 +15,6 @@ import type { DeviceKit, DeviceSignIn, TokenSet } from './contract'
 import { deviceNameFrom } from './deviceName'
 import { readDiscovery } from './discovery'
 import { clearSignedOutNotice, readSignedOutNotice } from './notice'
-import { oneTokenAuth } from './oneToken'
 import { createTokenStore, type StoredTokens } from './tokenStore'
 import { createDeviceWire } from './wire'
 
@@ -54,10 +53,6 @@ export const signInRecord = (s: DeviceSignIn): ProfileAuth => ({
   signedInAt: s.tokens.receivedAt,
 })
 
-const noKey = (): string => {
-  throw new Error('This request is keyless')
-}
-
 const isKind = (e: unknown, ...kinds: ApiError['kind'][]) =>
   e instanceof ApiError && kinds.includes(e.kind)
 
@@ -65,28 +60,15 @@ export function createDeviceKit(d: DeviceKitDeps): DeviceKit {
   const wire = createDeviceWire({ fetch: d.fetch, now: d.now })
 
   return {
-    readDiscovery(origin) {
-      const http = createHttpClient({
-        origin,
-        fetch: d.fetch,
-        getKey: noKey,
-        resolveAuth403: async () => 'key_invalid',
-      })
-      return readDiscovery(http, origin, { allowDevHosts: d.allowDevHosts })
-    },
+    readDiscovery: (origin) =>
+      readDiscovery(keylessClient(origin, d.fetch), origin, { allowDevHosts: d.allowDevHosts }),
 
     start: (e, o) => wire.start(e, o),
     poll: (e, deviceCode) => wire.poll(e, deviceCode),
 
-    // As keyStep does for a key (onboarding flow.ts): the broker session from funds, the
-    // broker's name from ping, both with the new token.
+    // The broker session from funds, the broker's name from ping, both with the new token.
     async check(origin, tokens) {
-      const http = createHttpClient({
-        origin,
-        fetch: d.fetch,
-        auth: oneTokenAuth(tokens.accessToken),
-        resolveAuth403: async () => 'broker_logged_out',
-      })
+      const http = tokenClient(origin, d.fetch, tokens.accessToken)
       let brokerSession: BrokerSession = 'active'
       try {
         await http.request('funds', {}, FundsSchema)

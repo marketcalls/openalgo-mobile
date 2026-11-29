@@ -1,10 +1,10 @@
 // A device profile's tokens at rest (design 7.1): one secure item `oa.<pid>.device`, so a
-// rotation is stored atomically, through the API key's own binding (WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+// rotation is stored atomically, through the secure store's binding (WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 // core/credentials/bindings.ts), and the non-secret marker `oa.<pid>.hasDevice` in the KV store,
 // so boot knows a sign-in exists without reading the secure store before the unlock.
 import { z } from 'zod'
 import type { KV } from '~/core/config/storage'
-import type { SecureKV } from '~/core/credentials/keyStore'
+import type { SecureKV } from '~/core/credentials/secureKV'
 
 /** The pair in memory and at rest. `access` is null when only the refresh token was stored. */
 export type StoredTokens = {

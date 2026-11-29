@@ -1,7 +1,7 @@
 // The device sign-in contract (docs/superpowers/specs/2026-11-28-device-signin-design.md, section
-// 19). Tracks A (core), B (sign-in screens), C (mock server) and D (Account) build against it at
-// the same time, so only a change to the design changes this file. It holds types, constants and
-// two React seams: no secret is kept here and nothing here talks to the network.
+// 19, as device-only design 9.2 leaves it: device sign-in is the app's one way in). It holds
+// types, constants and two React seams: no secret is kept here and nothing here talks to the
+// network.
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import type { ApiError } from '~/core/http/errors'
 import type { HandshakeResult } from '~/core/realtime/handshake'
@@ -62,8 +62,6 @@ export const SCOPE_LABELS: Record<DeviceScope, string> = {
 }
 /** The PRD's limit; the app sends ASCII letters, digits, space and -_.()' only. */
 export const DEVICE_NAME_MAX = 40
-
-export type AuthMethod = 'apikey' | 'device'
 
 /** Discovery's URLs once validated against the profile's origin (design section 4). */
 export type DeviceEndpoints = {
@@ -150,13 +148,13 @@ export type PollResult =
   /** No reply, a server error, a ban or a 429: the loop decides (design 5.4). */
   | { kind: 'failed'; error: ApiError }
 
-/** What onboarding learns with a fresh sign-in, as keyStep does with a key. */
+/** What onboarding learns with a fresh sign-in: the broker session and the broker's name. */
 export type SignInCheck =
   | { kind: 'ok'; brokerSession: BrokerSession; broker: string | null }
   | { kind: 'error'; error: unknown }
 
-/** How one request or one socket authenticates. */
-export type WireAuth = { kind: 'apikey'; key: string } | { kind: 'bearer'; token: string }
+/** How one request or one socket authenticates: the device's access token. */
+export type WireAuth = { kind: 'bearer'; token: string }
 
 /** A finished approval, before it is stored. */
 export type DeviceSignIn = { tokens: TokenSet; endpoints: DeviceEndpoints; deviceName: string }
@@ -179,12 +177,10 @@ export type SignInStatus = 'ok' | 'turned_off' | 'not_offered' | 'refused'
 
 /** A snapshot: the same object until something changes (useSyncExternalStore). */
 export type AuthState = {
-  method: AuthMethod
-  /** Non-null exactly when `method` is 'device'. */
+  /** This device's sign-in record; null only before one is read (a profile not yet signed in). */
   device: DeviceInfo | null
   /** The last discovery read for this profile's origin; null before the first. */
   availability: DeviceAvailability | null
-  /** Always 'ok' on the API key path. */
   status: SignInStatus
   /** A device signed in without `write:orders`: every order write is refused unsent. */
   viewOnly: boolean
@@ -196,10 +192,9 @@ export type SignedOutReason = 'revoked'
 export type SignedOutNotice = { reason: SignedOutReason; deviceName: string; at: number }
 
 export type AuthDiagnostics = {
-  method: AuthMethod
   status: SignInStatus
-  scopes: readonly DeviceScope[] | null
-  /** Seconds the access token has left on the app's clock; null on the API key path. */
+  scopes: readonly DeviceScope[]
+  /** Seconds the access token has left on the app's clock; null while none is in memory. */
   accessValidForS: number | null
   lastRefreshAgoS: number | null
   /** Refreshes that failed in a row without an answer (no reply, 5xx, 429). */
@@ -207,45 +202,35 @@ export type AuthDiagnostics = {
 }
 
 /**
- * The sign-in a running app group holds (track A implements it; AppShell provides it). Account
- * and the in-app switch use it; no caller ever sees a token.
+ * The sign-in a running app group holds (the services container implements it; AppShell
+ * provides it). Account and diagnostics use it; no caller ever sees a token.
  */
 export type AuthControl = {
   getState(): AuthState
   subscribe(fn: () => void): () => void
-  /** Reads discovery again at the profile's origin (Account's offer and its "Check again"). */
+  /** Reads discovery again at the profile's origin. */
   refreshAvailability(): Promise<DeviceAvailability>
   /**
-   * Device: POSTs the refresh token to the revocation endpoint, within 5 s. 'revoked' when the
-   * server answered (RFC 7009 always answers 200). API key: 'not_needed'.
+   * POSTs the refresh token to the revocation endpoint, within 5 s. 'revoked' when the server
+   * answered (RFC 7009 always answers 200).
    */
-  revokeAtServer(): Promise<'revoked' | 'unreachable' | 'not_needed'>
-  /** Deletes this profile's credential (key or tokens) and its marker. Sign-out calls it. */
+  revokeAtServer(): Promise<'revoked' | 'unreachable'>
+  /** Deletes this device's tokens and its marker. Sign-out calls it. */
   wipe(): Promise<void>
-  /**
-   * API key to device: stores the sign-in and deletes the API key, then resolves; the app group
-   * restarts on the next tick, so the caller tells the outcome with a toast (ui/Toast survives it).
-   */
-  adoptDeviceSignIn(s: DeviceSignIn): Promise<void>
-  /**
-   * Device to API key (`key` already checked by keyStep): stores the key, revokes the grant
-   * (best effort, 5 s), deletes the tokens, then resolves; the app group restarts on the next tick.
-   */
-  adoptApiKey(key: string): Promise<{ revoked: 'revoked' | 'unreachable' }>
-  /** Account's live-feed test with this profile's credential. */
+  /** Account's live-feed test with this device's access token. */
   testFeed(wsUrl: string): Promise<HandshakeResult>
   /**
-   * Before a new server address is saved: on a device profile, reads discovery there and checks
-   * that the address takes this device's access token (one `ping`); on 'ok' the new endpoints
-   * are kept for the restart. The API key path answers 'ok' at once.
+   * Before a new server address is saved: reads discovery there and checks that the address
+   * takes this device's access token (one `ping`); on 'ok' the new endpoints are kept for the
+   * restart.
    */
   moveTo(origin: string): Promise<'ok' | 'not_this_server' | 'no_device_sign_in' | 'unreachable'>
   diagnostics(): AuthDiagnostics
 }
 
 /**
- * Device sign-in before (and outside) an app group: onboarding and the in-app switch use it
- * (track A implements it over the app's fetch, secure store and browser; the root layout provides it).
+ * Device sign-in before (and outside) an app group: onboarding uses it (core/auth/kit.ts builds
+ * it over the app's fetch, secure store and browser; the root layout provides it).
  */
 export type DeviceKit = {
   readDiscovery(origin: string): Promise<DeviceAvailability>
