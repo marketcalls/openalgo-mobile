@@ -64,14 +64,19 @@ describe('device onboarding reaches live', () => {
   })
 })
 
-describe(`the floor: OpenAlgo ${MIN_SERVER_VERSION}`, () => {
+describe('the floor: OpenAlgo 2.0.3.7, the release with device sign-in (owner 2026-11-29)', () => {
+  test('the mock serves the floor by default, and every older profile is below it', () => {
+    expect([MIN_SERVER_VERSION, PROFILE]).toEqual(['2.0.3.7', '2.0.3.7'])
+    for (const p of FLOOR_PROFILES) expect([p, atLeast(p, MIN_SERVER_VERSION)]).toEqual([p, false])
+  })
+
   // 1.0.0.41 has no app-info, so it names no version; every other profile names its own.
   test.each([...FLOOR_PROFILES, PROFILE])(
-    '%s: ok at or above the floor, too_old below',
+    '%s: ok on 2.0.3.7, too_old on every older release',
     async (p) => {
       mock = await startMockServerProcess({ PROFILE: p })
       const server = await step(mock)
-      expect(server.kind).toBe(atLeast(p, MIN_SERVER_VERSION) ? 'ok' : 'too_old')
+      expect(server.kind).toBe(p === PROFILE ? 'ok' : 'too_old')
       const stats = await mock.stats()
       if (server.kind === 'too_old') {
         expect(server.version).toBe(p === '1.0.0.41' ? null : p)
