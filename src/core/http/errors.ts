@@ -165,7 +165,7 @@ const FIXED: Record<ApiErrorKind, string> = {
 /** The banner sentence for each sign-in status that keeps the tokens (design 6, 10.2). */
 export const SIGN_IN_COPY: Record<SignInProblem, string> = {
   turned_off:
-    "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
+    'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
   not_offered: `This server no longer offers device sign-in. Update OpenAlgo to ${MIN_SERVER_VERSION} or later.`,
   refused: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
 }

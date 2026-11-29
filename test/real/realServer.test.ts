@@ -116,15 +116,15 @@ const setTimer = (fn: () => void, ms: number) => {
   return () => clearTimeout(h)
 }
 
-/** Why a 2.0.3.7+ server offers no device sign-in, in the words of device-only design 4.1. */
+/** Why a server whose discovery answered offers no device sign-in (device-only design 4.1). */
 function offWhy(d: DeviceAvailability | undefined): string {
   switch (d?.kind) {
     case 'off':
       return d.reason === 'turned_off'
-        ? "it is turned off: set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo"
+        ? 'it is turned off: an admin turns it on in OpenAlgo web under Admin → Device sign-in'
         : d.reason === 'server_not_ready'
           ? 'it is not ready: its API_KEY_PEPPER is shorter than 32 characters'
-          : "it is off: check DEVICE_AUTH_ENABLED in OpenAlgo's .env"
+          : 'it is off: an admin can turn it on in OpenAlgo web under Admin → Device sign-in'
     case 'absent':
       return '/.well-known/openalgo-device did not answer: let that path through any proxy'
     case 'unusable':

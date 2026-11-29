@@ -1,9 +1,10 @@
 # OpenAlgo Mobile
 
 The OpenAlgo mobile app, built with **React Native + Expo** (SDK 58) for Android and iOS.
-It talks to an unmodified OpenAlgo server over its REST API and WebSocket feed. It needs
-OpenAlgo **2.0.3.7 or later** and signs in with **device sign-in only**: a short code you approve
-on the OpenAlgo web (below). An older server gets "Update OpenAlgo to 2.0.3.7 or later" and the
+It talks to an unmodified OpenAlgo server over its REST API and WebSocket feed. It signs in with
+**device sign-in only**: a short code you approve on the OpenAlgo web (below). Any OpenAlgo whose
+device sign-in discovery answers is accepted, whatever version it names (OpenAlgo **2.0.3.7**, or
+the 2.0.3.6 candidate); a server without it gets "Update OpenAlgo to 2.0.3.7 or later" and the
 steps to update. The app never asks for, holds or sends your API key.
 
 **OpenAlgo Desktop** (the Rust/Tauri engine) is not supported yet: it was not tested in M1,
@@ -30,7 +31,8 @@ the Flask server the app's feature gates follow.
 ## Signing in
 
 1. Enter the address you open OpenAlgo with in a browser. The app reads the server's version and
-   its device sign-in discovery (`/.well-known/openalgo-device`).
+   its device sign-in discovery (`/.well-known/openalgo-device`); discovery, not the version,
+   decides whether the app can sign in there.
 2. **Sign in with this device** shows a code such as `BCDF-GHJK`, a QR code and "Open approval
    page". Approve the code on the OpenAlgo web, ticking **Market data**, **Account** and, to place
    orders, **Trading** (and **Charts** for chart sync). Without Trading the phone is view only.
@@ -40,10 +42,10 @@ The phone keeps its tokens in the secure store only, renews them on its own, and
 in a WebView, a log line or a backup. Your OpenAlgo account still has its API key (the web's API
 Key page): signed-in devices use it on the server and never see it.
 
-- **Turned off.** Device sign-in is on unless OpenAlgo's `.env` says
-  `DEVICE_AUTH_ENABLED = 'False'`. Then the app shows "Device sign-in is turned off on this
-  server": set `DEVICE_AUTH_ENABLED = 'True'` in OpenAlgo's `.env` (Docker: the `.env` the
-  container uses), restart OpenAlgo and tap **Check again**. A server whose `API_KEY_PEPPER` is
+- **Turned off.** Device sign-in starts off on every OpenAlgo install. Until an admin turns it on
+  in the OpenAlgo web under **Admin → Device sign-in**, the app shows "Device sign-in is turned off
+  on this server" with **Open Device sign-in admin**, which opens that page; once it is on, tap
+  **Check again** (OpenAlgo needs no restart). A server whose `API_KEY_PEPPER` is
   shorter than 32 characters is "not ready": change it only as OpenAlgo's
   `upgrade/rotate_pepper.py` describes. A proxy (nginx, Cloudflare) in front of OpenAlgo must let
   `/.well-known/openalgo-device` and `/oauth/device/` through.
@@ -62,10 +64,10 @@ Key page): signed-in devices use it on the server and never see it.
 
 ## Chart sync
 
-With OpenAlgo **2.0.3.7 or later**, a phone signed in with a code and with **Charts** ticked on
-the approval page opens its chart with the setup made on OpenAlgo web `/trading`: the studies and
-their settings, the chart type and chart settings, the interval favourites and the drawings. The
-phone follows the first chart of the web's layout.
+With an OpenAlgo that has chart sync (2.0.3.7, or the 2.0.3.6 candidate), a phone signed in with
+a code and with **Charts** ticked on the approval page opens its chart with the setup made on
+OpenAlgo web `/trading`: the studies and their settings, the chart type and chart settings, the
+interval favourites and the drawings. The phone follows the first chart of the web's layout.
 
 - **One way.** OpenAlgo web is the single source of truth: the phone reads the setup with its
   device sign-in (scope `read:charts`, never the API key) and never writes anything back.
@@ -98,11 +100,14 @@ Point the app's server step at the printed REST URL and choose **Sign in with th
 mock plays the OpenAlgo web: approve the code with
 `curl -X POST <rest>/__mock/control -H 'Content-Type: application/json' -d '{"deviceApprove":true}'`,
 or let it approve every code on its first poll with `'{"deviceAutoApprove":{"afterPolls":1}}'`;
-`'{"deviceAuth":"off"}'` turns device sign-in off as `DEVICE_AUTH_ENABLED = 'False'` would.
+`'{"deviceAuth":"off"}'` turns device sign-in off, as a real OpenAlgo has it until an admin turns
+it on (the mock keeps it on by default so every flow signs in); `PROFILE=2.0.3.6` runs the
+candidate, which names 2.0.3.6 and has device sign-in.
 `npm run test:compat` runs the integration tests against it, every suite signed in with a code.
 
 `npm run real-server-check` runs the same checks against a real OpenAlgo test server: the
-openalgo checkout on your Mac, at 2.0.3.7 or later, in analyzer mode and logged in to the broker,
+openalgo checkout on your Mac, with device sign-in turned on in its Admin → Device sign-in (any
+version whose discovery offers it), in analyzer mode and logged in to the broker,
 never the live trading server. Copy `.env.test.example` to `.env.test.local` (git ignores it) and
 fill in `OPENALGO_TEST_URL` and, when the live feed is not at the address the server's discovery
 names, `OPENALGO_TEST_WS_URL`. The test server needs `FLASK_HOST_IP='0.0.0.0'` and

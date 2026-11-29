@@ -269,8 +269,8 @@ function peerOf(req) {
 const isLoopback = (a) => a === '' || a === '::1' || a.startsWith('127.')
 
 /**
- * The client's address under the PRD's default trust (DEVICE_AUTH_TRUSTED_PROXIES=local,
- * DEVICE_AUTH_CLIENT_IP_HEADER=X-Real-IP): the header from a loopback peer, else the peer.
+ * The client's address under the server's default trust (a proxy on this machine only, which
+ * sends X-Real-IP): the header from a loopback peer, else the peer.
  */
 export function clientAddress(req) {
   const peer = peerOf(req)

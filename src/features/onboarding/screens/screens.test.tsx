@@ -39,7 +39,6 @@ import { fakeSockets } from '../../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../../test/helpers/memoryKV'
 import {
   COPY,
-  DEVICE_AUTH_ENV_LINE,
   DEVICE_COPY,
   DEVICE_OFF_COPY,
   type DeviceOffVariant,
@@ -531,21 +530,21 @@ describe('/device-off (device-only design 4.1)', () => {
   }
 
   test.each(VARIANTS)(
-    '%s: its heading and fix, the .env line only where listed, the three actions, no API key',
-    async (_, availability, variant, env) => {
+    '%s: its heading and fix, the admin page button only where listed, the three actions, no API key and no .env',
+    async (_, availability, variant, admin) => {
       const { fetch } = await toDeviceOff(discovering(availability))
       expect(screen).toHavePathname('/device-off')
       const text = deviceOffText(variant)
       expect(screen.getByTestId('device-off-reason')).toHaveTextContent(text.reason)
       expect(screen.getByTestId('device-off-fix')).toHaveTextContent(text.fix)
-      if (env) {
-        const line = screen.getByTestId('device-off-env')
-        expect(line).toHaveTextContent(DEVICE_AUTH_ENV_LINE)
-        expect(line.props.selectable).toBe(true)
-        expect(StyleSheet.flatten(line.props.style).fontFamily).toMatch(/^(Menlo|monospace)$/)
+      if (admin) {
+        expect(screen.getByTestId('device-off-admin')).toHaveTextContent(DEVICE_OFF_COPY.admin)
       } else {
-        expect(screen.queryByTestId('device-off-env')).toBeNull()
+        expect(screen.queryByTestId('device-off-admin')).toBeNull()
       }
+      // the switch is on OpenAlgo web's Admin page: no .env line, no .env key (owner 2026-11-29)
+      expect(screen.queryByTestId('device-off-env')).toBeNull()
+      expect(screen.getByTestId('device-off-screen')).not.toHaveTextContent(/\.env|DEVICE_AUTH_/)
       expect(screen.getByTestId('device-off-check')).toHaveTextContent(DEVICE_OFF_COPY.check)
       expect(screen.getByTestId('device-off-back')).toHaveTextContent(DEVICE_OFF_COPY.back)
       expect(screen.getByTestId('device-off-help')).toHaveTextContent(DEVICE_OFF_COPY.help)
@@ -563,9 +562,31 @@ describe('/device-off (device-only design 4.1)', () => {
       'Device sign-in is turned off on this server',
     )
     expect(screen.getByTestId('device-off-fix')).toHaveTextContent(
-      "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):",
+      'OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. Device sign-in starts off: an admin turns it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart.',
     )
-    expect(screen.getByTestId('device-off-env')).toHaveTextContent("DEVICE_AUTH_ENABLED = 'True'")
+    expect(screen.getByTestId('device-off-admin')).toHaveTextContent('Open Device sign-in admin')
+  })
+
+  test('the first run on a server that starts with it off: the admin page opens in the browser at the address being onboarded, and Check again with it on goes straight to the device code', async () => {
+    const kit = discovering({ kind: 'off', reason: 'turned_off' })
+    setup({}, {}, kit)
+    await open()
+    await submitServer('192.168.1.20')
+    await userEvent.press(screen.getByTestId('http-ack'))
+    await screen.findByTestId('device-off-screen')
+    jest.mocked(Linking.openURL).mockClear()
+    await userEvent.press(screen.getByTestId('device-off-admin'))
+    expect(Linking.openURL).toHaveBeenCalledWith('http://192.168.1.20:5000/admin/device-sign-in')
+    expect(screen).toHavePathname('/device-off')
+    // the admin turned it on; nothing on the server restarted
+    kit.readDiscovery.mockImplementation(async (origin: string) => ({
+      kind: 'on',
+      endpoints: endpointsAt(origin),
+    }))
+    await userEvent.press(screen.getByTestId('device-off-check'))
+    expect(await screen.findByTestId('device-code')).toHaveTextContent(USER_CODE)
+    expect(screen).toHavePathname('/device')
+    expect(kit.start).toHaveBeenCalledTimes(1)
   })
 
   test('missing names the version and the address, port included', async () => {
@@ -607,7 +628,8 @@ describe('/device-off (device-only design 4.1)', () => {
       ),
     )
     expect(screen).toHavePathname('/device-off')
-    expect(screen.queryByTestId('device-off-env')).toBeNull()
+    // not ready is the pepper, which the admin page does not fix: no button to it
+    expect(screen.queryByTestId('device-off-admin')).toBeNull()
     // one turned-off screen on the stack, not two
     await act(() => router.back())
     expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
@@ -657,11 +679,11 @@ describe('/device-off (device-only design 4.1)', () => {
     expect(screen.getByTestId('server-url').props.value).toBe(ORIGIN)
   })
 
-  test('"Setup help" opens Setup help, whose Device sign-in item names the switch', async () => {
+  test('"Setup help" opens Setup help, whose Device sign-in item names where the switch is', async () => {
     await toDeviceOff(discovering({ kind: 'off', reason: 'turned_off' }))
     expect(screen.getByTestId('device-off-help').props.accessibilityRole).toBe('link')
     await userEvent.press(screen.getByTestId('device-off-help'))
-    expect(await screen.findByTestId('help-device')).toHaveTextContent(/DEVICE_AUTH_ENABLED/)
+    expect(await screen.findByTestId('help-device')).toHaveTextContent(/Admin → Device sign-in/)
     expect(screen).toHavePathname('/help')
   })
 
@@ -697,7 +719,7 @@ describe('/device-off (device-only design 4.1)', () => {
         const page = screen.getByTestId('device-off-screen')
         expect(StyleSheet.flatten(page.props.contentContainerStyle)).toMatchObject({ padding: 16 })
         // nothing is cut to a line count or held below the OS font
-        for (const id of ['device-off-reason', 'device-off-fix', 'device-off-env']) {
+        for (const id of ['device-off-reason', 'device-off-fix']) {
           const t = screen.queryByTestId(id)
           if (!t) continue
           expect([id, t.props.numberOfLines, t.props.maxFontSizeMultiplier]).toEqual([
@@ -715,9 +737,14 @@ describe('/device-off (device-only design 4.1)', () => {
         )
         const reason = screen.getByTestId('device-off-reason').props.children as string
         const fix = screen.getByTestId('device-off-fix').props.children as string
-        const env = screen.queryByTestId('device-off-env')?.props.children as string | undefined
-        const above =
-          16 + block(reason, 18) + 16 + block(fix, 15) + (env ? 16 + block(env, 15, 8) : 0) + 16
+        const admin = screen.queryByTestId('device-off-admin')
+        if (admin) {
+          // a 48 dp button whose label wraps rather than clips (it has no line count)
+          expect(StyleSheet.flatten(admin.props.style).minHeight).toBeGreaterThanOrEqual(48)
+          expect(within(admin).getByText(DEVICE_OFF_COPY.admin).props.numberOfLines).toBeUndefined()
+        }
+        // the admin button sits above "Check again" (48 dp and the 12 dp gap)
+        const above = 16 + block(reason, 18) + 16 + block(fix, 15) + 16 + (admin ? 48 + 12 : 0)
         expect(CHROME + above + 48).toBeLessThanOrEqual(HEIGHT)
       },
     )
@@ -1479,7 +1506,8 @@ describe('setup help', () => {
     expect(item).toHaveTextContent(`It needs OpenAlgo ${MIN_SERVER_VERSION} or later`, {
       exact: false,
     })
-    expect(item).toHaveTextContent("DEVICE_AUTH_ENABLED = 'False'", { exact: false })
+    expect(item).toHaveTextContent('Admin → Device sign-in', { exact: false })
+    expect(item).not.toHaveTextContent(/\.env|DEVICE_AUTH_/)
     expect(item).not.toHaveTextContent(/asks for the API key/)
   })
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PROFILES } from './profiles.mjs'
 
-/** OpenAlgo 2.0.3.7, the app's floor: the one profile with device sign-in (profiles.mjs). */
+/** OpenAlgo 2.0.3.7, the release with device sign-in (2.0.3.6, the candidate, has it too). */
 export const DEFAULT_PROFILE = '2.0.3.7'
 export const DEFAULT_API_KEY = 'ab'.repeat(32)
 export const DEFAULT_BROKER = 'zerodha'
@@ -55,7 +55,10 @@ const initial = (profile, broker) => ({
   thinToolReplies: false,
   basketFail: null,
   basketStall: false,
-  // Device sign-in (design section 16): on the 2.0.3.7 profile only; mcp on any profile.
+  // Device sign-in (design section 16): on the device profiles (2.0.3.6, 2.0.3.7) only; mcp on
+  // any profile. On here so every flow signs in; a real OpenAlgo starts with device sign-in off
+  // until an admin turns it on in OpenAlgo web's Admin → Device sign-in (owner 2026-11-29), which
+  // `deviceAuth: 'off'` emulates (e2e/device-off.yaml, the compat suite's off-then-on case).
   deviceAuth: 'on',
   deviceWrite: true,
   deviceAccessTtlS: 900,
@@ -151,7 +154,7 @@ const STORED = {
   // the server's "not ready" sentence (a short pepper, or a failed startup).
   deviceAuth: oneOf(['on', 'off', 'not_ready']),
   // false: write:orders is left out of discovery, refused when asked for or approved, and ignored
-  // in any token (DEVICE_AUTH_WRITE_ENABLED=False).
+  // in any token (the server's switch that keeps Trading from every device).
   deviceWrite: isBool,
   deviceAccessTtlS: intIn(1, 900),
   deviceCodeTtlS: intIn(1, 600),

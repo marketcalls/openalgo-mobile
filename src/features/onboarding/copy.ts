@@ -215,70 +215,74 @@ export function deviceOffVariant(
       if (device.reason === 'address_mismatch') return { kind: 'address_mismatch', host }
       return { kind: device.reason }
     case 'absent':
-      // a server with no version and no discovery is too old, and never gets here (design 3)
+      // a server with no discovery that names no version at the floor or later is too old, and
+      // never gets here (the server step's too_old, design 3)
       return at.version === null ? null : { kind: 'missing', version: at.version, host }
     default:
       return null
   }
 }
 
-/** The line to set in OpenAlgo's .env (`device-off-env`), where the variant has one. */
-export const DEVICE_AUTH_ENV_LINE = "DEVICE_AUTH_ENABLED = 'True'"
-
-/** `/device-off`: its heading, fix and .env line per variant, and its actions (4.1). */
+/**
+ * `/device-off`: its heading and fix per variant, and whether it offers the button to OpenAlgo
+ * web's Admin → Device sign-in page (`device-off-admin`, owner 2026-11-29: the switch moved there
+ * from .env, it starts off on every install, and turning it on needs no restart).
+ */
 export function deviceOffText(v: DeviceOffVariant): {
   reason: string
   fix: string
-  env: string | null
+  admin: boolean
 } {
   switch (v.kind) {
     case 'turned_off':
       return {
         reason: 'Device sign-in is turned off on this server',
-        fix: "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):",
-        env: DEVICE_AUTH_ENV_LINE,
+        fix: 'OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. Device sign-in starts off: an admin turns it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart.',
+        admin: true,
       }
     case 'not_ready':
       return {
         reason: 'Device sign-in is not ready on this server',
         fix: "Its API_KEY_PEPPER is shorter than 32 characters. Change it only as OpenAlgo's upgrade/rotate_pepper.py describes, then restart OpenAlgo.",
-        env: null,
+        admin: false,
       }
     case 'off_other':
       return {
         reason: 'Device sign-in is off on this server',
-        fix: "Check DEVICE_AUTH_ENABLED in OpenAlgo's .env, then restart OpenAlgo.",
-        env: DEVICE_AUTH_ENV_LINE,
+        fix: 'An admin can turn it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart.',
+        admin: true,
       }
     case 'missing':
       return {
         reason: 'This server did not answer the device sign-in check',
         fix: `It runs OpenAlgo ${v.version}, but ${v.host}/.well-known/openalgo-device did not answer. If nginx, Cloudflare or another proxy sits in front of OpenAlgo, let that path through to it.`,
-        env: null,
+        admin: false,
       }
     case 'version':
       return {
         reason: "This server's device sign-in is newer than this app",
         fix: 'Update OpenAlgo Mobile, then check again.',
-        env: null,
+        admin: false,
       }
     case 'address_mismatch':
       return {
         reason: "This server's sign-in links point to another address",
         fix: `They do not match ${v.host}. Enter the address you open OpenAlgo with in a browser.`,
-        env: null,
+        admin: false,
       }
     case 'scopes':
       return {
         reason: 'This server does not offer what the app needs',
         fix: 'Its device sign-in offers no Market data or Account permission, which the app needs to show prices and your books.',
-        env: null,
+        admin: false,
       }
   }
 }
 
 export const DEVICE_OFF_COPY = {
   title: 'Device sign-in',
+  /** Opens {server}/admin/device-sign-in in the browser. */
+  admin: 'Open Device sign-in admin',
   check: 'Check again',
   back: 'Change address',
   help: 'Setup help',
@@ -337,7 +341,7 @@ export const HELP = {
     lines: [
       `OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo ${MIN_SERVER_VERSION} or later and never holds your API key.`,
       "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it.",
-      "Device sign-in is on unless .env says DEVICE_AUTH_ENABLED = 'False'. If the app says it is turned off, set it to 'True' and restart OpenAlgo.",
+      'Device sign-in starts off on OpenAlgo. An admin turns it on in OpenAlgo web under Admin → Device sign-in; OpenAlgo needs no restart. Until then the app says it is turned off, with a button to that page.',
       'The app opens the approval page at the address you entered. Sign in to OpenAlgo there, check the code, and tick Trading only if this phone should place orders.',
       "This phone then shows on the web's Connected devices page. Signing it out there stops it at once, live feed included; your API key and other apps keep working.",
     ],

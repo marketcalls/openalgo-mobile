@@ -13,8 +13,8 @@
 # Then open http://127.0.0.1:5097 and onboard once with device sign-in (device-only design 5.6):
 # server http://oa-preview.local:5097 (then "I understand"), "Sign in with this device" (the mock
 # approves each code on its first poll, as the trader would on the OpenAlgo web), feed
-# ws://oa-preview.local:8799. The mock runs its default profile (2.0.3.7, the app's floor) unless
-# PROFILE names another, on 5099/8799, never on the real server's ports (5000, 8765). Native
+# ws://oa-preview.local:8799. The mock runs its default profile (2.0.3.7) unless PROFILE names
+# another (2.0.3.6: the candidate, with device sign-in), on 5099/8799, never on the real server's ports (5000, 8765). Native
 # chrome under react-native-web is only approximate: judge it for content and colour; the DOM
 # pages are the shipped ones.
 set -euo pipefail

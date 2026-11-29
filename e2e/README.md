@@ -3,8 +3,9 @@
 Maestro flows for the Android release build. They run only in CI (the `e2e-android` job in
 `.github/workflows/ci.yml`): the job builds an x86_64 APK, starts the mock server on the runner and
 runs the flows in an API 34 emulator with the Pixel 6 profile (1080 x 2400), where the host is
-`10.0.2.2`. The app needs OpenAlgo 2.0.3.7 or later and signs in with device sign-in only
-(device-only design 8.4): every flow signs in with a code that the mock approves, as the trader
+`10.0.2.2`. The app signs in with device sign-in only, on any OpenAlgo whose discovery offers it
+(2.0.3.7, or the 2.0.3.6 candidate; owner 2026-11-29: discovery is the gate, not the version;
+device-only design 8.4): every flow signs in with a code that the mock approves, as the trader
 would on the OpenAlgo web, and none holds an API key. The job hides system error dialogs on the
 emulator (`hide_error_dialogs`): after a slow boot, a "Pixel Launcher isn't responding" dialog
 once covered every screen. A failed flow does not stop the next one; the job fails at the end and
@@ -60,16 +61,18 @@ Writing a flow:
 | `account-onetap.yaml` | `PORT=5000 WS_PORT=8765` | the Account tab's `link-one-tap` opens One-tap trading (`onetap-screen`); below the fold, the F&O segment shows `onetap-FNO-NRML`, `onetap-FNO-inc` and its unit `lot`; one-tap stays off (owner 2026-11-28, ux-bar G4, G9) |
 | `device-signedout.yaml` | `PORT=5000 WS_PORT=8765` | after `onboarding-live.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
 | `device-account.yaml` | the same | Account shows `account-signin-method` "This device", `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading", and no "API key" anywhere; `device-sign-out`, then `sign-out-confirm`: the grant is revoked on the mock and the app is back on the server step (`server-url`), with no `signedout-screen` |
-| `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-env` "DEVICE_AUTH_ENABLED = 'True'" and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}`, then `device-off-check` shows `device-code` |
+| `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch: a real OpenAlgo starts with device sign-in off until an admin turns it on in OpenAlgo web's Admin → Device sign-in) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-admin` "Open Device sign-in admin" (not tapped: it opens the browser) and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}` (the admin turned it on; no restart), then `device-off-check` shows `device-code` |
 | `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
 `onboarding-device.yaml` and `trading-device.yaml` are gone (device-only design 8.4): the first
 became `onboarding-live.yaml`, which every flow runs, and an analyzer order over the device's
 sign-in is `trading-analyzer.yaml`'s.
 
-The job runs every flow for `PROFILE` 2.0.3.7 only, the mock's release with device sign-in: the
-app needs OpenAlgo 2.0.3.7 or later, so an older profile stops at "Update OpenAlgo to 2.0.3.7 or
-later" (the compat suite holds those refusals). Every flow starts from a reset mock
+The job runs every flow for `PROFILE` 2.0.3.7 only, the mock's default with device sign-in. The
+mock's 2.0.3.6 profile (the candidate, with device sign-in) signs in as 2.0.3.7 does, and an older
+profile, which has no discovery, stops at "Update OpenAlgo to 2.0.3.7 or later"; the compat suite
+holds both. The mock keeps device sign-in on so every flow signs in; a real OpenAlgo starts with it
+off (`device-off.yaml`). Every flow starts from a reset mock
 (`POST /__mock/reset`), on the mock restarted with `PORT=5000 WS_PORT=8765`, or `WS_PORT=off` for
 `onboarding-polling.yaml` and `tools-polling.yaml`; `depth-levels.yaml` needs the mock started
 with `BROKER=dhan` as well. A flow sets the mock's controls with `scripts/mock.js` (env `CONTROL`,
@@ -102,23 +105,27 @@ Onboarding
 - `onboarding-mark` (the OpenAlgo mark above the server step's form), `server-url` *,
   `server-using`, `server-continue` *, `http-ack` *; when discovery gets no answer the server step
   stays with "Couldn't check whether this server offers device sign-in. Try again."
-- the turned-off screen (`/device-off`, header "Device sign-in": an OpenAlgo that passed the
-  version check but cannot sign this phone in; there is no API key way in): `device-off-screen` *,
-  `device-off-reason` * ("Device sign-in is turned off on this server", or its kin: not ready,
-  off, did not answer the device sign-in check, newer than this app, links to another address, no
-  Market data or Account), `device-off-fix`, `device-off-env` * (`DEVICE_AUTH_ENABLED = 'True'`,
-  monospace and selectable, on the turned-off and off screens only), `device-off-check` * ("Check
-  again": the server step at the same address, then `device-screen` once it is on),
-  `device-off-back` ("Change address"), `device-off-help` ("Setup help")
+- the turned-off screen (`/device-off`, header "Device sign-in": an OpenAlgo whose discovery
+  answered but cannot sign this phone in, the usual first run since device sign-in starts off;
+  there is no API key way in): `device-off-screen` *, `device-off-reason` * ("Device sign-in is
+  turned off on this server", or its kin: not ready, off, did not answer the device sign-in check,
+  newer than this app, links to another address, no Market data or Account), `device-off-fix` (on
+  the turned-off and off screens: an admin turns it on in OpenAlgo web under Admin → Device
+  sign-in, then Check again, no restart), `device-off-admin` * ("Open Device sign-in admin": opens
+  {server}/admin/device-sign-in in the browser, on the turned-off and off screens only),
+  `device-off-check` * ("Check again": the server step at the same address, then `device-screen`
+  once it is on), `device-off-back` ("Change address"), `device-off-help` ("Setup help")
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
 - after the sign-in: `feed-ws-hint` (the server's live feed listens only on its own computer),
   `device-viewonly-note` ("View only: Trading was not ticked. …")
-- the update screen (`/update`, below OpenAlgo 2.0.3.7): `update-floor` ("Update OpenAlgo to
+- the update screen (`/update`, a server with no device sign-in discovery that names no version
+  of 2.0.3.7 or later): `update-floor` ("Update OpenAlgo to
   2.0.3.7 or later"), `update-version` ("This server runs OpenAlgo 2.0.3.5." or "This server does
   not say which OpenAlgo it runs."), `update-back`; `start-retry`, `start-forget`
 - `help-device` (Setup help's "Device sign-in" item: OpenAlgo 2.0.3.7, the account's API key the
-  phone never holds, `DEVICE_AUTH_ENABLED`, the approval page, Connected devices)
+  phone never holds, Admin → Device sign-in where it is turned on, the approval page, Connected
+  devices)
 
 Device sign-in (onboarding's `/device`, and the signed-out screen)
 - `device-screen` * (onboarding's screen)
@@ -384,8 +391,8 @@ Status
 - `banner-banned`, `banner-broker`, `banner-polling`, `broker-banner-login`,
   `broker-banner-recheck`
 - `banner-device-off` (the device's sign-in turned off on the server, no longer offered, or
-  refused; "Try again" for each: the fix is on the server, `DEVICE_AUTH_ENABLED = 'True'` or
-  OpenAlgo 2.0.3.7 or later)
+  refused; "Try again" for each: the fix is on the server, Admin → Device sign-in in OpenAlgo web
+  or OpenAlgo 2.0.3.7 or later)
 - `banner-semi-auto` *, `banner-semi-auto-blocked`, `blocked-open-action-center`
 
 Lock
@@ -393,13 +400,13 @@ Lock
   once the stored sign-in failed to read twice: deletes the tokens and the marker)
 
 Account
-- `account-screen`, `account-url`, `account-version` ("OpenAlgo 2.0.3.7", or "unknown, 2.0.3.7 or
-  later"), `account-feed`, `app-version`
+- `account-screen`, `account-url`, `account-version` ("OpenAlgo 2.0.3.7", or "OpenAlgo version
+  unknown"), `account-feed`, `app-version`
 - `link-server`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
-- `server-save`, `broker-status`, `broker-login`; a new address below OpenAlgo 2.0.3.7 shows the
-  address's error lines ("Update OpenAlgo to 2.0.3.7 or later. This address runs OpenAlgo …",
+- `server-save`, `broker-status`, `broker-login`; a new address with no device sign-in discovery
+  below OpenAlgo 2.0.3.7 shows the address's error lines ("Update OpenAlgo to 2.0.3.7 or later. This address runs OpenAlgo …",
   then the native and Docker steps); one that does not take this device's sign-in:
   `server-no-device` (no device sign-in there: turned off, or an OpenAlgo older than 2.0.3.7),
   `server-not-this` (another server, or one that does not know this phone); nothing is saved

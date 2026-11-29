@@ -531,9 +531,10 @@ test('device-account shows This device and its permissions, no key, and signs ou
   }
 })
 
-// Device-only design 4.1 and 8.4: a 2.0.3.7 server with device sign-in switched off. Only the
-// mock's control comes before the flow's one launch (rulings 15).
-test('device-off: turned off before its one launch, the reason, the .env line and Check again in view, no key; on again opens the code', () => {
+// Device-only design 4.1 and 8.4: a 2.0.3.7 server with device sign-in switched off, as every
+// OpenAlgo starts (owner 2026-11-29). Only the mock's control comes before the flow's one launch
+// (rulings 15).
+test('device-off: turned off before its one launch, the reason, the admin page button and Check again in view, no key and no .env; on again opens the code', () => {
   const steps = allStepsOf('device-off')
   assert.ok(isControl(steps[0]))
   assert.match(steps[0], /CONTROL: '\{"deviceAuth":"off"\}'/)
@@ -551,9 +552,17 @@ test('device-off: turned off before its one launch, the reason, the .env line an
     ],
     screen,
   )
-  const env = stepAt(steps, ['- assertVisible:', 'id: device-off-env'], screen)
+  const admin = stepAt(
+    steps,
+    ['- assertVisible:', 'id: device-off-admin', 'text: "Open Device sign-in admin"'],
+    screen,
+  )
   const check = stepAt(steps, ['- assertVisible:', 'id: device-off-check'], screen)
-  const shot = stepAt(steps, ['- takeScreenshot: device-off'], Math.max(reason, env, check))
+  const shot = stepAt(steps, ['- takeScreenshot: device-off'], Math.max(reason, admin, check))
+  // the switch is on OpenAlgo web's Admin page: no flow names a .env key for it
+  assert.ok(!steps.some((s) => /DEVICE_AUTH_|device-off-env/.test(s)))
+  // the admin button opens the browser: no flow taps it
+  assert.ok(!steps.some((s) => /^- tapOn:\n\s+id: device-off-admin/.test(s)))
   // the phone pass's device-off-360-dark-1.3x.png: all of it in view with no scroll
   assert.ok(!steps.slice(screen, shot).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
   stepAt(steps, ['- assertNotVisible:', 'text: ".*API key.*"'], screen)

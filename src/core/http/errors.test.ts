@@ -218,7 +218,7 @@ describe('device sign-in kinds (design 8.3)', () => {
 
   test("SignInUnavailable reads its status's sentence, or the server's", () => {
     expect(msg({ kind: 'SignInUnavailable', signIn: 'turned_off' })).toBe(
-      "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
+      'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
     )
     expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered' })).toBe(
       'This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later.',

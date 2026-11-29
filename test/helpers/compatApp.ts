@@ -48,7 +48,7 @@ import { type MockServerProcess, nodeXhr } from './mockServer'
 // Node's fetch, taken when this module loads: a tool page's runtime replaces the global one with
 // its bridged fetch (dom/web/prelude), and the app's own traffic must not go through it.
 const nodeFetch = globalThis.fetch
-/** OpenAlgo 2.0.3.7, the app's floor and the release with device sign-in: every suite runs on it. */
+/** OpenAlgo 2.0.3.7, the release with device sign-in: every suite runs on it. */
 export const PROFILE = '2.0.3.7'
 /**
  * The mock's profiles without discovery, for the update screen's tests only (onboarding.test.ts):

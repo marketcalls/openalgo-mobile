@@ -30,7 +30,11 @@ export function currentBroker(s: Pick<Services, 'realtime' | 'profile'>): string
   return s.realtime.status().broker ?? useConnection.getState().broker ?? s.profile.get().broker
 }
 
-export type ServerPage = '/login' | '/action-center'
+/**
+ * The server's web pages the app opens: the broker login, the Action Center, and the Admin page
+ * where an admin turns device sign-in on (owner 2026-11-29).
+ */
+export type ServerPage = '/login' | '/action-center' | '/admin/device-sign-in'
 
 /** Opens one of the server's web pages in the system browser; a failure is only logged. */
 export function openServerPage(origin: string, path: ServerPage): void {

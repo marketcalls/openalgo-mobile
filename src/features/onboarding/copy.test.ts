@@ -300,12 +300,14 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
     expect(HELP.device.lines).toEqual([
       `OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo ${MIN_SERVER_VERSION} or later and never holds your API key.`,
       "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it.",
-      "Device sign-in is on unless .env says DEVICE_AUTH_ENABLED = 'False'. If the app says it is turned off, set it to 'True' and restart OpenAlgo.",
+      'Device sign-in starts off on OpenAlgo. An admin turns it on in OpenAlgo web under Admin → Device sign-in; OpenAlgo needs no restart. Until then the app says it is turned off, with a button to that page.',
       'The app opens the approval page at the address you entered. Sign in to OpenAlgo there, check the code, and tick Trading only if this phone should place orders.',
       "This phone then shows on the web's Connected devices page. Signing it out there stops it at once, live feed included; your API key and other apps keep working.",
     ])
     // never "asks for the API key otherwise": there is no other way in
     expect(HELP.device.lines.join(' ')).not.toMatch(/instead of the API key|asks for the API key/)
+    // owner 2026-11-29: the switch is on OpenAlgo web's Admin page, and no .env key exists for it
+    expect(HELP.device.lines.join(' ')).not.toMatch(/\.env|DEVICE_AUTH_/)
   })
 })
 
@@ -345,57 +347,60 @@ describe('/device-off (device-only design 4.1)', () => {
     expect(deviceOffVariant({ kind: 'absent' }, { url: at.url, version: null })).toBeNull()
   })
 
-  test.each<[DeviceOffVariant, string, string, string | null]>([
+  test.each<[DeviceOffVariant, string, string, boolean]>([
     [
       { kind: 'turned_off' },
       'Device sign-in is turned off on this server',
-      "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):",
-      "DEVICE_AUTH_ENABLED = 'True'",
+      'OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. Device sign-in starts off: an admin turns it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart.',
+      true,
     ],
     [
       { kind: 'not_ready' },
       'Device sign-in is not ready on this server',
       "Its API_KEY_PEPPER is shorter than 32 characters. Change it only as OpenAlgo's upgrade/rotate_pepper.py describes, then restart OpenAlgo.",
-      null,
+      false,
     ],
     [
       { kind: 'off_other' },
       'Device sign-in is off on this server',
-      "Check DEVICE_AUTH_ENABLED in OpenAlgo's .env, then restart OpenAlgo.",
-      "DEVICE_AUTH_ENABLED = 'True'",
+      'An admin can turn it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart.',
+      true,
     ],
     [
       { kind: 'missing', version: '2.0.3.7', host: 'algo.example.com' },
       'This server did not answer the device sign-in check',
       'It runs OpenAlgo 2.0.3.7, but algo.example.com/.well-known/openalgo-device did not answer. If nginx, Cloudflare or another proxy sits in front of OpenAlgo, let that path through to it.',
-      null,
+      false,
     ],
     [
       { kind: 'version' },
       "This server's device sign-in is newer than this app",
       'Update OpenAlgo Mobile, then check again.',
-      null,
+      false,
     ],
     [
       { kind: 'address_mismatch', host: 'algo.example.com' },
       "This server's sign-in links point to another address",
       'They do not match algo.example.com. Enter the address you open OpenAlgo with in a browser.',
-      null,
+      false,
     ],
     [
       { kind: 'scopes' },
       'This server does not offer what the app needs',
       'Its device sign-in offers no Market data or Account permission, which the app needs to show prices and your books.',
-      null,
+      false,
     ],
-  ])('%o, word for word', (variant, reason, fix, env) => {
-    expect(deviceOffText(variant)).toEqual({ reason, fix, env })
+  ])('%o, word for word', (variant, reason, fix, admin) => {
+    expect(deviceOffText(variant)).toEqual({ reason, fix, admin })
     expect(`${reason} ${fix}`).not.toMatch(/api key/i)
+    // no .env key exists for device sign-in any more (owner 2026-11-29)
+    expect(`${reason} ${fix}`).not.toMatch(/DEVICE_AUTH_|\.env/)
   })
 
   test('its header and actions', () => {
     expect(DEVICE_OFF_COPY).toEqual({
       title: 'Device sign-in',
+      admin: 'Open Device sign-in admin',
       check: 'Check again',
       back: 'Change address',
       help: 'Setup help',

@@ -99,6 +99,11 @@ describe('openServerPage', () => {
     ['https://algo.example.com', '/login', 'https://algo.example.com/login'],
     ['https://algo.example.com/', '/action-center', 'https://algo.example.com/action-center'],
     ['http://192.168.1.5:5000//', '/login', 'http://192.168.1.5:5000/login'],
+    [
+      'http://192.168.1.5:5000',
+      '/admin/device-sign-in',
+      'http://192.168.1.5:5000/admin/device-sign-in',
+    ],
   ] as const)('%s + %s → %s', async (origin, path, url) => {
     openServerPage(origin, path)
     expect(Linking.openURL).toHaveBeenCalledWith(url)

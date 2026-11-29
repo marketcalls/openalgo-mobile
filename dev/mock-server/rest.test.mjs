@@ -815,8 +815,8 @@ test('gate scopes: each route needs its scope; Trading counts for nothing while 
       assert.deepEqual(r.json, { status: 'error', message: UNMAPPED, error: 'insufficient_scope' })
   }
   assert.equal((await call(m, 'GET', '/__mock/control')).json.analyzer, false)
-  // DEVICE_AUTH_WRITE_ENABLED=False: Trading is refused in any token, and a token that held only
-  // Trading holds nothing.
+  // deviceWrite off (the server's switch that keeps Trading from devices): Trading is refused in
+  // any token, and a token that held only Trading holds nothing.
   const tradingOnly = (await signIn(m, { scopes: ['write:orders'] })).access_token
   await control(m, { deviceWrite: false })
   for (const token of [all, tradingOnly]) {

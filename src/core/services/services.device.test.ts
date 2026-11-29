@@ -367,7 +367,7 @@ describe('refresh and sign-out through the services', () => {
     expect(h.s.realtime.status().state).toBe('stopped')
     const b = h.banner('banner-device-off')
     expect(b?.text).toBe(
-      "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
+      'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
     )
     expect(b?.action.label).toBe('Try again')
     expect(h.s.auth.getState().status).toBe('turned_off')
@@ -814,7 +814,7 @@ test('banner-device-off per status: three sentences, a refused one shows the ser
   expect(lifecycle.retrySignIn).toHaveBeenCalledTimes(2)
   expect(nav.go).not.toHaveBeenCalled()
   expect(of('turned_off')?.text).toBe(
-    "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
+    'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
   )
   expect(of('not_offered')?.text).toBe(
     'This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later.',

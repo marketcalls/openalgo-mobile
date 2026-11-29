@@ -153,6 +153,25 @@ describe(`${PROFILE} with device sign-in unavailable`, () => {
   )
 })
 
+describe('the first run on a server that starts with device sign-in off (owner 2026-11-29)', () => {
+  test.each([PROFILE, CANDIDATE])(
+    '%s: off, then an admin turns it on (no restart), and Check again (the same server step) signs in',
+    async (p) => {
+      mock = await startMockServerProcess({ PROFILE: p })
+      await mock.control({ deviceAuth: 'off' })
+      const off = await step(mock)
+      if (off.kind !== 'ok') throw new Error(`serverStep gave ${off.kind}`)
+      expect(off.device).toEqual({ kind: 'off', reason: 'turned_off' })
+      await mock.control({ deviceAuth: 'on' })
+      const run = await signInDevice(mock)
+      expect(run.server.device.kind).toBe('on')
+      expect(run.poll).toMatchObject({ kind: 'approved' })
+      expect(run.check).toMatchObject({ kind: 'ok' })
+      expect((await mock.stats()).device.codeRequests).toBe(1)
+    },
+  )
+})
+
 describe('no live feed', () => {
   test(`${PROFILE}: WS_PORT=off falls back to polling after 3 handshakes with the token`, async () => {
     mock = await startMockServerProcess({ PROFILE, WS_PORT: 'off' })
