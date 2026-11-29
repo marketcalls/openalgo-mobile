@@ -152,6 +152,9 @@ const UNKNOWN = seen([
   'openalgo://(app)/chart/NSE%3ASBIN',
   'openalgo://_sitemap',
   'openalgo://nothing-here',
+  // the API key screen, gone with device sign-in only
+  'openalgo://key',
+  '/key',
   'http://[',
 ])
 
@@ -208,7 +211,8 @@ seen(OPENS.map(([url]) => url))
 // link gives it (refused from outside) or not (opens). A new route fails the route-table test
 // until it is listed, so an order screen cannot be added under a new name without being refused.
 // Device sign-in's onboarding screens are refused too (the guard opens no route it does not
-// list): no outside link asks the server for a sign-in code or shows the signed-out screen.
+// list): no outside link asks the server for a sign-in code or shows the signed-out or the
+// turned-off screen.
 const APP = path.resolve(__dirname, '..', 'app')
 const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/(tabs)/account': 'opens',
@@ -217,9 +221,7 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/(tabs)/portfolio': 'opens',
   '(app)/(tabs)/tools': 'opens',
   '(app)/account/backup': 'opens',
-  '(app)/account/device-sign-in': 'opens',
   '(app)/account/diagnostics': 'opens',
-  '(app)/account/key': 'opens',
   '(app)/account/lost-phone': 'opens',
   '(app)/account/one-tap': 'opens',
   '(app)/account/server': 'opens',
@@ -237,10 +239,10 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/search': 'opens',
   '(app)/tools/[toolId]': 'opens',
   '(onboarding)/device': 'refused',
+  '(onboarding)/device-off': 'refused',
   '(onboarding)/feed': 'opens',
   '(onboarding)/help': 'opens',
   '(onboarding)/index': 'opens',
-  '(onboarding)/key': 'opens',
   '(onboarding)/server': 'opens',
   '(onboarding)/signed-out': 'refused',
   '(onboarding)/update': 'opens',

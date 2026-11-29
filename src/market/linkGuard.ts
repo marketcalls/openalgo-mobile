@@ -32,7 +32,6 @@ const OPEN_ROUTES: ReadonlySet<string> = new Set([
   'feed',
   'help',
   'instrument',
-  'key',
   'optionchain',
   // the order book as its own stack screen (a tool's "View in order book"): the Orders tab's book
   'orderbook',
