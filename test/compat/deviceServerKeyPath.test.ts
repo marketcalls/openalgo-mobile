@@ -5,7 +5,13 @@
 // "ensure existing remote mcp should not affect"). Onboarding runs without a device kit (no
 // discovery, design 19.2); the services container reads device discovery once on cold start, on
 // every profile (design 4.1 item 3, the offer of design 13), keyless and the same on 2.0.3.5.
+// With chart sync on as well (chart sync design 13.2), the key path sends nothing to
+// /chart-sync/*: an API key profile only learns from discovery that the server offers it.
 import { WebSocket } from 'ws'
+import { LONG_BACKGROUND_MS } from '~/core/chartsync/contract'
+import { testFiles } from '~/core/chartsync/testFiles'
+import type { WebSocketCtor } from '~/core/realtime/wsClient'
+import { createServices, disposeServices } from '~/core/services/services'
 import { feedStep, keyStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
 import type { OrderSpec } from '~/market/orders/schemas'
 import { until } from '../helpers/compatApp'
@@ -13,6 +19,7 @@ import { memoryKV } from '../helpers/memoryKV'
 import {
   type MockServerProcess,
   type MockStats,
+  nodeXhr,
   startMockServerProcess,
 } from '../helpers/mockServer'
 import { tradingHarness } from '../helpers/tradingHarness'
@@ -222,5 +229,75 @@ describe('the API key path on a server with device sign-in', () => {
     // Every /api/v1 call carried the key or nothing; none a Bearer.
     expect(Object.values(run.stats.device.lastAuth).filter((a) => a === 'bearer')).toEqual([])
     expect(run.stats.device.lastAuth).toEqual(baseline.stats.device.lastAuth)
+  })
+})
+
+describe('the API key path with chart sync on', () => {
+  test('nothing reaches /chart-sync/*: no request, no file, epoch 0, only the offer', async () => {
+    const m = await startMockServerProcess({ PROFILE: '2.0.3.7' })
+    mock = m
+    await m.control({ chartSync: true, chartSyncDoc: 'fixture' })
+    const now = () => Date.now()
+    const server = await serverStep(m.origin, { fetch: nodeFetch, allowDevHosts: true, now })
+    if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
+    const key = await keyStep(server.url, KEY, { fetch: nodeFetch })
+    const kv = memoryKV()
+    const secureKV = memoryKV()
+    const profile = await saveOnboarding(
+      {
+        url: server.url,
+        caps: server.caps,
+        key: KEY,
+        broker: key.kind === 'ok' ? key.broker : null,
+        wsUrl: null,
+        feedMode: 'polling',
+        httpWarningAcked: false,
+      },
+      { kv, secureKV, uuid: () => UUID, now },
+    )
+    const net = nodeXhr()
+    const files = testFiles()
+    let mono = 0
+    const s = createServices(profile, {
+      fetch: nodeFetch,
+      WebSocketImpl: WebSocket as unknown as WebSocketCtor,
+      secureKV,
+      kv,
+      now,
+      uuid: () => UUID,
+      allowDevHosts: true,
+      lock: {
+        settings: () => ({ enabled: false, lockAfterMs: 300_000 }),
+        authenticate: async () => true,
+        available: async () => true,
+        confirm: async () => 'ok',
+        monotonicNow: () => mono,
+      },
+      chartSync: { files, xhr: net.xhr, os: 'android' },
+    })
+    try {
+      await s.lifecycle.coldStart()
+      await s.lock.unlock()
+      await s.chartSync.idle()
+      await s.lifecycle.appState('background')
+      mono += LONG_BACKGROUND_MS
+      await s.lifecycle.appState('active')
+      await s.chartSync.idle()
+      expect(await s.chartSync.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+      const stats = await m.stats()
+      expect(Object.keys(stats.requests).filter((p) => p.startsWith('/chart-sync/'))).toEqual([])
+      expect(stats.chartSync).toMatchObject({ stateReads: 0, moduleReads: {}, instrumentReads: 0 })
+      expect(net.made()).toBe(0)
+      expect([...files.data.keys()]).toEqual([])
+      expect(Object.keys(stats.requests).filter(isForeign)).toEqual([])
+      // the cold start's discovery reading says the server offers it: the line may say so
+      expect(s.chartSync.getState()).toEqual({
+        status: { kind: 'offer' },
+        report: { drawingsLeftOnWeb: 0, skippedModules: [] },
+        epoch: 0,
+      })
+    } finally {
+      disposeServices(s)
+    }
   })
 })

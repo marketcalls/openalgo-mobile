@@ -2,6 +2,7 @@
 // PORT=0 WS_PORT=0 on 127.0.0.1, ready once it prints MOCK_READY.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import type { XhrFactory, XhrLike } from '~/core/http/conditional'
 
 const MAIN = path.resolve(__dirname, '../../dev/mock-server/main.mjs')
 const READY = /^MOCK_READY rest=(\S+) ws=(\S+)$/m
@@ -38,6 +39,22 @@ export type MockDeviceStats = {
   mcpHits: Record<string, number>
 }
 
+/**
+ * Chart sync's stats (chart sync design 13.1; dev/mock-server/chartSync.mjs), on PROFILE 2.0.3.7
+ * only. Never a token: `lastAuth` is the credential each route last carried.
+ */
+export type MockChartSyncStats = {
+  /** State reads that passed the guard (200 or 304). */
+  stateReads: number
+  notModified: number
+  moduleReads: Record<string, number>
+  instrumentReads: number
+  lastQuery: { v: string | null; budget: string | null } | null
+  lastIfNoneMatch: string | null
+  lastAuth: Partial<Record<'state' | 'modules' | 'instrument', 'apikey' | 'bearer' | 'none'>>
+  gzipReplies: number
+}
+
 export type MockStats = {
   requests: Record<string, number>
   wsConnections: number
@@ -47,6 +64,8 @@ export type MockStats = {
   /** The last body that reached each endpoint, without the apikey. */
   lastBody: Record<string, Record<string, unknown>>
   device: MockDeviceStats
+  /** Absent on every profile but 2.0.3.7. */
+  chartSync?: MockChartSyncStats
 }
 
 export type MockServerProcess = {
@@ -124,4 +143,77 @@ export function startMockServerProcess(
       })
     })
   })
+}
+
+/**
+ * XMLHttpRequest as chart sync uses it (core/http/conditional.ts), over Node's fetch: a progress
+ * event per chunk, and, as OkHttp and NSURLSession do, `Accept-Encoding: gzip` added by the
+ * transport and the body decompressed. `made` counts the requests opened.
+ */
+export function nodeXhr(): { xhr: XhrFactory; made: () => number } {
+  let made = 0
+  const xhr = (): XhrLike => {
+    made++
+    const headers: Record<string, string> = {}
+    const ctrl = new AbortController()
+    let method = 'GET'
+    let url = ''
+    let res: Response | null = null
+    const x: XhrLike = {
+      readyState: 0,
+      status: 0,
+      responseText: '',
+      responseType: '',
+      withCredentials: false,
+      timeout: 0,
+      onreadystatechange: null,
+      onprogress: null,
+      onload: null,
+      onerror: null,
+      ontimeout: null,
+      onabort: null,
+      open(m, u) {
+        method = m
+        url = u
+      },
+      setRequestHeader(k, v) {
+        headers[k] = v
+      },
+      getResponseHeader: (k) => res?.headers.get(k) ?? null,
+      abort() {
+        ctrl.abort()
+      },
+      send() {
+        const set = (patch: Partial<Pick<XhrLike, 'readyState' | 'status' | 'responseText'>>) =>
+          Object.assign(x as object, patch)
+        void (async () => {
+          try {
+            res = await nodeFetch(url, { method, headers, signal: ctrl.signal })
+            set({ status: res.status, readyState: 2 })
+            x.onreadystatechange?.()
+            const reader = res.body?.getReader()
+            const decoder = new TextDecoder()
+            for (;;) {
+              const chunk = reader ? await reader.read() : { done: true, value: undefined }
+              if (chunk.done) break
+              set({
+                readyState: 3,
+                responseText: x.responseText + decoder.decode(chunk.value, { stream: true }),
+              })
+              x.onreadystatechange?.()
+              x.onprogress?.({ loaded: x.responseText.length })
+            }
+            set({ readyState: 4, responseText: x.responseText + decoder.decode() })
+            x.onreadystatechange?.()
+            x.onload?.()
+          } catch {
+            if (ctrl.signal.aborted) x.onabort?.()
+            else x.onerror?.()
+          }
+        })()
+      },
+    }
+    return x
+  }
+  return { xhr, made: () => made }
 }
