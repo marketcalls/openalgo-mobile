@@ -84,6 +84,9 @@ describe('buildBackup', () => {
     expect(() =>
       buildBackup({ watchlists: leaky as Watchlists, now: NOW, appVersion: '1' }),
     ).toThrow(BackupLeakError)
+    expect(() =>
+      buildBackup({ watchlists: leaky as Watchlists, now: NOW, appVersion: '1' }),
+    ).toThrow('A backup would have carried a sign-in.')
     const named: Watchlists = {
       ...W,
       lists: [{ id: 'a', name: 'apikey', items: [], groups: [], sort: 'added' }],
@@ -168,6 +171,9 @@ describe('parseBackup (RF 5)', () => {
     [JSON.stringify({ kind: 'other', schema: 1, content: {} })],
     [JSON.stringify({ kind: BACKUP_KIND, schema: 'one', content: {} })],
     [JSON.stringify({ kind: BACKUP_KIND, schema: 1, content: [] })],
+    // 0.1.0's files: never shipped to anyone (device-only design 6)
+    [JSON.stringify({ kind: BACKUP_KIND, schema: 1, content: {} })],
+    [JSON.stringify({ kind: BACKUP_KIND, schema: 0, content: {} })],
   ])('%s is not a backup', (text) => {
     expect(parseBackup(text)).toEqual({ ok: false, reason: 'not_backup' })
   })
@@ -295,25 +301,16 @@ describe('schema 2 (groups and sort)', () => {
     expect(r.file.content.watchlists).toEqual(W)
   })
 
-  test('a schema 1 file restores its lists with no groups and the added order', () => {
-    const r = parsed(
-      wrap(
-        {
-          watchlists: {
-            version: 1,
-            lists: [{ id: 'a', name: 'A', items: [{ exchange: 'NSE', symbol: 'TCS' }] }],
-          },
-        },
-        { schema: 1 },
-      ),
-    )
-    expect(r.file.content.watchlists?.lists[0]).toEqual({
-      id: 'a',
-      name: 'A',
-      items: [{ exchange: 'NSE', symbol: 'TCS' }],
-      groups: [],
-      sort: 'added',
-    })
+  test('a schema 1 file is not a backup this app restores; a schema 2 file is', () => {
+    const v1 = {
+      watchlists: {
+        version: 1,
+        lists: [{ id: 'a', name: 'A', items: [{ exchange: 'NSE', symbol: 'TCS' }] }],
+      },
+    }
+    expect(parseBackup(wrap(v1, { schema: 1 }))).toEqual({ ok: false, reason: 'not_backup' })
+    const r = parsed(wrap({ watchlists: W }, { schema: 2 }))
+    expect(r.file.content.watchlists).toEqual(W)
   })
 
   test('21 groups keep 20 and count 1; blank names are dropped; names are cut to 30', () => {

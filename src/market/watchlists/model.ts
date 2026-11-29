@@ -19,9 +19,6 @@ const WatchItemSchema = z.object({
   symbol: z.string(),
   group: z.string().optional().catch(undefined),
 })
-/** The 0.1.0 item: no group. */
-const V1ItemSchema = z.object({ exchange: z.string(), symbol: z.string() })
-
 /** The device-local watchlists (design 7.7). `version` lets a later release migrate the shape. */
 const V2Schema = z.object({
   version: z.literal(2),
@@ -38,33 +35,13 @@ const V2Schema = z.object({
   ),
 })
 
-const V1Schema = z.object({
-  version: z.literal(1),
-  activeId: z.string().optional(),
-  lists: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      items: z.array(V1ItemSchema),
-    }),
-  ),
-})
-
 export type WatchGroup = z.output<typeof WatchGroupSchema>
 export type WatchItem = z.output<typeof WatchItemSchema>
 export type Watchlists = z.output<typeof V2Schema>
 export type WatchList = Watchlists['lists'][number]
 
-/** A 0.1.0 document keeps its ids, names, items and active list; it gains no groups and the added order. */
-export function migrateV1(v1: z.output<typeof V1Schema>): Watchlists {
-  return {
-    version: 2,
-    activeId: v1.activeId,
-    lists: v1.lists.map((l) => ({ ...l, groups: [], sort: 'added' as const })),
-  }
-}
-
-export const WatchlistsSchema = z.union([V2Schema, V1Schema.transform(migrateV1)])
+/** The stored document. Only version 2 is read; anything else loads as the defaults. */
+export const WatchlistsSchema = V2Schema
 
 export const DEFAULT_WATCHLISTS: Watchlists = {
   version: 2,
