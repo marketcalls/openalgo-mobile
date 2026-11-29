@@ -176,3 +176,157 @@ export function withSubtle(): () => void {
     if (!hadEncoder) Reflect.deleteProperty(g, 'TextEncoder')
   }
 }
+
+// ---- The custom indicator worker, as a fake (jsdom has no Worker): the real worker source runs in
+// a `vm` context of its own with no document, window or peer connection, and with fetch,
+// XMLHttpRequest and import() failing as the chart policy makes them, or succeeding as they would
+// under no policy (`leaky`). A module is imported from its blob: its text evaluated in the worker's
+// context, `export default` read as the value it exports.
+
+/** What a fake worker's global is given beyond the JavaScript built-ins. */
+export type WorkerWorld = 'held' | 'leaky'
+
+const vm = jest.requireActual<typeof import('node:vm')>('node:vm')
+const v8 = jest.requireActual<typeof import('node:v8')>('node:v8')
+
+/** Blobs by the URLs the fake createObjectURL gave them. */
+const blobs = new Map<string, Blob>()
+let blobSeq = 0
+
+const readBlob = (b: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsText(b)
+  })
+
+/** A structured clone, as postMessage makes one: a function in it throws. */
+const clone = <T>(m: T): T => v8.deserialize(v8.serialize(m)) as T
+
+class XhrRefused {
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+  open() {}
+  send() {
+    setTimeout(() => this.onerror?.(), 0)
+  }
+}
+class XhrOk extends XhrRefused {
+  override send() {
+    setTimeout(() => this.onload?.(), 0)
+  }
+}
+
+/** The fake workers made, newest last, and what the test may change of the next ones. */
+export const fakeWorkers = {
+  all: [] as FakeWorker[],
+  world: 'held' as WorkerWorld,
+  /** Extra globals for the next workers (a `document`, a peer connection). */
+  extra: {} as Record<string, unknown>,
+  /** Make the next workers say nothing at all. */
+  silent: false,
+  reset() {
+    this.all.length = 0
+    this.world = 'held'
+    this.extra = {}
+    this.silent = false
+  },
+}
+
+export class FakeWorker {
+  onmessage: ((e: { data: unknown }) => void) | null = null
+  onerror: ((e: { preventDefault(): void; message: string }) => void) | null = null
+  terminated = false
+  private ctx: Record<string, unknown> | null = null
+  constructor(url: string) {
+    fakeWorkers.all.push(this)
+    const blob = blobs.get(url)
+    if (blob === undefined) throw new Error(`no blob at ${url}`)
+    if (fakeWorkers.silent) return
+    const world = fakeWorkers.world
+    const extra = fakeWorkers.extra
+    void readBlob(blob).then((source) => this.start(source, world, extra))
+  }
+  private start(source: string, world: WorkerWorld, extra: Record<string, unknown>) {
+    const held = world === 'held'
+    const ctx: Record<string, unknown> = vm.createContext({})
+    const deliver = (m: unknown) => {
+      const data = clone(m)
+      setTimeout(() => {
+        if (!this.terminated) this.onmessage?.({ data })
+      }, 0)
+    }
+    Object.assign(ctx, {
+      self: ctx,
+      postMessage: deliver,
+      setTimeout,
+      clearTimeout,
+      fetch: held
+        ? () => Promise.reject(new TypeError('Refused to connect: connect-src none'))
+        : () => Promise.resolve({ ok: true }),
+      XMLHttpRequest: held ? XhrRefused : XhrOk,
+      __import: (u: string) => importIn(ctx, u, held),
+      ...extra,
+    })
+    // the loop's one dynamic import, which a vm script cannot take without a flag
+    const code = source.replace('(url) => import(url)', '(url) => __import(url)')
+    if (code === source)
+      throw new Error("the worker loop's import is not where the fake expects it")
+    try {
+      vm.runInContext(code, ctx)
+    } catch (e) {
+      setTimeout(() => this.onerror?.({ preventDefault() {}, message: String(e) }), 0)
+      return
+    }
+    this.ctx = ctx
+  }
+  postMessage(m: unknown) {
+    const data = clone(m)
+    setTimeout(() => {
+      const on = this.ctx?.onmessage as ((e: { data: unknown }) => void) | undefined
+      if (!this.terminated) on?.({ data })
+    }, 0)
+  }
+  terminate() {
+    this.terminated = true
+  }
+}
+
+/** A module's blob, imported in the worker's context: its default export, as data or code. */
+async function importIn(ctx: Record<string, unknown>, url: string, held: boolean) {
+  if (url.startsWith('data:')) {
+    if (held) throw new TypeError("Refused to load the script: script-src 'self' blob:")
+    return { default: 0 }
+  }
+  const blob = blobs.get(url)
+  if (blob === undefined) throw new TypeError(`Failed to fetch dynamically imported module: ${url}`)
+  const text = await readBlob(blob)
+  // `export default <value>` is what the import gives; a named export is a plain declaration
+  const body = text
+    .replace(/^export default /m, 'return ')
+    .replace(/^export (?=const |let |var |function |class )/gm, '')
+  const value = vm.runInContext(`(function(){${body}\n})()`, ctx)
+  return { default: value }
+}
+
+/** The page's object URLs and Worker, over the fakes. */
+export function workerDeps(): {
+  createObjectURL: (b: Blob) => string
+  revokeObjectURL: (url: string) => void
+  Worker: (new (url: string) => Worker) | undefined
+} {
+  return {
+    createObjectURL: (b: Blob) => {
+      const url = `blob:fake/${++blobSeq}`
+      blobs.set(url, b)
+      return url
+    },
+    revokeObjectURL: (url: string) => void blobs.delete(url),
+    Worker: FakeWorker as unknown as new (url: string) => Worker,
+  }
+}
+
+/** The URLs still not revoked. */
+export const liveBlobs = () => [...blobs.keys()]
