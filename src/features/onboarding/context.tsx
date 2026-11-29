@@ -1,8 +1,8 @@
 // What the onboarding screens share while the group is mounted: the deps, the saved profile (its
-// URL prefills the form), the signed-out notice, and each step's result. The key, and a device
-// sign-in's tokens, live here, in React state only, until they are saved; they are never put in a
-// store, a URL, a route param or a log. A device sign-in the draft drops before the save (another
-// server, the key chosen instead) is revoked, best effort, so no unused grant stays on the web.
+// URL prefills the form), the signed-out notice, and each step's result. A device sign-in's tokens
+// live here, in React state only, until they are saved; they are never put in a store, a URL, a
+// route param or a log. A sign-in the draft drops before the save (another server, a new code) is
+// revoked, best effort, so no unused grant stays on the web.
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import type {
   DeviceAvailability,
@@ -27,14 +27,10 @@ export type Draft = {
   httpAcked: boolean
   /** The notice core left when the server signed this device out: the signed-out screen. */
   signedOut: SignedOutNotice | null
-  /** From the server step; `device` is what discovery said. */
-  server?: { url: string; host: string; caps: Capabilities; device?: DeviceAvailability }
-  /** The device screen found device sign-in gone since discovery (the key screen says so). */
-  deviceGone?: boolean
+  /** From the server step; `device` is what discovery said there. */
+  server?: { url: string; host: string; caps: Capabilities; device: DeviceAvailability }
   /** The version a too-old server reported, if any. */
   tooOldVersion?: string | null
-  /** From the key step. */
-  key?: { key: string; broker: string | null; brokerSession: BrokerSession }
   /** From the device screen: an approved sign-in with both required permissions, checked. */
   signIn?: { signIn: DeviceSignIn; broker: string | null; brokerSession: BrokerSession }
 }

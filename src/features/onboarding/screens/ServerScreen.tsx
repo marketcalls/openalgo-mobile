@@ -1,6 +1,7 @@
 // Onboarding step 1 and 2 (design 7.1): the server address, the one-time http warning, then the
-// version check and the device sign-in check (device sign-in design 4). A capable server goes to
-// /device, any other to /key, a too-old one to /update; anything else that fails is said here.
+// version check and the device sign-in check (device-only design 3). A server that offers device
+// sign-in goes to /device, one that cannot sign this phone in to /device-off, a too-old one to
+// /update; anything else that fails is said here.
 import { useState } from 'react'
 import { ScrollView, StyleSheet } from 'react-native'
 import { normalizeServerUrl } from '~/core/config/urlRules'
@@ -35,7 +36,7 @@ export function ServerScreen() {
       return
     }
     setAskAck(false)
-    await run(input, { host: check.host, home, device: true })
+    await run(input, { host: check.host, home })
   }
 
   const acknowledge = () => {

@@ -1,31 +1,33 @@
-import type { DeviceEndpoints } from '~/core/auth/contract'
+import type { DeviceAvailability, DeviceEndpoints } from '~/core/auth/contract'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { ApiError } from '~/core/http/errors'
 import { POLLING_BANNER } from '~/core/services/services'
+import * as copy from './copy'
 import {
   COPY,
   DEVICE_COPY,
+  DEVICE_OFF_COPY,
+  type DeviceOffVariant,
   DISCLOSURE_ACK,
   DISCLOSURE_LINES,
   DISCLOSURE_TITLE,
   deviceLinkLine,
-  deviceNote,
+  deviceOffText,
+  deviceOffVariant,
   deviceScopesLine,
   ENV_LINES,
   expiresInText,
   HELP,
-  keyErrorText,
   pollFailedText,
   SIGNED_OUT_COPY,
-  SWITCH_COPY,
   scopesMissingText,
   serverErrorLines,
   signedOutReason,
   startErrorText,
-  switchedToast,
+  updateVersionText,
   urlErrorText,
   usingUrl,
   wsHostDiffers,
-  wsHostDiffersDevice,
 } from './copy'
 
 const ENV_SENTENCE =
@@ -47,9 +49,9 @@ test('the disclosure, word for word (owner decision 2026-11-28), with no claim o
   )
 })
 
-test('the http warning and its button: the key or the sign-in', () => {
+test('the http warning and its button: the sign-in (device-only design 4.2)', () => {
   expect(COPY.httpWarning).toBe(
-    'Not encrypted: anyone on the same Wi-Fi can capture what the app sends, your API key or sign-in included. Use this only on a network you trust.',
+    'Not encrypted: anyone on the same Wi-Fi can capture what the app sends, your sign-in included. Use this only on a network you trust.',
   )
   expect(COPY.httpAck).toBe('I understand')
 })
@@ -98,32 +100,43 @@ test('not_openalgo, banned and URL errors', () => {
   ])
 })
 
-test('too_old: the title and the two update lines', () => {
+test('too_old: the title, the floor, the version line and the two update lines (4.2)', () => {
   expect(COPY.tooOld).toBe('Update OpenAlgo')
+  expect(COPY.updateFloor).toBe(`Update OpenAlgo to ${MIN_SERVER_VERSION} or later`)
+  expect(updateVersionText('2.0.2.9')).toBe('This server runs OpenAlgo 2.0.2.9.')
+  expect(updateVersionText(null)).toBe('This server does not say which OpenAlgo it runs.')
   expect(COPY.tooOldNative).toBe('Native install: run install/update.sh, then restart OpenAlgo.')
   expect(COPY.tooOldDocker).toBe(
     'Docker: docker pull marketcalls/openalgo:latest, then recreate the container.',
   )
 })
 
-test('the key: format, broker logged out, and the scan hint', () => {
-  expect(keyErrorText({ kind: 'format' })).toBe(
-    'An OpenAlgo API key is 64 characters, 0-9 and a-f.',
+test("discovery with no answer: the server step's line (design 3)", () => {
+  expect(COPY.deviceUnknown).toBe(
+    "Couldn't check whether this server offers device sign-in. Try again.",
   )
-  expect(COPY.brokerLoggedOut).toBe(
-    'Your key works; log in to your broker on the OpenAlgo web to see live data.',
-  )
-  expect(COPY.scanHint).toBe('To scan the key with the camera, tap Show first.')
-  expect(COPY.findKey).toBe('Where do I find this?')
 })
 
-test('a refused key and a failed check are plain sentences', () => {
-  expect(keyErrorText({ kind: 'invalid' })).toMatch(/^[A-Z].*\.$/)
-  const rateLimited = new ApiError({ kind: 'RateLimited', status: 429, endpoint: 'search' })
-  expect(keyErrorText({ kind: 'error', error: rateLimited })).toBe(
-    'The server is busy. Wait a few seconds and try again.',
-  )
-  expect(keyErrorText({ kind: 'error', error: new Error('x') })).toMatch(/^[A-Z].*\.$/)
+test('no API key copy is left: no key errors, no key notes, no switch (device-only design 5.4)', () => {
+  for (const gone of [
+    'KEY_ERRORS',
+    'keyErrorText',
+    'deviceNote',
+    'SWITCH_COPY',
+    'switchedToast',
+    'wsHostDiffersDevice',
+  ]) {
+    expect(copy).not.toHaveProperty(gone)
+  }
+  expect(COPY).not.toHaveProperty('findKey')
+  expect(COPY).not.toHaveProperty('scanHint')
+  expect(COPY).not.toHaveProperty('brokerLoggedOut')
+  expect(DEVICE_COPY).not.toHaveProperty('useKey')
+  expect(SIGNED_OUT_COPY).not.toHaveProperty('useKey')
+  // only the sentences that say the phone never holds the account's key name it (design 7)
+  const all = JSON.stringify({ COPY, DEVICE_COPY, SIGNED_OUT_COPY, DEVICE_OFF_COPY })
+  expect(all.match(/API key/g)).toEqual(['API key'])
+  expect(DEVICE_COPY.intro).toContain('It never holds your API key')
 })
 
 test('feed failed matches the app banner, with Setup help', () => {
@@ -132,9 +145,9 @@ test('feed failed matches the app banner, with Setup help', () => {
   expect(COPY.setupHelp).toBe('Setup help')
 })
 
-test('ws host differs', () => {
+test('ws host differs: the sign-in is sent there', () => {
   expect(wsHostDiffers('feed.example.net', 'algo.example.com')).toBe(
-    'The live feed is on feed.example.net, not algo.example.com. Your API key will be sent there. Continue?',
+    'The live feed is on feed.example.net, not algo.example.com. Your sign-in will be sent there. Continue?',
   )
 })
 
@@ -185,7 +198,6 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
       waiting: 'Waiting for approval…',
       stillTrying: "Can't reach the server. Still trying…",
       cancel: 'Cancel',
-      useKey: 'Use an API key instead',
       denied: 'Sign-in was denied on the OpenAlgo web.',
       expired: 'The code expired before it was approved.',
       restart: 'Get a new code',
@@ -241,7 +253,7 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
     ).toBe("Use this server's https address to sign in.")
     for (const error of ['invalid_scope', 'invalid_client', 'invalid_request']) {
       expect(startErrorText({ kind: 'refused', error, message: null })).toBe(
-        `This server's device sign-in did not accept this app (${error}). Use your API key.`,
+        `This server's device sign-in did not accept this app (${error}).`,
       )
     }
     const failed = (kind: 'Network' | 'Server' | 'IpBanned') => ({
@@ -272,66 +284,121 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
     )
   })
 
-  test("the key screen's note for each discovery answer (table 4.2)", () => {
-    const at = { host: '192.168.1.20' }
-    expect(deviceNote({ kind: 'off', reason: 'turned_off' }, at)).toBe(
-      "Device sign-in is turned off on this server. Use your API key, or turn it on in OpenAlgo's .env (DEVICE_AUTH_ENABLED) and restart.",
-    )
-    expect(deviceNote({ kind: 'off', reason: 'server_not_ready' }, at)).toBe(
-      'Device sign-in is not ready on this server (its API_KEY_PEPPER is too short). Use your API key.',
-    )
-    expect(deviceNote({ kind: 'unusable', reason: 'version' }, at)).toBe(
-      "This server's device sign-in is newer than this app. Update the app, or use your API key.",
-    )
-    expect(deviceNote({ kind: 'unusable', reason: 'address_mismatch' }, at)).toBe(
-      "This server's sign-in links do not match the address you entered (192.168.1.20). Use the address you open OpenAlgo with, or your API key.",
-    )
-    expect(deviceNote({ kind: 'unusable', reason: 'scopes' }, at)).toBe(
-      'This server does not offer Market data and Account to devices. Use your API key.',
-    )
-    // owner 2026-11-29: an older server's key screen names the release that adds the code
-    expect(deviceNote({ kind: 'absent' }, at)).toBe(
-      'Update OpenAlgo to 2.0.3.7 or later to sign in with a code instead of the API key.',
-    )
-    expect(DEVICE_COPY.checkAgain).toBe("Couldn't check for device sign-in. Try again")
-  })
-
-  test('the live feed on another host: the sign-in is sent there', () => {
-    expect(wsHostDiffersDevice('feed.example.net', 'algo.example.com')).toBe(
-      'The live feed is on feed.example.net, not algo.example.com. Your sign-in will be sent there. Continue?',
-    )
-  })
-
   test('the signed-out screen (10.1)', () => {
     expect(SIGNED_OUT_COPY).toEqual({
       title: 'This device was signed out',
       kept: 'Your watchlists and chart drawings are still on this phone.',
       signIn: 'Sign in again',
-      useKey: 'Use an API key instead',
     })
     expect(signedOutReason('Pixel 8')).toBe(
       "OpenAlgo no longer accepts this phone's sign-in ('Pixel 8'). It was signed out on the OpenAlgo web, the OpenAlgo password was changed, it went unused for 30 days, or its Trading approval reached its 90 days.",
     )
   })
 
-  test('the switch from the API key (12.2)', () => {
-    expect(SWITCH_COPY.explain).toBe(
-      'This phone will stop holding your API key. TradingView, scripts and your other apps keep using the key.',
-    )
-    expect(SWITCH_COPY.watchOnly).toBe(
-      "Trading is turned off for devices on this server: after switching, this phone can't place orders.",
-    )
-    expect(switchedToast('Pixel 8')).toBe(
-      "This phone now signs in as 'Pixel 8'. Its API key is gone from the phone.",
-    )
+  test("Setup help's Device sign-in item, word for word (device-only design 4.2)", () => {
+    expect(HELP.device.title).toBe('Device sign-in')
+    expect(HELP.device.lines).toEqual([
+      `OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo ${MIN_SERVER_VERSION} or later and never holds your API key.`,
+      "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it.",
+      "Device sign-in is on unless .env says DEVICE_AUTH_ENABLED = 'False'. If the app says it is turned off, set it to 'True' and restart OpenAlgo.",
+      'The app opens the approval page at the address you entered. Sign in to OpenAlgo there, check the code, and tick Trading only if this phone should place orders.',
+      "This phone then shows on the web's Connected devices page. Signing it out there stops it at once, live feed included; your API key and other apps keep working.",
+    ])
+    // never "asks for the API key otherwise": there is no other way in
+    expect(HELP.device.lines.join(' ')).not.toMatch(/instead of the API key|asks for the API key/)
+  })
+})
+
+describe('/device-off (device-only design 4.1)', () => {
+  const at = { url: 'https://algo.example.com', version: '2.0.3.7' }
+
+  test.each<[string, DeviceAvailability, DeviceOffVariant | null]>([
+    ['turned off', { kind: 'off', reason: 'turned_off' }, { kind: 'turned_off' }],
+    ['not ready', { kind: 'off', reason: 'server_not_ready' }, { kind: 'not_ready' }],
+    ['off, another reason', { kind: 'off', reason: 'other' }, { kind: 'off_other' }],
+    [
+      'absent at a version',
+      { kind: 'absent' },
+      { kind: 'missing', version: '2.0.3.7', host: 'algo.example.com' },
+    ],
+    ['newer', { kind: 'unusable', reason: 'version' }, { kind: 'version' }],
+    [
+      'links elsewhere',
+      { kind: 'unusable', reason: 'address_mismatch' },
+      { kind: 'address_mismatch', host: 'algo.example.com' },
+    ],
+    ['no scopes', { kind: 'unusable', reason: 'scopes' }, { kind: 'scopes' }],
+    ['on', { kind: 'on', endpoints: {} as DeviceEndpoints }, null],
+    [
+      'unknown',
+      { kind: 'unknown', error: new ApiError({ kind: 'Network', status: 0, endpoint: 'x' }) },
+      null,
+    ],
+  ])('%s', (_, availability, variant) => {
+    expect(deviceOffVariant(availability, at)).toEqual(variant)
   })
 
-  test('Setup help has a Device sign-in item: OpenAlgo 2.0.3.7, the approval page, Connected devices', () => {
-    expect(HELP.device.title).toBe('Device sign-in')
-    const text = HELP.device.lines.join(' ')
-    // owner 2026-11-29: the release that adds sign-in with a code is named
-    expect(text).toMatch(/OpenAlgo 2\.0\.3\.7 and later can sign this phone in with a short code/)
-    expect(text).toMatch(/approval page/)
-    expect(text).toMatch(/Connected devices/)
+  test('the address keeps its port and drops its scheme; with no version, absent is too old', () => {
+    expect(
+      deviceOffVariant({ kind: 'absent' }, { url: 'http://192.168.1.20:5000', version: '2.0.3.7' }),
+    ).toEqual({ kind: 'missing', version: '2.0.3.7', host: '192.168.1.20:5000' })
+    expect(deviceOffVariant({ kind: 'absent' }, { url: at.url, version: null })).toBeNull()
+  })
+
+  test.each<[DeviceOffVariant, string, string, string | null]>([
+    [
+      { kind: 'turned_off' },
+      'Device sign-in is turned off on this server',
+      "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):",
+      "DEVICE_AUTH_ENABLED = 'True'",
+    ],
+    [
+      { kind: 'not_ready' },
+      'Device sign-in is not ready on this server',
+      "Its API_KEY_PEPPER is shorter than 32 characters. Change it only as OpenAlgo's upgrade/rotate_pepper.py describes, then restart OpenAlgo.",
+      null,
+    ],
+    [
+      { kind: 'off_other' },
+      'Device sign-in is off on this server',
+      "Check DEVICE_AUTH_ENABLED in OpenAlgo's .env, then restart OpenAlgo.",
+      "DEVICE_AUTH_ENABLED = 'True'",
+    ],
+    [
+      { kind: 'missing', version: '2.0.3.7', host: 'algo.example.com' },
+      'This server did not answer the device sign-in check',
+      'It runs OpenAlgo 2.0.3.7, but algo.example.com/.well-known/openalgo-device did not answer. If nginx, Cloudflare or another proxy sits in front of OpenAlgo, let that path through to it.',
+      null,
+    ],
+    [
+      { kind: 'version' },
+      "This server's device sign-in is newer than this app",
+      'Update OpenAlgo Mobile, then check again.',
+      null,
+    ],
+    [
+      { kind: 'address_mismatch', host: 'algo.example.com' },
+      "This server's sign-in links point to another address",
+      'They do not match algo.example.com. Enter the address you open OpenAlgo with in a browser.',
+      null,
+    ],
+    [
+      { kind: 'scopes' },
+      'This server does not offer what the app needs',
+      'Its device sign-in offers no Market data or Account permission, which the app needs to show prices and your books.',
+      null,
+    ],
+  ])('%o, word for word', (variant, reason, fix, env) => {
+    expect(deviceOffText(variant)).toEqual({ reason, fix, env })
+    expect(`${reason} ${fix}`).not.toMatch(/api key/i)
+  })
+
+  test('its header and actions', () => {
+    expect(DEVICE_OFF_COPY).toEqual({
+      title: 'Device sign-in',
+      check: 'Check again',
+      back: 'Change address',
+      help: 'Setup help',
+    })
   })
 })

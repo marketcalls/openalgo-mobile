@@ -1,8 +1,8 @@
-// Onboarding's steps (design 7.1) as plain functions over an injected fetch and WebSocket, so the
-// compat suite runs them against the mock server. The screens add only the prompts between them.
-// Device sign-in (device sign-in design 4 and 5) adds the discovery read to the server step, a
-// feed test with the access token and the save through the device kit; the API key path is
-// unchanged.
+// Onboarding's steps (design 7.1, device sign-in design 4 and 5, device-only design 3) as plain
+// functions over an injected fetch and device kit, so the compat suite runs them against the mock
+// server. The screens add only the prompts between them. The app signs in with device sign-in
+// only: the server step reads discovery after every probe that passed, the feed test
+// authenticates with the access token, and the save goes through the device kit.
 import {
   type DeviceAvailability,
   type DeviceKit,
@@ -15,46 +15,32 @@ import { createCapabilityStore } from '~/core/capabilities/store'
 import { createProfileRepo, newProfileId, type ServerProfile } from '~/core/config/profile'
 import { type KV, profileStorage } from '~/core/config/storage'
 import { normalizeServerUrl, type UrlCheck } from '~/core/config/urlRules'
-import { normalizeKeyInput } from '~/core/credentials/keyFormat'
-import { createKeyStore, type SecureKV } from '~/core/credentials/keyStore'
-import { checkKey } from '~/core/credentials/status'
-import { createHttpClient, type HttpClient } from '~/core/http/client'
+import type { SecureKV } from '~/core/credentials/secureKV'
+import { keylessClient } from '~/core/http/clients'
 import { ApiError } from '~/core/http/errors'
-import { FundsSchema, PingSchema } from '~/core/http/schemas'
-import {
-  type HandshakeOptions,
-  type HandshakeResult,
-  testLiveFeed,
-} from '~/core/realtime/handshake'
-import type { BrokerSession } from '~/core/services/connection'
+import type { HandshakeResult } from '~/core/realtime/handshake'
 
 export type UrlError = Extract<UrlCheck, { ok: false }>['reason']
 
 export type ServerStepResult =
-  /** `device` is what discovery said, present only when the caller passed a kit. */
-  | { kind: 'ok'; url: string; caps: Capabilities; device?: DeviceAvailability }
+  /** `device` is what discovery said at the probed origin. */
+  | { kind: 'ok'; url: string; caps: Capabilities; device: DeviceAvailability }
   | { kind: 'url_error'; reason: UrlError }
   | Exclude<ProbeOutcome, { kind: 'ok' }>
-
-export type KeyStepResult =
-  | { kind: 'ok'; key: string; brokerSession: BrokerSession; broker: string | null }
-  | { kind: 'format' }
-  | { kind: 'invalid' }
-  | { kind: 'error'; error: unknown }
 
 type HandshakeFailure = Extract<HandshakeResult, { ok: false }>['reason']
 
 export type FeedStepResult =
   /**
-   * `reason` is set when the feed answered with a broker error: the socket and key work, and
-   * prices stream once the user logs in to the broker.
+   * `reason` is set when the feed answered with a broker error: the socket and the sign-in work,
+   * and prices stream once the user logs in to the broker.
    */
   | { mode: 'live'; broker: string | null; reason?: 'broker_logged_out' }
   | { mode: 'polling'; reason: Exclude<HandshakeFailure, 'broker_error'> }
 
 /**
- * What onboarding saves: the probed server, the checked key or the approved device sign-in, and
- * the tested feed. The sign-in's tokens live here, in memory, until the save.
+ * What onboarding saves: the probed server, the approved device sign-in and the tested feed. The
+ * sign-in's tokens live here, in memory, until the save.
  */
 export type OnboardingResult = {
   url: string
@@ -63,15 +49,10 @@ export type OnboardingResult = {
   wsUrl: string | null
   feedMode: 'live' | 'polling'
   httpWarningAcked: boolean
-} & ({ key: string; signIn?: undefined } | { signIn: DeviceSignIn; key?: undefined })
-
-const FEED_ATTEMPTS = 3
-
-const noKey = (): never => {
-  throw new Error('the server step sends no key')
+  signIn: DeviceSignIn
 }
 
-const isKind = (e: unknown, kind: ApiError['kind']) => e instanceof ApiError && e.kind === kind
+const FEED_ATTEMPTS = 3
 
 /** Discovery's answer; a read that throws counts as no answer (`unknown`), never a failed step. */
 async function readDevice(
@@ -90,10 +71,10 @@ async function readDevice(
 }
 
 /**
- * Normalizes the address (design 7.1 step 1), then probes the version (step 2). Keyless. With a
- * device kit, a server that passed the probe is then asked whether it offers device sign-in
- * (`GET /.well-known/openalgo-device`, one request); without one nothing more is sent.
- * `minVersion` is the probe's: only the compat suite lowers it.
+ * Normalizes the address (design 7.1 step 1), probes the version (step 2), then asks a server that
+ * passed whether it offers device sign-in (`GET /.well-known/openalgo-device`, one request).
+ * Keyless throughout. A server that names no version and has no discovery cannot be told from one
+ * older than the floor, so it is `too_old` with no version (device-only design 3, call 2).
  */
 export async function serverStep(
   input: string,
@@ -101,79 +82,27 @@ export async function serverStep(
     fetch: typeof fetch
     allowDevHosts: boolean
     now: () => number
-    minVersion?: string
-    kit?: Pick<DeviceKit, 'readDiscovery'>
+    kit: Pick<DeviceKit, 'readDiscovery'>
   },
 ): Promise<ServerStepResult> {
   const check = normalizeServerUrl(input, { allowDevHosts: d.allowDevHosts })
   if (!check.ok) return { kind: 'url_error', reason: check.reason }
-  const http = createHttpClient({
-    origin: check.url,
-    fetch: d.fetch,
-    getKey: noKey,
-    resolveAuth403: noKey,
-  })
-  const out = await probeServer({ http, host: check.url, now: d.now(), minVersion: d.minVersion })
+  const http = keylessClient(check.url, d.fetch)
+  const out = await probeServer({ http, host: check.url, now: d.now() })
   if (out.kind !== 'ok') return out
-  if (!d.kit) return { kind: 'ok', url: check.url, caps: out.caps }
-  return { kind: 'ok', url: check.url, caps: out.caps, device: await readDevice(d.kit, check.url) }
+  const device = await readDevice(d.kit, check.url)
+  if (device.kind === 'absent' && out.caps.version === null) {
+    return { kind: 'too_old', version: null }
+  }
+  return { kind: 'ok', url: check.url, caps: out.caps, device }
 }
 
 /**
- * Checks a key (design 7.1 step 3): the format locally, then `search` (the key alone), `funds`
- * (the broker session) and `ping` (the broker's name). A bad format sends nothing.
+ * The live-feed test (design 7.1 step 4, device sign-in design 5.5 item 4): three handshakes with
+ * the access token, then polling. A BROKER_* answer to authenticate proves the socket reaches
+ * OpenAlgo and the sign-in works, so it is live with the broker logged out: polling would keep the
+ * feed off for 10 minutes after the broker login.
  */
-export async function keyStep(
-  origin: string,
-  raw: string,
-  d: { fetch: typeof fetch },
-): Promise<KeyStepResult> {
-  const { key, ok } = normalizeKeyInput(raw)
-  if (!ok) return { kind: 'format' }
-  const http: Pick<HttpClient, 'request'> = createHttpClient({
-    origin,
-    fetch: d.fetch,
-    getKey: () => key,
-    // Search has accepted the key by then, so a later 403 means a logged-out broker (S3).
-    resolveAuth403: async () => 'broker_logged_out',
-  })
-  try {
-    if ((await checkKey(http)) === 'invalid') return { kind: 'invalid' }
-  } catch (error) {
-    return { kind: 'error', error }
-  }
-
-  let brokerSession: BrokerSession = 'active'
-  try {
-    await http.request('funds', {}, FundsSchema)
-  } catch (error) {
-    if (isKind(error, 'IpBanned')) return { kind: 'error', error }
-    brokerSession = isKind(error, 'BrokerLoggedOut') ? 'logged_out' : 'unknown'
-  }
-
-  let broker: string | null = null
-  try {
-    broker = (await http.request('ping', {}, PingSchema)).broker
-  } catch (error) {
-    if (isKind(error, 'IpBanned')) return { kind: 'error', error }
-  }
-  return { kind: 'ok', key, brokerSession, broker }
-}
-
-/**
- * The live-feed test (design 7.1 step 4): three handshakes, then polling. A BROKER_* answer to
- * authenticate proves the socket reaches OpenAlgo and the key works, so it is live with the
- * broker logged out: polling would keep the feed off for 10 minutes after the broker login.
- */
-export async function feedStep(
-  wsUrl: string,
-  key: string,
-  d: Omit<HandshakeOptions, 'attempts'>,
-): Promise<FeedStepResult> {
-  return feedOutcome(await testLiveFeed(wsUrl, key, { ...d, attempts: FEED_ATTEMPTS }))
-}
-
-/** The same test for a device sign-in: the access token authenticates (design 5.5 item 4). */
 export async function deviceFeedStep(
   wsUrl: string,
   accessToken: string,
@@ -192,10 +121,10 @@ function feedOutcome(r: HandshakeResult): FeedStepResult {
 }
 
 /**
- * Saves onboarding (design 7.1 step 5) under the existing profile's id, or a new one. The key
- * marker is written last, so boot sees a finished onboarding or none. A device sign-in is saved
- * the same way, the profile and its caps first, then by `kit.save` (the tokens, the profile's
- * sign-in record and the device marker last; device sign-in design 5.5 item 5).
+ * Saves onboarding (design 7.1 step 5) under the existing profile's id, or a new one: the profile
+ * and its caps first, then `kit.save` (the tokens to the secure store, the profile's sign-in
+ * record and the device marker last; device sign-in design 5.5 item 5), so boot sees a finished
+ * onboarding or none. `secureKV` is the store the kit writes to; nothing here writes a secret.
  */
 export async function saveOnboarding(
   r: OnboardingResult,
@@ -204,11 +133,9 @@ export async function saveOnboarding(
     secureKV: SecureKV
     uuid: () => string
     now: () => number
-    kit?: Pick<DeviceKit, 'save'>
+    kit: Pick<DeviceKit, 'save'>
   },
 ): Promise<ServerProfile> {
-  const kit = d.kit
-  if (r.signIn && !kit) throw new Error('a device sign-in is saved through the device kit')
   const repo = createProfileRepo(d.kv)
   const existing = await repo.load()
   const now = d.now()
@@ -226,7 +153,6 @@ export async function saveOnboarding(
   }
   await repo.save(profile)
   await createCapabilityStore(profileStorage(d.kv, profile.id)).save(r.caps)
-  if (r.signIn) await kit?.save(profile.id, r.signIn)
-  else await createKeyStore(d.secureKV, d.kv, profile.id).save(r.key)
+  await d.kit.save(profile.id, r.signIn)
   return profile
 }

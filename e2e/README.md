@@ -91,48 +91,50 @@ that varies: an upper-case instrument id such as `NSE-ITC` (`{ID}`, `{EXCHANGE}`
 product or order type, or a number.
 
 Onboarding
-- `disclosure` * (a new install's first screen: what the app is, before the server step),
-  `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again, nor to an install with a
-  saved profile)
+- `disclosure` * (the first screen until it is acked: what the app is, before the server step),
+  `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again once acked)
 - `onboarding-mark` (the OpenAlgo mark above the server step's form), `server-url` *,
-  `server-using`, `server-continue` *, `http-ack` *
-- `key-input` *, `key-show`, `key-error`, `key-continue` *
-- `key-device-note` (why the key screen shows on a server whose discovery did not offer device
-  sign-in: turned off, not ready, newer than the app, links on another address, no Market data
-  and Account for devices, or "This server no longer offers device sign-in."; on an older server
-  without it, "Update OpenAlgo to 2.0.3.7 or later to sign in with a code instead of the API
-  key."),
-  `key-device-retry` ("Couldn't check for device sign-in. Try again": discovery got no answer)
+  `server-using`, `server-continue` *, `http-ack` *; when discovery gets no answer the server step
+  stays with "Couldn't check whether this server offers device sign-in. Try again."
+- the turned-off screen (`/device-off`, header "Device sign-in": an OpenAlgo that passed the
+  version check but cannot sign this phone in; there is no API key way in): `device-off-screen` *,
+  `device-off-reason` * ("Device sign-in is turned off on this server", or its kin: not ready,
+  off, did not answer the device sign-in check, newer than this app, links to another address, no
+  Market data or Account), `device-off-fix`, `device-off-env` * (`DEVICE_AUTH_ENABLED = 'True'`,
+  monospace and selectable, on the turned-off and off screens only), `device-off-check` * ("Check
+  again": the server step at the same address, then `device-screen` once it is on),
+  `device-off-back` ("Change address"), `device-off-help` ("Setup help")
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
-- after a device sign-in: `feed-ws-hint` (the server's live feed listens only on its own
-  computer), `device-viewonly-note` ("View only: Trading was not ticked. …")
-- `update-back`, `start-retry`, `start-forget`
-- `help-device` (Setup help's "Device sign-in" item)
+- after the sign-in: `feed-ws-hint` (the server's live feed listens only on its own computer),
+  `device-viewonly-note` ("View only: Trading was not ticked. …")
+- the update screen (`/update`, below OpenAlgo 2.0.3.7): `update-floor` ("Update OpenAlgo to
+  2.0.3.7 or later"), `update-version` ("This server runs OpenAlgo 2.0.3.5." or "This server does
+  not say which OpenAlgo it runs."), `update-back`; `start-retry`, `start-forget`
+- `help-device` (Setup help's "Device sign-in" item: OpenAlgo 2.0.3.7, the account's API key the
+  phone never holds, `DEVICE_AUTH_ENABLED`, the approval page, Connected devices)
 
-Device sign-in (onboarding's `/device`, the signed-out screen, and Account's switch from the API key)
-- `device-screen` * (onboarding's screen), `device-switch-screen` (Account's switch from the API
-  key, `/account/device-sign-in`), `device-switch-start` ("Sign in with this device": the code
-  panel below, with the same ids), `device-switch-unavailable`, `device-switch-check` ("Check
-  again", when the server's last answer was not on)
+Device sign-in (onboarding's `/device`, and the signed-out screen)
+- `device-screen` * (onboarding's screen)
 - the code panel: `device-intro`, `device-scopes` (what it asks for, or "This server lets devices
   watch only …"), `device-code` * (`XXXX-XXXX` from `BCDFGHJKLMNPQRSTVWXZ`, one line),
   `device-open` * ("Open approval page"), `device-qr` * (not drawn past QR version 10),
   `device-link`, `device-status` ("Waiting for approval…", "Can't reach the server. Still
-  trying…", "Approved. Checking the sign-in…"), `device-expiry` ("Code expires in 9:12"),
-  `device-cancel`, `device-use-key`
-- its other states: `device-error` (a code refused or not sent, or "Sign-in failed: …"),
-  `device-retry` ("Try again", or "Start again" after a denial or an error), `device-denied`,
-  `device-expired`, `device-restart` ("Get a new code"), `device-scopes-missing` (Market data or
-  Account left out: the sign-in is revoked, never saved), `device-signin-again`
-- after the approval, on onboarding's screen and Account's switch: the broker check with the new
-  token (`device-status` "Approved. Checking the sign-in…"; when it fails `device-error` with
-  `device-retry` and `device-cancel`, which revokes the approval), `device-broker` (the broker is
-  logged out), `device-continue`; on the switch also `device-viewonly-note` (Trading was not
-  ticked), shown before the API key leaves the phone
+  trying…", "Approved. Checking the sign-in…", "Checking the server again…"), `device-expiry`
+  ("Code expires in 9:12"), `device-cancel`
+- its other states: `device-error` (a code not sent, a refusal of this app, final with
+  `device-cancel` only, "Sign-in failed: …", or "This server no longer offers device sign-in."
+  when the code endpoint went away but discovery still says on; a server whose device sign-in
+  went off goes to `device-off-screen`), `device-retry` ("Try again", or "Start again" after a
+  denial or an error), `device-denied`, `device-expired`, `device-restart` ("Get a new code"),
+  `device-scopes-missing` (Market data or Account left out: the sign-in is revoked, never saved),
+  `device-signin-again`
+- after the approval: the broker check with the new token (`device-status` "Approved. Checking
+  the sign-in…"; when it fails `device-error` with `device-retry` and `device-cancel`, which
+  revokes the approval), `device-broker` (the broker is logged out), `device-continue`
 - the signed-out screen: `signedout-screen` * ("This device was signed out"), `signedout-reason` *,
-  `signedout-signin` * ("Sign in again": the saved address's server step, then `device-screen`),
-  `signedout-use-key` ("Use an API key instead")
+  `signedout-signin` * ("Sign in again", its one action: the saved address's server step, then
+  `device-screen`, or `device-off-screen` when the server no longer signs devices in)
 
 Watchlist
 - `watch-row-{ID}` *, `watch-ltp-{ID}` *, `watch-ex-{ID}`, `watch-held-{ID}` *, `watch-flash-{ID}`,

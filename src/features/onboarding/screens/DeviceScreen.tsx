@@ -1,11 +1,13 @@
 // Onboarding's "Sign in with this device" (device sign-in design 5.2 to 5.5): the code panel, then
-// the broker check with the new token (as keyStep does with a key), then the live-feed step. The
-// approved sign-in goes into the draft only once it is checked; one dropped before the save is
-// revoked. Cancel, the header's back and Android's back end the poll at once.
+// the broker check with the new token (funds and ping), then the live-feed step. The approved
+// sign-in goes into the draft only once it is checked; one dropped before the save is revoked.
+// Cancel, the header's back and Android's back end the poll at once. A code endpoint gone since
+// discovery runs the server step again (device-only design 3), which says where to go now.
 import { Redirect, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { type DeviceSignIn, useDeviceKit } from '~/core/auth/contract'
+import { type DeviceEndpoints, type DeviceSignIn, useDeviceKit } from '~/core/auth/contract'
+import { classifyHost } from '~/core/config/urlRules'
 import { ApiError, userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
 import { Banner } from '~/ui/Banner'
@@ -13,13 +15,19 @@ import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { DeviceCodePanel } from '../components/DeviceCodePanel'
-import { useOnboarding } from '../context'
+import { type Draft, useOnboarding } from '../context'
 import { COPY, DEVICE_COPY } from '../copy'
+import { useServerSubmit } from '../useServerSubmit'
 
 type After =
   | { kind: 'checking' }
   | { kind: 'logged_out' }
   | { kind: 'error'; text: string; retry: boolean }
+
+type Server = NonNullable<Draft['server']>
+
+/** The code endpoint went away: the server step runs again, and says so if it stays here. */
+type Gone = { kind: 'checking' } | { kind: 'still_on' } | { kind: 'failed' }
 
 export function DeviceScreen() {
   const { draft, update } = useOnboarding()
@@ -28,6 +36,10 @@ export function DeviceScreen() {
   const { c } = useTheme()
   const [approved, setApproved] = useState<DeviceSignIn | null>(null)
   const [after, setAfter] = useState<After>({ kind: 'checking' })
+  const [gone, setGone] = useState<Gone | null>(null)
+  // a new panel (a new code) after "Try again" on a gone code
+  const [panel, setPanel] = useState(0)
+  const recheck = useServerSubmit()
   // An approval not yet in the draft: leaving the screen ends it on the server, best effort.
   const unsaved = useRef<DeviceSignIn | null>(null)
   // False once the screen is gone: a check that answers after that changes nothing and goes
@@ -46,12 +58,34 @@ export function DeviceScreen() {
     }
   }, [kit])
 
-  const server = draft.server
-  const device = server?.device
-  if (!server || device?.kind !== 'on') return <Redirect href="/server" />
+  // While a gone code's server step moves on (to /device-off, say) the draft already holds the new
+  // answer: the screen keeps the server it was showing until it is replaced.
+  const kept = useRef<{ server: Server; endpoints: DeviceEndpoints } | null>(null)
+  const ready =
+    draft.server?.device.kind === 'on'
+      ? { server: draft.server, endpoints: draft.server.device.endpoints }
+      : null
+  if (ready) kept.current = ready
+  const at = ready ?? (gone ? kept.current : null)
+  if (!at) return <Redirect href="/server" />
+  const { server, endpoints } = at
 
   const toServer = () => router.dismissTo('/server')
-  const toKey = () => router.replace('/key')
+
+  // Discovery is read again: a server whose device sign-in is now off goes to /device-off; one
+  // that still says it is on but has no code endpoint is told so here, and never re-entered in a
+  // loop. The screen is replaced, so its back still leads to the server step.
+  const goneAgain = async () => {
+    setGone({ kind: 'checking' })
+    const r = await recheck.submit(
+      server.url,
+      { host: server.host, home: classifyHost(server.host) === 'home' },
+      { nav: 'replace', here: '/device' },
+    )
+    if (!live.current) return
+    if (r?.kind === 'ok' && r.device.kind === 'on') setGone({ kind: 'still_on' })
+    else setGone({ kind: 'failed' })
+  }
 
   const check = async (s: DeviceSignIn) => {
     setAfter({ kind: 'checking' })
@@ -65,10 +99,7 @@ export function DeviceScreen() {
         setAfter({ kind: 'error', text, retry: !banned })
         return
       }
-      update({
-        signIn: { signIn: s, broker: r.broker, brokerSession: r.brokerSession },
-        key: undefined,
-      })
+      update({ signIn: { signIn: s, broker: r.broker, brokerSession: r.brokerSession } })
       unsaved.current = null
       if (r.brokerSession === 'logged_out') setAfter({ kind: 'logged_out' })
       else router.replace('/feed')
@@ -119,21 +150,52 @@ export function DeviceScreen() {
             </>
           ) : null}
         </View>
+      ) : gone ? (
+        <View style={styles.after}>
+          {gone.kind === 'checking' ? (
+            <Text testID="device-status" style={styles.center}>
+              {DEVICE_COPY.recheck}
+            </Text>
+          ) : null}
+          {gone.kind === 'still_on' ? (
+            <Text testID="device-error" style={{ color: c.destructive }}>
+              {DEVICE_COPY.gone}
+            </Text>
+          ) : null}
+          {recheck.errors.map((line) => (
+            <Text key={line} testID="device-error" style={{ color: c.destructive }}>
+              {line}
+            </Text>
+          ))}
+          {gone.kind === 'checking' ? null : (
+            <Button
+              testID="device-retry"
+              title={DEVICE_COPY.tryAgain}
+              onPress={() => {
+                setGone(null)
+                setPanel((n) => n + 1)
+              }}
+            />
+          )}
+          <Button
+            testID="device-cancel"
+            title={DEVICE_COPY.cancel}
+            variant="secondary"
+            onPress={toServer}
+          />
+        </View>
       ) : (
         <DeviceCodePanel
+          key={panel}
           kit={kit}
-          endpoints={device.endpoints}
+          endpoints={endpoints}
           onApproved={(s) => {
             unsaved.current = s
             setApproved(s)
             void check(s)
           }}
           onCancel={toServer}
-          onUseKey={toKey}
-          onGone={() => {
-            update({ deviceGone: true })
-            toKey()
-          }}
+          onGone={() => void goneAgain()}
         />
       )}
     </ScrollView>

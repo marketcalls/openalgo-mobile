@@ -18,6 +18,7 @@ import {
   UrlField,
   urlErrorText,
   usingUrl,
+  wsHostDiffers,
 } from '~/features/onboarding'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
@@ -38,10 +39,6 @@ export const tooOldLines = (version: string | null): string[] => [
   COPY.tooOldNative,
   COPY.tooOldDocker,
 ]
-
-/** The live feed gets this phone's sign-in (design 5.5 item 4). */
-const signInSentThere = (wsHost: string, restHost: string) =>
-  `The live feed is on ${wsHost}, not ${restHost}. Your sign-in will be sent there. Continue?`
 
 type MoveError = { testID: 'server-not-this' | 'server-no-device'; text: string }
 
@@ -83,7 +80,7 @@ export function ServerSettingsScreen() {
     try {
       const r = await serverStep(url, { ...defaultDeps, kit })
       if (r.kind === 'ok') {
-        const device = r.device ?? { kind: 'absent' }
+        const device = r.device
         if (device.kind === 'unknown') {
           // no usable answer: unreachable as today, or the ban copy (all traffic stops there)
           setUrlErrors(
@@ -156,7 +153,8 @@ export function ServerSettingsScreen() {
     const rest = normalizeServerUrl(profile.restOrigin, { allowDevHosts: true })
     if (!sameHost(check.url, profile.restOrigin)) {
       const restHost = rest.ok ? rest.host : profile.restOrigin
-      setConfirm({ url: check.url, text: signInSentThere(check.host, restHost) })
+      // the feed test carries this phone's sign-in (design 5.5 item 4)
+      setConfirm({ url: check.url, text: wsHostDiffers(check.host, restHost) })
       return
     }
     void runFeed(check.url)
