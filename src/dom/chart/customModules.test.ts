@@ -354,7 +354,6 @@ describe('the probe (design 11.6): each failing case is its customJs value, and 
     // a constructor of each, as a worker that kept the page's would hold it
     ['a peer connection', Object.fromEntries([['RTCPeerConnection', function peer() {}]])],
     ['a webkit peer connection', { webkitRTCPeerConnection: function peer() {} }],
-    ['a data channel', Object.fromEntries([['RTCDataChannel', function channel() {}]])],
     [
       'a fetch of data: that answers',
       {
@@ -371,6 +370,18 @@ describe('the probe (design 11.6): each failing case is its customJs value, and 
     ],
   ])('a worker with %s is policy_not_inherited', async (_what, extra) => {
     fakeWorkers.extra = extra
+    expect(await probe()).toBe('policy_not_inherited')
+  })
+
+  // Chromium exposes RTCDataChannel in dedicated workers (a channel a page transfers there), as
+  // desktop Chrome showed for this probe. It has no constructor, and the page that could open a
+  // channel has no RTCPeerConnection (its prelude), so it is no way out: the loop removes it as
+  // the preludes remove it from the page, before the probe reads it. One it cannot remove fails.
+  test("a worker's RTCDataChannel is removed before the probe; one held in place is policy_not_inherited", async () => {
+    fakeWorkers.extra = Object.fromEntries([['RTCDataChannel', function channel() {}]])
+    expect(await probe()).toBe('ok')
+    fakeWorkers.extra = {}
+    fakeWorkers.fixed = Object.fromEntries([['RTCDataChannel', function channel() {}]])
     expect(await probe()).toBe('policy_not_inherited')
   })
 

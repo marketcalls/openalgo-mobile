@@ -22,6 +22,21 @@
 // A block, not a module: a classic worker runs the library's classic builds as they are, and the
 // names below stay out of the global scope the trader's module shares.
 {
+  // Chromium exposes RTCDataChannel in dedicated workers, for a channel a page transfers in. It has
+  // no constructor, and the chart page that could open one has no RTCPeerConnection (its prelude),
+  // so it is no way out; it goes first, as the preludes take it from the page, and the probe reads
+  // it gone (one this worker cannot remove still fails the probe). RTCPeerConnection, which would
+  // be a way out, is left for the probe to find.
+  try {
+    Object.defineProperty(self, 'RTCDataChannel', {
+      value: undefined,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    })
+  } catch {
+    // held in place by the engine: the probe says so
+  }
   const charts = self.OpenAlgoCharts
   const runtime =
     self.__oaRuntimeError === undefined &&

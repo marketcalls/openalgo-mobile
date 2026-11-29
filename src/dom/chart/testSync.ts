@@ -225,12 +225,15 @@ export const fakeWorkers = {
   world: 'held' as WorkerWorld,
   /** Extra globals for the next workers (a `document`, a peer connection). */
   extra: {} as Record<string, unknown>,
+  /** Extra globals the next workers hold fixed in place (non-configurable, as some engines do). */
+  fixed: {} as Record<string, unknown>,
   /** Make the next workers say nothing at all. */
   silent: false,
   reset() {
     this.all.length = 0
     this.world = 'held'
     this.extra = {}
+    this.fixed = {}
     this.silent = false
   },
 }
@@ -247,9 +250,15 @@ export class FakeWorker {
     if (fakeWorkers.silent) return
     const world = fakeWorkers.world
     const extra = fakeWorkers.extra
-    void readBlob(blob).then((source) => this.start(source, world, extra))
+    const fixed = fakeWorkers.fixed
+    void readBlob(blob).then((source) => this.start(source, world, extra, fixed))
   }
-  private start(source: string, world: WorkerWorld, extra: Record<string, unknown>) {
+  private start(
+    source: string,
+    world: WorkerWorld,
+    extra: Record<string, unknown>,
+    fixed: Record<string, unknown>,
+  ) {
     const held = world === 'held'
     const ctx: Record<string, unknown> = vm.createContext({})
     const deliver = (m: unknown) => {
@@ -270,6 +279,9 @@ export class FakeWorker {
       __import: (u: string) => importIn(ctx, u, held),
       ...extra,
     })
+    for (const [name, value] of Object.entries(fixed)) {
+      Object.defineProperty(ctx, name, { value, writable: false, configurable: false })
+    }
     // the loop's one dynamic import, which a vm script cannot take without a flag
     const code = source.replace('(url) => import(url)', '(url) => __import(url)')
     if (code === source)
