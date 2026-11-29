@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { compare, measure } from './check-bundles.mjs'
+import { RUNTIME_FILES } from './gen-chart-runtime.mjs'
 import {
+  CHART_RUNTIME,
+  checkChartRuntime,
   checkDomExport,
   DOM_MARKERS,
   domPages,
@@ -200,6 +203,56 @@ test("a chart page loaded in jsdom must install the chart's policy, a tool page 
   assert.deepEqual(loadProblems(p.name, r, pageNeedles(p, NEEDLES)), [])
   // held to the tool pages' policy, it would fail
   assert.match(loadProblems(p.name, r, NEEDLES).join('\n'), /no release CSP <meta> after load/)
+})
+
+/** An export whose www.bundle/chart-runtime holds the committed runtime files, less `drop`. */
+function withRuntime(drop = [], edit = {}) {
+  const dir = exportDir([{ name: 'a', scripts: { 'c.js': CHART_JS } }])
+  const to = join(dir, 'www.bundle', CHART_RUNTIME)
+  mkdirSync(to, { recursive: true })
+  for (const name of Object.values(RUNTIME_FILES)) {
+    if (drop.includes(name)) continue
+    const text = readFileSync(new URL(`../public/chart-runtime/${name}`, import.meta.url), 'utf8')
+    writeFileSync(join(to, name), edit[name]?.(text) ?? text)
+  }
+  return dir
+}
+
+test('the chart runtime files are in the export, as committed, and each loads in jsdom', async () => {
+  const ok = await checkChartRuntime(withRuntime())
+  assert.deepEqual(ok.problems, [])
+  assert.deepEqual(
+    ok.files.map((f) => f.name),
+    [RUNTIME_FILES.openscript, RUNTIME_FILES.worker],
+  )
+  for (const f of ok.files) assert.ok(f.bytes > 100_000, f.name)
+  // the compiler compiled a study, and the worker's source names its loop
+  assert.deepEqual(ok.loaded, { openscript: 'openscript:check', worker: true })
+
+  const missing = await checkChartRuntime(withRuntime([RUNTIME_FILES.worker]))
+  assert.deepEqual(missing.problems, [
+    `${CHART_RUNTIME}/${RUNTIME_FILES.worker} is not in the export`,
+  ])
+
+  const stale = await checkChartRuntime(
+    withRuntime([], { [RUNTIME_FILES.openscript]: (t) => `${t}\n;` }),
+  )
+  assert.match(
+    stale.problems.join('\n'),
+    /openscript-0\.9\.0\.js differs from public\/chart-runtime/,
+  )
+
+  const broken = await checkChartRuntime(
+    withRuntime([], {
+      [RUNTIME_FILES.openscript]: () => 'globalThis.OpenAlgoScriptRuntime={}',
+      [RUNTIME_FILES.worker]: () => 'throw new Error("no")',
+    }),
+    { committed: false },
+  )
+  assert.deepEqual(broken.problems, [
+    `${CHART_RUNTIME}/${RUNTIME_FILES.openscript}: OpenAlgoScriptRuntime did not compile a study (R.sourceFile is not a function)`,
+    `${CHART_RUNTIME}/${RUNTIME_FILES.worker}: threw while it loaded: no`,
+  ])
 })
 
 /** A tool page of `entry` that loads, then on tool.init runs `onInit` and says it is ready; it

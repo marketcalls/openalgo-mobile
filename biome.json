@@ -12,6 +12,7 @@
       "!spike",
       "!test/fixtures",
       "!test/golden",
+      "!public/chart-runtime",
       "!openalgo",
       "!.superpowers",
       "!docs",

@@ -4,11 +4,19 @@
 // loaded. A tree-shaken export once shipped every page that way (src/dom/web/prelude.ts). Each
 // tool page is then told tool.init, with localStorage null as on Android, and must say it is
 // ready: every tool page once died there on every device (src/dom/web/memoryStorage.ts). The
-// chart page holds its own policy (DOM_CSP_CHART), every tool page DOM_CSP.
+// chart page holds its own policy (DOM_CSP_CHART), every tool page DOM_CSP; and the chart runtime
+// files (chart sync design 11.3) must be beside the pages, as committed, and load.
 //   node scripts/check-dom-export.mjs <export-dir>
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkDomExport, domPages, pageNeedles, preludeNeedles } from './lib/dom-export.mjs'
+import {
+  CHART_RUNTIME,
+  checkChartRuntime,
+  checkDomExport,
+  domPages,
+  pageNeedles,
+  preludeNeedles,
+} from './lib/dom-export.mjs'
 import { loadPage, loadProblems } from './lib/dom-load.mjs'
 
 async function main(argv) {
@@ -42,6 +50,12 @@ async function main(argv) {
     console.log(`${p.name}: loaded in jsdom${ready}, ${found.length ? 'FAIL' : 'ok'}`)
     problems.push(...found)
   }
+  const runtime = await checkChartRuntime(root)
+  for (const f of runtime.files) console.log(`${CHART_RUNTIME}/${f.name}: ${f.bytes} B`)
+  console.log(
+    `${CHART_RUNTIME}: ${runtime.problems.length ? 'FAIL' : 'ok'} (compiled ${runtime.loaded.openscript ?? 'nothing'}, worker source ${runtime.loaded.worker ? 'found' : 'missing'})`,
+  )
+  problems.push(...runtime.problems)
   for (const m of problems) console.log(`FAIL ${m}`)
   console.log(problems.length ? 'FAILED' : 'ok')
   return problems.length ? 1 : 0
