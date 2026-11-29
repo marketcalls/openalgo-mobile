@@ -220,6 +220,8 @@ describe('chart sync: the epoch gate (design 10.2)', () => {
     // the page posted under the new epoch is today's handler
     const next = gate.handler(4)
     expect(await next(msg({ op: 'get', key: DRAW }))).toEqual({ status: 200, body: 'mine' })
+    // and so is the ungated one, whatever the epoch
+    expect(await gate.ungated(msg({ op: 'get', key: DRAW }))).toEqual({ status: 200, body: 'mine' })
   })
 
   test('settled() waits for what was admitted before a bump, so a reset is not raced', async () => {

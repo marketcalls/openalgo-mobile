@@ -73,6 +73,8 @@ export type GatedChartStorage = {
    * message is refused (403, nothing read or stored) once the epoch has moved past it.
    */
   handler(pageEpoch: number): (m: DomStorageMsg) => Promise<DomReply>
+  /** The same handler with no epoch: a profile without chart sync (today's behaviour). */
+  ungated: (m: DomStorageMsg) => Promise<DomReply>
   /** Resolves when every message admitted so far has been carried out. */
   settled(): Promise<void>
 }
@@ -90,6 +92,7 @@ export function createGatedChartStorage(
   let inFlight = 0
   const idle: (() => void)[] = []
   return {
+    ungated: base,
     handler: (pageEpoch) => async (m) => {
       if (pageEpoch !== epoch()) return STALE
       inFlight++
