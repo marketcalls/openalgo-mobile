@@ -1,11 +1,7 @@
 import type { KV } from '~/core/config/storage'
+import type { SecureKV } from './secureKV'
 
-/** The secure store's surface; the expo-secure-store binding lives in bindings.ts. */
-export interface SecureKV {
-  get(key: string): Promise<string | null>
-  set(key: string, value: string): Promise<void>
-  del(key: string): Promise<void>
-}
+export type { SecureKV } from './secureKV'
 
 /**
  * The API key in the secure store under `oa.<pid>.apikey`, plus a non-secret `oa.<pid>.hasKey`

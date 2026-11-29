@@ -104,7 +104,8 @@ export type RealtimeDeps = {
   isExchangeOpen: (exchange: string, now: number) => boolean
   /** S11: a BROKER_* code is not proof of logout, so the session is checked. */
   onBrokerError: (code: string) => Promise<BrokerSession>
-  onKeyInvalid: () => void
+  /** The API key path's AUTHENTICATION_ERROR. Optional: a device profile's socket never calls it. */
+  onKeyInvalid?: () => void
   on1012: () => void
   onSilence: () => void
   onOrderUpdate: (u: OrderUpdate) => void
@@ -523,7 +524,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     } else if (code === 'AUTHENTICATION_ERROR') {
       release(true)
       update({ state: 'key_invalid' })
-      d.onKeyInvalid()
+      d.onKeyInvalid?.()
     } else if (code.startsWith('BROKER_')) {
       void onBrokerError(code)
     } else if (code === 'NOT_AUTHENTICATED') {
