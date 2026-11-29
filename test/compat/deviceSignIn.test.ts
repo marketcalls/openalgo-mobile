@@ -12,7 +12,7 @@ import { z } from 'zod'
 import { SIGNED_OUT_NOTICE_KEY } from '~/core/auth/notice'
 import { ENDPOINT_SCOPE } from '~/core/auth/scopes'
 import { createProfileRepo } from '~/core/config/profile'
-import { ENDPOINTS, type EndpointId, KEYED_GETS } from '~/core/http/endpoints'
+import { AUTHED_GETS, ENDPOINTS, type EndpointId } from '~/core/http/endpoints'
 import { ApiError } from '~/core/http/errors'
 import { FundsSchema } from '~/core/http/schemas'
 import { clearLogs, getLogLines } from '~/core/log/logger'
@@ -168,7 +168,7 @@ describe.each([
       const call =
         ENDPOINTS[id].method === 'GET'
           ? a.http.get(id, id === 'instruments' ? { exchange: 'NSE' } : {}, ANY, {
-              withKey: KEYED_GETS.has(id),
+              authed: AUTHED_GETS.has(id),
             })
           : a.http.request(id, {}, ANY)
       // Whatever the handler makes of an empty body: the gate let the token through.
