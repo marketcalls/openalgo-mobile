@@ -260,6 +260,16 @@ Chart
   `chart-price-buy-limit`, `chart-price-sell-limit`, `chart-price-buy-stop`,
   `chart-price-sell-stop`, `chart-price-cancel` (the long press's price menu; the widget's own
   buttons are DOM, with no ids: the flow taps `Chart buy` by its accessibility label)
+- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
+  under the header: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
+  the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
+  the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
+  Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a
+  change made here "Changes made here last until the app is opened again"; on an API-key profile
+  "Sign in with a code to use your chart setup from OpenAlgo web", a tap opening device sign-in),
+  `chart-setup-offer-dismiss` ("Not now"), `chart-setup-sheet` * (the line's sheet: the
+  explanation), `chart-setup-sheet-close` *, `chart-setup-dropped` (one per study this phone left
+  out, with why), `chart-setup-left` ("Drawings on {n} instruments stayed on OpenAlgo web.")
 
 Tools
 - the tab: `tools-grid`, `tool-tile-{ID}` * (the tool's web id in upper case, such as `MAXPAIN` or
