@@ -212,6 +212,86 @@ describe('section 4.3: the address the phone used, and nothing that reaches MCP'
   })
 })
 
+describe("chart sync's block (chart sync design 4.1)", () => {
+  const block = (base: string, patch: Record<string, unknown> = {}) => ({
+    version: 1,
+    state_endpoint: `${base}/chart-sync/api/state`,
+    module_endpoint: `${base}/chart-sync/api/modules/`,
+    instrument_endpoint: `${base}/chart-sync/api/instrument`,
+    ...patch,
+  })
+  const SCOPES = ['read:market', 'read:account', 'write:orders', 'read:charts']
+  const withBlock = (chartSync: unknown, origin = ORIGIN) =>
+    parse(json(doc(origin, { scopes_supported: SCOPES, chart_sync: chartSync })), origin)
+  const chartSyncOf = (a: ReturnType<typeof parse>) =>
+    a.kind === 'on' ? a.endpoints.chartSync : 'not on'
+
+  test('a valid block gives the endpoints, read from the server as they are', () => {
+    expect(chartSyncOf(withBlock(block(ORIGIN)))).toEqual({
+      version: 1,
+      state: `${ORIGIN}/chart-sync/api/state`,
+      modules: `${ORIGIN}/chart-sync/api/modules/`,
+      instrument: `${ORIGIN}/chart-sync/api/instrument`,
+    })
+    expect(chartSyncOf(withBlock(block(LAN), LAN))).toMatchObject({
+      state: `${LAN}/chart-sync/api/state`,
+    })
+    // a later block version is still a positive integer
+    expect(chartSyncOf(withBlock(block(ORIGIN, { version: 2 })))).toMatchObject({ version: 2 })
+  })
+
+  test('no block: no chartSync at all, so the endpoints read as before chart sync', () => {
+    const a = parse(json(doc(ORIGIN)))
+    expect(a.kind === 'on' && 'chartSync' in a.endpoints).toBe(false)
+  })
+
+  const FIELDS = ['state_endpoint', 'module_endpoint', 'instrument_endpoint']
+  test.each(FIELDS)(
+    '%s on another origin, path, with a query or a downgrade: chart sync off, device sign-in on',
+    (field) => {
+      const path = String(block(ORIGIN)[field as keyof ReturnType<typeof block>]).slice(
+        ORIGIN.length,
+      )
+      for (const url of [
+        `https://evil.example.com${path}`,
+        `https://demo.openalgo.in:8443${path}`,
+        `http://demo.openalgo.in${path}`,
+        `${ORIGIN}${path}?x=1`,
+        `${ORIGIN}${path}#x`,
+        `${ORIGIN}/api${path}`,
+        `${ORIGIN}/mcp`,
+        `${ORIGIN}/oauth/device/token`,
+        undefined,
+        42,
+      ]) {
+        const a = withBlock(block(ORIGIN, { [field]: url }))
+        expect([url, a.kind]).toEqual([url, 'on'])
+        expect([url, chartSyncOf(a)]).toEqual([url, null])
+      }
+    },
+  )
+
+  test('a version that is not a positive integer, or a block that is not an object, is off', () => {
+    for (const version of [0, -1, 1.5, '1', null, undefined]) {
+      const a = withBlock(block(ORIGIN, { version }))
+      expect(a.kind).toBe('on')
+      expect([version, chartSyncOf(a)]).toEqual([version, null])
+    }
+    for (const bad of [null, 'yes', [1], true]) expect(chartSyncOf(withBlock(bad))).toBeNull()
+  })
+
+  test('the block survives the availability cache', async () => {
+    const cache = createAvailabilityCache(profileStorage(memoryKV(), 'p1'))
+    const on = withBlock(block(ORIGIN))
+    await cache.save(ORIGIN, on, 1000)
+    expect(await cache.load(ORIGIN)).toEqual({ at: 1000, availability: on })
+    const refused = withBlock(block(ORIGIN, { version: 0 }))
+    await cache.save(ORIGIN, refused, 1000)
+    const back = await cache.load(ORIGIN)
+    expect(back?.availability.kind === 'on' && back.availability.endpoints.chartSync).toBeNull()
+  })
+})
+
 describe('readDiscovery', () => {
   test('GETs the discovery path keyless and parses the answer', async () => {
     const getPublic = jest.fn(async (_path: string) => json(doc(ORIGIN)))
