@@ -8,4 +8,12 @@ export const WIDGET_KEYS = {
   drawings: 'oac-widget:chart:drawings:NSE:INFY',
   /** The widget's saved state, its interval among the rest: a preference. */
   state: 'oac-widget:chart:state',
+  /**
+   * Chart sync (design 8, 10): the interval favourites (the library's TimeframePreferences, key
+   * "timeframes"), which a reset replaces with the web's, and the widget's write journal in the
+   * page's own localStorage, which a page given a newer epoch removes. Track B's page test proves
+   * the widget uses both keys; track A's reset test uses them.
+   */
+  timeframes: 'oac-widget:chart:timeframes',
+  journal: 'oac-widget-journal:chart',
 } as const

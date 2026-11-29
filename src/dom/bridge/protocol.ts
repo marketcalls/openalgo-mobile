@@ -34,7 +34,51 @@ export type ChartIntent = { inst: Inst } & (
   | { type: 'symbol' }
 )
 
-export type ChartReady = { bars: number; indicators: number; mobile: boolean; csp: boolean }
+/**
+ * Why the chart page left a study of the web's setup out (chart sync design 11.4); the note's
+ * sheet words each one. Shown to the trader only: nothing native decides rests on it.
+ */
+export const DROPPED_REASONS = [
+  /** Not registered on this phone (a newer built-in, an unknown id): "needs a newer app". */
+  'unknown_study',
+  /** Its module did not load or register (no default export, threw, never registered). */
+  'module_failed',
+  /** Its id is in `customIds` and this page did not load that file's module. */
+  'module_not_loaded',
+  /** Custom JavaScript indicators are off on this platform: "not supported on this phone yet". */
+  'custom_js_off',
+  /** Its module needs what a worker does not have (the DOM, the chart object, a render hook). */
+  'not_allowed',
+  /** The widget refused its settings against this phone's descriptor. */
+  'settings_mismatch',
+  /** An OpenScript study written for a newer language version. */
+  'script_newer',
+  /** An OpenScript study that did not compile. */
+  'script_error',
+] as const
+export type DroppedReason = (typeof DROPPED_REASONS)[number]
+/** `id` is the study's indicatorId; `file` the module or script it came from; `detail` ≤ 200 chars. */
+export type DroppedStudy = { id: string; reason: DroppedReason; file?: string; detail?: string }
+/** The chart page's custom JavaScript check at ready (chart sync design 11.6): `off` when not asked. */
+export const CUSTOM_JS_PROBES = [
+  'off',
+  'ok',
+  'no_worker',
+  'policy_not_inherited',
+  'runtime_failed',
+] as const
+export type CustomJsProbe = (typeof CUSTOM_JS_PROBES)[number]
+
+export type ChartReady = {
+  bars: number
+  indicators: number
+  mobile: boolean
+  csp: boolean
+  /** Studies of the web's setup left out (chart sync); absent without a setup. */
+  dropped?: DroppedStudy[]
+  /** The custom JavaScript check (chart sync); absent without a setup. */
+  customJs?: CustomJsProbe
+}
 
 export type DomRequest = {
   v: typeof BRIDGE_VERSION
@@ -122,6 +166,41 @@ export type CalendarSpecJson = {
   exceptions: Record<string, string[]>
   preMarketMinutes?: number
 }
+/**
+ * The chart page's own requests to native for chart sync (chart sync design 11.3, 12.2), on the
+ * `request` bridge kind, GET only, never forwarded as they are: `module` + 64 hex is a custom
+ * indicator module's verified bytes (asking for one marks the page "custom code"), `script` + 64
+ * hex an OpenScript source, `instrument` (query `symbol`, `exchange`) an OpenScript study's
+ * instrument facts, which native forwards with the device token.
+ */
+export const CHART_NATIVE_PATHS = {
+  module: '/native/chart-module/',
+  script: '/native/chart-script/',
+  instrument: '/native/chart-instrument',
+} as const
+/** A module this page may load: its hash (64 lower-case hex) and the web's file name. */
+export type ChartModuleRef = { sha256: string; file: string }
+/** An OpenScript source this page may compile, registered as `id` (`openscript:<stem>`). */
+export type ChartScriptRef = { sha256: string; file: string; id: string }
+/**
+ * What native tells a chart page about the web's setup (chart sync design 10, 11). Null on an
+ * API-key profile, a server without chart sync and a device without Charts: the page then builds
+ * exactly as before chart sync.
+ */
+export type ChartSetupInit = {
+  /** The web revision the chart storage holds; 0 when nothing came from the web yet. */
+  revision: number
+  /** The chart-storage epoch this page was posted under; a newer one than the page last saw clears its journal. */
+  epoch: number
+  /** The setup pane's flat chart settings, for `applyChartSettings` once per epoch; null for none. */
+  settings: { [key: string]: JSONValue } | null
+  /** The document's `custom_ids`: every id a custom module registered on the web, to its file. */
+  customIds: { [id: string]: string }
+  /** Only modules native holds verified bytes for; `indicators` is empty while `customJs` is false. */
+  modules: { indicators: ChartModuleRef[]; openscript: ChartScriptRef[] }
+  /** Custom JavaScript indicators may load on this platform (the device-test switch). */
+  customJs: boolean
+}
 export type ChartInit = {
   inst: Inst
   intervals: string[]
@@ -129,6 +208,8 @@ export type ChartInit = {
   meta: ChartMeta | null
   ltp: number | null
   polling: boolean
+  /** Chart sync's part (absent or null: none). */
+  setup?: ChartSetupInit | null
 }
 export type ChartOrder = {
   id: string

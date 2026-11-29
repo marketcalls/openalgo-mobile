@@ -4,7 +4,9 @@ import { z } from 'zod'
 import {
   BRIDGE_VERSION,
   type ChartIntent,
+  CUSTOM_JS_PROBES,
   type DomToNative,
+  DROPPED_REASONS,
   MAX_SAVE_BASE64,
   type NativeToDom,
   SAVE_MIMES,
@@ -24,6 +26,11 @@ export const MAX_URL = 2_048
 export const MAX_DIRECTIVE = 64
 export const MAX_ROUTE = 64
 export const MAX_PAGE_ERROR = 200
+/** A ready event's dropped studies (chart sync design 11.4): one pane's study limit. */
+export const MAX_DROPPED = 256
+/** custom_ids' id rule length, and a module or script file name's. */
+export const MAX_STUDY_ID = 128
+export const MAX_DROPPED_DETAIL = 200
 /** The largest overflow a tool page reports: wider than any phone. */
 export const MAX_OVERFLOW = 100_000
 
@@ -191,6 +198,19 @@ const eventMsg = z.discriminatedUnion('name', [
       indicators: z.number().int().min(0),
       mobile: z.boolean(),
       csp: z.boolean(),
+      // Chart sync (design 11.4, 11.6): for the note's sheet and the diagnostics only.
+      dropped: z
+        .array(
+          z.strictObject({
+            id: z.string().min(1).max(MAX_STUDY_ID),
+            reason: z.enum(DROPPED_REASONS),
+            file: z.string().min(1).max(MAX_STUDY_ID).optional(),
+            detail: z.string().max(MAX_DROPPED_DETAIL).optional(),
+          }),
+        )
+        .max(MAX_DROPPED)
+        .optional(),
+      customJs: z.enum(CUSTOM_JS_PROBES).optional(),
     }),
   }),
   z.strictObject({

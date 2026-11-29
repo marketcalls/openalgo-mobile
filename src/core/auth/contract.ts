@@ -25,6 +25,26 @@ export const DEVICE_PATHS = {
   verification: '/device',
 } as const
 
+/**
+ * Chart sync's device routes (chart sync design 4.1). Discovery's `chart_sync` block counts only
+ * when each URL is the profile's origin plus exactly its path here; otherwise chart sync is off for
+ * that server and device sign-in is unaffected. A module's URL is `modules` plus 64 hex.
+ */
+export const CHART_SYNC_PATHS = {
+  state: '/chart-sync/api/state',
+  modules: '/chart-sync/api/modules/',
+  instrument: '/chart-sync/api/instrument',
+} as const
+
+/** Discovery's `chart_sync` block once validated (chart sync design 4.1). Not secret. */
+export type ChartSyncEndpoints = {
+  /** The block's own `version` (a positive integer); the envelope version is asked per read. */
+  version: number
+  state: string
+  modules: string
+  instrument: string
+}
+
 /** What the app asks for, in this order, of whatever discovery's scopes_supported holds. */
 export const DEVICE_SCOPES = ['read:market', 'read:account', 'write:orders', 'read:charts'] as const
 export type DeviceScope = (typeof DEVICE_SCOPES)[number]
@@ -57,6 +77,11 @@ export type DeviceEndpoints = {
   scopes: readonly DeviceScope[]
   /** Discovery's live-feed hint; `url` is null when absent or refused by the app's URL rules. */
   websocket: { url: string | null; reachableFromNetwork: boolean }
+  /**
+   * Discovery's `chart_sync` block (chart sync design 4.1): absent or null on a server without
+   * chart sync, or when a URL is not the origin plus its CHART_SYNC_PATHS path.
+   */
+  chartSync?: ChartSyncEndpoints | null
 }
 
 /** What GET /.well-known/openalgo-device said (design section 4, table 4.2). */

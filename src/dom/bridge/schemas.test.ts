@@ -69,6 +69,28 @@ test('every message kind parses', () => {
     expect(ok(m)).toBe(true)
 })
 
+test("the chart's ready carries chart sync's dropped studies and custom JavaScript check, bounded", () => {
+  const ready = (extra: object) => ({
+    v: 1,
+    kind: 'event',
+    name: 'ready',
+    info: { bars: 1, indicators: 0, mobile: true, csp: true, ...extra },
+  })
+  const one = { id: 'vwap_bands', reason: 'module_failed', file: 'vwap_bands.js', detail: 'x' }
+  expect(ok(ready({ dropped: [one], customJs: 'ok' }))).toBe(true)
+  expect(ok(ready({ dropped: [], customJs: 'off' }))).toBe(true)
+  expect(ok(ready({ dropped: [{ id: 'ema', reason: 'module_not_loaded' }] }))).toBe(true)
+  expect(ok(ready({ dropped: [{ ...one, reason: 'because' }] }))).toBe(false)
+  expect(ok(ready({ dropped: [{ ...one, extra: 1 }] }))).toBe(false)
+  expect(ok(ready({ dropped: [{ ...one, id: '' }] }))).toBe(false)
+  expect(ok(ready({ dropped: [{ ...one, id: 'x'.repeat(129) }] }))).toBe(false)
+  expect(ok(ready({ dropped: [{ ...one, detail: 'x'.repeat(201) }] }))).toBe(false)
+  expect(ok(ready({ dropped: Array.from({ length: 257 }, () => one) }))).toBe(false)
+  expect(ok(ready({ customJs: 'maybe' }))).toBe(false)
+  // a ready without them is today's
+  expect(ok(ready({}))).toBe(true)
+})
+
 test('size limits hold', () => {
   const set = { v: 1, kind: 'storage', op: 'set', key: 'k' }
   expect(ok({ ...set, value: 'x'.repeat(1_000_000) })).toBe(true)

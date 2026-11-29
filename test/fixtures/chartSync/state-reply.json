@@ -1,0 +1,144 @@
+{
+  "status": "success",
+  "data": {
+    "format": "openalgo.chart-setup",
+    "version": 1,
+    "store_id": "7f3a9c01b2d4e6f8",
+    "revision": 42,
+    "saved_at": "2026-11-28T11:12:40Z",
+    "writer": { "library": "2.7.5", "openalgo": "2.0.3.7" },
+    "workspace_context": "grid",
+    "workspace": {
+      "layout": {
+        "rows": 1,
+        "columns": 2,
+        "slots": [
+          { "paneId": "p0", "row": 0, "column": 0, "rowSpan": 1, "columnSpan": 1 },
+          { "paneId": "p1", "row": 0, "column": 1, "rowSpan": 1, "columnSpan": 1 }
+        ],
+        "rowWeights": [1],
+        "columnWeights": [1, 1]
+      },
+      "activePaneId": "p1",
+      "sync": { "crosshair": true, "viewport": true, "symbol": false, "interval": false },
+      "panes": [
+        {
+          "id": "p0",
+          "symbol": "NIFTY",
+          "exchange": "NSE_INDEX",
+          "interval": "5m",
+          "chartType": "candlestick",
+          "chart": {
+            "version": 2,
+            "grid": { "vertLines": false, "horzLines": true },
+            "indicators": [
+              { "instanceId": "i1", "indicatorId": "ema", "paneIndex": 0, "visible": true, "settings": { "length": 20 } },
+              { "instanceId": "i2", "indicatorId": "rsi", "paneIndex": 1, "visible": true, "settings": { "length": 14 } },
+              { "instanceId": "i3", "indicatorId": "openscript:rsi_div", "paneIndex": 2, "visible": true, "settings": {} },
+              { "instanceId": "i4", "indicatorId": "vwap_bands", "paneIndex": 0, "visible": true, "settings": { "width": 1 } },
+              { "instanceId": "i5", "indicatorId": "oi_feed", "paneIndex": 0, "visible": true, "settings": {} }
+            ]
+          },
+          "settings": { "canvas.grid.vertLines": false },
+          "volume": true,
+          "magnet": "weak",
+          "stay": false,
+          "comparisons": [],
+          "comparisonMode": "price"
+        },
+        {
+          "id": "p1",
+          "symbol": "INFY",
+          "exchange": "NSE",
+          "interval": "15m",
+          "chartType": "line",
+          "chart": {
+            "version": 2,
+            "indicators": [
+              { "instanceId": "j1", "indicatorId": "sma", "paneIndex": 0, "visible": true, "settings": { "length": 50 } }
+            ]
+          },
+          "settings": {},
+          "volume": false,
+          "magnet": "off",
+          "stay": true,
+          "comparisons": [],
+          "comparisonMode": "price"
+        }
+      ]
+    },
+    "drawings": {
+      "grid": {
+        "p0": {
+          "NSE_INDEX:NIFTY": {
+            "version": 2,
+            "drawings": [
+              { "id": "d1", "tool": "trendline", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
+            ],
+            "groups": [ { "id": "g1", "name": "Levels", "members": ["d1", "d-gone"] } ]
+          },
+          "NSE:INFY": {
+            "version": 2,
+            "drawings": [
+              { "id": "dshared", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 1520 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 }
+            ]
+          },
+          "NSE:M%26M": {
+            "version": 3,
+            "drawings": [
+              { "id": "d3", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 3100 } ], "style": { "color": "#089981" }, "paneIndex": 0, "zIndex": 1 }
+            ]
+          },
+          "NSE:SBIN": { "version": 2, "drawings": [] }
+        },
+        "p1": {
+          "NSE:INFY": {
+            "version": 2,
+            "drawings": [
+              { "id": "dshared", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 1530 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 },
+              { "id": "d5", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 60 } ], "style": { "color": "#e0b020" }, "paneIndex": 1, "zIndex": 2 },
+              { "id": "d6", "tool": "text", "points": [ { "time": 1764300600, "price": 1500 } ], "style": { "color": "#ffffff" }, "space": "viewport", "paneIndex": 0, "zIndex": 3, "text": { "value": "note" } },
+              { "id": "d7", "tool": "trendline", "points": [ { "time": 1764300600, "price": 1500 }, { "time": 1764318600, "price": 1540 } ], "style": { "color": "#f23645" }, "paneIndex": 0, "zIndex": 4 }
+            ]
+          },
+          "NSE_INDEX:NIFTY": {
+            "version": 2,
+            "drawings": [
+              { "id": "d1", "tool": "trendline", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
+            ]
+          }
+        }
+      }
+    },
+    "drawings_changed": {
+      "grid": {
+        "p0": {
+          "NSE_INDEX:NIFTY": "2026-11-28T11:12:40Z",
+          "NSE:INFY": "2026-11-20T04:01:13Z",
+          "NSE:M%26M": "2026-11-25T09:30:00Z",
+          "NSE:SBIN": "2026-11-27T10:00:00Z"
+        },
+        "p1": {
+          "NSE:INFY": "2026-11-28T10:00:00Z",
+          "NSE_INDEX:NIFTY": "2026-11-26T10:00:00Z"
+        }
+      }
+    },
+    "drawings_omitted": 0,
+    "preferences": {
+      "timeframes": { "version": 1, "favorites": ["1m", "5m", "15m", "1h", "D"], "custom": [] }
+    },
+    "custom_ids": { "vwap_bands": "vwap_bands.js", "ema": "my_ema.js", "oi_feed": "oi_feed.js" },
+    "modules": {
+      "indicators": [
+        { "file": "vwap_bands.js", "sha256": "1703d8b7439d03fa214d81899c1a95ddea591bbeee6d72d9c7c61400e6163473", "bytes": 888 }
+      ],
+      "openscript": [
+        { "file": "rsi_div.oscript", "id": "openscript:rsi_div", "sha256": "9d4bbd0bd662f403e86258a93bc1957879c9334de57192f88202948f62185f31", "bytes": 247 }
+      ],
+      "skipped": [
+        { "file": "oi_feed.js", "reason": "contains_credential", "credential": "api_key" }
+      ]
+    }
+  }
+}
