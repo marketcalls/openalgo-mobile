@@ -1,7 +1,7 @@
 // Order safety through a tab's write hook on a device profile (device sign-in design 8.4): what
 // `useConfirmedWrite` decides from a write's outcome. Every refusal that provably sent nothing is
 // told as a refusal and never checked against the book; the order goes out at most once; a send
-// that got no reply is still checked, as on the API key path. Real services over the in-memory
+// that got no reply is still checked (P1 7.10). Real services over the in-memory
 // OpenAlgo with device sign-in.
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
@@ -279,7 +279,7 @@ test('401 invalid_token from the gate: AuthRetry, refused, sent once and never a
   expect(h.cancels()).toBe(1)
 })
 
-test('a send that got no reply is still checked against the book, as on the API key path', async () => {
+test('a send that got no reply is still checked against the book (P1 7.10)', async () => {
   const h = await setup({ cancelorder: 'throw' })
   await cancelNow()
   expect(h.cancels()).toBe(1)

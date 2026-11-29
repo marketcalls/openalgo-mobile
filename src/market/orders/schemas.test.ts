@@ -56,7 +56,7 @@ const ROW: OrderRow = {
   timestamp: '08-Apr-2025 13:58:03',
   placedAt: 0,
 }
-// restx_api/schemas.py:22-211, each body besides the apikey the client adds.
+// restx_api/schemas.py:22-211, each body besides the apikey the server's gate puts in.
 const C3_KEYS = {
   placeorder: [
     'strategy',

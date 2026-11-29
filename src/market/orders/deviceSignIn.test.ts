@@ -224,7 +224,7 @@ test("403 insufficient_scope: the server's sentence, refused", async () => {
   expect(h.orders()).toBe(1)
 })
 
-test('a send that got no reply is still maybe, as on the API key path', async () => {
+test('a send that got no reply is still maybe (P1 7.10)', async () => {
   const h = await setup({ placeorder: 'throw' })
   expect(await h.place()).toEqual({ kind: 'maybe', noReply: true })
 })
