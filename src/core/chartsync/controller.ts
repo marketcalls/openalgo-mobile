@@ -395,7 +395,10 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       } else if (html || r.status === 404) {
         goneFor = JSON.stringify(cs)
         result = 'gone'
-      } else if (r.kind === 'not_modified' || (r.kind === 'ok' && copy && r.etag != null && r.etag === record.etag)) {
+      } else if (
+        r.kind === 'not_modified' ||
+        (r.kind === 'ok' && copy && r.etag != null && r.etag === record.etag)
+      ) {
         // A platform cache can turn a 304 into a 200 of its own: the same ETag is a 304. A 200 with
         // no ETag is never a 304, even when the stored copy has none either.
         result = 'not_modified'
