@@ -239,6 +239,11 @@ let current: Inst = RELIANCE
 let ltpNow: number | null = 1400
 let redraws = 0
 let chart: ReturnType<typeof useChartIntents> | null = null
+/**
+ * The page's "custom code" mark (chart sync design 12.3), as the screen keeps it: undefined, the
+ * hook is given none, as before chart sync.
+ */
+let mark: { on: boolean } | undefined
 const viewOrderbook = jest.fn()
 
 /** The real container over a scripted server; the instrument cache knows both contracts. */
@@ -300,6 +305,7 @@ function Chart({ meta }: { meta: ChartMeta | null }) {
     redraw: () => {
       redraws++
     },
+    ...(mark ? { customCode: () => mark?.on === true } : {}),
   })
   chart = c
   return (
@@ -409,6 +415,7 @@ beforeEach(() => {
   ltpNow = 1400
   redraws = 0
   chart = null
+  mark = undefined
   asked = []
   answer = true
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
@@ -1194,5 +1201,63 @@ describe('one-tap', () => {
     await tap(RELIANCE, 'BUY', 1)
     expect(text('write-outcome-text')).toBe('BUY 1 RELIANCE CNC: Sandbox order placed: SB1')
     expect(expected).toHaveBeenCalledWith('SB1')
+  })
+})
+
+// Chart sync design 12.3 (task M11): while the trader's own code is on the page, native decides
+// from what it served, and a BUY or SELL goes through the ticket, where the trader sees the
+// quantity, even with one-tap on; cancel and close keep their fresh books and confirms.
+describe('custom code on the chart page', () => {
+  test("with one-tap on, a marked page's BUY and SELL open the ticket and place nothing; unmarked, one-tap places as before", async () => {
+    usePrefs.setState({ chartOneTap: true })
+    mark = { on: true }
+    await setup()
+    await show(RELIANCE, chartMeta(RELIANCE_META))
+    await send({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 3 })
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=3&source=chart',
+    )
+    await pass(PUSH_SETTLE_MS)
+    await send({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 9999 })
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=9999&source=chart',
+    )
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(asked).toHaveLength(0)
+
+    // the mark is read at each tap: a page without it is today's one-tap
+    mark.on = false
+    await send({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await pass(1_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(mockRouter.push).toHaveBeenCalledTimes(2)
+  })
+
+  test("a marked page's cancel and close keep their fresh books and native confirms", async () => {
+    usePrefs.setState({ chartOneTap: true })
+    mark = { on: true }
+    await setup({
+      'POST /api/v1/orderbook': book([order({ orderid: 'A1' })]),
+      'POST /api/v1/positionbook': positions([position()]),
+      'POST /api/v1/cancelorder': ok({ status: 'success', orderid: 'A1' }),
+      'POST /api/v1/placesmartorder': ok({ status: 'success', orderid: 'P1' }),
+    })
+    await show(RELIANCE, chartMeta(RELIANCE_META))
+    const books = requests('orderbook').length
+    await send({ inst: RELIANCE, type: 'cancel', orderid: 'A1' })
+    expect(requests('orderbook').length).toBeGreaterThan(books)
+    expect(asked.at(-1)).toMatchObject({ title: 'LIVE · Cancel this order?', ok: 'Cancel order' })
+    expect(bodyOf('cancelorder')).toMatchObject({ orderid: 'A1', strategy: 'mobile-chart' })
+
+    await send({ inst: RELIANCE, type: 'close', product: 'CNC' })
+    await pass(1_000)
+    expect(asked.at(-1)).toMatchObject({
+      title: 'LIVE · Close RELIANCE CNC?',
+      ok: 'Close position',
+    })
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(requests('placeorder')).toHaveLength(0)
   })
 })
