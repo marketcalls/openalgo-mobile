@@ -13,6 +13,7 @@ import {
   registeredSeriesTransforms,
   SessionCalendar,
 } from 'openalgo-charts'
+import { hasDrawingTool } from 'openalgo-charts/draw'
 import { type AsyncStorageLike, createWidget, type Widget } from 'openalgo-charts/widget'
 import { act, createElement, type ReactElement } from 'react'
 import {
@@ -1020,6 +1021,12 @@ describe('ChartDom', () => {
       expect(studiesOf(w)).toEqual(['rsi', 'openscript:rsi_div'])
       await waitFor(() => w.draw.drawings().length > 0)
       expect(w.draw.drawings().map((d) => d.id)).toEqual(['dshared', 'dshared-p1', 'd7'])
+      // each with a tool the widget knows: one it does not is kept as data and never drawn
+      expect(w.draw.drawings().map((d) => [d.id, d.tool, hasDrawingTool(d.tool)])).toEqual([
+        ['dshared', 'horizontal-line', true],
+        ['dshared-p1', 'horizontal-line', true],
+        ['d7', 'trend-line', true],
+      ])
       // the setup pane's flat settings (the web's grid), applied once this epoch
       expect(w.chart.gridOptions().vertLines).toBe(false)
       expect(toasts()).toBe(0)

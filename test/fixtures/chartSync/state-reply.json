@@ -73,20 +73,20 @@
           "NSE_INDEX:NIFTY": {
             "version": 2,
             "drawings": [
-              { "id": "d1", "tool": "trendline", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
+              { "id": "d1", "tool": "trend-line", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
             ],
             "groups": [ { "id": "g1", "name": "Levels", "members": ["d1", "d-gone"] } ]
           },
           "NSE:INFY": {
             "version": 2,
             "drawings": [
-              { "id": "dshared", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 1520 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 }
+              { "id": "dshared", "tool": "horizontal-line", "points": [ { "time": 1764300600, "price": 1520 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 }
             ]
           },
           "NSE:M%26M": {
             "version": 3,
             "drawings": [
-              { "id": "d3", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 3100 } ], "style": { "color": "#089981" }, "paneIndex": 0, "zIndex": 1 }
+              { "id": "d3", "tool": "horizontal-line", "points": [ { "time": 1764300600, "price": 3100 } ], "style": { "color": "#089981" }, "paneIndex": 0, "zIndex": 1 }
             ]
           },
           "NSE:SBIN": { "version": 2, "drawings": [] }
@@ -95,16 +95,16 @@
           "NSE:INFY": {
             "version": 2,
             "drawings": [
-              { "id": "dshared", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 1530 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 },
-              { "id": "d5", "tool": "horizontal", "points": [ { "time": 1764300600, "price": 60 } ], "style": { "color": "#e0b020" }, "paneIndex": 1, "zIndex": 2 },
+              { "id": "dshared", "tool": "horizontal-line", "points": [ { "time": 1764300600, "price": 1530 } ], "style": { "color": "#2962ff" }, "paneIndex": 0, "zIndex": 1 },
+              { "id": "d5", "tool": "horizontal-line", "points": [ { "time": 1764300600, "price": 60 } ], "style": { "color": "#e0b020" }, "paneIndex": 1, "zIndex": 2 },
               { "id": "d6", "tool": "text", "points": [ { "time": 1764300600, "price": 1500 } ], "style": { "color": "#ffffff" }, "space": "viewport", "paneIndex": 0, "zIndex": 3, "text": { "value": "note" } },
-              { "id": "d7", "tool": "trendline", "points": [ { "time": 1764300600, "price": 1500 }, { "time": 1764318600, "price": 1540 } ], "style": { "color": "#f23645" }, "paneIndex": 0, "zIndex": 4 }
+              { "id": "d7", "tool": "trend-line", "points": [ { "time": 1764300600, "price": 1500 }, { "time": 1764318600, "price": 1540 } ], "style": { "color": "#f23645" }, "paneIndex": 0, "zIndex": 4 }
             ]
           },
           "NSE_INDEX:NIFTY": {
             "version": 2,
             "drawings": [
-              { "id": "d1", "tool": "trendline", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
+              { "id": "d1", "tool": "trend-line", "points": [ { "time": 1764300600, "price": 26120 }, { "time": 1764318600, "price": 26240 } ], "style": { "color": "#f23645", "lineWidth": 2 }, "paneIndex": 0, "zIndex": 1 }
             ]
           }
         }

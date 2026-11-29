@@ -21,7 +21,7 @@ const DOC = parse(fixture.data)
 const PHONE: PhoneChart = {
   theme: 'light',
   rail: {
-    favorites: ['trendline', 'horizontal'],
+    favorites: ['trend-line', 'horizontal-line'],
     magnet: 'off',
     stay: true,
     last: { lines: 'ray' },
@@ -74,7 +74,7 @@ describe('the state (8.2)', () => {
       chart: fixture.data.workspace.panes[0]?.chart,
       theme: 'light',
       rail: {
-        favorites: ['trendline', 'horizontal'],
+        favorites: ['trend-line', 'horizontal-line'],
         last: { lines: 'ray' },
         magnet: 'weak',
         stay: false,
@@ -166,7 +166,7 @@ describe('the drawings (8.1, 8.3)', () => {
         'NSE:INFY': {
           version: 2,
           drawings: [
-            { id: 'w1', tool: 'horizontal', points: [{ time: 1, price: 1 }], paneIndex: 0 },
+            { id: 'w1', tool: 'horizontal-line', points: [{ time: 1, price: 1 }], paneIndex: 0 },
           ],
         },
       },
