@@ -809,6 +809,13 @@ server's `contains_credential`); with the switch forced on in the test (the fake
 `module_not_loaded` (`my_ema.js`, which the server does not list); a phone drawing is gone after the next long open. Then the full
 local suite, the bundles (section 15) and the 360 dp screenshots.
 
+As built (final review fix wave, `test/compat/chartSyncPage.test.ts`): the mock sends the device manifest of 3.3, so the
+sheet's `vwap_bands` row is the page's `custom_js_off` (its server reason `not_on_devices` read as `other`); the page is
+answered by the chart screen's own gateway (`useChartGateway` under the app layout's providers); the long open runs with the
+chart mounted; and the leak scan of the brief's item 3 closes it. The switch-forced-on case is not run: a 2.0.3.7 server sends
+a device no custom JavaScript indicator, and the switch stays off on both platforms for 0.2.0 (the worker loader keeps its page
+tests of 14.2).
+
 ### 14.5 Device test (task M13, the PRD's M2 gate; controller and owner)
 
 Release builds from CI (`spike.yml`) on one Android phone and one iPhone, against a scratch OpenAlgo 2.0.3.7 from
