@@ -1,8 +1,8 @@
 // Chart sync's GET (chart sync design 6), a sibling of the client rather than a part of it: the
 // client builds paths from ENDPOINTS, reads only content-type and date, and has no ETag, 304 or
 // idle timeout. This one takes an absolute URL that discovery validated, the device's Bearer
-// token (never the API key, in no header and no query) and an optional If-None-Match, and runs
-// over XMLHttpRequest, whose progress events reset an idle timer (React Native's fetch has no
+// token (only as the Authorization header, never in a query) and an optional If-None-Match, and
+// runs over XMLHttpRequest, whose progress events reset an idle timer (React Native's fetch has no
 // readable body stream). It shares the client's rules: no cookie, the ngrok header, the two ban
 // replies (banFormOf), and a log line of `chartsync.<route> <status> <ms>` only.
 import { FETCH_IDLE_MS, FETCH_TOTAL_MS } from '~/core/chartsync/contract'

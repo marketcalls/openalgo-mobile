@@ -1,7 +1,8 @@
 // The device sign-in endpoints on the wire (design 5, 7.4; PRD "Endpoints"): RFC 8628's code and
 // token requests, the refresh grant and RFC 7009's revoke, form-encoded to the validated
-// endpoints only. No Authorization header and no API key ever goes with them; the codes and
-// tokens travel in the form body and nowhere else, and a log line is `device <step> <status> <ms>`.
+// endpoints only. No Authorization header and no other credential ever goes with them; the codes
+// and tokens travel in the form body and nowhere else, and a log line is
+// `device <step> <status> <ms>`.
 import { NGROK_HEADER } from '~/core/config/constants'
 import { banFormOf } from '~/core/http/client'
 import { ApiError, isRecord } from '~/core/http/errors'

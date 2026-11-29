@@ -1,7 +1,7 @@
 // Two small clients for code outside the services container (device-only design 9.1): the server
 // step and discovery read keyless, and a check sends one access token (onboarding's broker check,
-// a new address's proof, the real-server check). Neither ever sends an API key. Their signatures
-// are fixed (design 9.1); both are the bearer-only client of client.ts.
+// a new address's proof, the real-server check). Neither sends a credential but that token. Their
+// signatures are fixed (design 9.1); both are the bearer-only client of client.ts.
 import { createHttpClient, type HttpClient } from './client'
 import { ApiError } from './errors'
 
