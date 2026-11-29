@@ -15,6 +15,8 @@ import {
 import { createDeviceKit } from '~/core/auth/kit'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { createCapabilityStore } from '~/core/capabilities/store'
+import type { MemoryFiles } from '~/core/chartsync/memoryFiles'
+import { testFiles } from '~/core/chartsync/testFiles'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { profileStorage } from '~/core/config/storage'
 import { createTickStore } from '~/core/realtime/tickStore'
@@ -31,6 +33,7 @@ import {
   disposeServices,
   type Services,
 } from '~/core/services/services'
+import { readChartRecords } from '~/dom/gateway/chartStorage'
 import { type PollOutcome, startDevicePoll } from '~/features/onboarding/devicePoll'
 import {
   deviceFeedStep,
@@ -40,7 +43,7 @@ import {
   serverStep,
 } from '~/features/onboarding/flow'
 import { memoryKV } from './memoryKV'
-import type { MockServerProcess } from './mockServer'
+import { type MockServerProcess, nodeXhr } from './mockServer'
 
 // Node's fetch, taken when this module loads: a tool page's runtime replaces the global one with
 // its bridged fetch (dom/web/prelude), and the app's own traffic must not go through it.
@@ -381,4 +384,81 @@ export async function makeApp(mock: MockServerProcess, o: AppOptions = {}): Prom
     onboarding: { server, authorization: run.authorization, poll: run.poll, check, feed },
     secrets: () => [...seen],
   })
+}
+
+export type ChartSyncApp = {
+  s: Services
+  files: MemoryFiles
+  net: ReturnType<typeof nodeXhr>
+  profile: ServerProfile
+  /** Every token and code onboarding saw, for the leak scans. */
+  secrets(): string[]
+  userCode: string
+  /** In the background for `ms` on the lock's clock, then back, and the open it makes done. */
+  away(ms: number): Promise<void>
+  /** The chart storage's keys, sorted. */
+  keys(): Promise<string[]>
+  dispose(): void
+}
+
+/**
+ * A device signed in with a code (makeDeviceApp), then the services container with chart sync's
+ * platform (in-memory files, XMLHttpRequest over Node's fetch, Android), cold-started and
+ * unlocked as the app group mounts it, its first open done (chart sync design 13.2, 14.4).
+ */
+export async function makeChartSyncApp(
+  mock: MockServerProcess,
+  o: { scopes?: DeviceScope[] } = {},
+): Promise<ChartSyncApp> {
+  const onboarded = await makeDeviceApp(mock, {
+    wsUrl: null,
+    ...(o.scopes ? { scopes: o.scopes } : {}),
+  })
+  // Onboarding's own container has no chart sync platform: the app group's is built next.
+  onboarded.dispose()
+  const profile = await createProfileRepo(onboarded.kv).load()
+  if (!profile) throw new Error('no profile')
+  const files = testFiles()
+  const net = nodeXhr()
+  let mono = 0
+  const deps: AppDeps = {
+    fetch: nodeFetch,
+    WebSocketImpl: NodeWebSocket,
+    secureKV: onboarded.secureKV,
+    kv: onboarded.kv,
+    now: () => Date.now(),
+    uuid: () => '00000000-0000-4000-8000-000000000000',
+    allowDevHosts: true,
+    lock: {
+      settings: () => ({ enabled: false, lockAfterMs: 300_000 }),
+      authenticate: async () => true,
+      available: async () => true,
+      confirm: async () => 'ok',
+      monotonicNow: () => mono,
+    },
+    chartSync: { files, xhr: net.xhr, os: 'android' },
+  }
+  const s = createServices(profile, deps)
+  await s.lifecycle.coldStart()
+  await s.lock.unlock()
+  await s.chartSync.idle()
+  return {
+    s,
+    files,
+    net,
+    profile,
+    secrets: onboarded.secrets,
+    userCode: onboarded.onboarding.authorization.userCode,
+    async away(ms: number) {
+      await s.lifecycle.appState('background')
+      mono += ms
+      await s.lifecycle.appState('active')
+      await s.chartSync.idle()
+    },
+    keys: async () => {
+      const r = await readChartRecords(s.storage)
+      return [...r.drawings, ...r.prefs].map((x) => x.k).sort()
+    },
+    dispose: () => disposeServices(s),
+  }
 }

@@ -8,24 +8,14 @@ import path from 'node:path'
 import type { DeviceScope } from '~/core/auth/contract'
 import { LONG_BACKGROUND_MS } from '~/core/chartsync/contract'
 import { DRAWINGS_PREFIX, STATE_KEY, TIMEFRAMES_KEY } from '~/core/chartsync/project'
-import { testFiles } from '~/core/chartsync/testFiles'
-import { createProfileRepo } from '~/core/config/profile'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
-import {
-  type AppDeps,
-  createServices,
-  disposeServices,
-  type Services,
-  useSession,
-} from '~/core/services/services'
+import { disposeServices, type Services, useSession } from '~/core/services/services'
 import type { DomStorageMsg } from '~/dom/bridge/protocol'
-import { readChartRecords } from '~/dom/gateway/chartStorage'
 import fixture from '../fixtures/chartSync/state-reply.json'
-import { makeDeviceApp, NodeWebSocket } from '../helpers/compatApp'
-import { type MockServerProcess, nodeXhr, startMockServerProcess } from '../helpers/mockServer'
+import { makeChartSyncApp } from '../helpers/compatApp'
+import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
-const nodeFetch = globalThis.fetch
 const STATE = '/chart-sync/api/state'
 const VWAP_SHA = fixture.data.modules.indicators[0]?.sha256 as string
 const RSI_SHA = fixture.data.modules.openscript[0]?.sha256 as string
@@ -44,62 +34,11 @@ const isMcp = (p: string) =>
 let mock: MockServerProcess
 let running: Services | null = null
 
-/**
- * A device signed in with a code (the existing onboarding fakes), then the services container
- * with chart sync's platform, cold-started and unlocked as the app group mounts it.
- */
+/** The app group over the mock with chart sync's platform (compatApp makeChartSyncApp). */
 async function chartApp(o: { scopes?: DeviceScope[] } = {}) {
-  const onboarded = await makeDeviceApp(mock, {
-    wsUrl: null,
-    ...(o.scopes ? { scopes: o.scopes } : {}),
-  })
-  // Onboarding's own container has no chart sync platform: the app group's is built next.
-  onboarded.dispose()
-  const profile = await createProfileRepo(onboarded.kv).load()
-  if (!profile) throw new Error('no profile')
-  const files = testFiles()
-  const net = nodeXhr()
-  let mono = 0
-  const deps: AppDeps = {
-    fetch: nodeFetch,
-    WebSocketImpl: NodeWebSocket,
-    secureKV: onboarded.secureKV,
-    kv: onboarded.kv,
-    now: () => Date.now(),
-    uuid: () => '00000000-0000-4000-8000-000000000000',
-    allowDevHosts: true,
-    lock: {
-      settings: () => ({ enabled: false, lockAfterMs: 300_000 }),
-      authenticate: async () => true,
-      available: async () => true,
-      confirm: async () => 'ok',
-      monotonicNow: () => mono,
-    },
-    chartSync: { files, xhr: net.xhr, os: 'android' },
-  }
-  const s = createServices(profile, deps)
-  running = s
-  await s.lifecycle.coldStart()
-  await s.lock.unlock()
-  await s.chartSync.idle()
-  return {
-    s,
-    files,
-    net,
-    profile,
-    secrets: onboarded.secrets,
-    userCode: onboarded.onboarding.authorization.userCode,
-    async away(ms: number) {
-      await s.lifecycle.appState('background')
-      mono += ms
-      await s.lifecycle.appState('active')
-      await s.chartSync.idle()
-    },
-    keys: async () => {
-      const r = await readChartRecords(s.storage)
-      return [...r.drawings, ...r.prefs].map((x) => x.k).sort()
-    },
-  }
+  const app = await makeChartSyncApp(mock, o)
+  running = app.s
+  return app
 }
 
 beforeEach(async () => {
@@ -155,12 +94,18 @@ test('the first open fetches the web setup with the token and writes its project
   })
   // the transport asked for gzip and the reply came compressed
   expect(stats?.gzipReplies).toBe(1)
-  // the modules, fetched once by hash and kept as served
-  expect(stats?.moduleReads).toEqual({ [VWAP_SHA]: 1, [RSI_SHA]: 1 })
+  // the OpenScript module, fetched once by hash and kept as served; a device is sent no custom
+  // JavaScript indicator (the server's device manifest), and this phone never asks for one
+  expect(stats?.moduleReads).toEqual({ [RSI_SHA]: 1 })
   const cached = (sha: string) =>
     app.files.data.get(`cache/chart-sync/${app.profile.id}/modules/${sha}`)
-  expect(cached(VWAP_SHA)).toBe(readFileSync(path.join(MODULES, 'vwap_bands.js'), 'utf8'))
+  expect(cached(VWAP_SHA)).toBeUndefined()
   expect(cached(RSI_SHA)).toBe(readFileSync(path.join(MODULES, 'rsi_div.oscript'), 'utf8'))
+  // the server's not_on_devices is read as 'other' (the sheet words the page's custom_js_off)
+  expect(app.s.chartSync.getState().report.skippedModules).toEqual([
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'other' },
+  ])
   // the page is told the setup: OpenScript verified, no custom JS on this phone yet
   const setup = await app.s.chartSync.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
   expect(setup).toMatchObject({
@@ -186,7 +131,7 @@ test('a quick return sends one conditional read (a 304) and applies nothing', as
   const stats = (await mock.stats()).chartSync
   expect(stats).toMatchObject({ stateReads: 2, notModified: 1 })
   expect(stats?.lastIfNoneMatch).toMatch(/^"cs1-[0-9a-f]{32}"$/)
-  expect(stats?.moduleReads).toEqual({ [VWAP_SHA]: 1, [RSI_SHA]: 1 })
+  expect(stats?.moduleReads).toEqual({ [RSI_SHA]: 1 })
   expect(app.s.chartSync.getState().epoch).toBe(1)
   expect(await app.keys()).toContain(PHONE_DRAWING)
 })

@@ -77,7 +77,10 @@ export type ChartSyncStatus =
    * after one that did not (offline, a 503, a timeout) it is when the copy in use was fetched.
    */
   | { kind: 'synced'; asOf: number | null }
-  /** A newer revision was found on a quick return while a chart was on screen: stored, not applied. */
+  /**
+   * A newer revision was found on a quick return, or after an open's apply, while a chart was on
+   * screen: stored, not applied until the next chart opened fresh or the next open.
+   */
   | { kind: 'changed' }
   /** The setup is one this build cannot read (envelope, chart state or library major newer). */
   | { kind: 'update_app' }
@@ -110,8 +113,8 @@ export type ChartSyncState = {
   status: ChartSyncStatus
   report: ChartSyncReport
   /**
-   * The chart-storage epoch now (design 10.1). The host keys its page by it, so the one bump an
-   * open may make while a chart is on screen (a cold start, within OPEN_WAIT_MS) remounts it once.
+   * The chart-storage epoch now (design 10.1). The host keys its page by it, so the one bump a
+   * cold or long open makes while a chart is on screen remounts it once over the web's setup.
    */
   epoch: number
 }
@@ -130,8 +133,11 @@ export type ChartSync = {
    * Before a chart page's `chart.init`: waits, at most OPEN_WAIT_MS from the call, for an open's
    * fetch and apply in progress; applies a stored revision not yet applied when no other chart is
    * mounted; makes sure `inst`'s drawings record is written (evicting the oldest written one);
-   * then answers the page's setup. Null when chart sync does not apply to this profile. Never
-   * rejects: a failure answers what the storage holds.
+   * then answers the page's setup. While the storage holds an applied setup that the status does
+   * not let the page use (no_scope, update_app, off on a device, revision 0), that setup's custom
+   * ids alone, so the page still filters it (design 11.1). Null when chart sync does not apply to
+   * this profile and the storage holds the phone's own chart. Never rejects: a failure answers
+   * what the storage holds.
    */
   prepareChart(inst: Inst): Promise<ChartSetupInit | null>
   /** Held by the chart screen while a chart page is mounted; call the result when it unmounts. */

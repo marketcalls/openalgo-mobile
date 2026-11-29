@@ -16,3 +16,12 @@ projection (track A), the mock server (track A) and the chart page (track B) agr
 
 The settings, drawing tools and plot types are written to the library's documented shapes; a track
 that finds one the library refuses fixes the fixture in its own commit and says so.
+
+- The drawing tools are openalgo-charts 2.7.5's own ids, `trend-line`, `horizontal-line` and `text`
+  (`dist/openalgo-charts.draw.mjs`). The first fixture said `trendline` and `horizontal`: the widget
+  keeps such a drawing as data and never draws it, and its rail drops such a favourite. Fixed in the
+  final review's fix wave; the chart page's test checks that every restored drawing's tool is one
+  the widget has (`hasDrawingTool`).
+- The manifest is the server's listing, with the custom indicator `vwap_bands.js` in `indicators`.
+  OpenAlgo 2.0.3.7 sends a device none: its `device_manifest` moves each indicator to `skipped` as
+  `{file, reason: "not_on_devices"}`, and the mock does the same on its device routes.

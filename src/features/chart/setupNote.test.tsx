@@ -237,6 +237,27 @@ test("a dropped study whose file the server skipped shows the server's reason fi
   ])
 })
 
+test("OpenAlgo 2.0.3.7's not_on_devices, which chart sync reads as other: the page's custom_js_off sentence", () => {
+  // chart sync's report of the device manifest (controller.test.ts, the manifest a device gets)
+  const skipped = [
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'other' },
+  ] as const
+  const page: PageReport = {
+    dropped: [
+      { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
+      { id: 'vwap_bands', reason: 'custom_js_off', file: 'vwap_bands.js' },
+      { id: 'oi_feed', reason: 'custom_js_off', file: 'oi_feed.js' },
+    ],
+    customIds: { ema: 'my_ema.js', vwap_bands: 'vwap_bands.js', oi_feed: 'oi_feed.js' },
+  }
+  expect(droppedRows(page, skipped).map((r) => r.text)).toEqual([
+    'ema (not supported on this phone yet)',
+    'vwap_bands (not supported on this phone yet)',
+    'oi_feed (holds one of your saved keys or tokens, so OpenAlgo did not send it)',
+  ])
+})
+
 test('the sheet: the explanation, "Not available on this phone:" with a row per study, and the instruments left on the web', async () => {
   sync = fakeChartSync({
     status: { kind: 'synced', asOf: null },

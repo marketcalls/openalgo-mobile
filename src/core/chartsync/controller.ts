@@ -3,8 +3,9 @@
 // writes to the server. An open (`cold` when the group mounts, `long` after two minutes or more
 // in the background, `quick` before) fetches the web's setup with the device token once the app
 // is unlocked and talking; a cold or long open then resets the chart storage to the best local
-// copy, behind the epoch, so the phone's temporary changes go. API key profiles send nothing,
-// keep no file and stay at epoch 0; the one thing they may show is the offer to sign in.
+// copy, behind the epoch, so the phone's temporary changes go, a chart on screen included (its
+// page is keyed by the epoch and posted again). API key profiles send nothing, keep no file and
+// stay at epoch 0; the one thing they may show is the offer to sign in.
 //
 // Size (design 15): only the four flows that wait in several steps (an open, the state read, the
 // apply, prepareChart) are async functions; everything else is synchronous or a promise chain,
@@ -101,8 +102,11 @@ export type ChartSyncController = ChartSync & {
   appState(next: AppStateName): void
   /** `canSend()` may have turned true: an unlock, a ban lifted, a sign-in working again. */
   poke(): void
-  /** Sign-out (design 7.4): stops, then deletes both folders and the record. */
-  forget(): Promise<void>
+  /**
+   * Sign-out (design 7.4): stops, then deletes both folders and the record; `keepBeforeSync` (a
+   * sign-out that keeps the user's content) leaves before-sync.json.
+   */
+  forget(o?: { keepBeforeSync?: boolean }): Promise<void>
   /** The group unmounts: nothing more is sent or written. */
   dispose(): void
   /** Resolves when no open is running and no apply is in progress (tests, diagnostics). */
@@ -113,6 +117,11 @@ type Mode = 'apikey' | 'off' | 'no_scope' | 'sync'
 type Run = { kind: OpenKind; apply: boolean; ready: Promise<void>; markReady: () => void }
 
 const OFF: ChartSyncStatus = { kind: 'off' }
+/**
+ * The manifest's skip reasons the sheet words itself. Any other is `other`, on purpose for the
+ * server's `not_on_devices` (OpenAlgo 2.0.3.7 sends a device no custom JavaScript indicator):
+ * the sheet then words the page's own reason, `custom_js_off`, "not supported on this phone yet".
+ */
 const SKIP_REASONS = ['too_large', 'too_many', 'outside_folder', 'contains_credential']
 const NOT_FOR_A_PAGE = ['off', 'offer', 'no_scope', 'waiting', 'update_app']
 
@@ -254,8 +263,18 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   /** A request may be sent: chart sync applies and no 403 stopped it. */
   const mayRequest = () => !disposed && !forgotten && mode() === 'sync' && scopeStopped === null
 
-  const newerThanApplied = () =>
-    copy !== null && copy.revision > 0 && record.etag !== (record.applied?.etag ?? null)
+  /**
+   * Whether the copy is the one the chart storage was last reset to: by ETag when both have one,
+   * else by store and revision (a 200 with no ETag names no version: 1550ac0).
+   */
+  function copyIsApplied(): boolean {
+    const a = record.applied
+    if (!copy || !a) return false
+    if (record.etag !== null && a.etag !== null) return record.etag === a.etag
+    return copy.store_id === a.storeId && copy.revision === a.revision
+  }
+
+  const newerThanApplied = () => copy !== null && copy.revision > 0 && !copyIsApplied()
 
   function statusNow(): ChartSyncStatus {
     const m = mode()
@@ -353,13 +372,21 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     })
   }
 
-  /** The latest manifest's modules, keeping the hashes the applied setup still lists. */
+  /**
+   * The latest manifest's modules, keeping the hashes the applied setup still lists. Custom
+   * JavaScript indicators only where the switch is on: elsewhere the phone never fetches nor
+   * keeps their bytes, whatever a server lists (OpenAlgo 2.0.3.7 lists none to a device).
+   */
   function syncModules(): Promise<void> {
     if (!cache || !copy) return Promise.resolve()
     const m = record.applied?.setup.modules
-    const keep = new Set([...(m?.indicators ?? []), ...(m?.openscript ?? [])].map((x) => x.sha256))
+    const indicators = <T>(list: readonly T[] | undefined): readonly T[] =>
+      customJs ? (list ?? []) : []
+    const keep = new Set(
+      [...indicators(m?.indicators), ...(m?.openscript ?? [])].map((x) => x.sha256),
+    )
     const listed = [
-      ...copy.modules.indicators.map((x) => ({ ...x, kind: 'indicator' as const })),
+      ...indicators(copy.modules.indicators).map((x) => ({ ...x, kind: 'indicator' as const })),
       ...copy.modules.openscript.map((x) => ({ ...x, kind: 'openscript' as const })),
     ]
     return cache.sync(listed, keep).then((skipped) => {
@@ -488,7 +515,15 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         prefs: p.prefs,
       })
       projection = p
-      await save({ applied: { etag, revision: doc.revision, at: d.now(), setup: p.setup } })
+      await save({
+        applied: {
+          etag,
+          storeId: doc.store_id,
+          revision: doc.revision,
+          at: d.now(),
+          setup: p.setup,
+        },
+      })
       log.info(TAG, `applied revision ${doc.revision} at epoch ${epoch}`)
     } finally {
       release()
@@ -505,14 +540,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       })
     applying = mine
     return mine
-  }
-
-  /** A cold open applies; a long one only with no chart on screen, or it waits (design 5.4). */
-  function applyFor(kind: OpenKind): Promise<void> {
-    if (kind === 'cold' || mounted === 0) return apply()
-    pendingApply = true
-    emit()
-    return Promise.resolve()
   }
 
   // --- The opens ----------------------------------------------------------------------------
@@ -538,13 +565,16 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     const wait = deadline(OPEN_WAIT_MS)
     await Promise.race([fetching, wait.done])
     wait.cancel()
-    // The best local copy: the new one when the fetch settled in time, else the last one.
+    // The best local copy: the new one when the fetch settled in time, else the last one. A cold
+    // or long open applies with a chart on screen too: its page is keyed by the epoch, so the
+    // screen posts it again over the web's setup (design 5.4), and the phone's changes go.
     const applied = r.apply
-    if (applied) await applyFor(r.kind)
+    if (applied) await apply()
     r.markReady()
     if (!settled) await fetching
-    if (r.apply && !applied) await applyFor(r.kind)
-    // A late answer, or a quick return, with a revision the storage does not hold.
+    if (r.apply && !applied) await apply()
+    // A late answer, or a quick return, with a revision the storage does not hold: applied at
+    // once with no chart on screen, else on the next chart opened fresh (one bump per open).
     if (newerThanApplied() && !disposed) {
       if (r.apply && mounted === 0) await apply()
       else pendingApply = true
@@ -577,12 +607,28 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   // --- What the page is told ----------------------------------------------------------------
 
-  /** The setup the chart storage holds: the applied one, or revision 0's (nothing applied). */
-  function currentSetup(): { revision: number; setup: AppliedSetup } | null {
+  /**
+   * The setup the chart storage holds, for a page: the applied one, or revision 0's. Wherever the
+   * storage still holds an applied setup that no status lets the page use (a 403, update_app, chart
+   * sync gone from the server, revision 0 after an apply), its custom ids still go, with no module,
+   * no settings and no custom JavaScript (`held`): the page then leaves out each custom, OpenScript
+   * or unknown study, rather than give the widget a layout it refuses whole, or run a custom `ema`
+   * as the built-in one (design 11.4). Null with no chart sync, and on the phone's own chart.
+   */
+  function currentSetup(): { revision: number; setup: AppliedSetup; held: boolean } | null {
+    if (mode() === 'apikey') return null
     const kind = statusNow().kind
-    if (kind === 'empty' && copy) return { revision: 0, setup: setupOf(copy, undefined) }
     const a = record.applied
-    return NOT_FOR_A_PAGE.includes(kind) || !a ? null : { revision: a.revision, setup: a.setup }
+    if (kind === 'empty' && copy) {
+      const zero = setupOf(copy, undefined)
+      const customIds = { ...a?.setup.customIds, ...zero.customIds }
+      return { revision: 0, setup: { ...zero, customIds }, held: false }
+    }
+    if (!a) return null
+    if (!NOT_FOR_A_PAGE.includes(kind)) return { revision: a.revision, setup: a.setup, held: false }
+    const none = { indicators: [], openscript: [] }
+    const setup = { settings: null, customIds: { ...a.setup.customIds }, modules: none }
+    return { revision: a.revision, setup, held: true }
   }
 
   /** The refs whose bytes the cache holds intact. */
@@ -595,7 +641,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   /** A chart opens on `inst`: its drawings, when the budget left them out (design 8.5). */
   function admit(inst: Inst): Promise<unknown> {
-    if (!projection && copy && record.applied && record.etag === record.applied.etag) {
+    if (!projection && copy && copyIsApplied()) {
       projection = project(copy, { rail: null, theme: 'dark' })
     }
     const a = projection && admitDrawing(projection, inst)
@@ -608,7 +654,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   }
 
   const init = (
-    current: { revision: number; setup: AppliedSetup },
+    current: { revision: number; setup: AppliedSetup; held: boolean },
     at: number,
     modules: ChartSetupInit['modules'],
   ): ChartSetupInit => ({
@@ -617,7 +663,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     settings: current.setup.settings as ChartSetupInit['settings'],
     customIds: { ...current.setup.customIds },
     modules,
-    customJs,
+    customJs: customJs && !current.held,
   })
 
   /** A refusal of the instrument route as an ApiError (design 12.2: never a 401 to a page). */
@@ -650,7 +696,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         const pending = [run?.ready, applying].filter(Boolean) as Promise<void>[]
         for (const p of pending) await Promise.race([p, wait.done])
         wait.cancel()
-        if (mode() !== 'sync') return null
+        if (mode() === 'apikey') return null
         if (pendingApply && mounted <= 1) await apply()
         // A reset under way is waited for to its end, past the window (design 10.1): its epoch
         // is already current. The setup and its epoch are then taken together.
@@ -658,7 +704,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         const current = currentSetup()
         const at = epoch
         if (!current) return null
-        if (current.revision > 0) await admit(inst)
+        if (current.revision > 0 && !current.held) await admit(inst)
         const { indicators, openscript } = current.setup.modules
         return init(current, at, {
           indicators: customJs ? await verified(indicators) : [],
@@ -736,10 +782,10 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       emit()
     },
 
-    forget() {
+    forget(o) {
       controller.dispose()
       forgotten = true
-      return store ? store.forget() : Promise.resolve()
+      return store ? store.forget(o) : Promise.resolve()
     },
 
     dispose() {

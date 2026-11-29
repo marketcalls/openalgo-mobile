@@ -5,8 +5,9 @@
 // Tool DOM pages are held to a limit each (`limits.toolDomPages` by entry, else `limits.toolDom`).
 // Once the baseline has pages (`baseline.toolDomPages`), each grows against its own; a page the
 // baseline has not seen yet meets its limit only, until a milestone rebaseline adds it.
-// The chart runtime files (chart sync design 11.3, www.bundle/chart-runtime/) are reported with
-// their bytes and no limit (owner question 3 decides whether they get one).
+// The chart runtime files (chart sync design 11.3, www.bundle/chart-runtime/) are one line,
+// `chartRuntime`: their bytes together against `limits.chartRuntime` (the controller's ruling:
+// measured + 5% when it was set), each file reported with its own bytes.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,11 +37,13 @@ export function measure(dir) {
   }
   const runtime = join(dir, 'www.bundle', 'chart-runtime')
   if (existsSync(runtime)) {
-    out.chartRuntime = Object.fromEntries(
+    // the files together are the budget line; each is reported too
+    out.chartRuntimeFiles = Object.fromEntries(
       readdirSync(runtime)
         .sort()
         .map((name) => [name, statSync(join(runtime, name)).size]),
     )
+    out.chartRuntime = Object.values(out.chartRuntimeFiles).reduce((n, b) => n + b, 0)
   }
   return out
 }
@@ -146,8 +149,8 @@ export function compare(measured, cfg) {
       `${name}: ${size}${growth} ${problems.length ? `FAIL, ${problems.join('; ')}` : 'ok'}${room}`,
     )
   }
-  for (const [name, bytes] of Object.entries(measured.chartRuntime ?? {})) {
-    lines.push(`chart-runtime/${name}: ${bytes} B (reported, no limit)`)
+  for (const [name, bytes] of Object.entries(measured.chartRuntimeFiles ?? {})) {
+    lines.push(`chart-runtime/${name}: ${bytes} B`)
   }
   return { ok, lines }
 }

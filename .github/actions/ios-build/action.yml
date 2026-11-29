@@ -27,6 +27,10 @@ runs:
       env:
         SDK: ${{ inputs.sdk }}
         DESTINATION: ${{ inputs.destination }}
+        # The JS bundle phase (expo export:embed, tree shaking on) needs about 3 GB of heap since the
+        # chart-sync merge; Node's default on the 7 GB macOS runner is near 2 GB and it aborted
+        # with "heap out of memory" (run 46239801260). Measured locally: 2048 fails, 3072 passes.
+        NODE_OPTIONS: --max-old-space-size=4096
       run: |
         set -- ./*.xcworkspace
         WORKSPACE="${1#./}"

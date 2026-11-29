@@ -36,7 +36,33 @@ const VWAP_SHA = fixture.data.modules.indicators[0]?.sha256 as string
 const RSI_SHA = fixture.data.modules.openscript[0]?.sha256 as string
 const NIFTY = `${DRAWINGS_PREFIX}NSE_INDEX:NIFTY`
 const PHONE_DRAWING = `${DRAWINGS_PREFIX}NSE:TCS`
+/**
+ * What a page is told while a status keeps the applied setup in the storage as it is (no_scope,
+ * update_app, off on a device): the applied custom ids, so it still leaves out each study this
+ * phone cannot run, and no module, no settings, no custom JavaScript.
+ */
+const HELD = {
+  revision: 42,
+  epoch: 1,
+  settings: null,
+  customIds: fixture.data.custom_ids,
+  modules: { indicators: [], openscript: [] },
+  customJs: false,
+}
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+/**
+ * The fixture's manifest as OpenAlgo 2.0.3.7 sends it to a device (chart_sync_service
+ * `device_manifest`): no custom JavaScript indicator, each moved to `skipped` as not_on_devices,
+ * sorted by file.
+ */
+const DEVICE_MODULES = {
+  indicators: [],
+  openscript: clone(fixture.data.modules.openscript),
+  skipped: [
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'not_on_devices' },
+  ],
+}
 const msg = (m: Record<string, unknown>) => ({ v: 1, kind: 'storage', ...m }) as DomStorageMsg
 
 type Reply = { status: number; body?: string; headers?: Record<string, string> } | 'hang' | 'error'
@@ -323,9 +349,42 @@ describe('when it syncs (design 5)', () => {
         `${DRAWINGS_PREFIX}NSE:M%26M`,
       ].sort(),
     )
-    // the modules, fetched once by hash and kept under the cache root
-    expect(s.files.data.get(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(VWAP)
+    // the OpenScript module, fetched once by hash and kept under the cache root; custom JavaScript
+    // is off on this phone, so an indicator a server lists is never fetched nor kept
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules)).map((r) => r.url)).toEqual(
+      [CS.modules + RSI_SHA],
+    )
     expect(s.files.data.get(`cache/chart-sync/${PID}/modules/${RSI_SHA}`)).toBe(RSI)
+    expect(s.files.data.has(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(false)
+  })
+
+  test('the manifest OpenAlgo 2.0.3.7 sends a device: no indicator, vwap_bands skipped, chart sync on', async () => {
+    const s = setup()
+    s.server.doc.modules = DEVICE_MODULES
+    // an indicator kept by an older build is deleted with the rest the manifest does not list
+    s.files.data.set(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`, VWAP)
+    await cold(s)
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules)).map((r) => r.url)).toEqual(
+      [CS.modules + RSI_SHA],
+    )
+    expect(s.files.data.has(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(false)
+    // not_on_devices is a reason this build reads as 'other': the sheet then words the page's own
+    // reason, custom_js_off, "not supported on this phone yet"
+    expect(s.c.getState()).toMatchObject({
+      status: { kind: 'synced', asOf: null },
+      epoch: 1,
+      report: {
+        skippedModules: [
+          { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+          { file: 'vwap_bands.js', reason: 'other' },
+        ],
+      },
+    })
+    expect((await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }))?.modules).toEqual({
+      indicators: [],
+      openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],
+    })
+    expect(await s.c.readModule('indicator', VWAP_SHA)).toBeNull()
   })
 
   test('back after 119 s: one conditional read (a 304), nothing applied; after 120 s: applied', async () => {
@@ -406,16 +465,44 @@ describe('when it syncs (design 5)', () => {
     expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced' } })
   })
 
-  test('a long return with a chart on screen waits for the next chart opened fresh', async () => {
+  test('a long return with a chart on screen applies: the epoch moves and the screen posts its page again', async () => {
     const s = setup()
     await cold(s)
     const release = s.c.chartMounted()
+    await s.draw(1)
     await s.away(LONG_BACKGROUND_MS)
-    // no epoch bump under a mounted chart but the cold one (design 5.4)
-    expect(s.c.getState()).toMatchObject({ epoch: 1, status: { kind: 'synced' } })
+    // every open puts the web's setup back (owner decisions 4 and 8): the chart on screen too, as
+    // its page is keyed by the epoch (design 5.4)
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced', asOf: null } })
+    expect(await s.keys()).not.toContain(PHONE_DRAWING)
+    expect((await s.draw(1)).status).toBe(403)
+    expect((await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }))?.epoch).toBe(2)
     release()
-    await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
+  })
+
+  test('a late answer after a long apply, a chart on screen: stored and changed, no second bump', async () => {
+    const s = setup()
+    await cold(s)
+    const release = s.c.chartMounted()
+    s.server.save()
+    s.server.next.push('hang')
+    s.c.open('long')
+    await jest.advanceTimersByTimeAsync(OPEN_WAIT_MS)
     expect(s.c.getState().epoch).toBe(2)
+    s.server.pending[0]?.answer({
+      status: 200,
+      body: JSON.stringify({ status: 'success', data: s.server.doc }),
+      headers: { etag: s.server.etag },
+    })
+    await s.c.idle()
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'changed' } })
+    release()
+    const fresh = s.c.chartMounted()
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toMatchObject({
+      revision: 43,
+      epoch: 3,
+    })
+    fresh()
   })
 
   test('one sync at a time: an open during a sync joins it', async () => {
@@ -464,6 +551,26 @@ describe('when it syncs (design 5)', () => {
     await s.draw(1)
     await s.away(LONG_BACKGROUND_MS)
     expect((await s.c.beforeSync())?.drawings).toEqual([{ k: PHONE_DRAWING, v: 'mine' }])
+  })
+
+  test("a sign-out that keeps content keeps before-sync.json: the next sign-in never files the web's setup as it", async () => {
+    const kv = memoryKV()
+    const pre = setup({ kv, chartSync: null })
+    await pre.c.storageHandler(0)(msg({ op: 'set', key: PHONE_DRAWING, value: 'mine' }))
+    const first = setup({ kv, files: pre.files })
+    await cold(first)
+    // sign-out with "keep my content": the chart's records (now the web's projection) stay
+    await first.c.forget({ keepBeforeSync: true })
+    expect(await first.keys()).toContain(NIFTY)
+    const again = setup({ kv, files: pre.files })
+    await cold(again)
+    expect(await again.c.beforeSync()).toEqual({
+      drawings: [{ k: PHONE_DRAWING, v: 'mine' }],
+      prefs: [],
+    })
+    // a sign-out that deletes the content deletes it too
+    await again.c.forget()
+    expect([...pre.files.data.keys()]).toEqual([])
   })
 })
 
@@ -587,6 +694,108 @@ describe('the answers (design 6)', () => {
     expect(s.files.data.get(`document/chart-sync/${PID}/state.json`)).toBe(written)
   })
 
+  // 1550ac0: a 200 with no ETag names no version, so it is never taken for a 304, even over a copy
+  // stored with no ETag either; and a copy with none is compared with the applied one by its store
+  // and revision.
+  const noEtag = (doc: unknown): Reply => ({
+    status: 200,
+    body: JSON.stringify({ status: 'success', data: doc }),
+  })
+  const stored = (s: ReturnType<typeof setup>) => ({
+    copy: JSON.parse(s.files.data.get(`document/chart-sync/${PID}/state.json`) ?? '{}'),
+    record: JSON.parse(s.kv.data.get(`oa.${PID}.chartSync`) ?? '{}'),
+  })
+
+  test('a 200 with no ETag over a copy stored with none is the new copy, applied at the long open', async () => {
+    const s = setup()
+    s.server.next.push(noEtag(s.server.doc))
+    await cold(s)
+    expect(stored(s).record).toMatchObject({ etag: null, applied: { etag: null, revision: 42 } })
+    await s.draw(1)
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(LONG_BACKGROUND_MS)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(stored(s).record).toMatchObject({
+      etag: null,
+      revision: 43,
+      lastResult: 'ok',
+      applied: { revision: 43 },
+    })
+    expect(s.c.getState()).toMatchObject({ epoch: 2, status: { kind: 'synced', asOf: null } })
+    expect(await s.keys()).not.toContain(PHONE_DRAWING)
+  })
+
+  test('a 200 with no ETag over a stored ETag replaces the copy: it is no 304', async () => {
+    const s = setup()
+    await cold(s)
+    expect(stored(s).record.etag).toBe(s.server.etag)
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(LONG_BACKGROUND_MS)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(stored(s).record).toMatchObject({
+      etag: null,
+      lastResult: 'ok',
+      applied: { revision: 43 },
+    })
+    expect(s.c.getState().epoch).toBe(2)
+  })
+
+  test('a quick return with a new revision and no ETag, a chart on screen: changed, then applied fresh', async () => {
+    const s = setup()
+    s.server.next.push(noEtag(s.server.doc))
+    await cold(s)
+    const release = s.c.chartMounted()
+    s.server.save()
+    s.server.next.push(noEtag(s.server.doc))
+    await s.away(60 * S)
+    expect(stored(s).copy.revision).toBe(43)
+    expect(s.c.getState()).toMatchObject({ epoch: 1, status: { kind: 'changed' } })
+    release()
+    const fresh = s.c.chartMounted()
+    const init = await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
+    fresh()
+    expect(init).toMatchObject({ revision: 43, epoch: 2 })
+    expect(s.c.getState().status).toEqual({ kind: 'synced', asOf: null })
+  })
+
+  test('a copy with no ETag newer than the applied one lends no drawing to the storage', async () => {
+    const kv = memoryKV()
+    const files = testFiles()
+    const first = setup({ kv, files })
+    first.server.next.push(noEtag(first.server.doc))
+    await cold(first)
+    const release = first.c.chartMounted()
+    // the web saves three large drawings: the budget leaves NSE:TCS out of revision 43
+    const big = (id: string) => ({
+      version: 2,
+      drawings: [
+        { id, tool: 'text', points: [{ time: 1, price: 1 }], text: { value: 'x'.repeat(500_000) } },
+      ],
+    })
+    first.server.save((d) => {
+      const p0 = d.drawings.grid.p0 as Record<string, unknown>
+      p0['NSE:TCS'] = big('t')
+      p0['NSE:ITC'] = big('i')
+      p0['NSE:SBIN'] = big('s')
+      const changed = d.drawings_changed.grid.p0 as Record<string, string>
+      changed['NSE:TCS'] = '2026-11-28T12:00:00Z'
+      changed['NSE:ITC'] = '2026-11-28T12:01:00Z'
+      changed['NSE:SBIN'] = '2026-11-28T12:02:00Z'
+    })
+    first.server.next.push(noEtag(first.server.doc))
+    await first.away(60 * S)
+    expect(stored(first).copy.revision).toBe(43)
+    release()
+    first.c.dispose()
+    // the next run, still locked: the storage holds revision 42, which has no NSE:TCS
+    const next = setup({ kv, files, canSend: false })
+    await next.c.idle()
+    expect((await next.c.prepareChart({ exchange: 'NSE', symbol: 'TCS' }))?.revision).toBe(42)
+    expect(await next.keys()).not.toContain(`${DRAWINGS_PREFIX}NSE:TCS`)
+  })
+
   test('403 insufficient_scope: no_scope with the server sentence, no request after, nothing reset', async () => {
     const s = setup()
     await cold(s)
@@ -605,7 +814,9 @@ describe('the answers (design 6)', () => {
     expect(await s.keys()).toContain(PHONE_DRAWING)
     await s.away(LONG_BACKGROUND_MS)
     expect(s.server.stateReads).toBe(2)
-    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+    // the storage still holds the web's setup: the page filters it by the applied custom ids
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
+    expect(await s.c.readModule('openscript', RSI_SHA)).toBeNull()
   })
 
   test('15 s of silence is abandoned; the copy is applied at 3 s and stays, as fetched before', async () => {
@@ -661,7 +872,7 @@ describe('the answers (design 6)', () => {
     expect(
       JSON.parse(s.files.data.get(`document/chart-sync/${PID}/state.json`) ?? '{}').version,
     ).toBe(1)
-    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a refused envelope stays refused through a later failed read: nothing is reset', async () => {
@@ -729,6 +940,16 @@ describe('the answers (design 6)', () => {
     expect(s.c.getState().status).toEqual({ kind: 'off' })
     await s.away(LONG_BACKGROUND_MS)
     expect(s.server.stateReads).toBe(1)
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+  })
+
+  test('chart sync gone after an apply: off, and the page still filters the setup the storage holds', async () => {
+    const s = setup()
+    await cold(s)
+    s.server.next.push({ status: 404, body: '{"status":"error","message":"Not found"}' })
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'off' }, epoch: 1 })
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a ban goes to the services guard', async () => {
@@ -746,7 +967,8 @@ describe('the answers (design 6)', () => {
     const s = setup()
     await cold(s)
     await s.c.instrumentFacts({ symbol: 'M&M', exchange: 'NSE' }, new AbortController().signal)
-    expect(s.server.requests.length).toBeGreaterThanOrEqual(4)
+    // the state, the OpenScript module and the facts
+    expect(s.server.requests.length).toBeGreaterThanOrEqual(3)
     for (const r of s.server.requests) {
       expect(r.url).not.toMatch(/apikey|tok-1/i)
       expect(Object.keys(r.headers).map((h) => h.toLowerCase())).not.toContain('accept-encoding')
@@ -776,6 +998,7 @@ describe('before the reset: can this build read it (design 9)', () => {
     await s.away(LONG_BACKGROUND_MS)
     expect(s.c.getState()).toMatchObject({ status: { kind: 'update_app' }, epoch: 1 })
     expect(await s.keys()).toContain(PHONE_DRAWING)
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a drawings document of version 4 does not stop the reset', async () => {
@@ -814,6 +1037,39 @@ describe('before the reset: can this build read it (design 9)', () => {
       epoch: 0,
       settings: null,
       customIds: {},
+      modules: {
+        indicators: [],
+        openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],
+      },
+      customJs: false,
+    })
+  })
+
+  test("revision 0 after an apply (the server's store was reset): empty, the applied custom ids kept", async () => {
+    const s = setup()
+    await cold(s)
+    s.server.doc = {
+      ...clone(fixture.data),
+      store_id: null,
+      revision: 0,
+      saved_at: null,
+      writer: null,
+      workspace_context: null,
+      workspace: null,
+      drawings: {},
+      drawings_changed: {},
+      preferences: {},
+      custom_ids: {},
+    }
+    s.server.etag = '"cs1-ffffffffffffffffffffffffffffffff"'
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'empty' }, epoch: 1 })
+    // the storage holds revision 42's studies: the page leaves out its custom ones
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual({
+      revision: 0,
+      epoch: 1,
+      settings: null,
+      customIds: fixture.data.custom_ids,
       modules: {
         indicators: [],
         openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],
@@ -967,7 +1223,7 @@ describe('what the page is told', () => {
     expect(await s.c.readModule('openscript', 'f'.repeat(64))).toBeNull()
     s.files.data.set(`cache/chart-sync/${PID}/modules/${RSI_SHA}`, 'tampered')
     expect(await s.c.readModule('openscript', RSI_SHA)).toBeNull()
-    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules))).toHaveLength(2)
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules))).toHaveLength(1)
   })
 
   test('the opened instrument is written when the budget left it out', async () => {

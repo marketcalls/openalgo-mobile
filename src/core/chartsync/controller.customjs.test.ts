@@ -30,6 +30,14 @@ const TEXT: Record<string, string> = {
 }
 const VWAP_SHA = fixture.data.modules.indicators[0]?.sha256 as string
 
+/** Module replies other than the bytes, by hash: a status and a JSON body. */
+const refusals: Record<string, { status: number; body: unknown }> = {}
+const stateReads: string[] = []
+afterEach(() => {
+  for (const k of Object.keys(refusals)) delete refusals[k]
+  stateReads.length = 0
+})
+
 /** An XHR that answers the state read with the fixture and a module with its bytes. */
 function xhr(): XhrLike {
   const x = {
@@ -54,10 +62,14 @@ function xhr(): XhrLike {
     abort() {},
     send() {
       const sha = x.url.split('/modules/')[1]
-      x.status = 200
-      x.responseText = sha
-        ? (TEXT[sha] ?? '')
-        : JSON.stringify({ status: 'success', data: fixture.data })
+      const refused = sha === undefined ? undefined : refusals[sha]
+      if (sha === undefined) stateReads.push(x.url)
+      x.status = refused?.status ?? 200
+      x.responseText = refused
+        ? JSON.stringify(refused.body)
+        : sha
+          ? (TEXT[sha] ?? '')
+          : JSON.stringify({ status: 'success', data: fixture.data })
       x.readyState = 4
       void Promise.resolve().then(() => x.onload?.())
     },
@@ -104,6 +116,35 @@ test('on a platform the switch turns on, the verified indicator is offered and i
   expect(await c.readModule('indicator', VWAP_SHA)).toBe(TEXT[VWAP_SHA])
   // still never as a script
   expect(await c.readModule('openscript', VWAP_SHA)).toBeNull()
+  c.dispose()
+})
+
+test("a module route's 404 not_on_devices for a listed indicator: not offered, and chart sync stays on", async () => {
+  refusals[VWAP_SHA] = {
+    status: 404,
+    body: {
+      status: 'error',
+      message:
+        'Custom JavaScript indicators are not sent to devices yet. They run on the OpenAlgo web.',
+      reason: 'not_on_devices',
+    },
+  }
+  const c = controller('android')
+  c.open('cold')
+  await c.idle()
+  expect(c.getState().status).toEqual({ kind: 'synced', asOf: null })
+  expect(c.getState().report.skippedModules).toContainEqual({
+    file: 'vwap_bands.js',
+    reason: 'not_verified',
+  })
+  const setup = await c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
+  expect(setup?.modules.indicators).toEqual([])
+  expect(await c.readModule('indicator', VWAP_SHA)).toBeNull()
+  // a module's 404 is not chart sync gone (only the state route's is): the next open reads again
+  c.open('long')
+  await c.idle()
+  expect(stateReads).toHaveLength(2)
+  expect(c.getState().status.kind).toBe('synced')
   c.dispose()
 })
 

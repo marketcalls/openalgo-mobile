@@ -53,6 +53,19 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
+/* Nor in what the page portals to <body>: a press on Strategy Builder's "Execute (2)" that the
+   WebView read as a long press selected the word "Execute" (CI run 46239801260). */
+/* @pages strategybuilder */
+html[data-oa-tool]
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="popover-content"]
+  )
+  button {
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 /* No text below 12 px (G6), in the page and in what it portals to <body> (its dialogs, alert
    dialogs and popovers). */

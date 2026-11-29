@@ -109,6 +109,16 @@ The server guarantees what the app does not re-check: no credential and no priva
 module (server PRD "Secrets never reach the store", "A module never carries a credential"); a module whose bytes hold one
 is listed in `skipped` and never served.
 
+**What a device gets, as built on `feat/chart-sync` (2.0.3.7; found by the final review):** no custom JavaScript indicator.
+`chart_sync_service.device_manifest` sends a device `indicators: []` and moves each listed indicator to `skipped` as
+`{file, reason: "not_on_devices"}`, beside the listing's own skips, sorted by file, with the ETag's module digest taken over
+that view; the module route answers an indicator's hash with a JSON 404 `{status: "error", message, reason:
+"not_on_devices"}` (`blueprints/chart_sync.py` `_device_module`). The app reads `not_on_devices` as `other` **on purpose**:
+the sheet then words the page's own reason, `custom_js_off`, "not supported on this phone yet". A module's 404 never turns
+chart sync off (only the state route's does). With `CUSTOM_JS_PLATFORMS` off the app never fetches nor keeps an indicator's
+bytes, whatever a server lists. The mock (13.1) applies the same transform on its device routes; the shared example keeps
+the listing, with `vwap_bands.js` in `indicators`.
+
 ## 4. Reconciled with the device sign-in code on the base
 
 The mobile PRD depends on "the app's device sign-in client (token store, Bearer, single-flight refresh, discovery)". That
@@ -236,9 +246,12 @@ chart fresh), as does the next `cold`/`long` open.
   `SOURCE_WAIT_MS = 3_000` for its sources before posting `chart.init` (`src/features/chart/screens/ChartScreen.tsx:70, 325-347`);
   the setup is one more source in that same window.
 - The screen holds `chartMounted()` while its page is mounted.
-- **The one remount:** a chart mounted at a `cold` open before the apply (a deep link, a restored route) sees the epoch
-  bump of that apply, and its page is remounted once (DomHost keyed by epoch, 12.1). No other path bumps the epoch while a
-  chart is mounted.
+- **The one remount:** a chart mounted at a `cold` or `long` open (a deep link, a restored route, a chart left on screen
+  while the app was away two minutes or more) sees the epoch bump of that open's apply, and its page is remounted once
+  (DomHost keyed by epoch, 12.1) over the web's setup, so the phone's changes go at every open (owner decisions 4 and 8).
+  A later answer of the same open, or a quick return, never bumps it under a mounted chart: it is stored as pending
+  (5.3). (Final review fix wave: the first build deferred a `long` open's apply while a chart was mounted, which left the
+  phone's changes in place under "Chart setup comes from OpenAlgo web".)
 
 ### 5.5 What each result leaves (the line's state, contract `ChartSyncStatus`)
 
@@ -340,10 +353,14 @@ A refused shape keeps the last copy.
 ### 7.4 Deletion and the copy from before sync
 
 - Sign-out (`src/features/account/signOut.ts:24-41`) deletes `chart-sync/<pid>/` under both directories and the record
-  (track A adds one call); so does a record whose origin is not the profile's.
+  (track A adds one call); so does a record whose origin is not the profile's. **Except `before-sync.json`, which goes with
+  the user's content:** a sign-out that keeps content, and a server move, keep the chart's records (by then the web's
+  projection) and so keep it; "delete my content" deletes it. (Final review fix wave: the first build deleted it at every
+  sign-out, and the next sign-in's first apply then filed the web's setup as the phone's own.)
 - **The first apply on a phone that already has chart records** (from 0.1.x or an API-key past) copies them to
   `<Paths.document>/chart-sync/<pid>/before-sync.json` (`{drawings, prefs}` as `readChartRecords` gives them) once
-  (`beforeSyncTaken`). The Backup screen offers it as "Chart setup from before OpenAlgo web sync" (12.5); nothing else reads it.
+  (`beforeSyncTaken`), and never over an existing file. The Backup screen offers it as "Chart setup from before OpenAlgo web
+  sync" (12.5); nothing else reads it.
 
 ## 8. Projection (`src/core/chartsync/project.ts`, pure)
 
@@ -450,9 +467,16 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 
 ### 11.1 Without a setup
 
-`chart.init.setup` absent or null (an API-key profile, a server without chart sync, a device without Charts, `waiting`,
-`update_app`): the page builds exactly as today (`ChartDom.tsx:152-176`), byte for byte in behaviour, and `ready` carries no
-`dropped` and no `customJs`.
+`chart.init.setup` absent or null (an API-key profile, a server without chart sync, a device without Charts, `waiting`, and
+any status before a first apply): the page builds exactly as today (`ChartDom.tsx:152-176`), byte for byte in behaviour, and
+`ready` carries no `dropped` and no `customJs`.
+
+**While the storage holds an applied setup** that the status does not let the page use (a 403 `insufficient_scope`,
+`update_app`, chart sync gone from the server on a device, revision 0 after an apply), `prepareChart` still answers it, held:
+the applied `customIds`, no module, `settings: null`, `customJs: false` (revision 0 adds its own manifest's OpenScript). So the
+page still filters the web's stored studies (11.4) instead of handing the widget custom, OpenScript or unknown ids it would
+refuse the whole layout over, or run a custom `ema` as the built-in. (Final review fix wave: the first build answered null
+there.)
 
 ### 11.2 openalgo-charts 2.7.5 and openalgo-script 0.9.0 (task M1; the packages the design proves necessary)
 
@@ -685,7 +709,8 @@ On profile **2.0.3.7** only, behind a control so every existing flow and test is
 The routes follow 3.1: the guard order of the server (Bearer required on the device path, a token of a revoked grant 401
 `invalid_token`, no `read:charts` 403 `insufficient_scope` with `WWW-Authenticate`), `v` negotiation, the budget order of the
 server PRD (`GET state` "The view"), the content-addressed ETag `"cs1-<32 hex>"`, weak `If-None-Match` with `*`, gzip at ≥ 1 KiB
-when asked, `Cache-Control`/`Vary` headers, revision 0 with `store_id: null`; modules by exact hash with 404 JSON otherwise;
+when asked, `Cache-Control`/`Vary` headers, revision 0 with `store_id: null`; the device manifest of 3.3 (every indicator `not_on_devices`, the digest over that view)
+and modules by exact hash, OpenScript only, an indicator's hash the JSON 404 `not_on_devices`, 404 JSON otherwise;
 instrument facts from the mock's instruments. With `chartSync` on, `deviceApprove`'s and `deviceAutoApprove`'s `scopes` accept `read:charts` (and a list without it gives the no-Charts grant). `failNext`/`delayNext` work on these paths. **Stats** `stats.chartSync = {stateReads,
 notModified, moduleReads: {<sha>: n}, instrumentReads, lastQuery: {v, budget}, lastIfNoneMatch, lastAuth: {state, modules,
 instrument}, gzipReplies}`; never a token.
@@ -784,6 +809,13 @@ server's `contains_credential`); with the switch forced on in the test (the fake
 `module_not_loaded` (`my_ema.js`, which the server does not list); a phone drawing is gone after the next long open. Then the full
 local suite, the bundles (section 15) and the 360 dp screenshots.
 
+As built (final review fix wave, `test/compat/chartSyncPage.test.ts`): the mock sends the device manifest of 3.3, so the
+sheet's `vwap_bands` row is the page's `custom_js_off` (its server reason `not_on_devices` read as `other`); the page is
+answered by the chart screen's own gateway (`useChartGateway` under the app layout's providers); the long open runs with the
+chart mounted; and the leak scan of the brief's item 3 closes it. The switch-forced-on case is not run: a 2.0.3.7 server sends
+a device no custom JavaScript indicator, and the switch stays off on both platforms for 0.2.0 (the worker loader keeps its page
+tests of 14.2).
+
 ### 14.5 Device test (task M13, the PRD's M2 gate; controller and owner)
 
 Release builds from CI (`spike.yml`) on one Android phone and one iPhone, against a scratch OpenAlgo 2.0.3.7 from
@@ -812,7 +844,7 @@ a watchlist instrument's chart, `chart-ready`, `chart-setup-note` with "Chart se
 | android (Hermes) | 6,666,030 | 7,000,000 / 6,787,078 | ≤ 70,000 B (core/chartsync, conditional GET, the note and sheet, routes) |
 | ios (Hermes) | 6,561,541 | 7,000,000 / 6,682,636 | ≤ 70,000 B |
 | tool DOM pages | as measured | their limits | 0 (the 2.7.5 delta only where a page uses the library) |
-| `public/chart-runtime/` | — | new line, owner question 3 | `openscript-0.9.0.js` ≈ 0.6 MB, `indicator-worker-2.7.5.js` ≈ 0.85 MB; loaded only when the setup needs them |
+| `public/chart-runtime/` (`chartRuntime`) | 1,576,465 (at `f8fa16a`: worker 869,004 + OpenScript 707,461) | **1,655,288** (measured + 5 %, the controller's ruling; the files together) | `openscript-0.9.0.js` ≈ 0.7 MB, `indicator-worker-2.7.5.js` ≈ 0.87 MB; loaded only when the setup needs them |
 
 Measured on the contract commit (this design's first): android 6,667,010 (+980 B), ios 6,562,599 (+1,058 B), chartDom
 2,092,664 (byte-identical), every tool page unchanged; that growth counts inside the 70,000 B.
