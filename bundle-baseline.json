@@ -5,6 +5,7 @@
     "ios": 7000000,
     "chartDom": 2330000,
     "toolDom": 1900000,
+    "chartRuntime": 1655288,
     "toolDomPages": {
       "OptionToolsDom": 2200000,
       "SeriesToolsDom": 2200000,

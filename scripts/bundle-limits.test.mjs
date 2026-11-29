@@ -6,12 +6,15 @@ import { test } from 'node:test'
 
 const cfg = JSON.parse(readFileSync(new URL('../bundle-baseline.json', import.meta.url), 'utf8'))
 
-test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option tools, Strategy Builder and Vol Surface pages have their own', () => {
+test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option tools, Strategy Builder and Vol Surface pages have their own, and the chart runtime files one', () => {
   assert.deepEqual(cfg.limits, {
     android: 7000000,
     ios: 7000000,
     chartDom: 2330000,
     toolDom: 1900000,
+    // chart sync's runtime files together (the controller's ruling, chart-sync-decisions 10):
+    // indicator-worker-2.7.5.js 869,004 B + openscript-0.9.0.js 707,461 B, plus 5%
+    chartRuntime: 1655288,
     // plan F ruling 14 (design 17.6, 2026-11-28): each measured on its T11 shell, plus 5%
     toolDomPages: {
       OptionToolsDom: 2200000,
@@ -22,6 +25,7 @@ test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option to
   })
   assert.equal(cfg.limits.toolDomPages.StrategyBuilderDom, Math.round(4140328 * 1.05))
   assert.equal(cfg.limits.toolDomPages.VolSurfaceDom, Math.round(2408633 * 1.05))
+  assert.equal(cfg.limits.chartRuntime, Math.floor((869004 + 707461) * 1.05))
 })
 
 test("each tool page grows from its own M5 measurement, seven pages in all, and the largest of them is toolDom's", () => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -71,38 +71,69 @@ test('measure reads bundle sizes from metadata.json', () => {
   assert.deepEqual(measure(dir), { android: 10, ios: 20 })
 })
 
-// Chart sync design 11.3, 15: the chart runtime files are reported, each with its bytes, under no
-// limit yet (owner question 3), and never fail the check.
-test('the chart runtime files are measured and reported, with no limit', () => {
+// Chart sync design 11.3, 15 and the controller's ruling (chart-sync-decisions 10): the chart
+// runtime files are one budget line, `chartRuntime`, their bytes together against its limit
+// (measured + 5% when it was set), each file still reported with its bytes.
+const runtimeExport = (worker, script) => {
   const dir = mkdtempSync(join(tmpdir(), 'bundles-rt-'))
   mkdirSync(join(dir, '_expo/static/js/android'), { recursive: true })
   mkdirSync(join(dir, 'www.bundle/chart-runtime'), { recursive: true })
   writeFileSync(join(dir, '_expo/static/js/android/a.hbc'), 'x'.repeat(10))
-  writeFileSync(join(dir, 'www.bundle/chart-runtime/openscript-0.9.0.js'), 's'.repeat(707))
-  writeFileSync(join(dir, 'www.bundle/chart-runtime/indicator-worker-2.7.5.js'), 'w'.repeat(868))
+  writeFileSync(join(dir, 'www.bundle/chart-runtime/openscript-0.9.0.js'), 's'.repeat(script))
+  writeFileSync(join(dir, 'www.bundle/chart-runtime/indicator-worker-2.7.5.js'), 'w'.repeat(worker))
   writeFileSync(
     join(dir, 'metadata.json'),
     JSON.stringify({ fileMetadata: { android: { bundle: '_expo/static/js/android/a.hbc' } } }),
   )
-  const m = measure(dir)
-  assert.deepEqual(m.chartRuntime, {
+  return { ...measure(dir), ios: 1000, android: 1000 }
+}
+const runtimeCfg = cfg(base, { limits: { ...limits, chartRuntime: 1600 } })
+
+test('the chart runtime files are one line under their limit, each file reported', () => {
+  const m = runtimeExport(868, 707)
+  assert.equal(m.chartRuntime, 1575)
+  assert.deepEqual(m.chartRuntimeFiles, {
     'indicator-worker-2.7.5.js': 868,
     'openscript-0.9.0.js': 707,
   })
-  const r = compare({ ...m, ios: 1000, android: 1000 }, cfg(base))
+  const r = compare(m, runtimeCfg)
   assert.equal(r.ok, true)
+  assert.ok(r.lines.includes('chartRuntime: 1575 ok, 25 B under the limit'), r.lines.join('\n'))
   assert.deepEqual(
     r.lines.filter((l) => l.startsWith('chart-runtime/')),
     [
-      'chart-runtime/indicator-worker-2.7.5.js: 868 B (reported, no limit)',
-      'chart-runtime/openscript-0.9.0.js: 707 B (reported, no limit)',
+      'chart-runtime/indicator-worker-2.7.5.js: 868 B',
+      'chart-runtime/openscript-0.9.0.js: 707 B',
     ],
   )
-  // an export without them reports nothing of them
+})
+
+test('the chart runtime files over their limit together fail the check', () => {
+  const r = compare(runtimeExport(900, 701), runtimeCfg)
+  assert.equal(r.ok, false)
+  assert.ok(
+    r.lines.includes('chartRuntime: 1601 FAIL, over the 1600 byte limit'),
+    r.lines.join('\n'),
+  )
+  // an export without them is skipped, as any page not built
+  const none = compare({ android: 1000, ios: 1000 }, runtimeCfg)
+  assert.equal(none.ok, true)
+  assert.ok(none.lines.includes('chartRuntime: not built (skipped)'))
   assert.equal(
-    compare({ android: 1000, ios: 1000 }, cfg(base)).lines.some((l) => l.includes('chart-runtime')),
+    none.lines.some((l) => l.startsWith('chart-runtime/')),
     false,
   )
+})
+
+test('the committed baseline holds the chart runtime to its line, and a rebaseline writes a number', () => {
+  const committed = JSON.parse(
+    readFileSync(new URL('../bundle-baseline.json', import.meta.url), 'utf8'),
+  )
+  // measured at f8fa16a: 869,004 + 707,461 = 1,576,465 B, plus 5%
+  assert.equal(committed.limits.chartRuntime, 1655288)
+  const next = rebaseline(runtimeCfg, runtimeExport(868, 707))
+  assert.equal(next.baseline.chartRuntime, 1575)
+  assert.equal(next.limits.chartRuntime, 1600)
 })
 
 // Plan F (rulings 7, 12 and 14; design 17.6): tool pages with limits of their own, and growth per

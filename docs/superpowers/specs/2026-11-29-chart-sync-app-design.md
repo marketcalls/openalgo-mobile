@@ -812,7 +812,7 @@ a watchlist instrument's chart, `chart-ready`, `chart-setup-note` with "Chart se
 | android (Hermes) | 6,666,030 | 7,000,000 / 6,787,078 | ≤ 70,000 B (core/chartsync, conditional GET, the note and sheet, routes) |
 | ios (Hermes) | 6,561,541 | 7,000,000 / 6,682,636 | ≤ 70,000 B |
 | tool DOM pages | as measured | their limits | 0 (the 2.7.5 delta only where a page uses the library) |
-| `public/chart-runtime/` | — | new line, owner question 3 | `openscript-0.9.0.js` ≈ 0.6 MB, `indicator-worker-2.7.5.js` ≈ 0.85 MB; loaded only when the setup needs them |
+| `public/chart-runtime/` (`chartRuntime`) | 1,576,465 (at `f8fa16a`: worker 869,004 + OpenScript 707,461) | **1,655,288** (measured + 5 %, the controller's ruling; the files together) | `openscript-0.9.0.js` ≈ 0.7 MB, `indicator-worker-2.7.5.js` ≈ 0.87 MB; loaded only when the setup needs them |
 
 Measured on the contract commit (this design's first): android 6,667,010 (+980 B), ios 6,562,599 (+1,058 B), chartDom
 2,092,664 (byte-identical), every tool page unchanged; that growth counts inside the 70,000 B.
