@@ -44,6 +44,7 @@ import ChartDom from '~/dom/chart/ChartDom'
 import { stubCanvas } from '~/dom/chart/testCanvas'
 import { serveRuntime, withSubtle } from '~/dom/chart/testSync'
 import * as glue from '~/dom/chart/trading/glue'
+import * as chartOptions from '~/dom/chart/widgetOptions'
 import { readChartRecords } from '~/dom/gateway/chartStorage'
 import { buildBackup } from '~/features/backup/format'
 import { type ChartPageSync, useChartGateway } from '~/features/chart/hooks/useChartGateway'
@@ -56,6 +57,32 @@ import { type ChartSyncApp, makeChartSyncApp } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 const RSI_SHA = fixture.data.modules.openscript[0]?.sha256 as string
+
+const IST_MS = 19_800_000
+const DAY_MS = 86_400_000
+/** The page's first history window: 500 five-minute bars back from the widget's `now`. */
+const WINDOW_MS = 500 * 300_000
+/** The last NSE weekday session's close (15:30 IST) of a session that opened by `now`. */
+function lastClose(now: number): number {
+  for (let d = 0; d < 8; d++) {
+    const ist = new Date(now + IST_MS - d * DAY_MS)
+    if (ist.getUTCDay() === 0 || ist.getUTCDay() === 6) continue
+    const midnight = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - IST_MS
+    if (midnight + 555 * 60_000 <= now) return midnight + 930 * 60_000
+  }
+  throw new Error('no weekday in a week')
+}
+/**
+ * The widget's clock for its first history window. The mock serves bars only inside sessions, and
+ * the OpenScript study runs, and asks for its instrument facts, only over bars: when the window
+ * before now holds no NSE session (a weekend, Monday before the open) it ends at the last close
+ * instead. Only the page's window moves; the app, its tokens and the mock keep the real clock.
+ */
+const pageNow = () => {
+  const now = Date.now()
+  const close = lastClose(now)
+  return close >= now - WINDOW_MS ? now : close
+}
 const INFY: Inst = { exchange: 'NSE', symbol: 'INFY' }
 const INFY_DRAWINGS = `${DRAWINGS_PREFIX}NSE:INFY`
 const ACCEPTED: DomReply = { status: 202, body: null }
@@ -313,6 +340,10 @@ const drawingIds = async (a: ChartSyncApp) => {
 
 test("the web's setup on the chart page: rsi, the OpenScript study, the drawings; custom code left out and worded; a phone drawing gone at the next open", async () => {
   const built = jest.spyOn(glue, 'attachTrading')
+  const options = chartOptions.widgetOptions
+  jest
+    .spyOn(chartOptions, 'widgetOptions')
+    .mockImplementation((init, o) => ({ ...options(init, o), now: pageNow }))
   const asked = serveRuntime()
   app = await makeChartSyncApp(mock)
   const a = app
