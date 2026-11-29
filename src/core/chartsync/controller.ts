@@ -102,8 +102,11 @@ export type ChartSyncController = ChartSync & {
   appState(next: AppStateName): void
   /** `canSend()` may have turned true: an unlock, a ban lifted, a sign-in working again. */
   poke(): void
-  /** Sign-out (design 7.4): stops, then deletes both folders and the record. */
-  forget(): Promise<void>
+  /**
+   * Sign-out (design 7.4): stops, then deletes both folders and the record; `keepBeforeSync` (a
+   * sign-out that keeps the user's content) leaves before-sync.json.
+   */
+  forget(o?: { keepBeforeSync?: boolean }): Promise<void>
   /** The group unmounts: nothing more is sent or written. */
   dispose(): void
   /** Resolves when no open is running and no apply is in progress (tests, diagnostics). */
@@ -766,10 +769,10 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       emit()
     },
 
-    forget() {
+    forget(o) {
       controller.dispose()
       forgotten = true
-      return store ? store.forget() : Promise.resolve()
+      return store ? store.forget(o) : Promise.resolve()
     },
 
     dispose() {

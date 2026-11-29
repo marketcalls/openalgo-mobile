@@ -3,7 +3,8 @@
 // AsyncStorage holds), and its small record in ProfileStorage (name `chartSync`, not user
 // content, so "clear data" drops it and the next open fetches afresh). The file is written first
 // and the record last, so a crash leaves the old record over a file that is at least as new. A
-// record whose origin is not the profile's (a server move) is discarded with the files.
+// record whose origin is not the profile's (a server move) is discarded with the files, all but
+// before-sync.json, which stays as long as the chart's records do.
 import { z } from 'zod'
 import type { ProfileStorage } from '~/core/config/storage'
 import { log } from '~/core/log/logger'
@@ -101,9 +102,13 @@ export function createChartSyncStore(d: {
   const STATE = `${dir}/state.json`
   const BEFORE = `${dir}/before-sync.json`
   // Plain functions over promise chains: Hermes compiles an async function several times larger.
-  const forget = (): Promise<void> =>
+  /**
+   * `chart-sync/<pid>/` under both roots and the record; with `keepBeforeSync`, before-sync.json
+   * stays (the chart's records, user content, stay too, and are the web's setup by now).
+   */
+  const forget = (o: { keepBeforeSync?: boolean } = {}): Promise<void> =>
     d.files
-      .remove('document', dir)
+      .remove('document', o.keepBeforeSync ? STATE : dir)
       .then(() => d.files.remove('cache', dir))
       .then(() => d.storage.del(RECORD_NAME))
 
@@ -120,7 +125,8 @@ export function createChartSyncStore(d: {
         if (r === null) return freshRecord(origin)
         if (r.origin === origin) return r
         log.info(TAG, 'the server address changed: the local copy is discarded')
-        return forget().then(() => freshRecord(origin))
+        // the chart's records stay through a move, so their copy from before any sync stays too
+        return forget({ keepBeforeSync: true }).then(() => freshRecord(origin))
       }),
     save: (r: ChartSyncRecord): Promise<void> => d.storage.setJSON(RECORD_NAME, r),
     /** The document in state.json, parsed; null when there is none or it cannot be read. */
@@ -128,14 +134,22 @@ export function createChartSyncStore(d: {
     /** A new copy: the file first, then the record that names it. */
     writeCopy: (text: string, r: ChartSyncRecord): Promise<void> =>
       d.files.write('document', STATE, text).then(() => d.storage.setJSON(RECORD_NAME, r)),
+    /**
+     * The chart's records before the first apply, once: an existing file is never replaced (after
+     * a sign-out that kept content, the records are the web's setup, not the phone's own).
+     */
     writeBeforeSync: (copy: ChartRecordsCopy): Promise<void> =>
-      d.files.write('document', BEFORE, JSON.stringify(copy)),
+      d.files
+        .read('document', BEFORE)
+        .then((t) =>
+          t === null ? d.files.write('document', BEFORE, JSON.stringify(copy)) : undefined,
+        ),
     readBeforeSync: (): Promise<ChartRecordsCopy | null> =>
       d.files.read('document', BEFORE).then((t) => {
         const r = RecordsCopySchema.safeParse(parse(t))
         return r.success ? r.data : null
       }),
-    /** Sign-out: `chart-sync/<pid>/` under both roots, and the record. */
+    /** Sign-out: `chart-sync/<pid>/` under both roots, and the record (see `forget`). */
     forget,
   }
 }

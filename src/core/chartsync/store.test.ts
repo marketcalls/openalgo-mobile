@@ -73,12 +73,16 @@ test("a record of another origin (a server move) is discarded with the profile's
   const r = copied(await store.load(ORIGIN))
   await store.writeCopy(JSON.stringify(DOC), { ...r, epoch: 7 })
   await files.write('cache', `chart-sync/${PID}/modules/${'a'.repeat(64)}`, 'x')
-  await store.writeBeforeSync({ drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: '{}' }] })
+  const before = { drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: '{}' }] }
+  await store.writeBeforeSync(before)
   const moved = await store.load('https://other.example.com')
   expect(moved).toEqual(freshRecord('https://other.example.com'))
-  expect([...files.data.keys()]).toEqual([])
+  // the chart's records (user content) stay through a move, and so does their copy from before
+  // any sync: the next first apply must not take the old server's setup for it
+  expect([...files.data.keys()]).toEqual([`document/chart-sync/${PID}/before-sync.json`])
   expect(kv.data.has(`oa.${PID}.chartSync`)).toBe(false)
   expect(await store.readCopy()).toBeNull()
+  expect(await store.readBeforeSync()).toEqual(before)
 })
 
 test('an unreadable record or document counts as none', async () => {
@@ -103,18 +107,43 @@ test('the copy from before sync is one file, read back as the backup takes it', 
   expect(await store.readBeforeSync()).toBeNull()
 })
 
+test('the copy from before sync is never replaced: the first one is the only one', async () => {
+  const { store, files } = setup()
+  const mine = { drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: '{"mine":true}' }] }
+  await store.writeBeforeSync(mine)
+  await store.writeBeforeSync({ drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: 'web' }] })
+  expect(await store.readBeforeSync()).toEqual(mine)
+  // one this build cannot read is still not replaced
+  await files.write('document', `chart-sync/${PID}/before-sync.json`, '{"drawings":3}')
+  await store.writeBeforeSync(mine)
+  expect(files.data.get(`document/chart-sync/${PID}/before-sync.json`)).toBe('{"drawings":3}')
+})
+
 test('forget deletes both folders and the record, and only this profile', async () => {
   const { store, files, kv } = setup()
   await store.writeCopy(JSON.stringify(DOC), copied(await store.load(ORIGIN)))
   await files.write('cache', `chart-sync/${PID}/modules/${'b'.repeat(64)}`, 'x')
   await files.write('cache', 'chart-sync/pother/modules/x', 'y')
   await files.write('document', 'chart-sync/pother/state.json', '{}')
+  await store.writeBeforeSync({ drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: '{}' }] })
   await store.forget()
   expect([...files.data.keys()].sort()).toEqual([
     'cache/chart-sync/pother/modules/x',
     'document/chart-sync/pother/state.json',
   ])
   expect(kv.data.has(`oa.${PID}.chartSync`)).toBe(false)
+})
+
+test('a sign-out that keeps the content keeps the copy from before sync, and nothing else', async () => {
+  const { store, files, kv } = setup()
+  await store.writeCopy(JSON.stringify(DOC), copied(await store.load(ORIGIN)))
+  await files.write('cache', `chart-sync/${PID}/modules/${'b'.repeat(64)}`, 'x')
+  const before = { drawings: [], prefs: [{ k: 'oac-widget:chart:state', v: '{}' }] }
+  await store.writeBeforeSync(before)
+  await store.forget({ keepBeforeSync: true })
+  expect([...files.data.keys()]).toEqual([`document/chart-sync/${PID}/before-sync.json`])
+  expect(kv.data.has(`oa.${PID}.chartSync`)).toBe(false)
+  expect(await store.readBeforeSync()).toEqual(before)
 })
 
 test('the module folder is under the cache root, per profile', () => {

@@ -506,6 +506,26 @@ describe('when it syncs (design 5)', () => {
     await s.away(LONG_BACKGROUND_MS)
     expect((await s.c.beforeSync())?.drawings).toEqual([{ k: PHONE_DRAWING, v: 'mine' }])
   })
+
+  test("a sign-out that keeps content keeps before-sync.json: the next sign-in never files the web's setup as it", async () => {
+    const kv = memoryKV()
+    const pre = setup({ kv, chartSync: null })
+    await pre.c.storageHandler(0)(msg({ op: 'set', key: PHONE_DRAWING, value: 'mine' }))
+    const first = setup({ kv, files: pre.files })
+    await cold(first)
+    // sign-out with "keep my content": the chart's records (now the web's projection) stay
+    await first.c.forget({ keepBeforeSync: true })
+    expect(await first.keys()).toContain(NIFTY)
+    const again = setup({ kv, files: pre.files })
+    await cold(again)
+    expect(await again.c.beforeSync()).toEqual({
+      drawings: [{ k: PHONE_DRAWING, v: 'mine' }],
+      prefs: [],
+    })
+    // a sign-out that deletes the content deletes it too
+    await again.c.forget()
+    expect([...pre.files.data.keys()]).toEqual([])
+  })
 })
 
 describe('profiles and servers chart sync does not apply to', () => {

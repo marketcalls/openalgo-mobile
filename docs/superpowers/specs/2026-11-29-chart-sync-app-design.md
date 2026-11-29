@@ -343,10 +343,14 @@ A refused shape keeps the last copy.
 ### 7.4 Deletion and the copy from before sync
 
 - Sign-out (`src/features/account/signOut.ts:24-41`) deletes `chart-sync/<pid>/` under both directories and the record
-  (track A adds one call); so does a record whose origin is not the profile's.
+  (track A adds one call); so does a record whose origin is not the profile's. **Except `before-sync.json`, which goes with
+  the user's content:** a sign-out that keeps content, and a server move, keep the chart's records (by then the web's
+  projection) and so keep it; "delete my content" deletes it. (Final review fix wave: the first build deleted it at every
+  sign-out, and the next sign-in's first apply then filed the web's setup as the phone's own.)
 - **The first apply on a phone that already has chart records** (from 0.1.x or an API-key past) copies them to
   `<Paths.document>/chart-sync/<pid>/before-sync.json` (`{drawings, prefs}` as `readChartRecords` gives them) once
-  (`beforeSyncTaken`). The Backup screen offers it as "Chart setup from before OpenAlgo web sync" (12.5); nothing else reads it.
+  (`beforeSyncTaken`), and never over an existing file. The Backup screen offers it as "Chart setup from before OpenAlgo web
+  sync" (12.5); nothing else reads it.
 
 ## 8. Projection (`src/core/chartsync/project.ts`, pure)
 
