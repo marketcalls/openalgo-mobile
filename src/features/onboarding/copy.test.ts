@@ -289,7 +289,10 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
     expect(deviceNote({ kind: 'unusable', reason: 'scopes' }, at)).toBe(
       'This server does not offer Market data and Account to devices. Use your API key.',
     )
-    expect(deviceNote({ kind: 'absent' }, at)).toBeNull()
+    // owner 2026-11-29: an older server's key screen names the release that adds the code
+    expect(deviceNote({ kind: 'absent' }, at)).toBe(
+      'Update OpenAlgo to 2.0.3.7 or later to sign in with a code instead of the API key.',
+    )
     expect(DEVICE_COPY.checkAgain).toBe("Couldn't check for device sign-in. Try again")
   })
 
@@ -323,10 +326,11 @@ describe('device sign-in (design 5.2, 6, 10.1, 12.2)', () => {
     )
   })
 
-  test('Setup help has a Device sign-in item: a newer OpenAlgo, the approval page, Connected devices', () => {
+  test('Setup help has a Device sign-in item: OpenAlgo 2.0.3.7, the approval page, Connected devices', () => {
     expect(HELP.device.title).toBe('Device sign-in')
     const text = HELP.device.lines.join(' ')
-    expect(text).toMatch(/newer OpenAlgo/)
+    // owner 2026-11-29: the release that adds sign-in with a code is named
+    expect(text).toMatch(/OpenAlgo 2\.0\.3\.7 and later can sign this phone in with a short code/)
     expect(text).toMatch(/approval page/)
     expect(text).toMatch(/Connected devices/)
   })

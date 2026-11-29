@@ -7,6 +7,7 @@ import {
   SCOPE_LABELS,
   type StartResult,
 } from '~/core/auth/contract'
+import { DEVICE_SIGN_IN_VERSION } from '~/core/config/constants'
 import { ApiError, userMessage } from '~/core/http/errors'
 import type { KeyStepResult, ServerStepResult, UrlError } from './flow'
 
@@ -183,7 +184,8 @@ export const scopesMissingText = (missing: readonly DeviceScope[]) =>
 
 /**
  * `key-device-note`: why the key screen shows instead of the device screen (table 4.2), or null
- * when there is nothing to say (an older server without device sign-in).
+ * when there is nothing to say. An older server without device sign-in gets the release that
+ * adds it (owner, 2026-11-29).
  */
 export function deviceNote(a: DeviceAvailability, at: { host: string }): string | null {
   switch (a.kind) {
@@ -200,6 +202,8 @@ export function deviceNote(a: DeviceAvailability, at: { host: string }): string 
         return 'This server does not offer Market data and Account to devices. Use your API key.'
       }
       return `This server's sign-in links do not match the address you entered (${at.host}). Use the address you open OpenAlgo with, or your API key.`
+    case 'absent':
+      return `Update OpenAlgo to ${DEVICE_SIGN_IN_VERSION} or later to sign in with a code instead of the API key.`
     case 'unknown':
       return a.error.kind === 'IpBanned' ? userMessage(a.error) : null
     default:
@@ -286,7 +290,7 @@ export const HELP = {
   device: {
     title: 'Device sign-in',
     lines: [
-      'A newer OpenAlgo can sign this phone in with a short code instead of the API key. The app offers it when the server does, and asks for the API key otherwise.',
+      `OpenAlgo ${DEVICE_SIGN_IN_VERSION} and later can sign this phone in with a short code instead of the API key. The app offers it when the server does, and asks for the API key otherwise.`,
       'The app opens the approval page at the address you entered. Sign in to OpenAlgo there, check the code, and tick Trading only if this phone should place orders.',
       "This phone then shows on the web's Connected devices page. Signing it out there stops it at once, live feed included; your API key and other apps keep working.",
     ],

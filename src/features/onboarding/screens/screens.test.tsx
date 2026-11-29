@@ -1142,10 +1142,12 @@ describe("the key screen's device notes (table 4.2)", () => {
     expect(screen.queryByTestId('key-device-retry')).toBeNull()
   })
 
-  test('an older server (no discovery) shows no note', async () => {
+  test('an older server (no discovery) names the OpenAlgo that signs in with a code', async () => {
     setup({}, {}, discovering({ kind: 'absent' }))
     await toKey()
-    expect(screen.queryByTestId('key-device-note')).toBeNull()
+    expect(screen.getByTestId('key-device-note')).toHaveTextContent(
+      'Update OpenAlgo to 2.0.3.7 or later to sign in with a code instead of the API key.',
+    )
     expect(screen.queryByTestId('key-device-retry')).toBeNull()
   })
 

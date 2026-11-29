@@ -94,7 +94,9 @@ Onboarding
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
 - `key-device-note` (why the key screen shows on a server whose discovery did not offer device
   sign-in: turned off, not ready, newer than the app, links on another address, no Market data
-  and Account for devices, or "This server no longer offers device sign-in."),
+  and Account for devices, or "This server no longer offers device sign-in."; on an older server
+  without it, "Update OpenAlgo to 2.0.3.7 or later to sign in with a code instead of the API
+  key."),
   `key-device-retry` ("Couldn't check for device sign-in. Try again": discovery got no answer)
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
