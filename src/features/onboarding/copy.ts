@@ -7,7 +7,7 @@ import {
   SCOPE_LABELS,
   type StartResult,
 } from '~/core/auth/contract'
-import { DEVICE_SIGN_IN_VERSION } from '~/core/config/constants'
+import { DEVICE_SIGN_IN_VERSION, MIN_SERVER_VERSION } from '~/core/config/constants'
 import { ApiError, userMessage } from '~/core/http/errors'
 import type { KeyStepResult, ServerStepResult, UrlError } from './flow'
 
@@ -23,6 +23,8 @@ export const COPY = {
     'Also allow Local Network for OpenAlgo in Settings > Privacy & Security > Local Network.',
   notOpenAlgo: "This doesn't look like an OpenAlgo server",
   tooOld: 'Update OpenAlgo',
+  /** The floor (device-only design 4.2): the update screen's `update-floor`, Server settings' line. */
+  updateFloor: `Update OpenAlgo to ${MIN_SERVER_VERSION} or later`,
   tooOldNative: 'Native install: run install/update.sh, then restart OpenAlgo.',
   tooOldDocker: 'Docker: docker pull marketcalls/openalgo:latest, then recreate the container.',
   findKey: 'Where do I find this?',

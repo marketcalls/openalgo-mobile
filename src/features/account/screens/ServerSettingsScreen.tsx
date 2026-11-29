@@ -1,10 +1,13 @@
 // Server settings (design 7.2): the server address and the live-feed address. Each runs the
-// onboarding check again; the profile id, watchlists and key stay. A new address must also take
-// this phone's sign-in (device sign-in design 12.5), and the feed is tested with it.
+// onboarding check again, discovery included (device-only design 3); the profile id, watchlists
+// and sign-in stay. A new address must offer device sign-in and take this phone's sign-in (device
+// sign-in design 12.5), and the feed is tested with it.
 import { useState } from 'react'
 import { Platform, ScrollView, StyleSheet, View } from 'react-native'
-import { useAuthControl, useAuthState } from '~/core/auth/contract'
+import { useAuthControl, useDeviceKit } from '~/core/auth/contract'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { checkWsUrl, normalizeServerUrl, sameHost } from '~/core/config/urlRules'
+import { userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
 import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
@@ -15,7 +18,6 @@ import {
   UrlField,
   urlErrorText,
   usingUrl,
-  wsHostDiffers,
 } from '~/features/onboarding'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
@@ -27,11 +29,17 @@ import { applyFeed, applyServerUrl, feedModeOf } from '../serverChange'
 export const MOVE_COPY = {
   notThisServer:
     'This address is a different OpenAlgo server, or it does not know this phone. Check the address.',
-  noDeviceSignIn:
-    'This address does not offer device sign-in. Use the address you signed in with, or switch to an API key first.',
+  noDeviceSignIn: `This address does not offer device sign-in (it is turned off there, or its OpenAlgo is older than ${MIN_SERVER_VERSION}). Use the address you signed in with.`,
 } as const
 
-/** A device sends its sign-in, not a key, to the live feed (design 5.5 item 4). */
+/** An address below the floor (device-only design 4.2), then the native and Docker steps. */
+export const tooOldLines = (version: string | null): string[] => [
+  `${COPY.updateFloor}. ${version ? `This address runs OpenAlgo ${version}.` : 'This address does not say which OpenAlgo it runs.'}`,
+  COPY.tooOldNative,
+  COPY.tooOldDocker,
+]
+
+/** The live feed gets this phone's sign-in (design 5.5 item 4). */
 const signInSentThere = (wsHost: string, restHost: string) =>
   `The live feed is on ${wsHost}, not ${restHost}. Your sign-in will be sent there. Continue?`
 
@@ -40,7 +48,7 @@ type MoveError = { testID: 'server-not-this' | 'server-no-device'; text: string 
 export function ServerSettingsScreen() {
   const s = useServices()
   const auth = useAuthControl()
-  const isDevice = useAuthState().method === 'device'
+  const kit = useDeviceKit()
   const { c } = useTheme()
   const profile = s.profile.get()
 
@@ -73,9 +81,23 @@ export function ServerSettingsScreen() {
     setAskAck(false)
     setUrlBusy(true)
     try {
-      const r = await serverStep(url, defaultDeps)
+      const r = await serverStep(url, { ...defaultDeps, kit })
       if (r.kind === 'ok') {
-        // the API key path answers ok at once; a device's access token must work there
+        const device = r.device ?? { kind: 'absent' }
+        if (device.kind === 'unknown') {
+          // no usable answer: unreachable as today, or the ban copy (all traffic stops there)
+          setUrlErrors(
+            device.error.kind === 'IpBanned'
+              ? [userMessage(device.error)]
+              : serverErrorLines({ kind: 'unreachable' }, { home, ios: Platform.OS === 'ios' }),
+          )
+          return
+        }
+        if (device.kind !== 'on') {
+          setMoveError({ testID: 'server-no-device', text: MOVE_COPY.noDeviceSignIn })
+          return
+        }
+        // this device's access token must work there
         const moved = await auth.moveTo(r.url)
         if (moved === 'not_this_server') {
           setMoveError({ testID: 'server-not-this', text: MOVE_COPY.notThisServer })
@@ -96,7 +118,7 @@ export function ServerSettingsScreen() {
         }
         await applyServerUrl(s, r.url, r.caps)
       } else if (r.kind === 'too_old') {
-        setUrlErrors([`${COPY.tooOld}: ${COPY.tooOldNative} ${COPY.tooOldDocker}`])
+        setUrlErrors(tooOldLines(r.version))
       } else {
         setUrlErrors(serverErrorLines(r, { home, ios: Platform.OS === 'ios' }))
       }
@@ -112,7 +134,7 @@ export function ServerSettingsScreen() {
     setFeedBusy(true)
     setFeedResult(null)
     try {
-      // with this profile's credential, key or token: the screen never holds either
+      // with this phone's sign-in: the screen never holds a token
       const mode = feedModeOf(await auth.testFeed(target))
       await applyFeed(s, { wsUrl: target, mode, now: defaultDeps.now() })
       setFeedResult(mode)
@@ -134,12 +156,7 @@ export function ServerSettingsScreen() {
     const rest = normalizeServerUrl(profile.restOrigin, { allowDevHosts: true })
     if (!sameHost(check.url, profile.restOrigin)) {
       const restHost = rest.ok ? rest.host : profile.restOrigin
-      setConfirm({
-        url: check.url,
-        text: isDevice
-          ? signInSentThere(check.host, restHost)
-          : wsHostDiffers(check.host, restHost),
-      })
+      setConfirm({ url: check.url, text: signInSentThere(check.host, restHost) })
       return
     }
     void runFeed(check.url)

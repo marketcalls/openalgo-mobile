@@ -16,9 +16,10 @@ import {
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading } from '~/market/trading'
 import fixture from '../../../test/fixtures/chartSync/state-reply.json'
-import { fakeDeviceAuth } from '../../../test/helpers/fakeDeviceAuth'
+import { scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { signedIn } from '../../../test/helpers/signedIn'
 import { signOut } from './signOut'
 
 const ORIGIN = 'https://algo.example.com'
@@ -85,60 +86,40 @@ afterEach(() => {
 test('sign-out deletes chart sync files under both roots and its record', async () => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  const fake = fakeDeviceAuth({
-    origin: ORIGIN,
-    now: () => Date.now(),
-    routes: {
-      'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
+  // a phone signed in with Charts (device-only design 9.1), whose discovery carried chart sync
+  const seed = signedIn(
+    {
+      id: PID,
+      restOrigin: ORIGIN,
+      wsUrl: null,
+      feedMode: 'polling',
+      httpWarningAcked: true,
+      serverVersion: '2.0.3.7',
+      broker: 'zerodha',
+      createdAt: T0,
+      lastFeedRetryAt: null,
     },
-  })
-  const grant = fake.signIn(ALL)
-  const endpoints = {
-    origin: ORIGIN,
-    authorization: `${ORIGIN}/oauth/device/code`,
-    token: `${ORIGIN}/oauth/device/token`,
-    revocation: `${ORIGIN}/oauth/device/revoke`,
-    verification: `${ORIGIN}/device`,
-    scopes: ALL,
-    websocket: { url: null, reachableFromNetwork: true },
-    chartSync: CS,
-  }
+    { scopes: ALL, receivedAt: T0 },
+  )
+  const signIn = seed.profile.auth
+  if (!signIn) throw new Error('signedIn gives a sign-in record')
   const profile: ServerProfile = {
-    id: PID,
-    restOrigin: ORIGIN,
-    wsUrl: null,
-    feedMode: 'polling',
-    httpWarningAcked: true,
-    serverVersion: '2.0.3.7',
-    broker: 'zerodha',
-    createdAt: T0,
-    lastFeedRetryAt: null,
-    auth: {
-      method: 'device',
-      deviceName: 'Pixel 8',
-      deviceId: grant.device_id,
-      scopes: ALL,
-      endpoints,
-      signedInAt: T0,
-    },
+    ...seed.profile,
+    auth: { ...signIn, endpoints: { ...signIn.endpoints, chartSync: CS } },
   }
   const kv = memoryKV({
+    ...seed.kv,
     'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [profile] }),
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
-    [`oa.${PID}.hasDevice`]: '1',
   })
-  const secureKV = memoryKV({
-    [`oa.${PID}.device`]: JSON.stringify({
-      v: 1,
-      refresh: grant.refresh_token,
-      access: grant.access_token,
-      accessExpiresInS: 900,
-      accessReceivedAt: Date.now(),
-    }),
+  const secureKV = memoryKV(seed.secure)
+  const fetch = scriptedFetch({
+    'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
+    'POST /api/v1/funds': { status: 200, body: { status: 'success', data: {} } },
   })
   const files = testFiles()
   const deps: AppDeps = {
-    fetch: fake.fetch as typeof fetch,
+    fetch,
     WebSocketImpl: fakeSockets().WebSocketImpl,
     secureKV,
     kv,
@@ -168,9 +149,12 @@ test('sign-out deletes chart sync files under both roots and its record', async 
     now: () => T0,
     masterDb: Promise.resolve(createMemoryMasterDb()),
   })
-  await signOut(s, trading, { deleteUserContent: false }, { wipe: async () => {} })
+  // the container's own sign-in ends with them (no control passed)
+  await signOut(s, trading, { deleteUserContent: false })
   made = null
   expect([...files.data.keys()]).toEqual(['document/chart-sync/pother/state.json'])
   expect(kv.data.has(`oa.${PID}.chartSync`)).toBe(false)
+  expect(secureKV.data.has(`oa.${PID}.device`)).toBe(false)
+  expect(kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
   expect(useSession.getState().status).toBe('onboarding')
 })

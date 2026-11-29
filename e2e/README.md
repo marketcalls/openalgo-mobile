@@ -384,29 +384,25 @@ Lock
 - `lock-overlay`, `lock-unlock`, `lock-forget`
 
 Account
-- `account-screen`, `account-url`, `account-version`, `account-feed`, `app-version`
-- `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
+- `account-screen`, `account-url`, `account-version` ("OpenAlgo 2.0.3.7", or "unknown, 2.0.3.7 or
+  later"), `account-feed`, `app-version`
+- `link-server`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
-- `server-save`, `key-save` *, `broker-status`, `broker-login`; a new address that does not take
-  this device's sign-in: `server-not-this` (another server, or one that does not know this phone),
-  `server-no-device` (no device sign-in there); nothing is saved
+- `server-save`, `broker-status`, `broker-login`; a new address below OpenAlgo 2.0.3.7 shows the
+  address's error lines ("Update OpenAlgo to 2.0.3.7 or later. This address runs OpenAlgo …",
+  then the native and Docker steps); one that does not take this device's sign-in:
+  `server-no-device` (no device sign-in there: turned off, or an OpenAlgo older than 2.0.3.7),
+  `server-not-this` (another server, or one that does not know this phone); nothing is saved
 - the Sign-in group (device sign-in design 12.1): `account-signin`, `account-signin-method` *
-  ("This device" or "API key"); a device's `account-device-name` * ("'Pixel 8'"),
-  `account-device-scopes` * ("Permissions: Market data · Account · Trading"),
-  `account-device-since` ("Signed in 28 Nov 2026", the IST day), `account-device-viewonly` * (a
-  device without Trading), `device-sign-out` ("Sign out of this device", in place of `sign-out`),
-  `link-use-key` * ("Use an API key instead": `/account/key` switches the profile); an API key
-  profile's `link-key` and, while its server offers device sign-in, `link-device-signin` * ("Sign
-  in with this device instead")
-- the one-time offer to a 0.1.0 profile (design 13): `account-device-offer` *,
-  `account-device-offer-go`, `account-device-offer-dismiss` ("Not now", kept per profile; a
-  device that switched to the key is not offered it again); `account-device-check` ("Check
-  again", when the last discovery read got no answer)
+  ("This device"), `account-device-name` * ("'Pixel 8'"), `account-device-scopes` *
+  ("Permissions: Market data · Account · Trading"), `account-device-since` ("Signed in 28 Nov
+  2026", the IST day), `account-device-viewonly` * (a device without Trading), `device-sign-out` *
+  ("Sign out of this device": the one way out, `/account/sign-out`)
 - `badge-view-only` (in the tabs header, between `badge-broker` and `mode-badge`: "View only", a
   device signed in without Trading, whose orders are refused unsent)
-- `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`, `analyzer-device` (in place of the
-  toggle on a device: "On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.")
+- `analyzer-semi-auto`, `analyzer-device` ("On a signed-in device, switch LIVE and ANALYZE on the
+  OpenAlgo web.": the mode is read and badged, never switched in the app)
 - `link-one-tap` * ("One-tap trading": its own screen), `link-one-tap-state` (On or Off), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `lock-after-{MS}`, `theme-{MODE}` (no `pref-confirm-live`: live actions ask no biometrics, owner 2026-11-28)
 - One-tap trading (`/account/one-tap`): `onetap-screen` *, `pref-chart-onetap` (the chart's one-tap
@@ -415,10 +411,13 @@ Account
   `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` * (CNC or MIS for equity, NRML or MIS
   elsewhere; 44 px tall), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
   `onetap-{SEGMENT}-inc` *, and `onetap-{SEGMENT}-unit` * ("share" or "shares", "lot" or "lots")
-- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `diag-signin` (the method, status,
-  scopes, the access token's seconds left, the last refresh's age and failures; never a token, a
-  code or the device id), `lost-step-{N}`
-- `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`; on a device,
+- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `diag-signin` ("This device, {status}",
+  the scopes, the access token's seconds left, the last refresh's age and failures; never a token,
+  a code or the device id)
+- Lost phone: `lost-step-1` (the one step: sign the device out on the web's Connected devices),
+  `lost-password` ("No web access to hand? Changing your OpenAlgo password also signs out every
+  device.")
+- Sign out of this device: `sign-out-confirm` *, `sign-out-delete`, `signout-backup`,
   `signout-revoke-failed` (OpenAlgo could not be reached to sign it out there) and
   `signout-anyway` ("Sign out on this phone", in place of `sign-out-confirm`)
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,

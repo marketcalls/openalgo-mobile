@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import Constants from 'expo-constants'
 import { useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { type AuthControl, type AuthDiagnostics, useAuthControl } from '~/core/auth/contract'
+import { type AuthControl, useAuthControl } from '~/core/auth/contract'
 import { getLogLines } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
 import { useGttSupport } from '~/market/gtt/queries'
@@ -17,6 +17,7 @@ import {
   buildDiagnostics,
   DIAGNOSTIC_LOG_LINES,
   type DiagnosticsInput,
+  type SignInReport,
   serializeDiagnostics,
 } from '../diagnostics'
 
@@ -25,12 +26,10 @@ const GTT_MARK: Record<GttSupport['state'], string> = { yes: 'on ', no: 'off', u
 const secs = (n: number | null) => (n === null ? '--' : `${Math.round(n)} s`)
 
 /** The sign-in's lines: never a token, a code or the device id (device sign-in design 12.1). */
-function signInLines(d: AuthDiagnostics): string[] {
-  const head = `${d.method === 'device' ? 'This device' : 'API key'}, ${d.status}`
-  if (d.method !== 'device') return [head]
+function signInLines(d: SignInReport): string[] {
   return [
-    head,
-    `scopes ${d.scopes?.join(' ') || 'none'}`,
+    `This device, ${d.status}`,
+    `scopes ${d.scopes.join(' ') || 'none'}`,
     `access token ${secs(d.accessValidForS)} left, last refresh ${secs(d.lastRefreshAgoS)} ago, ${d.refreshFailures} failed in a row`,
   ]
 }
