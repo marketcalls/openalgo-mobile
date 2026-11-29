@@ -4,6 +4,11 @@
 
 **Owner decision:** `.superpowers/sdd/device-auth/decisions.md` item 13 ("there are NO existing 0.1.0 users"; "yes require 2.0.3.7 or higher to use the latest device sign in"); requirements `.superpowers/sdd/device-auth/device-only-brief.md`. **Server contract:** `openalgo-chartsync/docs/prd/device-auth.md` and `chart-sync.md` on `feat/chart-sync` at `ce9097b40` (read only). **Designs it changes:** `2026-11-28-device-signin-design.md` (cited "DS n") and `2026-11-23-openalgo-mobile-phase1-design.md` ("P1 n"). **Base:** `f8fa16a` (plan F, the owner's batch, device sign-in, chart sync). **Branch:** `phase1/v0.2.0-deviceonly`.
 
+**As built, owner decisions of 29 Nov 2026 (evening; they answer section 11's questions 1–3):**
+1. **Discovery is the gate, not the version.** "The app accepts a lower version whenever discovery says device sign-in is on": the candidate (`feat/chart-sync` at `ce9097b40`) names 2.0.3.6 and is signed in to. The probe refuses no OpenAlgo on its version (it returns caps for any; `versionSource: 'none'` for one older than the 2.0.3.0 marker), and `serverStep` reads discovery on every OpenAlgo: on → the code at any version; off or unusable → `/device-off`; none → `/update` with the version the server names, unless that version is 2.0.3.7 or later (a proxy dropping `/.well-known/`: `/device-off`'s `missing`). `MIN_SERVER_VERSION = '2.0.3.7'` stays as the release the update screen names ("Update OpenAlgo to 2.0.3.7 or later", "This server runs OpenAlgo X"); it refuses nothing. Account's caption for a server that names no version reads "OpenAlgo version unknown". The mock has a 2.0.3.6 profile (2.0.3.7's features, app-info 2.0.3.6). Section 3's table and 4.2's rows below are marked where this changes them.
+2. **The real-server check** signs in as built (an interactive approval); it skips only a server without device sign-in, whatever its version.
+3. **The turned-off screen gives in-app steps**, and device sign-in is now switched in OpenAlgo web's **Admin → Device sign-in** (`/admin/device-sign-in`, built on the server branch in parallel), off by default on fresh and upgraded installs, with no `.env` key left for it. `/device-off` is therefore the usual first run: turned off and off say an admin turns it on there, then Check again, no restart; `device-off-env` is gone and `device-off-admin` "Open Device sign-in admin" opens `{server}/admin/device-sign-in` in the browser (`openServerPage`). Not ready keeps its `API_KEY_PEPPER` advice. The banner and Setup help say the same (4.1, 4.2 below). The mock keeps device sign-in on so every flow signs in, and says a real server starts with it off.
+
 **Fixed interfaces:** section 9 and the code committed with this design (`src/core/http/clients.ts`, `src/core/credentials/secureKV.ts`, `test/helpers/signedIn.ts`, `RealtimeDeps.onKeyInvalid` made optional). **Track briefs:** `2026-11-29-device-only-track-{A,B,C}.md`; the merge step is `2026-11-29-device-only-integration.md`.
 
 ---
@@ -13,8 +18,8 @@
 0.2.0 is the first release anyone will install, so the app has one way in: **device sign-in** (DS 1–11). The API key path that DS 4–13 kept beside it goes, with every place that holds, sends, checks, backs up or explains a key, and every path that exists only for a 0.1.0 install.
 
 What changes:
-- **Floor.** OpenAlgo **2.0.3.7** (was 2.0.3.0). Below it: "Update OpenAlgo to 2.0.3.7 or later" in onboarding and Server settings.
-- **Onboarding.** Server address → discovery → "Sign in with this device" → live feed → save. A 2.0.3.7+ server whose device sign-in is switched off gets the **"Device sign-in is turned off on this server"** screen with the `.env` line to change, never a key field (section 4).
+- **Floor.** OpenAlgo **2.0.3.7** (was 2.0.3.0). Below it: "Update OpenAlgo to 2.0.3.7 or later" in onboarding and Server settings. (As built: discovery is the gate, not the version; see the note above.)
+- **Onboarding.** Server address → discovery → "Sign in with this device" → live feed → save. A 2.0.3.7+ server whose device sign-in is switched off gets the **"Device sign-in is turned off on this server"** screen (as built: with the button to OpenAlgo web's Admin → Device sign-in), never a key field (section 4).
 - **Wire.** REST sends `Authorization: Bearer` only; no `apikey` in any body or query. The live feed authenticates with `access_token` only; the `api_key` frame is gone.
 - **Account.** "This device" with its permissions and "Sign out of this device". No change key, no switch of method, no migration card, no LIVE/ANALYZE switch (a device never had it, DS 8.5).
 - **Storage.** No API key in the secure store, no `hasKey` marker, nothing key-shaped in a backup; 0.1.0's watchlist and backup formats are no longer read.
@@ -26,7 +31,7 @@ What does not change: device sign-in itself (DS 4.3 validation, 5 onboarding, 7 
 
 | Rule | Source | Where |
 |---|---|---|
-| OpenAlgo ≥ 2.0.3.7, else "Update OpenAlgo to 2.0.3.7 or later" | Owner 13 | 3, 4 |
+| OpenAlgo ≥ 2.0.3.7, else "Update OpenAlgo to 2.0.3.7 or later" (as built, owner 29 Nov evening: any version whose discovery answers; "Update OpenAlgo…" for a server without it) | Owner 13 | 3, 4 |
 | 2.0.3.7+ with device sign-in off: a clear "turned off" screen, never an API key fallback | Brief 1 | 3, 4 |
 | Nothing a user can reach and no dead production code keeps the API key path | Brief 2, controller | 5, 7, 9.6 |
 | No 0.1.0 migration offer or upgrade path | Owner 13, brief 3 | 6 |
@@ -40,13 +45,15 @@ What does not change: device sign-in itself (DS 4.3 validation, 5 onboarding, 7 
 
 The probe is unchanged (P1 7.1) except its floor (`MIN_SERVER_VERSION = '2.0.3.7'`). Discovery (DS 4) is read after every probe that passed, and its answer now decides between signing in and explaining why not. "Version" is app-info's.
 
+**As built (owner, 29 Nov evening):** the probe has no floor and no `too_old`; `serverStep` makes `too_old` itself, from discovery. The table's first row becomes: probe `ok` at any version, discovery `absent`, version below 2.0.3.7 or none → `/update` (with that version, or none) / the address's error lines. Its `ok, any version, on` row holds below 2.0.3.7 too (the 2.0.3.6 candidate), and so do the `off` and `unusable` rows (`/device-off`).
+
 | Probe | Discovery (`GET /.well-known/openalgo-device`) | Onboarding goes to | Account → Server settings, new address |
 |---|---|---|---|
 | `too_old` (version < 2.0.3.7, or no app-info and no 2.0.3.0 marker) | not read | `/update` | the address's error lines: 4.2's sentence |
 | `ok`, any version | `on` (DS 4.2–4.3) | `/device` | `auth.moveTo` as today |
 | `ok`, version null (app-info silent) | `absent` | `/update` with no version: a server that names no version and has no discovery is older than 2.0.3.7 | the address's error lines, as `too_old` |
 | `ok`, version known (so at least the floor) | `absent` (404/HTML: a proxy that drops `/.well-known/`, or a damaged install) | `/device-off`, variant `missing` | `server-no-device` |
-| `ok` | `off: turned_off` (`DEVICE_AUTH_ENABLED = 'False'`) | `/device-off`, variant `turned_off` | `server-no-device` |
+| `ok` | `off: turned_off` (switched off in OpenAlgo web's Admin → Device sign-in, as every install starts) | `/device-off`, variant `turned_off` | `server-no-device` |
 | `ok` | `off: server_not_ready` (`API_KEY_PEPPER` < 32 characters) | `/device-off`, variant `not_ready` | `server-no-device` |
 | `ok` | `off: other` | `/device-off`, variant `off_other` | `server-no-device` |
 | `ok` | `unusable: version / address_mismatch / scopes` (DS 4.2) | `/device-off`, the matching variant | `server-no-device` |
@@ -66,13 +73,15 @@ Layout as the device screen (DS 5.2): 16 dp padding, dark first, every line wrap
 
 | Variant | `device-off-reason` (heading) | `device-off-fix` | `device-off-env` (monospace, selectable) |
 |---|---|---|---|
-| `turned_off` | **Device sign-in is turned off on this server** | "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):" | `DEVICE_AUTH_ENABLED = 'True'` |
+| `turned_off` | **Device sign-in is turned off on this server** | As built: "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. Device sign-in starts off: an admin turns it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart." | as built: none; `device-off-admin` "Open Device sign-in admin" |
 | `not_ready` | Device sign-in is not ready on this server | "Its API_KEY_PEPPER is shorter than 32 characters. Change it only as OpenAlgo's upgrade/rotate_pepper.py describes, then restart OpenAlgo." | — |
-| `off_other` | Device sign-in is off on this server | "Check DEVICE_AUTH_ENABLED in OpenAlgo's .env, then restart OpenAlgo." | `DEVICE_AUTH_ENABLED = 'True'` |
+| `off_other` | Device sign-in is off on this server | As built: "An admin can turn it on in OpenAlgo web under Admin → Device sign-in. Then tap Check again. OpenAlgo needs no restart." | as built: none; `device-off-admin` |
 | `missing` | This server did not answer the device sign-in check | "It runs OpenAlgo {version}, but {host}/.well-known/openalgo-device did not answer. If nginx, Cloudflare or another proxy sits in front of OpenAlgo, let that path through to it." | — |
 | `version` | This server's device sign-in is newer than this app | "Update OpenAlgo Mobile, then check again." | — |
 | `address_mismatch` | This server's sign-in links point to another address | "They do not match {host}. Enter the address you open OpenAlgo with in a browser." | — |
 | `scopes` | This server does not offer what the app needs | "Its device sign-in offers no Market data or Account permission, which the app needs to show prices and your books." | — |
+
+As built, the last column is gone (no `.env` key exists for device sign-in): on `turned_off` and `off_other`, `device-off-admin` (secondary, above "Check again") opens `{server}/admin/device-sign-in` in the browser at the address being onboarded, and "Check again" with it on goes straight to the device code.
 
 Below, for every variant: `device-off-check` **"Check again"** (primary: the server step at the same address, routed by section 3), `device-off-back` "Change address" (back to `/server`), `device-off-help` "Setup help" (link). No "Use an API key" anywhere.
 
@@ -83,15 +92,15 @@ Below, for every variant: `device-off-check` **"Check again"** (primary: the ser
 | Update screen (B) | `update-floor` (new) | "This server needs OpenAlgo 2.0.3.0 or later." | **"Update OpenAlgo to 2.0.3.7 or later"** (`MIN_SERVER_VERSION`), then `update-version` (new) "This server runs OpenAlgo {v}." or "This server does not say which OpenAlgo it runs.", then the native and Docker steps as today |
 | Server settings, too old (B) | — (the address's error lines) | "Update OpenAlgo: Native install: … Docker: …" | "Update OpenAlgo to 2.0.3.7 or later. This address runs OpenAlgo {v}." then the native and Docker steps |
 | Server settings, no device sign-in (B) | `server-no-device` | "…or switch to an API key first." | "This address does not offer device sign-in (it is turned off there, or its OpenAlgo is older than 2.0.3.7). Use the address you signed in with." |
-| Account version caption (B) | `account-version` | "unknown, 2.0.3.0 or later" | "unknown, 2.0.3.7 or later" (`MIN_SERVER_VERSION`) |
+| Account version caption (B) | `account-version` | "unknown, 2.0.3.0 or later" | "unknown, 2.0.3.7 or later" (`MIN_SERVER_VERSION`); as built "version unknown" ("OpenAlgo version unknown"): no floor is claimed once discovery is the gate |
 | http warning (B) | — (`COPY.httpWarning`, above `http-ack`) | "…your API key or sign-in included…" | "…your sign-in included…" |
 | Device screen start refusal (B) | `device-error` | "…did not accept this app ({error}). Use your API key." | "This server's device sign-in did not accept this app ({error})." with `device-cancel` only (no retry: it cannot help) |
 | Signed-out screen (B) | — | "Sign in again" + "Use an API key instead" | "Sign in again" only |
 | Lost phone (B) | `lost-step-1` | device: Connected devices; key: regenerate the key | One step: "On the OpenAlgo web, open Connected devices and sign out '{name}'. It stops at once, live feed included. Your API key and other apps are not affected." plus `lost-password` (new) "No web access to hand? Changing your OpenAlgo password also signs out every device." |
 | Sign out (B) | — | API key: "Only regenerating the key…" | Device copy only (DS 12.4) |
 | Backup screen (B) | — | "…never contains your API key or server address." | "…never contains your sign-in or server address." |
-| Setup help, "Device sign-in" item (B) | `help-device` | "…instead of the API key. The app offers it when the server does, and asks for the API key otherwise." | 1. "OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo 2.0.3.7 or later and never holds your API key." 2. "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it." 3. "Device sign-in is on unless .env says DEVICE_AUTH_ENABLED = 'False'. If the app says it is turned off, set it to 'True' and restart OpenAlgo." 4–5. Today's approval-page and Connected-devices lines |
-| Running app banner (A) | `banner-device-off` | turned_off "…or use your API key."; not_offered "Use your API key." [Use API key] | turned_off "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo." [Try again]; not_offered "This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later." [Try again]; refused unchanged |
+| Setup help, "Device sign-in" item (B) | `help-device` | "…instead of the API key. The app offers it when the server does, and asks for the API key otherwise." | 1. "OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo 2.0.3.7 or later and never holds your API key." 2. "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it." 3. as built: "Device sign-in starts off on OpenAlgo. An admin turns it on in OpenAlgo web under Admin → Device sign-in; OpenAlgo needs no restart. Until then the app says it is turned off, with a button to that page." 4–5. Today's approval-page and Connected-devices lines |
+| Running app banner (A) | `banner-device-off` | turned_off "…or use your API key."; not_offered "Use your API key." [Use API key] | turned_off (as built) "Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again." [Try again]; not_offered "This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later." [Try again]; refused unchanged |
 | Lock overlay and the app group's start error (A) | `lock-forget`, `start-forget` | "Forget key and set up again" | "Forget the saved sign-in and set up again" |
 | DOM page's mode toggle (A) | — | "Switch LIVE or ANALYZE in the app's Account screen, or on the OpenAlgo web." | "Switch LIVE or ANALYZE on the OpenAlgo web." |
 | Discovery's address mismatch, wire (A) | — | "…or your API key." | "Use the address you open OpenAlgo with." |
@@ -311,11 +320,11 @@ Everything here removes code: the Hermes bundles shrink (the key screens, the ch
 
 **Risks:**
 - Each track's tree holds the other tracks' old files, so the full suite is green only after the merge step (9.3). Mitigation: the exact failure rule and the ownership table; the merge step runs everything.
-- The candidate server reports **2.0.3.6**: `feat/chart-sync`'s `utils/version.py` says `VERSION = "2.0.3.6"` at `ce9097b40`. With the floor read from app-info, the app refuses it until the server's version is 2.0.3.7 (question 1).
+- The candidate server reports **2.0.3.6**: `feat/chart-sync`'s `utils/version.py` says `VERSION = "2.0.3.6"` at `ce9097b40`. With the floor read from app-info, the app refuses it until the server's version is 2.0.3.7 (question 1). (As built: accepted, since its discovery answers.)
 - The real-server check needs a 2.0.3.7 server and an approval on the web for each run (question 2); the owner's test server logs out at 03:00 IST.
 - A proxy that drops `/.well-known/` makes a 2.0.3.7 server look like `missing`; the screen says which path to let through.
 
 **Questions for the owner:**
-1. `feat/chart-sync` still says `VERSION = "2.0.3.6"`. Bump it to 2.0.3.7 on the server branch before the app's real-server checks (recommended; the app's floor stays a version check), or should the app accept a lower version when discovery says device sign-in is on?
-2. The real-server check (`npm run real-server-check`) signs in with device sign-in too: it prints the code and the approval link and waits up to 10 minutes for you to approve on the web, keeps the tokens in memory only and signs the device out at the end. It cannot run until your test server is on 2.0.3.7. OK?
-3. The turned-off screen tells the user to edit `.env` and restart OpenAlgo (and, for a short pepper, to follow `upgrade/rotate_pepper.py`). Is that the advice you want in the app, or should it point to a docs page instead?
+1. `feat/chart-sync` still says `VERSION = "2.0.3.6"`. Bump it to 2.0.3.7 on the server branch before the app's real-server checks (recommended; the app's floor stays a version check), or should the app accept a lower version when discovery says device sign-in is on? **Answered (owner, 29 Nov evening): accept it; discovery is the gate.**
+2. The real-server check (`npm run real-server-check`) signs in with device sign-in too: it prints the code and the approval link and waits up to 10 minutes for you to approve on the web, keeps the tokens in memory only and signs the device out at the end. It cannot run until your test server is on 2.0.3.7. OK? **Answered: approved as built; it runs on any server whose discovery answers.**
+3. The turned-off screen tells the user to edit `.env` and restart OpenAlgo (and, for a short pepper, to follow `upgrade/rotate_pepper.py`). Is that the advice you want in the app, or should it point to a docs page instead? **Answered: in-app steps; the switch is now OpenAlgo web's Admin → Device sign-in (no `.env`, no restart), with a button to it; the pepper advice stays.**

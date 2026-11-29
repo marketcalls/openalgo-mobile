@@ -115,8 +115,8 @@ names, `OPENALGO_TEST_WS_URL`. The test server needs `FLASK_HOST_IP='0.0.0.0'` a
 approval link and waits up to 10 minutes for you to approve it on the web (tick Market data,
 Account and Trading). The tokens stay in memory and are never printed, and the check signs the
 device out at the end (or says to sign it out on Connected devices). Without the file the suite
-skips itself; on a server below 2.0.3.7 or without device sign-in it skips with a line saying
-why; in live mode every test fails, and the suite never toggles the mode. Besides the connection
+skips itself; on a server without device sign-in (whatever its version) it skips with a line
+saying why; in live mode every test fails, and the suite never toggles the mode. Besides the connection
 and feed checks it reads the five books (none may drop a row), `/symbol`, and runs the analyzer
 order loop: place a LIMIT BUY of 1 RELIANCE at 90% of the ltp, modify it, cancel it. While NSE is
 open it also buys 1 RELIANCE CNC at market and sells back exactly that share (never a smart
