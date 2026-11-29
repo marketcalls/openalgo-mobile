@@ -233,6 +233,36 @@ describe('startup calls', () => {
     expect(g.sent()).toEqual([])
   })
 
+  test('no page reaches Remote MCP, OAuth or discovery: denied for every tool page, nothing sent', async () => {
+    // Device sign-in design 11 item 6: deny by default, named here.
+    const paths = [
+      '/oauth/authorize',
+      '/oauth/token',
+      '/oauth/revoke',
+      '/oauth/register',
+      '/oauth/jwks.json',
+      '/oauth/device/code',
+      '/oauth/device/token',
+      '/oauth/device/revoke',
+      '/mcp',
+      '/mcp/',
+      '/mcp/tools',
+      '/.well-known/openalgo-device',
+      '/.well-known/oauth-authorization-server',
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]
+    for (const page of TOOL_PAGE_IDS) {
+      const g = gateway(page)
+      for (const path of paths) {
+        for (const r of [get(path), post(path, { token: 'x' })]) {
+          expect([page, r.method, path, await g.send(r)]).toEqual([page, r.method, path, REFUSED])
+        }
+      }
+      expect(g.sent()).toEqual([])
+    }
+  })
+
   test('analyzer-mode reads the mode afresh: live is analyze_mode false', async () => {
     const g = gateway('gex', { mode: 'live' })
     const live = {
@@ -247,7 +277,9 @@ describe('startup calls', () => {
   test('analyzer-toggle and /auth/logout are refused with JSON 403, never 401', async () => {
     const g = gateway('ivsmile')
     expect(await g.send(post('/auth/analyzer-toggle'))).toEqual(error(403, TOGGLE_DENIED))
-    expect(TOGGLE_DENIED).toBe("Switch LIVE or ANALYZE in the app's Account screen.")
+    expect(TOGGLE_DENIED).toBe(
+      "Switch LIVE or ANALYZE in the app's Account screen, or on the OpenAlgo web.",
+    )
     for (const r of [
       post('/auth/logout'),
       get('/auth/logout'),

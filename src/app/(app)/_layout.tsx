@@ -3,6 +3,8 @@ import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
+import { AuthControlContext } from '~/core/auth/contract'
+import { createTokenStore } from '~/core/auth/tokenStore'
 import { createProfileRepo } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
 import { wireQueryManagers } from '~/core/query/wiring'
@@ -35,9 +37,15 @@ export default function AppLayout() {
   return <ShellLoader key={attempt} onRetry={() => setAttempt((n) => n + 1)} />
 }
 
+/** The way out's label: a device profile holds a sign-in, not a key (device sign-in design 7.2). */
+const forgetLabel = (device: boolean) =>
+  device ? 'Forget the saved sign-in and set up again' : 'Forget key and set up again'
+
 function ShellLoader({ onRetry }: { onRetry: () => void }) {
   const shell = useActiveServices()
-  if (shell.kind === 'failed') return <StartFailed onRetry={onRetry} profileId={shell.profileId} />
+  if (shell.kind === 'failed') {
+    return <StartFailed onRetry={onRetry} profileId={shell.profileId} device={shell.device} />
+  }
   if (shell.kind === 'loading') return null
   return <AppShell s={shell.services} />
 }
@@ -45,7 +53,7 @@ function ShellLoader({ onRetry }: { onRetry: () => void }) {
 type Shell =
   | { kind: 'loading' }
   | { kind: 'ready'; services: Services }
-  | { kind: 'failed'; profileId: string | null }
+  | { kind: 'failed'; profileId: string | null; device: boolean }
 
 /**
  * One container per saved profile, disposed when the group unmounts (sign-out, onboarding). A
@@ -58,6 +66,7 @@ function useActiveServices(): Shell {
     let live = true
     let made: Services | null = null
     let profileId = useSession.getState().profileId
+    let device = false
     const start = async () => {
       const profile = await createProfileRepo(defaultDeps.kv).load()
       if (!live) return
@@ -66,14 +75,21 @@ function useActiveServices(): Shell {
         return
       }
       profileId = profile.id
+      device = profile.auth?.method === 'device'
       made = createServices(profile, defaultDeps)
       setShell({ kind: 'ready', services: made })
     }
-    start().catch((e) => {
+    start().catch(async (e) => {
       log.error(TAG, 'could not start the app', e)
+      // The profile itself could not be read: the device marker boot found names the way out.
+      if (!device && profileId) {
+        device = await createTokenStore(defaultDeps.secureKV, defaultDeps.kv, profileId)
+          .hasDevice()
+          .catch(() => false)
+      }
       if (!live) return
       void SplashScreen.hideAsync()
-      setShell({ kind: 'failed', profileId })
+      setShell({ kind: 'failed', profileId, device })
     })
     return () => {
       live = false
@@ -84,8 +100,16 @@ function useActiveServices(): Shell {
   return shell
 }
 
-/** The start failed: try again, or drop the key and set the server up afresh. */
-function StartFailed({ onRetry, profileId }: { onRetry: () => void; profileId: string | null }) {
+/** The start failed: try again, or drop the key (or the sign-in) and set the server up afresh. */
+function StartFailed({
+  onRetry,
+  profileId,
+  device,
+}: {
+  onRetry: () => void
+  profileId: string | null
+  device: boolean
+}) {
   const { c } = useTheme()
   const forget = () => {
     if (profileId) void forgetStoredKey(defaultDeps, profileId)
@@ -101,7 +125,7 @@ function StartFailed({ onRetry, profileId }: { onRetry: () => void; profileId: s
             <Button testID="start-retry" title="Try again" onPress={onRetry} />
             <Button
               testID="start-forget"
-              title="Forget key and set up again"
+              title={forgetLabel(device)}
               variant="secondary"
               onPress={forget}
             />
@@ -127,130 +151,134 @@ function AppShell({ s }: { s: Services }) {
 
   return (
     <ServicesProvider value={s}>
-      <TradingProvider now={defaultDeps.now} masterDb={masterDb}>
-        <QueryClientProvider client={s.queryClient}>
-          <TickStoreContext.Provider value={s.store}>
-            <LiveContext.Provider value={live}>
-              <Lifecycle s={s} />
-              <ModeReader />
-              {/* TalkBack would read through the overlay without this (iOS uses its modal flag). */}
-              <View
-                style={styles.fill}
-                importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
-              >
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: c.background },
-                  }}
+      {/* Account and the in-app switch reach the sign-in here (useAuthControl, useAuthState). */}
+      <AuthControlContext.Provider value={s.auth}>
+        <TradingProvider now={defaultDeps.now} masterDb={masterDb}>
+          <QueryClientProvider client={s.queryClient}>
+            <TickStoreContext.Provider value={s.store}>
+              <LiveContext.Provider value={live}>
+                <Lifecycle s={s} />
+                <ModeReader />
+                {/* TalkBack would read through the overlay without this (iOS uses its modal flag). */}
+                <View
+                  style={styles.fill}
+                  importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
                 >
-                  {/* Each task that adds a route declares its options here (search first). */}
-                  <Stack.Screen
-                    name="search"
-                    options={{
-                      presentation: 'modal',
-                      headerShown: true,
-                      title: 'Search',
-                      headerStyle: { backgroundColor: c.background },
-                      headerTintColor: c.foreground,
-                      headerShadowVisible: false,
-                    }}
-                  />
-                  {/* The instrument sheet draws its own sheet and backdrop (BottomSheet). */}
-                  <Stack.Screen
-                    name="instrument/[key]"
-                    options={{
-                      presentation: 'transparentModal',
-                      animation: 'fade',
-                      contentStyle: { backgroundColor: 'transparent' },
-                    }}
-                  />
-                  <Stack.Screen
-                    name="order/new"
-                    options={{
-                      presentation: 'formSheet',
-                      sheetAllowedDetents: [1],
-                      sheetGrabberVisible: true,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="order/[id]/modify"
-                    options={{
-                      presentation: 'formSheet',
-                      sheetAllowedDetents: [1],
-                      sheetGrabberVisible: true,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gtt/new"
-                    options={{
-                      presentation: 'formSheet',
-                      sheetAllowedDetents: [1],
-                      sheetGrabberVisible: true,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="gtt/[id]/modify"
-                    options={{
-                      presentation: 'formSheet',
-                      sheetAllowedDetents: [1],
-                      sheetGrabberVisible: true,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="depth/[key]"
-                    options={{
-                      headerShown: true,
-                      title: 'Market depth',
-                      headerStyle: { backgroundColor: c.background },
-                      headerTintColor: c.foreground,
-                      headerShadowVisible: false,
-                    }}
-                  />
-                  {/* The chart draws its own header, and owns every pan: no edge swipe back. */}
-                  <Stack.Screen
-                    name="chart/[key]"
-                    options={{
+                  <Stack
+                    screenOptions={{
                       headerShown: false,
-                      gestureEnabled: false,
-                      fullScreenGestureEnabled: false,
-                      animation: 'slide_from_right',
+                      contentStyle: { backgroundColor: c.background },
                     }}
-                  />
-                  {/* A tool draws its own header; its swipe back follows the page's view. */}
-                  <Stack.Screen name="tools/[toolId]" options={{ headerShown: false }} />
-                  {/* The chain draws its own header: only its ladder scrolls. */}
-                  <Stack.Screen name="optionchain/[key]" options={{ headerShown: false }} />
-                  {/* The order book over a screen kept alive under it (a tool): its back button
+                  >
+                    {/* Each task that adds a route declares its options here (search first). */}
+                    <Stack.Screen
+                      name="search"
+                      options={{
+                        presentation: 'modal',
+                        headerShown: true,
+                        title: 'Search',
+                        headerStyle: { backgroundColor: c.background },
+                        headerTintColor: c.foreground,
+                        headerShadowVisible: false,
+                      }}
+                    />
+                    {/* The instrument sheet draws its own sheet and backdrop (BottomSheet). */}
+                    <Stack.Screen
+                      name="instrument/[key]"
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'fade',
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                    />
+                    <Stack.Screen
+                      name="order/new"
+                      options={{
+                        presentation: 'formSheet',
+                        sheetAllowedDetents: [1],
+                        sheetGrabberVisible: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="order/[id]/modify"
+                      options={{
+                        presentation: 'formSheet',
+                        sheetAllowedDetents: [1],
+                        sheetGrabberVisible: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gtt/new"
+                      options={{
+                        presentation: 'formSheet',
+                        sheetAllowedDetents: [1],
+                        sheetGrabberVisible: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="gtt/[id]/modify"
+                      options={{
+                        presentation: 'formSheet',
+                        sheetAllowedDetents: [1],
+                        sheetGrabberVisible: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="depth/[key]"
+                      options={{
+                        headerShown: true,
+                        title: 'Market depth',
+                        headerStyle: { backgroundColor: c.background },
+                        headerTintColor: c.foreground,
+                        headerShadowVisible: false,
+                      }}
+                    />
+                    {/* The chart draws its own header, and owns every pan: no edge swipe back. */}
+                    <Stack.Screen
+                      name="chart/[key]"
+                      options={{
+                        headerShown: false,
+                        gestureEnabled: false,
+                        fullScreenGestureEnabled: false,
+                        animation: 'slide_from_right',
+                      }}
+                    />
+                    {/* A tool draws its own header; its swipe back follows the page's view. */}
+                    <Stack.Screen name="tools/[toolId]" options={{ headerShown: false }} />
+                    {/* The chain draws its own header: only its ladder scrolls. */}
+                    <Stack.Screen name="optionchain/[key]" options={{ headerShown: false }} />
+                    {/* The order book over a screen kept alive under it (a tool): its back button
                       returns there. Only the chevron: the screen under it has no title to show. */}
-                  <Stack.Screen
-                    name="orderbook"
-                    options={{
-                      headerShown: true,
-                      title: 'Orders',
-                      headerBackButtonDisplayMode: 'minimal',
-                      headerStyle: { backgroundColor: c.background },
-                      headerTintColor: c.foreground,
-                      headerShadowVisible: false,
-                    }}
-                  />
-                </Stack>
-                <ToastHost hold={locked} />
-              </View>
-              {/* The one-time notice before the first LIVE order, over every screen. */}
-              <LiveRiskNoticeHost locked={locked} />
-              {locked ? (
-                <LockLayer>
-                  <LockOverlay
-                    controller={s.lock}
-                    onForgetKey={() => void s.lifecycle.forgetKey()}
-                  />
-                </LockLayer>
-              ) : null}
-            </LiveContext.Provider>
-          </TickStoreContext.Provider>
-        </QueryClientProvider>
-      </TradingProvider>
+                    <Stack.Screen
+                      name="orderbook"
+                      options={{
+                        headerShown: true,
+                        title: 'Orders',
+                        headerBackButtonDisplayMode: 'minimal',
+                        headerStyle: { backgroundColor: c.background },
+                        headerTintColor: c.foreground,
+                        headerShadowVisible: false,
+                      }}
+                    />
+                  </Stack>
+                  <ToastHost hold={locked} />
+                </View>
+                {/* The one-time notice before the first LIVE order, over every screen. */}
+                <LiveRiskNoticeHost locked={locked} />
+                {locked ? (
+                  <LockLayer>
+                    <LockOverlay
+                      controller={s.lock}
+                      onForgetKey={() => void s.lifecycle.forgetKey()}
+                      forgetLabel={forgetLabel(s.auth.getState().method === 'device')}
+                    />
+                  </LockLayer>
+                ) : null}
+              </LiveContext.Provider>
+            </TickStoreContext.Provider>
+          </QueryClientProvider>
+        </TradingProvider>
+      </AuthControlContext.Provider>
     </ServicesProvider>
   )
 }

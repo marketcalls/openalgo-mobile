@@ -11,8 +11,8 @@ the UI hierarchy at the failure, its log), each mock start's log, and the device
 stack of each failed flow.
 
 Writing a flow:
-- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
-  launches with `clearState` itself, and the job clears the app before each flow. A second
+- Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`, or
+  `onboarding-device.yaml` for the device sign-in flows): it launches with `clearState` itself, and the job clears the app before each flow. A second
   `clearState` launch kills the app the first one showed, and Android kills that task's processes
   again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
   among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
@@ -54,10 +54,17 @@ Writing a flow:
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
 | `account-onetap.yaml` | `PORT=5000 WS_PORT=8765` | the Account tab's `link-one-tap` opens One-tap trading (`onetap-screen`); below the fold, the F&O segment shows `onetap-FNO-NRML`, `onetap-FNO-inc` and its unit `lot`; one-tap stays off (owner 2026-11-28, ux-bar G4, G9) |
+| `onboarding-device.yaml` | `PORT=5000 WS_PORT=8765`; `PROFILE` 2.0.3.7 only | launches with `clearState`; the disclosure, the server address and the http warning, then `device-screen` with `device-code` matching `[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}`, `device-qr` and `device-open` in view with no scroll (`takeScreenshot: device-code`); control `deviceApprove` with Market data, Account and Trading; `feed-test`, `feed-live`, `onboarding-save`; the watchlist shows a price within 10 s; no `badge-polling` and no "View only" badge |
+| `device-signedout.yaml` | the same | after `onboarding-device.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
+| `trading-device.yaml` | the same, control `analyzer` (set before onboarding) | over device sign-in, a LIMIT buy from RELIANCE's instrument sheet reviewed as ANALYZE and placed, then cancelled from the Orders tab: every request with the device's Bearer token |
+| `device-account.yaml` | the same | Account shows `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading"; `link-use-key`, the key, `key-save`, the `toast` "This phone now uses your API key…"; after the restart Account's `account-signin-method` reads "API key" and `link-device-signin` shows |
 
 The job runs the flows for `PROFILE` 2.0.3.5: the app needs OpenAlgo 2.0.3.0 or later (owner,
 2026-11-28), so an older profile stops at "Update OpenAlgo" (`gtt-analyzer.yaml` still runs only
-for 2.0.3.5). The trading flows start with the mock
+for 2.0.3.5). It also runs them for 2.0.3.7, the mock's device sign-in profile, which runs only
+`onboarding-device`, `device-signedout`, `trading-device` and `device-account`, each from a reset
+mock, and `onboarding-device` again in the phone pass (`device-code-360-dark-1.3x.png`: the code
+on one line, the QR and "Open approval page" in view with no scroll). The trading flows start with the mock
 restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
 `depth-levels.yaml` needs the mock started with `BROKER=dhan` as well. A flow sets the mock's
 controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with
@@ -82,11 +89,43 @@ Onboarding
 - `disclosure` * (a new install's first screen: what the app is, before the server step),
   `disclosure-mark`, `disclosure-ack` * ("I understand"; not shown again, nor to an install with a
   saved profile)
-- `server-url` *, `server-using`, `server-continue` *, `http-ack` *
+- `onboarding-mark` (the OpenAlgo mark above the server step's form), `server-url` *,
+  `server-using`, `server-continue` *, `http-ack` *
 - `key-input` *, `key-show`, `key-error`, `key-continue` *
+- `key-device-note` (why the key screen shows on a server whose discovery did not offer device
+  sign-in: turned off, not ready, newer than the app, links on another address, no Market data
+  and Account for devices, or "This server no longer offers device sign-in."),
+  `key-device-retry` ("Couldn't check for device sign-in. Try again": discovery got no answer)
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
+- after a device sign-in: `feed-ws-hint` (the server's live feed listens only on its own
+  computer), `device-viewonly-note` ("View only: Trading was not ticked. …")
 - `update-back`, `start-retry`, `start-forget`
+- `help-device` (Setup help's "Device sign-in" item)
+
+Device sign-in (onboarding's `/device`, the signed-out screen, and Account's switch from the API key)
+- `device-screen` * (onboarding's screen), `device-switch-screen` (Account's switch from the API
+  key, `/account/device-sign-in`), `device-switch-start` ("Sign in with this device": the code
+  panel below, with the same ids), `device-switch-unavailable`, `device-switch-check` ("Check
+  again", when the server's last answer was not on)
+- the code panel: `device-intro`, `device-scopes` (what it asks for, or "This server lets devices
+  watch only …"), `device-code` * (`XXXX-XXXX` from `BCDFGHJKLMNPQRSTVWXZ`, one line),
+  `device-open` * ("Open approval page"), `device-qr` * (not drawn past QR version 10),
+  `device-link`, `device-status` ("Waiting for approval…", "Can't reach the server. Still
+  trying…", "Approved. Checking the sign-in…"), `device-expiry` ("Code expires in 9:12"),
+  `device-cancel`, `device-use-key`
+- its other states: `device-error` (a code refused or not sent, or "Sign-in failed: …"),
+  `device-retry` ("Try again", or "Start again" after a denial or an error), `device-denied`,
+  `device-expired`, `device-restart` ("Get a new code"), `device-scopes-missing` (Market data or
+  Account left out: the sign-in is revoked, never saved), `device-signin-again`
+- after the approval, on onboarding's screen and Account's switch: the broker check with the new
+  token (`device-status` "Approved. Checking the sign-in…"; when it fails `device-error` with
+  `device-retry` and `device-cancel`, which revokes the approval), `device-broker` (the broker is
+  logged out), `device-continue`; on the switch also `device-viewonly-note` (Trading was not
+  ticked), shown before the API key leaves the phone
+- the signed-out screen: `signedout-screen` * ("This device was signed out"), `signedout-reason` *,
+  `signedout-signin` * ("Sign in again": the saved address's server step, then `device-screen`),
+  `signedout-use-key` ("Use an API key instead")
 
 Watchlist
 - `watch-row-{ID}` *, `watch-ltp-{ID}` *, `watch-ex-{ID}`, `watch-held-{ID}` *, `watch-flash-{ID}`,
@@ -320,6 +359,8 @@ Status
 - `badge-http`, `badge-polling` *, `badge-broker`, `mode-badge`
 - `banner-banned`, `banner-key`, `banner-broker`, `banner-polling`, `broker-banner-login`,
   `broker-banner-recheck`
+- `banner-device-off` (a device profile whose sign-in is turned off, no longer offered or
+  refused: "Try again", or "Use API key" when the server no longer offers device sign-in)
 - `banner-semi-auto` *, `banner-semi-auto-blocked`, `blocked-open-action-center`
 
 Lock
@@ -330,8 +371,25 @@ Account
 - `link-server`, `link-key`, `link-diagnostics`, `link-lost-phone`, `link-backup`, `link-help`
   ("Help & about": opens Help, whose `help-disclosure` keeps the disclosure reachable after
   onboarding)
-- `server-save`, `key-save`, `broker-status`, `broker-login`
-- `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`
+- `server-save`, `key-save` *, `broker-status`, `broker-login`; a new address that does not take
+  this device's sign-in: `server-not-this` (another server, or one that does not know this phone),
+  `server-no-device` (no device sign-in there); nothing is saved
+- the Sign-in group (device sign-in design 12.1): `account-signin`, `account-signin-method` *
+  ("This device" or "API key"); a device's `account-device-name` * ("'Pixel 8'"),
+  `account-device-scopes` * ("Permissions: Market data · Account · Trading"),
+  `account-device-since` ("Signed in 28 Nov 2026", the IST day), `account-device-viewonly` * (a
+  device without Trading), `device-sign-out` ("Sign out of this device", in place of `sign-out`),
+  `link-use-key` * ("Use an API key instead": `/account/key` switches the profile); an API key
+  profile's `link-key` and, while its server offers device sign-in, `link-device-signin` * ("Sign
+  in with this device instead")
+- the one-time offer to a 0.1.0 profile (design 13): `account-device-offer` *,
+  `account-device-offer-go`, `account-device-offer-dismiss` ("Not now", kept per profile; a
+  device that switched to the key is not offered it again); `account-device-check` ("Check
+  again", when the last discovery read got no answer)
+- `badge-view-only` (in the tabs header, between `badge-broker` and `mode-badge`: "View only", a
+  device signed in without Trading, whose orders are refused unsent)
+- `analyzer-toggle`, `analyzer-error`, `analyzer-semi-auto`, `analyzer-device` (in place of the
+  toggle on a device: "On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.")
 - `link-one-tap` * ("One-tap trading": its own screen), `link-one-tap-state` (On or Off), `pref-app-lock`, `pref-hide-content`, `pref-update-check`, `account-update`, `app-lock-unavailable`,
   `lock-after-{MS}`, `theme-{MODE}` (no `pref-confirm-live`: live actions ask no biometrics, owner 2026-11-28)
 - One-tap trading (`/account/one-tap`): `onetap-screen` *, `pref-chart-onetap` (the chart's one-tap
@@ -340,8 +398,12 @@ Account
   `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` * (CNC or MIS for equity, NRML or MIS
   elsewhere; 44 px tall), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
   `onetap-{SEGMENT}-inc` *, and `onetap-{SEGMENT}-unit` * ("share" or "shares", "lot" or "lots")
-- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `lost-step-{N}`
-- `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`
+- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `diag-signin` (the method, status,
+  scopes, the access token's seconds left, the last refresh's age and failures; never a token, a
+  code or the device id), `lost-step-{N}`
+- `sign-out`, `sign-out-confirm`, `sign-out-delete`, `signout-backup`; on a device,
+  `signout-revoke-failed` (OpenAlgo could not be reached to sign it out there) and
+  `signout-anyway` ("Sign out on this phone", in place of `sign-out-confirm`)
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
   `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
 

@@ -181,6 +181,28 @@ test('after a retry fails to read the key, it offers to forget the key', async (
   expect(onForgetKey).toHaveBeenCalledTimes(1)
 })
 
+test('on a device profile the way out names the saved sign-in (device sign-in design 7.2)', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {})
+  const { controller, authenticate } = setup({ unreadable: true })
+  authenticate.mockResolvedValue(true)
+  const onForgetKey = jest.fn()
+  const user = userEvent.setup()
+  await render(
+    <LockOverlay
+      controller={controller}
+      onForgetKey={onForgetKey}
+      forgetLabel="Forget the saved sign-in and set up again"
+    />,
+  )
+  await user.press(await screen.findByTestId('lock-unlock'))
+  const forget = await screen.findByRole('button', {
+    name: 'Forget the saved sign-in and set up again',
+  })
+  expect(forget).toHaveProp('testID', 'lock-forget')
+  await user.press(forget)
+  expect(onForgetKey).toHaveBeenCalledTimes(1)
+})
+
 describe('LockLayer', () => {
   test('on iOS the cover goes in a window above every presented sheet', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios')

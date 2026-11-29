@@ -61,6 +61,11 @@ const STATUS: Record<ApiErrorKind, number> = {
   MaybePlaced: 502,
   Server: 502,
   Network: 502,
+  // Device sign-in (design 8.3): a page shows the app's sentence; none is ever a 401.
+  SignedOut: 403,
+  SignInUnavailable: 403,
+  NotPermitted: 403,
+  AuthRetry: 403,
 }
 /** What an error that is not an ApiError shows: nothing of its own text reaches the page. */
 const FAILED = userMessage(new ApiError({ kind: 'Server', status: 0, endpoint: 'dom' }))

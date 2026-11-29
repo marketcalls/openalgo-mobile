@@ -9,6 +9,35 @@ const READY = /^MOCK_READY rest=(\S+) ws=(\S+)$/m
 const nodeFetch = globalThis.fetch
 const START_TIMEOUT_MS = 10_000
 
+/**
+ * Device sign-in's stats (design section 16; dev/mock-server/deviceAuth.mjs). Never a token or a
+ * device code; user codes only in `pending`.
+ */
+export type MockDeviceStats = {
+  /** Requests to /oauth/device/code, /oauth/device/token by grant, and /oauth/device/revoke. */
+  codeRequests: number
+  polls: number
+  refreshes: number
+  revokes: number
+  pending: {
+    userCode: string
+    deviceName: string
+    scopesRequested: string[]
+    status: 'pending' | 'approved' | 'denied' | 'expired' | 'consumed'
+  }[]
+  grants: {
+    deviceId: string
+    deviceName: string
+    scopes: string[]
+    revoked: boolean
+    revokeReason: string | null
+  }[]
+  /** The credential each /api/v1 endpoint last carried (by the gate's precedence). */
+  lastAuth: Record<string, 'apikey' | 'bearer' | 'none'>
+  /** Hits on the Remote MCP routes, served (control `mcp`) or not. */
+  mcpHits: Record<string, number>
+}
+
 export type MockStats = {
   requests: Record<string, number>
   wsConnections: number
@@ -17,6 +46,7 @@ export type MockStats = {
   orders: Record<string, number>
   /** The last body that reached each endpoint, without the apikey. */
   lastBody: Record<string, Record<string, unknown>>
+  device: MockDeviceStats
 }
 
 export type MockServerProcess = {

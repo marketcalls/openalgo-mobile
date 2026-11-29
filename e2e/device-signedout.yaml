@@ -1,0 +1,25 @@
+# The server signs this device out (CI job e2e-android, PROFILE 2.0.3.7 only; device sign-in
+# design 10.1 and 17): after onboarding with device sign-in, the mock revokes the grant as the
+# web's Connected devices page would. The live socket closes 4403, the confirming refresh answers
+# invalid_grant, and the app opens "This device was signed out"; Sign in again goes back to the
+# saved address's device screen with a new code.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-device.yaml
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceRevoke":true}'
+- extendedWaitUntil:
+    visible:
+      id: signedout-screen
+    timeout: 20000
+- assertVisible:
+    id: signedout-reason
+- tapOn:
+    id: signedout-signin
+- extendedWaitUntil:
+    visible:
+      id: device-code
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
+    timeout: 20000

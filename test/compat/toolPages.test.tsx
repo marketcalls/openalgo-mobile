@@ -8,6 +8,7 @@
 // stubbed); the pages are loaded through typed require() as there, never a static import.
 import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
+import { DISCOVERY_PATH } from '~/core/auth/contract'
 import { useConnection } from '~/core/services/connection'
 import {
   type DomToNative,
@@ -198,7 +199,8 @@ async function waitFor(check: () => unknown, what: string, ms = 10_000) {
  */
 const notApi = async (m: MockServerProcess) => {
   const { requests } = await m.stats()
-  return Object.keys(requests).filter((k) => !(k in apiCalls(requests)))
+  // The app's own keyless device sign-in discovery (device sign-in design 4.1) is not a page's.
+  return Object.keys(requests).filter((k) => !(k in apiCalls(requests)) && k !== DISCOVERY_PATH)
 }
 
 test('Max Pain renders "Max Pain: <strike>" from the on-device route; the mock saw only /api/v1 calls', async () => {

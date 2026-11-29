@@ -31,6 +31,13 @@ export function SetupHelpScreen() {
       ))}
       <Text>{HELP.dockerRun}</Text>
 
+      <View testID="help-device" style={styles.section}>
+        <Text variant="heading">{HELP.device.title}</Text>
+        {HELP.device.lines.map((line) => (
+          <Text key={line}>{line}</Text>
+        ))}
+      </View>
+
       <Text variant="heading">Tunnels</Text>
       <Text>{HELP.tunnels}</Text>
       <Text>{HELP.cloudflaredIntro}</Text>
@@ -53,5 +60,6 @@ const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 12, gap: 2 },
   setup: { fontWeight: '600' },
   code: { borderRadius: 6, padding: 8 },
+  section: { gap: 12 },
   about: { gap: 12, marginTop: 8 },
 })

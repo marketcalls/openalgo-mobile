@@ -1,8 +1,16 @@
 // Builds the app's layers over the mock server with Node's fetch and `ws`, for the compat suite.
 import { WebSocket } from 'ws'
+import type {
+  DeviceAuthorization,
+  DeviceKit,
+  DeviceScope,
+  SignInCheck,
+  TokenSet,
+} from '~/core/auth/contract'
+import { createDeviceKit } from '~/core/auth/kit'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { createCapabilityStore } from '~/core/capabilities/store'
-import type { ServerProfile } from '~/core/config/profile'
+import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { profileStorage } from '~/core/config/storage'
 import { createTickStore } from '~/core/realtime/tickStore'
 import {
@@ -13,11 +21,19 @@ import {
 } from '~/core/realtime/wsClient'
 import {
   type AppDeps,
+  bootSession,
   createServices,
   disposeServices,
   type Services,
 } from '~/core/services/services'
-import { serverStep } from '~/features/onboarding/flow'
+import { type PollOutcome, startDevicePoll } from '~/features/onboarding/devicePoll'
+import {
+  deviceFeedStep,
+  type FeedStepResult,
+  type ServerStepResult,
+  saveOnboarding,
+  serverStep,
+} from '~/features/onboarding/flow'
 import { memoryKV } from './memoryKV'
 import type { MockServerProcess } from './mockServer'
 
@@ -158,4 +174,149 @@ export async function makeApp(mock: MockServerProcess, o: AppOptions = {}): Prom
   await s.lifecycle.coldStart()
   await s.lock.unlock()
   return Object.assign(s, { dispose: () => disposeServices(s), fetchCalls: () => fetches })
+}
+
+export type DeviceAppOptions = {
+  /** What the approval on the web grants; all three by default. */
+  scopes?: DeviceScope[]
+  /** Null skips the feed test: the profile runs in polling mode. */
+  wsUrl?: null
+}
+
+/** What onboarding saw on the way. The codes are kept only so the suite can look for leaks. */
+export type DeviceOnboarding = {
+  server: Extract<ServerStepResult, { kind: 'ok' }>
+  authorization: DeviceAuthorization
+  poll: PollOutcome
+  check: SignInCheck
+  feed: FeedStepResult | null
+}
+
+export type DeviceApp = App & {
+  kv: ReturnType<typeof memoryKV>
+  secureKV: ReturnType<typeof memoryKV>
+  kit: DeviceKit
+  onboarding: DeviceOnboarding
+  /** Every token the secure store was given during the run, and the device and user codes. */
+  secrets(): string[]
+}
+
+const setTimer = (fn: () => void, ms: number) => {
+  const h = setTimeout(fn, ms)
+  return () => clearTimeout(h)
+}
+
+/**
+ * Onboarding with device sign-in as the screens run it (device sign-in design 5, 18.1), over
+ * Node's fetch and `ws`: the server step with discovery, a code, the approval on the "web"
+ * (`deviceApprove`), the poll, the broker check, the feed test with the access token, the save
+ * through the kit and boot. Then the services container on the saved profile, cold-started and
+ * unlocked, as the app group mounts it. The mock polls every second for this.
+ */
+export async function makeDeviceApp(
+  mock: MockServerProcess,
+  o: DeviceAppOptions = {},
+): Promise<DeviceApp> {
+  const kv = memoryKV()
+  const secureKV = memoryKV()
+  const seen = new Set<string>()
+  const store = secureKV.set
+  secureKV.set = async (key, value) => {
+    try {
+      const v = JSON.parse(value) as Record<string, unknown>
+      for (const t of [v.refresh, v.access]) if (typeof t === 'string') seen.add(t)
+    } catch {}
+    return store(key, value)
+  }
+  let fetches = 0
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    fetches++
+    return nodeFetch(input, init)
+  }
+  const now = () => Date.now()
+  const kit = createDeviceKit({
+    fetch,
+    secureKV,
+    kv,
+    now,
+    WebSocketImpl: NodeWebSocket,
+    allowDevHosts: true,
+    openBrowser: async () => {},
+    openURL: async () => {},
+    modelName: () => 'Pixel 8',
+  })
+  await mock.control({ deviceInterval: 1 })
+
+  const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now, kit })
+  if (server.kind !== 'ok' || server.device?.kind !== 'on') {
+    throw new Error(
+      `no device sign-in at the mock: ${server.kind} ${server.kind === 'ok' ? server.device?.kind : ''}`,
+    )
+  }
+  const endpoints = server.device.endpoints
+  const deviceName = kit.deviceName()
+  const started = await kit.start(endpoints, { deviceName, scopes: endpoints.scopes })
+  if (started.kind !== 'ok') throw new Error(`the code request gave ${started.kind}`)
+  const authorization = started.authorization
+  seen.add(authorization.deviceCode)
+  seen.add(authorization.userCode)
+  await mock.control({ deviceApprove: o.scopes ? { scopes: o.scopes } : true })
+  const poll = await startDevicePoll({
+    authorization,
+    poll: (code) => kit.poll(endpoints, code),
+    now,
+    setTimer,
+    signal: new AbortController().signal,
+  }).done
+  if (poll.kind !== 'approved') throw new Error(`the poll gave ${poll.kind}`)
+  const tokens: TokenSet = poll.tokens
+  seen.add(tokens.accessToken)
+  seen.add(tokens.refreshToken)
+  const check = await kit.check(server.url, tokens)
+  if (check.kind !== 'ok') throw new Error('the sign-in check failed')
+  const wsUrl = o.wsUrl === null ? null : (endpoints.websocket.url ?? mock.wsUrl)
+  const feed = wsUrl ? await deviceFeedStep(wsUrl, tokens.accessToken, kit) : null
+  const saved = await saveOnboarding(
+    {
+      url: server.url,
+      caps: server.caps,
+      broker: check.broker ?? (feed?.mode === 'live' ? feed.broker : null),
+      wsUrl,
+      feedMode: feed?.mode ?? 'polling',
+      httpWarningAcked: true,
+      signIn: { tokens, endpoints, deviceName },
+    },
+    { kv, secureKV, uuid: () => '00000000-0000-4000-8000-000000000000', now, kit },
+  )
+  await bootSession({ kv, secureKV })
+  const profile = await createProfileRepo(kv).load()
+  if (!profile || profile.id !== saved.id) throw new Error('the profile was not saved')
+
+  const deps: AppDeps = {
+    fetch,
+    WebSocketImpl: NodeWebSocket,
+    secureKV,
+    kv,
+    now,
+    uuid: () => '00000000-0000-4000-8000-000000000000',
+    allowDevHosts: true,
+    lock: {
+      settings: () => ({ enabled: false, lockAfterMs: 300_000 }),
+      authenticate: async () => true,
+      available: async () => true,
+      confirm: async () => 'ok',
+    },
+  }
+  const s = createServices(profile, deps)
+  await s.lifecycle.coldStart()
+  await s.lock.unlock()
+  return Object.assign(s, {
+    dispose: () => disposeServices(s),
+    fetchCalls: () => fetches,
+    kv,
+    secureKV,
+    kit,
+    onboarding: { server, authorization, poll, check, feed },
+    secrets: () => [...seen],
+  })
 }

@@ -1,3 +1,9 @@
+import type {
+  DeviceAvailability,
+  DeviceEndpoints,
+  DeviceKit,
+  DeviceSignIn,
+} from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { newProfileId, type ServerProfile } from '~/core/config/profile'
 import { ApiError } from '~/core/http/errors'
@@ -6,7 +12,7 @@ import { bootSession, useSession } from '~/core/services/services'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG, wsError } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { feedStep, keyStep, saveOnboarding, serverStep } from './flow'
+import { deviceFeedStep, feedStep, keyStep, saveOnboarding, serverStep } from './flow'
 
 const ORIGIN = 'https://algo.example.com'
 const WS_URL = 'wss://algo.example.com/ws'
@@ -31,6 +37,31 @@ const FUNDS_OK: Route = { status: 200, body: { status: 'success', data: { availa
 const PING_OK: Route = {
   status: 200,
   body: { status: 'success', data: { message: 'pong', broker: 'angel' } },
+}
+
+const ENDPOINTS: DeviceEndpoints = {
+  origin: ORIGIN,
+  authorization: `${ORIGIN}/oauth/device/code`,
+  token: `${ORIGIN}/oauth/device/token`,
+  revocation: `${ORIGIN}/oauth/device/revoke`,
+  verification: `${ORIGIN}/device`,
+  scopes: ['read:market', 'read:account', 'write:orders'],
+  websocket: { url: WS_URL, reachableFromNetwork: true },
+}
+// built at run time: no token-shaped literal is committed
+const ACCESS = ['hdr', 'claims', 'sig'].join('.')
+const REFRESH = `r-${'z'.repeat(12)}`
+const SIGN_IN: DeviceSignIn = {
+  tokens: {
+    accessToken: ACCESS,
+    refreshToken: REFRESH,
+    expiresInS: 900,
+    scopes: ['read:market', 'read:account', 'write:orders'],
+    deviceId: 'dev-1',
+    receivedAt: T0,
+  },
+  endpoints: ENDPOINTS,
+  deviceName: 'Pixel 8',
 }
 
 const CAPS: Capabilities = {
@@ -122,6 +153,78 @@ describe('serverStep', () => {
   test('no reply is unreachable', async () => {
     const fetch = scriptedFetch({ 'GET /auth/app-info': 'throw' })
     expect(await serverStep(ORIGIN, deps(fetch))).toEqual({ kind: 'unreachable' })
+  })
+
+  describe('device sign-in (design 4)', () => {
+    const PROBED = {
+      'GET /auth/app-info': APP_INFO('2.0.3.7'),
+      'GET /api/v1/swagger.json': SWAGGER,
+    }
+    const kitAnswering = (a: DeviceAvailability | Error) => ({
+      readDiscovery: jest.fn(async (_origin: string) => {
+        if (a instanceof Error) throw a
+        return a
+      }),
+    })
+
+    test.each([
+      ['on', { kind: 'on', endpoints: ENDPOINTS }],
+      ['turned off', { kind: 'off', reason: 'turned_off' }],
+      ['not ready', { kind: 'off', reason: 'server_not_ready' }],
+      ['absent', { kind: 'absent' }],
+      ['unusable: version', { kind: 'unusable', reason: 'version' }],
+      ['unusable: address', { kind: 'unusable', reason: 'address_mismatch' }],
+      ['unusable: scopes', { kind: 'unusable', reason: 'scopes' }],
+      [
+        'unknown',
+        { kind: 'unknown', error: new ApiError({ kind: 'Network', status: 0, endpoint: 'x' }) },
+      ],
+    ] as [string, DeviceAvailability][])(
+      'after the probe, discovery at the normalized origin: %s',
+      async (_, availability) => {
+        const fetch = scriptedFetch(PROBED)
+        const kit = kitAnswering(availability)
+        const r = await serverStep('192.168.1.20', { ...deps(fetch), kit })
+        expect(r).toMatchObject({ kind: 'ok', url: 'http://192.168.1.20:5000' })
+        expect(r.kind === 'ok' && r.device).toBe(availability)
+        expect(kit.readDiscovery.mock.calls).toEqual([['http://192.168.1.20:5000']])
+      },
+    )
+
+    test('a discovery read that throws is unknown, never a failed server step', async () => {
+      const fetch = scriptedFetch(PROBED)
+      const r = await serverStep(ORIGIN, { ...deps(fetch), kit: kitAnswering(new Error('boom')) })
+      expect(r.kind).toBe('ok')
+      if (r.kind !== 'ok') return
+      expect(r.device?.kind).toBe('unknown')
+      expect(r.device?.kind === 'unknown' && r.device.error).toBeInstanceOf(ApiError)
+    })
+
+    test('without a kit: no discovery request and no device field (compat, Account)', async () => {
+      const fetch = scriptedFetch(PROBED)
+      const r = await serverStep(ORIGIN, deps(fetch))
+      expect(r.kind).toBe('ok')
+      expect('device' in r).toBe(false)
+      expect(fetch.calls.map((c) => c.url)).toEqual([
+        `${ORIGIN}/auth/app-info`,
+        `${ORIGIN}/api/v1/swagger.json`,
+      ])
+    })
+
+    test('a server that fails the probe is never asked about device sign-in', async () => {
+      const kit = kitAnswering({ kind: 'absent' })
+      const tooOld = scriptedFetch({
+        'GET /auth/app-info': APP_INFO('1.0.0.41'),
+        'GET /api/v1/swagger.json': SWAGGER,
+      })
+      expect((await serverStep(ORIGIN, { ...deps(tooOld), kit })).kind).toBe('too_old')
+      const down = scriptedFetch({ 'GET /auth/app-info': 'throw' })
+      expect((await serverStep(ORIGIN, { ...deps(down), kit })).kind).toBe('unreachable')
+      expect((await serverStep('http://algo.example.com', { ...deps(down), kit })).kind).toBe(
+        'url_error',
+      )
+      expect(kit.readDiscovery).not.toHaveBeenCalled()
+    })
   })
 })
 
@@ -290,6 +393,34 @@ describe('feedStep', () => {
   })
 })
 
+describe('deviceFeedStep', () => {
+  const kitWith = (r: Awaited<ReturnType<DeviceKit['testFeed']>>) => ({
+    testFeed: jest.fn(async () => r),
+  })
+
+  test('the test sends the access token as a bearer, three tries, and is live with the broker', async () => {
+    const kit = kitWith({ ok: true, broker: 'zerodha', ping: true })
+    await expect(deviceFeedStep(WS_URL, ACCESS, kit)).resolves.toEqual({
+      mode: 'live',
+      broker: 'zerodha',
+    })
+    expect(kit.testFeed.mock.calls).toEqual([
+      [WS_URL, { kind: 'bearer', token: ACCESS }, { attempts: 3 }],
+    ])
+  })
+
+  test('a broker error is live with the broker logged out; anything else is polling', async () => {
+    await expect(
+      deviceFeedStep(WS_URL, ACCESS, kitWith({ ok: false, reason: 'broker_error' })),
+    ).resolves.toEqual({ mode: 'live', broker: null, reason: 'broker_logged_out' })
+    for (const reason of ['timeout', 'closed', 'auth_error'] as const) {
+      await expect(deviceFeedStep(WS_URL, ACCESS, kitWith({ ok: false, reason }))).resolves.toEqual(
+        { mode: 'polling', reason },
+      )
+    }
+  })
+})
+
 describe('saveOnboarding', () => {
   const RESULT = {
     url: ORIGIN,
@@ -383,5 +514,62 @@ describe('saveOnboarding', () => {
     useSession.setState({ status: 'loading', profileId: null })
     await bootSession(d)
     expect(useSession.getState()).toMatchObject({ status: 'ready', profileId: id })
+  })
+
+  describe('with a device sign-in instead of a key', () => {
+    const DEVICE_RESULT = {
+      url: ORIGIN,
+      caps: CAPS,
+      signIn: SIGN_IN,
+      broker: 'zerodha',
+      wsUrl: WS_URL,
+      feedMode: 'live' as const,
+      httpWarningAcked: false,
+    }
+
+    test('writes the profile and its caps first, then hands the sign-in to kit.save', async () => {
+      const d = stores()
+      const seen: { profile: unknown; caps: unknown }[] = []
+      const kit = {
+        save: jest.fn(async (pid: string) => {
+          seen.push({
+            profile: saved(d.kv).profiles.find((p) => p.id === pid),
+            caps: JSON.parse(d.kv.data.get(`oa.${pid}.caps`) ?? 'null'),
+          })
+        }),
+      }
+      const profile = await saveOnboarding(DEVICE_RESULT, { ...d, kit })
+      const id = newProfileId(UUID)
+      expect(profile).toMatchObject({ id, restOrigin: ORIGIN, wsUrl: WS_URL, broker: 'zerodha' })
+      expect(kit.save.mock.calls).toEqual([[id, SIGN_IN]])
+      expect(seen).toEqual([{ profile, caps: CAPS }])
+      // no API key and no key marker; nothing secret in the KV or the secure store from here
+      expect(d.kv.data.get(`oa.${id}.hasKey`)).toBeUndefined()
+      expect(d.secureKV.data.size).toBe(0)
+      for (const v of d.kv.data.values()) {
+        expect(v).not.toContain(ACCESS)
+        expect(v).not.toContain(REFRESH)
+      }
+    })
+
+    test('a failed kit.save rejects, so the screen says the save failed', async () => {
+      const d = stores()
+      const kit = { save: jest.fn(async () => Promise.reject(new Error('keystore'))) }
+      await expect(saveOnboarding(DEVICE_RESULT, { ...d, kit })).rejects.toThrow('keystore')
+    })
+
+    test('without a kit a device sign-in is refused before anything is written', async () => {
+      const d = stores()
+      await expect(saveOnboarding(DEVICE_RESULT, d)).rejects.toThrow()
+      expect(d.kv.data.size).toBe(0)
+    })
+
+    test('a key result never calls the kit', async () => {
+      const d = stores()
+      const kit = { save: jest.fn(async () => {}) }
+      const { id } = await saveOnboarding(RESULT, { ...d, kit })
+      expect(kit.save).not.toHaveBeenCalled()
+      expect(d.secureKV.data.get(`oa.${id}.apikey`)).toBe(KEY)
+    })
   })
 })

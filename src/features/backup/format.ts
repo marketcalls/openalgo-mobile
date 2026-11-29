@@ -57,13 +57,18 @@ const RESTORABLE = ['watchlists', 'chartDrawings', 'chartPrefs', 'strategyPortfo
 
 export class BackupLeakError extends Error {
   constructor() {
-    super('A backup would have carried an API key.')
+    super('A backup would have carried an API key or a sign-in.')
     this.name = 'BackupLeakError'
   }
 }
 
-/** A JSON key named apikey; a list or symbol that merely is called that is not a key. */
-const LEAK = /\\*"api_?key\\*"\s*:/i
+/**
+ * A JSON key named apikey, or a device sign-in's token or code (design 14 of device sign-in);
+ * a list or symbol that merely is called that is not a key.
+ */
+const LEAK = /\\*"(api_?key|access_token|refresh_token|device_code)\\*"\s*:/i
+/** A refresh token or a JWT-shaped string (an access token) anywhere in the text. */
+const TOKEN = /oadr_[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/
 
 export function buildBackup(o: {
   watchlists: Watchlists
@@ -84,7 +89,7 @@ export function buildBackup(o: {
     content,
   }
   const text = JSON.stringify(file, null, 2)
-  if (LEAK.test(text)) throw new BackupLeakError()
+  if (LEAK.test(text) || TOKEN.test(text)) throw new BackupLeakError()
   return text
 }
 

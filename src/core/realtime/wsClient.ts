@@ -1,12 +1,17 @@
-// The live feed (design 7.6): one socket per server, authenticated with the api key, kept alive
-// with application pings, reconnected with backoff, and handed to polling when it cannot be had.
+// The live feed (design 7.6): one socket per server, authenticated with the api key or a device's
+// access token (device sign-in design 9), kept alive with application pings, reconnected with
+// backoff, and handed to polling when it cannot be had.
+
 import type { CapabilityStore } from '~/core/capabilities/store'
+import { ApiError } from '~/core/http/errors'
 import type { SetTimer } from '~/core/http/scheduler'
 import { log } from '~/core/log/logger'
 import type { BrokerSession } from '~/core/services/connection'
 import {
   defaultTimer,
   detach,
+  type FeedAuth,
+  type HandshakeResult,
   type SocketLike,
   testLiveFeed,
   type WebSocketCtor,
@@ -20,6 +25,7 @@ import {
   quoteKey,
   subscribeOrdersMsg,
   tickToPatch,
+  tokenAuthMsg,
 } from './protocol'
 import { createSubscriptionManager, type SubRequest } from './subscriptions'
 import type { TickStore } from './tickStore'
@@ -37,6 +43,25 @@ export type FeedStatus = {
   everLive: boolean
   /** From the last auth_ok. */
   broker: string | null
+  /**
+   * A device socket was refused twice with a fresh token and handed to polling (design 9's
+   * `wsAuthRefused`, for diagnostics); cleared by the next auth_ok.
+   */
+  authRefused?: boolean
+}
+
+/**
+ * A device profile's socket credential (device sign-in design 9). Every method rejects with an
+ * ApiError when no token can be had.
+ */
+export type SocketAuth = {
+  /**
+   * A token with at least 5 minutes left (refreshing first), and the ms until its refresh point,
+   * when the open socket re-authenticates. `after`: the token a socket was refused with.
+   */
+  token(o?: { after?: string }): Promise<{ token: string; reauthInMs: number }>
+  /** A 4403 close: one refresh confirms whether the server signed this device out. */
+  confirmRevocation(): Promise<'signed_out' | 'ok' | 'unknown'>
 }
 
 export type RealtimeConfig = {
@@ -67,8 +92,10 @@ export type RealtimeDeps = {
   /** The profile's live-feed URL; none means polling. */
   url: () => string | null | undefined
   feedMode: () => 'live' | 'polling'
-  /** Throws while the vault is locked. */
-  getKey: () => string
+  /** Throws while the vault is locked. Exactly one of `getKey` and `auth`. */
+  getKey?: () => string
+  /** A device profile's token source instead of the key. */
+  auth?: SocketAuth
   WebSocketImpl: WebSocketCtor
   /** The profile's last live-feed retry (ms), which seeds the 10-minute window. */
   lastFeedRetryAt: () => number | null
@@ -131,10 +158,28 @@ const RUNNING: ReadonlySet<FeedState> = new Set([
   'reconnecting',
 ])
 
-type TimerName = 'auth' | 'ping' | 'pong' | 'watchdog' | 'reconnect' | 'drop' | 'retry'
-const SOCKET_TIMERS = ['auth', 'ping', 'pong', 'watchdog'] as const
+type TimerName =
+  | 'auth'
+  | 'ping'
+  | 'pong'
+  | 'watchdog'
+  | 'reauth'
+  | 'reauthWait'
+  | 'reconnect'
+  | 'drop'
+  | 'retry'
+const SOCKET_TIMERS = ['auth', 'ping', 'pong', 'watchdog', 'reauth', 'reauthWait'] as const
+/** The wait for `reauthenticated: true` on the open socket. */
+const REAUTH_WAIT_MS = 10_000
+/** A renewal that could not get a token tries again after this (its token has minutes left). */
+const REAUTH_RETRY_MS = 15_000
+/** A second 4401, or a second 4403 after a spurious one, inside this falls back (design 9). */
+const REPEAT_CLOSE_MS = 60_000
+
+const kindOf = (e: unknown) => (e instanceof ApiError ? e.kind : null)
 
 export function createRealtime(d: RealtimeDeps): Realtime {
+  if (!d.getKey === !d.auth) throw new Error('createRealtime takes exactly one of getKey and auth')
   const cfg: RealtimeConfig = { ...REALTIME_DEFAULTS, ...d.config }
   const now = d.now ?? Date.now
   const setTimer = d.setTimer ?? defaultTimer
@@ -165,6 +210,14 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   let lastRetryAt: number | null = null
   let liveAt = 0
   let silenceFires = 0
+  /** A device socket's token and when it came, for this connection's re-auth. */
+  let credential: { token: string; reauthInMs: number; at: number } | null = null
+  /** AUTHENTICATION_ERRORs since the last auth_ok (design 9: twice hands off to polling). */
+  let authRefusals = 0
+  /** The token the last socket was refused with: the next one must be newer. */
+  let refusedToken: string | undefined
+  let last4401At: number | null = null
+  let last4403At: number | null = null
   const ordersSeen = new Set<string>()
   const ordersOrder: string[] = []
 
@@ -221,6 +274,49 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       update({ state: 'polling' })
       return
     }
+    if (d.auth) {
+      openWithToken(d.auth, url)
+      return
+    }
+    connect(url)
+  }
+
+  /**
+   * A device socket gets its credential before it exists, so the server's 15 s authenticate
+   * deadline never includes a refresh.
+   */
+  function openWithToken(auth: SocketAuth, url: string) {
+    update({ state: 'connecting' })
+    const at = epoch
+    const after = refusedToken
+    refusedToken = undefined
+    auth.token(after === undefined ? undefined : { after }).then(
+      ({ token, reauthInMs }) => {
+        if (at !== epoch) return
+        credential = { token, reauthInMs, at: now() }
+        connect(url)
+      },
+      (e: unknown) => {
+        if (at !== epoch) return
+        const kind = kindOf(e)
+        if (
+          kind === null ||
+          kind === 'SignedOut' ||
+          kind === 'SignInUnavailable' ||
+          kind === 'AuthRetry' ||
+          kind === 'IpBanned'
+        ) {
+          // Signed out, sign-in off, locked or banned: nothing to connect with until that changes.
+          log.warn(TAG, `no sign-in for the feed (${kind ?? 'error'}); the feed stops`)
+          update({ state: 'stopped' })
+          return
+        }
+        fail()
+      },
+    )
+  }
+
+  function connect(url: string) {
     let s: SocketLike
     try {
       s = new d.WebSocketImpl(url)
@@ -286,9 +382,19 @@ export function createRealtime(d: RealtimeDeps): Realtime {
 
   function onOpen() {
     update({ state: 'authenticating' })
+    if (d.auth) {
+      if (!credential) {
+        release(true)
+        fail()
+        return
+      }
+      send(tokenAuthMsg(credential.token))
+      log.debug(TAG, '→ authenticate')
+      return
+    }
     let key: string
     try {
-      key = d.getKey()
+      key = (d.getKey as () => string)()
     } catch {
       log.warn(TAG, 'the key is locked away; the feed stops')
       release(true)
@@ -309,6 +415,8 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     switch (m.t) {
       case 'auth_ok':
         return onAuthOk(m.broker)
+      case 'reauth_ok':
+        return onReauthOk()
       case 'error':
         return onError(m.code, m.message)
       case 'sub_ack':
@@ -330,15 +438,89 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     if (status.state === 'live') return
     cancel('auth')
     liveAt = now()
-    update({ state: 'live', failures: 0, everLive: true, ...(broker ? { broker } : {}) })
+    authRefusals = 0
+    update({
+      state: 'live',
+      failures: 0,
+      everLive: true,
+      ...(broker ? { broker } : {}),
+      ...(status.authRefused ? { authRefused: false } : {}),
+    })
+    if (credential) scheduleReauth(credential)
     subs.resendAll()
     if (d.caps.ws().orderStream !== false) send(subscribeOrdersMsg())
     schedulePing()
     scheduleWatchdog()
   }
 
+  /** At the token's refresh point the open socket takes a fresh token (design 9). */
+  function scheduleReauth(c: { reauthInMs: number; at: number }) {
+    arm('reauth', reauth, Math.max(0, c.reauthInMs - (now() - c.at)))
+  }
+
+  function reauth() {
+    const auth = d.auth
+    if (!auth || status.state !== 'live') return
+    const at = epoch
+    auth.token().then(
+      ({ token, reauthInMs }) => {
+        if (at !== epoch || status.state !== 'live') return
+        credential = { token, reauthInMs, at: now() }
+        send(tokenAuthMsg(token))
+        log.debug(TAG, '→ authenticate (renewal)')
+        arm(
+          'reauthWait',
+          () => {
+            log.warn(TAG, 'no answer to the renewed sign-in; reconnecting')
+            open()
+          },
+          REAUTH_WAIT_MS,
+        )
+      },
+      (e: unknown) => {
+        if (at !== epoch) return
+        const kind = kindOf(e)
+        if (kind === 'SignedOut' || kind === 'SignInUnavailable' || kind === 'AuthRetry') {
+          release(true)
+          update({ state: 'stopped' })
+          return
+        }
+        // A refresh that could not be had now: the socket's token still has its margin.
+        arm('reauth', reauth, REAUTH_RETRY_MS)
+      },
+    )
+  }
+
+  function onReauthOk() {
+    cancel('reauthWait')
+    if (credential) scheduleReauth(credential)
+  }
+
+  /** The reconnects ran out, or a device's fresh token was refused twice: polling (B7). */
+  function handOff(why: string) {
+    handedOff = true
+    lastRetryAt = now()
+    update({ state: 'polling' })
+    log.warn(TAG, `${why}; polling`)
+    d.onPollingRetry(false) // ruling 7: the handoff is stored like a failed retry
+    armRetry()
+  }
+
   function onError(code: string, message: string) {
-    if (code === 'AUTHENTICATION_ERROR') {
+    if (code === 'AUTHENTICATION_ERROR' && d.auth) {
+      // REST decides about sign-out, never the socket alone: one refresh, one reconnect, then
+      // polling (design 9).
+      const token = credential?.token
+      release(true)
+      authRefusals++
+      if (authRefusals >= 2) {
+        update({ authRefused: true })
+        handOff('the live feed refused a fresh token twice')
+        return
+      }
+      refusedToken = token
+      open()
+    } else if (code === 'AUTHENTICATION_ERROR') {
       release(true)
       update({ state: 'key_invalid' })
       d.onKeyInvalid()
@@ -347,6 +529,12 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     } else if (code === 'NOT_AUTHENTICATED') {
       release(true)
       fail()
+    } else if (code === 'NOT_PERMITTED') {
+      // A device not given that access (design 9): order updates come from book polling, and
+      // symbols the socket refused are polled.
+      if (/account/i.test(message)) d.caps.setWs({ orderStream: false })
+      else if (subs.onRequestError())
+        log.warn(TAG, 'a subscribe was not permitted; its symbols are polled')
     } else if (code === 'INVALID_ACTION') {
       // The message names the refused action (S11).
       if (message.includes('subscribe_orders')) d.caps.setWs({ orderStream: false })
@@ -394,6 +582,19 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   function onClose(code: number) {
     release(false)
     log.info(TAG, `closed ${code}`)
+    if (d.auth && code === 4401) {
+      // The token lapsed: reconnect at once with one good for 5 minutes; again soon, back off.
+      const repeat = last4401At !== null && now() - last4401At < REPEAT_CLOSE_MS
+      last4401At = now()
+      update({ lastCloseCode: code })
+      if (repeat) fail()
+      else open()
+      return
+    }
+    if (d.auth && code === 4403) {
+      onSignedOutClose()
+      return
+    }
     if (code !== 1012) {
       update({ lastCloseCode: code })
       fail()
@@ -402,6 +603,22 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     update({ lastCloseCode: code, failures: 0 })
     d.on1012()
     open()
+  }
+
+  /** 4403: the feed stops, and one refresh confirms it (design 9, 10.1). */
+  function onSignedOutClose() {
+    const auth = d.auth as SocketAuth
+    const repeat = last4403At !== null && now() - last4403At < REPEAT_CLOSE_MS
+    last4403At = now()
+    update({ state: 'reconnecting', lastCloseCode: 4403 })
+    const at = epoch
+    void auth.confirmRevocation().then((r) => {
+      if (at !== epoch) return
+      if (r === 'signed_out') update({ state: 'stopped' })
+      else if (repeat) handOff('the live feed said signed out twice, the server did not')
+      else if (r === 'ok') open()
+      else fail()
+    })
   }
 
   function schedulePing() {
@@ -489,37 +706,47 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       armRetry()
       return
     }
-    let key: string
-    try {
-      key = d.getKey()
-    } catch {
-      return
+    let key = ''
+    if (!d.auth) {
+      try {
+        key = (d.getKey as () => string)()
+      } catch {
+        return
+      }
     }
     retrying = true
     lastRetryAt = now()
     const at = epoch
     log.info(TAG, 'retrying the live feed')
-    void testLiveFeed(url, key, {
-      WebSocketImpl: d.WebSocketImpl,
-      attempts: 1,
-      authTimeoutMs: cfg.authTimeoutMs,
-      pongTimeoutMs: cfg.pongTimeoutMs,
-      setTimer,
-    }).then((r) => {
-      retrying = false
-      // Ruling 188: a BROKER_* answer proves the socket reaches OpenAlgo and takes the key, so
-      // the feed is live with the broker logged out; the broker login then starts it at once.
-      const reached = r.ok || r.reason === 'broker_error'
-      d.onPollingRetry(reached)
-      if (at !== epoch || status.state !== 'polling') return
-      if (!reached) {
-        armRetry()
-        return
-      }
-      handedOff = false
-      update({ failures: 0 })
-      open()
-    })
+    const handshake = (a: string | FeedAuth) =>
+      testLiveFeed(url, a, {
+        WebSocketImpl: d.WebSocketImpl,
+        attempts: 1,
+        authTimeoutMs: cfg.authTimeoutMs,
+        pongTimeoutMs: cfg.pongTimeoutMs,
+        setTimer,
+      })
+    // A device's retry takes a fresh token first; the key's goes at once, as it always did.
+    const tried = d.auth
+      ? d.auth.token().then(({ token }) => handshake({ kind: 'bearer', token }))
+      : handshake(key)
+    void tried
+      .catch((): HandshakeResult => ({ ok: false, reason: 'auth_error' }))
+      .then((r) => {
+        retrying = false
+        // Ruling 188: a BROKER_* answer proves the socket reaches OpenAlgo and takes the key, so
+        // the feed is live with the broker logged out; the broker login then starts it at once.
+        const reached = r.ok || r.reason === 'broker_error'
+        d.onPollingRetry(reached)
+        if (at !== epoch || status.state !== 'polling') return
+        if (!reached) {
+          armRetry()
+          return
+        }
+        handedOff = false
+        update({ failures: 0 })
+        open()
+      })
   }
 
   return {
