@@ -417,12 +417,14 @@ function Chart({ opening }: { opening: Inst }) {
     reload()
   })
 
-  // The timeout counts while the chart is in front: a hidden page's requests wait for it.
+  // The timeout counts while the chart is in front: a hidden page's requests wait for it. Each
+  // page gets its own 20 s: a remount while the last page was still loading starts them again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new page restarts the timeout
   useEffect(() => {
     if (phase.kind !== 'loading' || !active) return
     const t = setTimeout(() => fail.current(TIMEOUT_COPY), CHART_READY_TIMEOUT_MS)
     return () => clearTimeout(t)
-  }, [phase.kind, active])
+  }, [phase.kind, active, page.n])
 
   useEffect(() => {
     if (loads === 0) return

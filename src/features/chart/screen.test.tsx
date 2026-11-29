@@ -1376,6 +1376,36 @@ describe('chart sync', () => {
     expect(chartSync.storage.map((x) => x.epoch)).toEqual([2])
   })
 
+  test("a remount while the first page still loads gives the new page its own 20 s, not what is left of the first's", async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    // a deep-linked chart whose setup waits in prepareChart for the cold start's apply
+    chartSync.answer = 'gate'
+    await setup()
+    await open()
+    await load()
+    await pass(15_000)
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull()
+    await act(async () => {
+      chartSync?.set({ epoch: 2 })
+      // the first page's answer comes after it was replaced: dropped
+      chartSync?.open(null)
+    })
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    expect(pushes(CHART_TOPICS.init)).toEqual([])
+    // the first page's 20 s are over, and the new one is still booting
+    await pass(CHART_READY_TIMEOUT_MS - 1_000)
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull()
+    expect(screen.getByTestId('chart-dom')).toBeTruthy()
+    await load()
+    await act(async () => chartSync?.open(fakeSetup({ epoch: 2 })))
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    // its own 20 s still bound it
+    await pass(1_000)
+    expect(screen.getByText(TIMEOUT_COPY)).toBeTruthy()
+  })
+
   test.each([
     ["the old load's 3 s wait ends", () => pass(3_000)],
     [
