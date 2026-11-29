@@ -117,7 +117,7 @@ test('off by default: the routes are missing, read:charts is reserved, discovery
   assert.deepEqual((await signIn(m)).scope, 'read:market read:account write:orders')
 })
 
-test('only on 2.0.3.7: an older profile refuses the control', async (t) => {
+test('only on a device profile (2.0.3.6, 2.0.3.7): an older profile refuses the control', async (t) => {
   const m = await startMockServer({ profile: '2.0.3.5', wsPort: 'off' })
   t.after(() => m.close())
   const r = await fetch(`${m.origin}/__mock/control`, {
@@ -125,7 +125,7 @@ test('only on 2.0.3.7: an older profile refuses the control', async (t) => {
     body: JSON.stringify({ chartSync: true }),
   })
   assert.equal(r.status, 400)
-  assert.match((await r.json()).error, /PROFILE 2\.0\.3\.7/)
+  assert.match((await r.json()).error, /PROFILE 2\.0\.3\.6 or 2\.0\.3\.7/)
   // and its stats are only there
   assert.equal('chartSync' in (await snapshot(m)).stats, false)
 })

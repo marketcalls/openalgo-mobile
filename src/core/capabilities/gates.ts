@@ -26,9 +26,10 @@ export type WsCaps = {
 export type Capabilities = {
   /** The server the probe ran against (its REST origin). */
   host: string
-  /** From app-info, normalized; null when only the 2.0.3.0 marker was seen. */
+  /** From app-info, normalized; null when app-info named none. */
   version: string | null
-  versionSource: 'app-info' | 'marker'
+  /** `marker`: no version, but the 2.0.3.0 marker seen; `none`: an OpenAlgo older than it. */
+  versionSource: 'app-info' | 'marker' | 'none'
   /** Endpoint ids from swagger.json, or null when it was not served. */
   endpoints: string[] | null
   /** `POST {}` probe results by endpoint id; an inconclusive probe is left out. */

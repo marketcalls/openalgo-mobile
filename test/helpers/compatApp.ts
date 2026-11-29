@@ -51,10 +51,15 @@ const nodeFetch = globalThis.fetch
 /** OpenAlgo 2.0.3.7, the app's floor and the release with device sign-in: every suite runs on it. */
 export const PROFILE = '2.0.3.7'
 /**
- * The mock's profiles below the floor, for the refusal tests only (onboarding.test.ts): the app
- * sends each to "Update OpenAlgo to 2.0.3.7 or later" and runs no feature on them.
+ * The mock's profiles without discovery, for the update screen's tests only (onboarding.test.ts):
+ * the app sends each to "Update OpenAlgo to 2.0.3.7 or later" and runs no feature on them.
  */
 export const FLOOR_PROFILES = ['1.0.0.41', '2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0.3.5'] as const
+/**
+ * The OpenAlgo candidate (openalgo-chartsync feat/chart-sync at ce9097b40): it names 2.0.3.6 and
+ * has device sign-in, so the app signs in there (owner 2026-11-29: discovery is the gate).
+ */
+export const CANDIDATE = '2.0.3.6'
 const PID = 'p0123456789ab'
 const UUID = '00000000-0000-4000-8000-000000000000'
 const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' }

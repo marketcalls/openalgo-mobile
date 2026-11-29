@@ -10,7 +10,10 @@ const READY = /^MOCK_READY rest=(\S+) ws=(\S+)$/m
 // Taken at load: a tool page's runtime replaces the global fetch (see compatApp.ts).
 const nodeFetch = globalThis.fetch
 const START_TIMEOUT_MS = 10_000
-/** OpenAlgo 2.0.3.7, the app's floor (compatApp's PROFILE); a suite names an older one to see it refused. */
+/**
+ * OpenAlgo 2.0.3.7 (compatApp's PROFILE); a suite names another: 2.0.3.6 (the candidate, with
+ * device sign-in) or an older one without discovery, for the update screen.
+ */
 const START_PROFILE = '2.0.3.7'
 
 /**

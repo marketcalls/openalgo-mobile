@@ -1,4 +1,3 @@
-import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { keylessClient } from '~/core/http/clients'
 import { ENDPOINTS } from '~/core/http/endpoints'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
@@ -135,28 +134,19 @@ describe('a stock server with app-info', () => {
     ])
   })
 
-  test('owner 2026-11-29: below 2.0.3.7 is too_old with its version; 2.0.3.7 itself is ok', async () => {
-    expect(MIN_SERVER_VERSION).toBe('2.0.3.7')
-    for (const version of ['2.0.3.6', '2.0.3.5', '2.0.3.0', '2.0.1.6', '1.9.9.9']) {
-      const old = setup(stock({ version, endpoints: ALL_2_0_3_7, json404: true }))
-      expect(await probeServer({ http: old.http, host: ORIGIN, now: NOW })).toEqual({
-        kind: 'too_old',
-        version,
-      })
-      expect(old.posts()).toEqual([])
+  test('owner 2026-11-29: the version refuses nothing; discovery, read next, is the gate', async () => {
+    // 2.0.3.6 is the OpenAlgo candidate with device sign-in; the server step decides on discovery
+    for (const version of ['2.0.3.6', '2.0.3.5', '2.0.3.0', '2.0.1.6', '1.9.9.9', '2.0.3.7']) {
+      const any = setup(stock({ version, endpoints: ALL_2_0_3_7, json404: true }))
+      const caps = okCaps(await probeServer({ http: any.http, host: ORIGIN, now: NOW }))
+      expect([version, caps.version, caps.versionSource]).toEqual([version, version, 'app-info'])
+      expect(any.posts()).toEqual([])
     }
-    const min = setup(stock({ version: '2.0.3.7', endpoints: ALL_2_0_3_7, json404: true }))
-    expect(okCaps(await probeServer({ http: min.http, host: ORIGIN, now: NOW })).version).toBe(
-      '2.0.3.7',
-    )
   })
 
-  test("app-info's 2.0.1.17 reads as 2.0.1.7, below the floor", async () => {
+  test("app-info's 2.0.1.17 reads as 2.0.1.7", async () => {
     const { http } = setup(stock({ version: '2.0.1.17', endpoints: BASE }))
-    expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
-      kind: 'too_old',
-      version: '2.0.1.7',
-    })
+    expect(okCaps(await probeServer({ http, host: ORIGIN, now: NOW })).version).toBe('2.0.1.7')
   })
 
   test('without swagger, the tool and GTT endpoints are probed, and the evidence gates them', async () => {
@@ -224,11 +214,13 @@ describe('no app-info: the OpenAlgo marker, sectorrotation', () => {
     expect(posts()).toEqual([])
   })
 
-  test('swagger without the marker → too_old(null): multioptiongreeks alone is a 2.0.2 server', async () => {
+  test('swagger without the marker → ok, version null, versionSource none: a 2.0.2 server, for discovery to decide', async () => {
     const { http, posts } = setup(stock({ endpoints: [...BASE, ...TOOLS] }))
-    expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
-      kind: 'too_old',
+    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
+    expect(caps).toMatchObject({
       version: null,
+      versionSource: 'none',
+      endpoints: [...BASE, ...TOOLS],
     })
     expect(posts()).toEqual([])
   })
@@ -263,16 +255,20 @@ describe('no app-info: the OpenAlgo marker, sectorrotation', () => {
     }
   })
 
-  test('no marker, but ping answers like OpenAlgo → too_old(null), multioptiongreeks or not', async () => {
+  test('no marker, but ping answers like OpenAlgo → ok, versionSource none, the tools probed once each', async () => {
     const routes = everything(html(404))
     routes[post('ping')] = MISSING_KEY
     routes[post('multioptiongreeks')] = MISSING_KEY
     const { http, posted } = setup(routes)
-    expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
-      kind: 'too_old',
-      version: null,
-    })
-    expect(posted()).toEqual(['sectorrotation', 'ping'])
+    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
+    expect(caps).toMatchObject({ version: null, versionSource: 'none', endpoints: null })
+    expect(posted()).toEqual([
+      'sectorrotation',
+      'ping',
+      'portfolio/backtest',
+      'sip/backtest',
+      'gttorderbook',
+    ])
   })
 
   test('maxProbes caps the total', async () => {
@@ -311,7 +307,7 @@ describe('(RF 2) something else answers', () => {
     ['an nginx 502 error page', html(502, '<html><body><h1>502 Bad Gateway</h1></body></html>')],
     ['an nginx 404 error page', html(404, '<html><body><h1>404 Not Found</h1></body></html>')],
     ['plain text 500', { status: 500, body: 'Internal Server Error' }],
-  ])('%s → not_openalgo, never too_old, ≤ 10 probes', async (_name, reply) => {
+  ])('%s → not_openalgo, ≤ 10 probes', async (_name, reply) => {
     const { http, posts } = setup(everything(reply))
     expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({ kind: 'not_openalgo' })
     expect(posts().length).toBeLessThanOrEqual(10)

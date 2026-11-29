@@ -15,8 +15,8 @@ const UNEXPECTED = { status: 'error', message: 'An unexpected error occurred' }
 const INVALID_KEY = { status: 'error', message: 'Invalid openalgo apikey' }
 const MISSING = ['Missing data for required field.']
 const UNKNOWN = ['Unknown field.']
-// 2.0.3.7 is 2.0.3.5 plus device sign-in (deviceAuth.test.mjs).
-const FROM_2035 = ['2.0.3.5', '2.0.3.7']
+// 2.0.3.6 and 2.0.3.7 are 2.0.3.5 plus device sign-in (deviceAuth.test.mjs).
+const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7']
 const FROM_2020 = ['2.0.2.0', ...FROM_2035]
 
 const ORDER = {
@@ -162,20 +162,26 @@ function assertMissing(r, profile, path) {
 
 // --- Profile table: one test per column, ✓ and – rows alike ------------------
 
-test('profiles are exactly the six table rows', () => {
+test('profiles are exactly the seven table rows', () => {
   assert.deepEqual(Object.keys(PROFILES), [
     '1.0.0.41',
     '2.0.0.0',
     '2.0.1.6',
     '2.0.2.0',
     '2.0.3.5',
+    '2.0.3.6',
     '2.0.3.7',
   ])
 })
 
-test('column device: deviceAuth on 2.0.3.7 only, which is otherwise 2.0.3.5', () => {
-  for (const [id, p] of Object.entries(PROFILES)) assert.equal(p.deviceAuth, id === '2.0.3.7', id)
-  assert.deepEqual({ ...PROFILES['2.0.3.7'], deviceAuth: false }, PROFILES['2.0.3.5'])
+test('column device: deviceAuth on 2.0.3.6 (the candidate) and 2.0.3.7 only, otherwise 2.0.3.5', () => {
+  const device = ['2.0.3.6', '2.0.3.7']
+  for (const [id, p] of Object.entries(PROFILES)) {
+    assert.equal(p.deviceAuth, device.includes(id), id)
+  }
+  for (const id of device) {
+    assert.deepEqual({ ...PROFILES[id], deviceAuth: false }, PROFILES['2.0.3.5'], id)
+  }
 })
 
 test('column app-info: 404 html on 1.0.0.41, the version JSON from 2.0.0.0', async (t) => {

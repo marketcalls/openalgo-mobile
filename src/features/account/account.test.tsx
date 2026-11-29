@@ -485,13 +485,11 @@ describe('useUpdateNotice', () => {
 })
 
 describe('account screen', () => {
-  test('shows the URL, and "unknown, {floor} or later" when the version is not known', async () => {
+  test('shows the URL, and "version unknown" when the version is not known (never a floor it may not meet)', async () => {
     await setup({}, { ...PROFILE, serverVersion: null })
     await renderRouter(ROUTES, { initialUrl: '/' })
     expect(await screen.findByText(ORIGIN)).toBeOnTheScreen()
-    expect(screen.getByTestId('account-version')).toHaveTextContent(
-      `OpenAlgo unknown, ${MIN_SERVER_VERSION} or later`,
-    )
+    expect(screen.getByTestId('account-version')).toHaveTextContent('OpenAlgo version unknown')
   })
 
   test('no key row, no LIVE/ANALYZE switch and no API key text anywhere on it (device-only 5.4)', async () => {
@@ -1020,10 +1018,11 @@ describe('server settings', () => {
     }
   })
 
-  test('a server below the floor: "Update OpenAlgo to {floor} or later" with its version, then the steps; nothing changes', async () => {
+  test('a server below the floor with no discovery: "Update OpenAlgo to {floor} or later" with its version, then the steps; nothing changes', async () => {
     await setup({
       'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.2.9' } },
     })
+    kit.readDiscovery.mockResolvedValueOnce({ kind: 'absent' })
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     await fireEvent.changeText(await screen.findByTestId('server-url'), 'https://algo2.example.com')
     await userEvent.press(screen.getByTestId('server-save'))
@@ -1034,16 +1033,17 @@ describe('server settings', () => {
     ).toBeOnTheScreen()
     expect(screen.getByText(COPY.tooOldNative)).toBeOnTheScreen()
     expect(screen.getByText(COPY.tooOldDocker)).toBeOnTheScreen()
-    expect(kit.readDiscovery).not.toHaveBeenCalled()
+    expect(kit.readDiscovery).toHaveBeenCalledTimes(1)
     expect(auth.control.moveTo).not.toHaveBeenCalled()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
 
-  test('a server that names no version and shows no 2.0.3.0 marker is too old too', async () => {
+  test('a server that names no version and shows no 2.0.3.0 marker or discovery is too old too', async () => {
     await setup({
       'GET /auth/app-info': { status: 404, contentType: 'text/html', body: '<html></html>' },
       'GET /api/v1/swagger.json': { status: 200, body: { paths: { '/funds/': {} } } },
     })
+    kit.readDiscovery.mockResolvedValueOnce({ kind: 'absent' })
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     await fireEvent.changeText(await screen.findByTestId('server-url'), 'https://algo2.example.com')
     await userEvent.press(screen.getByTestId('server-save'))
@@ -1397,6 +1397,17 @@ describe('server settings with a sign-in (design 12.5, device-only design 3)', (
       expect(c.headers.authorization).toBeUndefined()
       expect(JSON.stringify(c.body ?? {})).not.toMatch(/api_?key/i)
     }
+  })
+
+  test('owner 2026-11-29: an address on 2.0.3.6 whose device sign-in is on is moved to', async () => {
+    await setup({
+      'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.6' } },
+    })
+    auth.control.moveTo.mockResolvedValueOnce('ok')
+    await saveNew()
+    await waitFor(async () => expect((await createProfileRepo(kv).load())?.restOrigin).toBe(NEW))
+    expect(auth.control.moveTo).toHaveBeenCalledWith(NEW)
+    expect(screen.queryByText(new RegExp(`Update OpenAlgo to ${MIN_SERVER_VERSION}`))).toBeNull()
   })
 
   test.each<[string, DeviceAvailability]>([

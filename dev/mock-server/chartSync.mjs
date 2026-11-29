@@ -282,7 +282,9 @@ export function createChartSync({ state, device, now = Date.now }) {
 
   state.onCheck((p) => {
     if (p.chartSync === true && !state.version.deviceAuth) {
-      throw new ControlError('chartSync needs PROFILE 2.0.3.7 (the profile with device sign-in)')
+      throw new ControlError(
+        'chartSync needs PROFILE 2.0.3.6 or 2.0.3.7 (a profile with device sign-in)',
+      )
     }
   })
   state.onPatch((p) => {

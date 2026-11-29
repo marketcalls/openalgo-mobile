@@ -5,7 +5,6 @@ import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
-import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
@@ -22,7 +21,8 @@ import { SIGN_IN_COPY } from '../signIn'
 import { useStoredUpdate } from '../update'
 
 export const ACCOUNT_COPY = {
-  versionUnknown: `unknown, ${MIN_SERVER_VERSION} or later`,
+  /** After "OpenAlgo ": no floor is claimed, since discovery, not the version, let it in. */
+  versionUnknown: 'version unknown',
   semiAuto:
     'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
   noPasscode: 'Set a device passcode to use app lock',

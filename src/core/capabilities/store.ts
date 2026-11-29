@@ -40,7 +40,7 @@ const UNKNOWN_WS: WsCaps = Object.freeze({
 const CapabilitiesSchema = z.object({
   host: z.string(),
   version: z.string().nullable(),
-  versionSource: z.enum(['app-info', 'marker']),
+  versionSource: z.enum(['app-info', 'marker', 'none']),
   endpoints: z.array(z.string()).nullable(),
   probed: z.record(z.string(), z.boolean()),
   fields: z.record(z.string(), z.boolean()),

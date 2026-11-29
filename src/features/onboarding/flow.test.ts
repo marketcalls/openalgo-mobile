@@ -176,11 +176,32 @@ describe('serverStep (device-only design 3)', () => {
     expect(r).toMatchObject({ kind: 'ok', url: 'http://localhost:5000' })
   })
 
-  test('below the floor: too_old with the version, and discovery is never read', async () => {
-    for (const version of ['1.0.0.41', '2.0.2.9']) {
+  test('owner 2026-11-29: any version with device sign-in on is ok (2.0.3.6, the candidate)', async () => {
+    for (const version of ['2.0.3.6', '2.0.3.5', '2.0.2.9']) {
       const fetch = at(discoveryOn(ORIGIN), { 'GET /auth/app-info': APP_INFO(version) })
+      expect(await serverStep(ORIGIN, deps(fetch))).toMatchObject({
+        kind: 'ok',
+        caps: { version },
+        device: { kind: 'on' },
+      })
+      expectNoCredential(fetch)
+    }
+  })
+
+  test('below the floor with discovery switched off: ok with off, for /device-off', async () => {
+    const fetch = at(discoveryOff('turned_off'), { 'GET /auth/app-info': APP_INFO('2.0.3.6') })
+    expect(await serverStep(ORIGIN, deps(fetch))).toMatchObject({
+      kind: 'ok',
+      caps: { version: '2.0.3.6' },
+      device: { kind: 'off', reason: 'turned_off' },
+    })
+  })
+
+  test('below the floor with no discovery: too_old with the version, after one discovery read', async () => {
+    for (const version of ['1.0.0.41', '2.0.2.9', '2.0.3.5', '2.0.3.6']) {
+      const fetch = at(HTML, { 'GET /auth/app-info': APP_INFO(version) })
       expect(await serverStep(ORIGIN, deps(fetch))).toEqual({ kind: 'too_old', version })
-      expect(paths(fetch)).not.toContain('GET /.well-known/openalgo-device')
+      expect(paths(fetch).filter((x) => x === 'GET /.well-known/openalgo-device')).toHaveLength(1)
       expectNoCredential(fetch)
     }
   })
@@ -194,13 +215,21 @@ describe('serverStep (device-only design 3)', () => {
     })
   })
 
-  test('no app-info and no 2.0.3.0 marker: too_old with no version, and no discovery', async () => {
-    const fetch = at(discoveryOn(ORIGIN), {
-      'GET /auth/app-info': HTML,
-      'GET /api/v1/swagger.json': { status: 200, body: { paths: { '/funds/': {} } } },
-    })
+  test('no app-info and no 2.0.3.0 marker: too_old with no version when there is no discovery', async () => {
+    const swagger = { status: 200, body: { paths: { '/funds/': {} } } } as Route
+    const fetch = at(HTML, { 'GET /auth/app-info': HTML, 'GET /api/v1/swagger.json': swagger })
     expect(await serverStep(ORIGIN, deps(fetch))).toEqual({ kind: 'too_old', version: null })
-    expect(paths(fetch)).not.toContain('GET /.well-known/openalgo-device')
+    expect(paths(fetch)).toContain('GET /.well-known/openalgo-device')
+    // and the same server with device sign-in on is ok: discovery is the gate
+    const on = at(discoveryOn(ORIGIN), {
+      'GET /auth/app-info': HTML,
+      'GET /api/v1/swagger.json': swagger,
+    })
+    expect(await serverStep(ORIGIN, deps(on))).toMatchObject({
+      kind: 'ok',
+      caps: { version: null, versionSource: 'none' },
+      device: { kind: 'on' },
+    })
   })
 
   test('on: ok with the validated endpoints', async () => {

@@ -7,8 +7,9 @@
 // link go to stderr, and the check waits up to 10 minutes), the sign-in check and the feed test,
 // then the services container on the saved sign-in, which renews its tokens as the app does. The
 // tokens stay in memory and are never printed, and the device is signed out at the end. A server
-// below MIN_SERVER_VERSION, or one that offers no device sign-in, skips the run with a line that
-// says why.
+// that offers no device sign-in (no discovery, or discovery that says off) skips the run with a
+// line that says why; its version alone never does (owner 2026-11-29: discovery is the gate, so
+// the 2.0.3.6 candidate runs).
 //
 // The server is logged in to a real broker, and its mode can flip from the web or a strategy at
 // any moment (Review Focus 2), so every write reads the mode just before it goes and refuses in
@@ -184,7 +185,9 @@ async function signIn({ url, wsUrl: envWsUrl }: TestEnv): Promise<SignedIn | { s
     const runs = step.version
       ? `runs OpenAlgo ${step.version}`
       : 'does not say which OpenAlgo it runs'
-    return { skip: `${url} ${runs}; the app needs OpenAlgo ${MIN_SERVER_VERSION} or later.` }
+    return {
+      skip: `${url} ${runs} and offers no device sign-in; update OpenAlgo to ${MIN_SERVER_VERSION} or later.`,
+    }
   }
   if (step.kind !== 'ok') throw new Error(`The server step at ${url} gave ${step.kind}.`)
   const device = step.device

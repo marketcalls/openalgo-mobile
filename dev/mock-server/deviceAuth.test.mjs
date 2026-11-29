@@ -120,14 +120,38 @@ const decode = (part) => JSON.parse(Buffer.from(part, 'base64url').toString('utf
 
 // --- Discovery ----------------------------------------------------------------------------
 
-test('discovery: every profile before 2.0.3.7 answers it as a missing route', async (t) => {
-  for (const profile of Object.keys(PROFILES).filter((p) => p !== '2.0.3.7')) {
+test('discovery: every profile without device sign-in answers it as a missing route', async (t) => {
+  for (const profile of Object.keys(PROFILES).filter((p) => !PROFILES[p].deviceAuth)) {
     const m = await mock(t, { profile })
     const r = await discover(m)
     // 404 html, or the SPA's 200 html on 2.0.0.0-2.0.2.0: never JSON (design 4.2 `absent`).
     assert.equal(r.status, PROFILES[profile].missing === 'html200' ? 200 : 404, profile)
     assert.equal(r.text, HTML, profile)
   }
+})
+
+test('2.0.3.6 (the OpenAlgo candidate): app-info names 2.0.3.6, discovery says on, a code signs in', async (t) => {
+  const m = await mock(t, { profile: '2.0.3.6' })
+  const info = await raw(m, 'GET', '/auth/app-info')
+  assert.equal(info.json.version, '2.0.3.6')
+  const d = await discover(m)
+  assert.equal(d.status, 200)
+  assert.equal(d.json.device_sign_in, true)
+  const start = await codeReq(m)
+  assert.equal(start.status, 200)
+  await (
+    await fetch(`${m.origin}/__mock/control`, {
+      method: 'POST',
+      body: JSON.stringify({ deviceApprove: { user_code: start.json.user_code } }),
+    })
+  ).text()
+  const r = await form(m, '/oauth/device/token', {
+    grant_type: DEVICE_GRANT,
+    device_code: start.json.device_code,
+    client_id: 'openalgo-mobile',
+  })
+  assert.equal(r.status, 200)
+  assert.equal(r.json.token_type, 'Bearer')
 })
 
 test('discovery on 2.0.3.7: the PRD body, every URL from the Host the device used', async (t) => {

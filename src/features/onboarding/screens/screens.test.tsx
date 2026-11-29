@@ -378,8 +378,12 @@ describe('server', () => {
     expect(await screen.findByText(COPY.notOpenAlgo)).toBeOnTheScreen()
   })
 
-  test('below the floor: /update says "Update OpenAlgo to {floor} or later", the version, then the steps', async () => {
-    const { kit } = setup({ 'GET /auth/app-info': { status: 200, body: { version: '2.0.2.9' } } })
+  test('below the floor with no discovery: /update says "Update OpenAlgo to {floor} or later", the version, then the steps', async () => {
+    const { kit } = setup(
+      { 'GET /auth/app-info': { status: 200, body: { version: '2.0.2.9' } } },
+      {},
+      discovering({ kind: 'absent' }),
+    )
     await open()
     await submitServer(ORIGIN)
     expect(await screen.findByTestId('update-floor')).toHaveTextContent(
@@ -391,9 +395,49 @@ describe('server', () => {
     expect(screen.getByText(COPY.tooOldNative)).toBeOnTheScreen()
     expect(screen.getByText(COPY.tooOldDocker)).toBeOnTheScreen()
     expect(screen).toHavePathname('/update')
-    expect(kit.readDiscovery).not.toHaveBeenCalled()
+    // the gate is discovery (owner 2026-11-29): read once, and it said there is none
+    expect(kit.readDiscovery).toHaveBeenCalledTimes(1)
     await userEvent.press(screen.getByTestId('update-back'))
     expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+  })
+
+  describe('owner 2026-11-29: discovery is the gate, not the version', () => {
+    const V2036 = { 'GET /auth/app-info': { status: 200, body: { version: '2.0.3.6' } } }
+
+    test('2.0.3.6 with device sign-in on goes on to the device code', async () => {
+      const { kit } = setup(V2036)
+      await open()
+      await submitServer(ORIGIN)
+      expect(await screen.findByTestId('device-code')).toBeOnTheScreen()
+      expect(screen).toHavePathname('/device')
+      expect(kit.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('2.0.3.6 with device sign-in switched off goes to /device-off', async () => {
+      setup(V2036, {}, discovering({ kind: 'off', reason: 'turned_off' }))
+      await open()
+      await submitServer(ORIGIN)
+      expect(await screen.findByTestId('device-off-screen')).toBeOnTheScreen()
+      expect(screen).toHavePathname('/device-off')
+      expect(screen.queryByTestId('update-floor')).toBeNull()
+    })
+
+    test('2.0.3.5 without discovery goes to /update, naming its version', async () => {
+      setup(
+        { 'GET /auth/app-info': { status: 200, body: { version: '2.0.3.5' } } },
+        {},
+        discovering({ kind: 'absent' }),
+      )
+      await open()
+      await submitServer(ORIGIN)
+      expect(await screen.findByTestId('update-floor')).toHaveTextContent(
+        `Update OpenAlgo to ${MIN_SERVER_VERSION} or later`,
+      )
+      expect(screen.getByTestId('update-version')).toHaveTextContent(
+        'This server runs OpenAlgo 2.0.3.5.',
+      )
+      expect(screen).toHavePathname('/update')
+    })
   })
 
   test.each<[string, Record<string, Route>, DeviceAvailability | null]>([
@@ -403,7 +447,7 @@ describe('server', () => {
         'GET /auth/app-info': HTML,
         'GET /api/v1/swagger.json': { status: 200, body: { paths: { '/funds/': {} } } },
       },
-      null,
+      { kind: 'absent' },
     ],
     [
       'no app-info and no discovery (design 3, call 2)',

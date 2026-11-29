@@ -1,10 +1,12 @@
 // Onboarding's steps (flow.ts) against the stock-server mock, with Node fetch and ws (device-only
-// design 3, 8.2): device sign-in end to end on 2.0.3.7, the floor's refusal below it, and a 2.0.3.7
-// server whose device sign-in is switched off or not ready. No step holds an API key.
+// design 3, 8.2): device sign-in end to end on 2.0.3.7 and on 2.0.3.6 (the OpenAlgo candidate:
+// discovery, not the version, is the gate, owner 2026-11-29), the update screen's servers without
+// discovery, and a server whose device sign-in is switched off or not ready. No step holds an API
+// key.
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { atLeast } from '~/core/config/version'
 import { deviceFeedStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
-import { compatKit, FLOOR_PROFILES, PROFILE, signInDevice } from '../helpers/compatApp'
+import { CANDIDATE, compatKit, FLOOR_PROFILES, PROFILE, signInDevice } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 const UUID = '0123abcd-4567-4890-a123-456789abcdef'
@@ -64,29 +66,65 @@ describe('device onboarding reaches live', () => {
   })
 })
 
-describe('the floor: OpenAlgo 2.0.3.7, the release with device sign-in (owner 2026-11-29)', () => {
-  test('the mock serves the floor by default, and every older profile is below it', () => {
+describe('the gate is discovery, not the version (owner 2026-11-29)', () => {
+  test('the update screen still names 2.0.3.7, the mock serves it by default, and every profile without discovery is older', () => {
     expect([MIN_SERVER_VERSION, PROFILE]).toEqual(['2.0.3.7', '2.0.3.7'])
     for (const p of FLOOR_PROFILES) expect([p, atLeast(p, MIN_SERVER_VERSION)]).toEqual([p, false])
   })
 
   // 1.0.0.41 has no app-info, so it names no version; every other profile names its own.
-  test.each([...FLOOR_PROFILES, PROFILE])(
-    '%s: ok on 2.0.3.7, too_old on every older release',
+  test.each([...FLOOR_PROFILES, CANDIDATE, PROFILE])(
+    '%s: ok where discovery answers, too_old (for /update) where there is none',
     async (p) => {
       mock = await startMockServerProcess({ PROFILE: p })
       const server = await step(mock)
-      expect(server.kind).toBe(p === PROFILE ? 'ok' : 'too_old')
+      expect(server.kind).toBe(p === PROFILE || p === CANDIDATE ? 'ok' : 'too_old')
       const stats = await mock.stats()
-      if (server.kind === 'too_old') {
-        expect(server.version).toBe(p === '1.0.0.41' ? null : p)
-        // refused before discovery: nothing about device sign-in is asked
-        expect(stats.requests[DISCOVERY]).toBeUndefined()
-      }
+      // discovery decides, so it is read once on every OpenAlgo
+      expect(stats.requests[DISCOVERY]).toBe(1)
+      if (server.kind === 'too_old') expect(server.version).toBe(p === '1.0.0.41' ? null : p)
+      if (server.kind === 'ok') expect(server.device.kind).toBe('on')
       expect(stats.device.codeRequests).toBe(0)
       expect(Object.values(stats.device.lastAuth)).not.toContain('bearer')
     },
   )
+
+  test(`${CANDIDATE} (below ${MIN_SERVER_VERSION}) with device sign-in on signs in end to end: code, approval, check, feed and save`, async () => {
+    mock = await startMockServerProcess({ PROFILE: CANDIDATE })
+    const run = await signInDevice(mock)
+    expect(run.server.caps.version).toBe(CANDIDATE)
+    expect(run.server.device.kind).toBe('on')
+    expect(run.poll).toMatchObject({ kind: 'approved' })
+    expect(run.check).toEqual({ kind: 'ok', brokerSession: 'active', broker: 'zerodha' })
+    const wsUrl = wsUrlOf(mock)
+    const feed = await deviceFeedStep(wsUrl, run.tokens.accessToken, run.kit)
+    expect(feed).toEqual({ mode: 'live', broker: 'zerodha' })
+    const profile = await saveOnboarding(
+      {
+        url: run.server.url,
+        caps: run.server.caps,
+        broker: run.check.broker,
+        wsUrl,
+        feedMode: feed.mode,
+        httpWarningAcked: true,
+        signIn: { tokens: run.tokens, endpoints: run.endpoints, deviceName: run.deviceName },
+      },
+      { kv: run.kv, secureKV: run.secureKV, uuid: () => UUID, now: run.now, kit: run.kit },
+    )
+    expect(profile).toMatchObject({ serverVersion: CANDIDATE, feedMode: 'live' })
+    expect(run.kv.data.get(`oa.${profile.id}.hasDevice`)).toBe('1')
+    expect((await mock.stats()).device.lastAuth).toMatchObject({ funds: 'bearer' })
+  })
+
+  test(`${CANDIDATE} with device sign-in switched off: ok with off (for /device-off), no code asked`, async () => {
+    mock = await startMockServerProcess({ PROFILE: CANDIDATE })
+    await mock.control({ deviceAuth: 'off' })
+    const server = await step(mock)
+    if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
+    expect(server.caps.version).toBe(CANDIDATE)
+    expect(server.device).toEqual({ kind: 'off', reason: 'turned_off' })
+    expect((await mock.stats()).device.codeRequests).toBe(0)
+  })
 
   test('2.0.2.0 without app-info or swagger.json is too_old, version unknown', async () => {
     mock = await startMockServerProcess({ PROFILE: '2.0.2.0' })

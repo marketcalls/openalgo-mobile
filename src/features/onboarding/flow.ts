@@ -12,9 +12,11 @@ import {
 import type { Capabilities } from '~/core/capabilities/gates'
 import { type ProbeOutcome, probeServer } from '~/core/capabilities/probe'
 import { createCapabilityStore } from '~/core/capabilities/store'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { createProfileRepo, newProfileId, type ServerProfile } from '~/core/config/profile'
 import { type KV, profileStorage } from '~/core/config/storage'
 import { normalizeServerUrl, type UrlCheck } from '~/core/config/urlRules'
+import { atLeast } from '~/core/config/version'
 import type { SecureKV } from '~/core/credentials/secureKV'
 import { keylessClient } from '~/core/http/clients'
 import { ApiError } from '~/core/http/errors'
@@ -26,6 +28,8 @@ export type ServerStepResult =
   /** `device` is what discovery said at the probed origin. */
   | { kind: 'ok'; url: string; caps: Capabilities; device: DeviceAvailability }
   | { kind: 'url_error'; reason: UrlError }
+  /** No discovery, and no version at the floor or later: older than device sign-in. */
+  | { kind: 'too_old'; version: string | null }
   | Exclude<ProbeOutcome, { kind: 'ok' }>
 
 type HandshakeFailure = Extract<HandshakeResult, { ok: false }>['reason']
@@ -71,10 +75,12 @@ async function readDevice(
 }
 
 /**
- * Normalizes the address (design 7.1 step 1), probes the version (step 2), then asks a server that
- * passed whether it offers device sign-in (`GET /.well-known/openalgo-device`, one request).
- * Keyless throughout. A server that names no version and has no discovery cannot be told from one
- * older than the floor, so it is `too_old` with no version (device-only design 3, call 2).
+ * Normalizes the address (design 7.1 step 1), probes the server (step 2), then asks any OpenAlgo
+ * whether it offers device sign-in (`GET /.well-known/openalgo-device`, one request). Keyless
+ * throughout. Discovery is the gate, not the version (owner, 2026-11-29): a server whose discovery
+ * answers goes on whatever version it names (on to the code, off to `/device-off`). One with no
+ * discovery is `too_old`, unless it names MIN_SERVER_VERSION or later: a release that has device
+ * sign-in, whose `/.well-known/` path a proxy dropped (`/device-off`'s `missing`, design 3).
  */
 export async function serverStep(
   input: string,
@@ -91,8 +97,8 @@ export async function serverStep(
   const out = await probeServer({ http, host: check.url, now: d.now() })
   if (out.kind !== 'ok') return out
   const device = await readDevice(d.kit, check.url)
-  if (device.kind === 'absent' && out.caps.version === null) {
-    return { kind: 'too_old', version: null }
+  if (device.kind === 'absent' && !atLeast(out.caps.version, MIN_SERVER_VERSION)) {
+    return { kind: 'too_old', version: out.caps.version }
   }
   return { kind: 'ok', url: check.url, caps: out.caps, device }
 }

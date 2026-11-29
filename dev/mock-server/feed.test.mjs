@@ -12,8 +12,8 @@ const HTML =
   '<!doctype html><html><head><title>OpenAlgo</title></head><body><div id="root"></div></body></html>'
 const RELIANCE = { symbol: 'RELIANCE', exchange: 'NSE' }
 const ALL = Object.keys(PROFILES)
-// 2.0.3.7 is 2.0.3.5 plus device sign-in (the device tests below).
-const FROM_2035 = ['2.0.3.5', '2.0.3.7']
+// 2.0.3.6 and 2.0.3.7 are 2.0.3.5 plus device sign-in (the device tests below).
+const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7']
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 

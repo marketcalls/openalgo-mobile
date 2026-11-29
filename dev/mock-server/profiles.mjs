@@ -1,8 +1,11 @@
-// Stock-server behaviour per OpenAlgo version (plan contract S6 and S10-S12). The app needs
-// 2.0.3.7 and signs in with device sign-in only (device-only design, 2026-11-29), so 2.0.3.7 is the
-// default (state.mjs) and the profile every flow and compat suite runs; the older rows stay for
-// the floor-refusal tests (the app's "Update OpenAlgo to 2.0.3.7 or later") and for the mock's
-// own per-version tests.
+// Stock-server behaviour per OpenAlgo version (plan contract S6 and S10-S12). The app signs in
+// with device sign-in only (device-only design, 2026-11-29), so 2.0.3.7 is the default
+// (state.mjs) and the profile every flow and compat suite runs. The app's gate is discovery, not
+// the version (owner, 2026-11-29): 2.0.3.6 is the OpenAlgo candidate (openalgo-chartsync
+// feat/chart-sync at ce9097b40), which names 2.0.3.6 and has device sign-in and chart sync, so it
+// is 2.0.3.7 in all but the version app-info names. The older rows, without discovery, stay for
+// the update screen's tests ("Update OpenAlgo to 2.0.3.7 or later") and the mock's own per-version
+// tests.
 //
 // | id       | app-info | missing  | 4401 | orderStream | 1012 | omitAbsent | with_greeks | portfolio+sip | sectorrotation | device |
 // | 1.0.0.41 | 404 html | 404 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |   -    |
@@ -10,19 +13,21 @@
 // | 2.0.1.6  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      -      |       -       |       -        |   -    |
 // | 2.0.2.0  |    ✓     | 200 html |  ✓   |      ✓      |  -   |     -      |      ✓      |       ✓       |       -        |   -    |
 // | 2.0.3.5  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   -    |
+// | 2.0.3.6  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   ✓    |
 // | 2.0.3.7  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   ✓    |
 //
 // device (deviceAuth) is device sign-in (openalgo-deviceauth docs/prd/device-auth.md at c17a4c263;
 // the app's design section 16): discovery at /.well-known/openalgo-device, /oauth/device/code,
 // token and revoke (deviceAuth.mjs), Bearer tokens on /api/v1 (the gate in rest.mjs) and
 // access_token on the live feed (feed.mjs). Every other profile answers discovery and
-// /oauth/device/* as a missing route and has no gate. 2.0.3.7 is otherwise 2.0.3.5.
+// /oauth/device/* as a missing route and has no gate. 2.0.3.6 and 2.0.3.7 are otherwise 2.0.3.5.
 //
 // Chart sync (openalgo docs/prd/chart-sync.md at 6a531eda9; the app's chart sync design 13.1) is
-// on 2.0.3.7 only, behind the `chartSync` control (off by default, so every flow above is as it
-// was): read:charts grantable, discovery's chart_sync block, and GET /chart-sync/api/state,
-// /chart-sync/api/modules/<sha256> and /chart-sync/api/instrument (chartSync.mjs). Every other
-// profile, and 2.0.3.7 with the control off, answers those paths as a missing route.
+// on the device profiles only, behind the `chartSync` control (off by default, so every flow above
+// is as it was): read:charts grantable, discovery's chart_sync block, and GET
+// /chart-sync/api/state, /chart-sync/api/modules/<sha256> and /chart-sync/api/instrument
+// (chartSync.mjs). Every other profile, and a device profile with the control off, answers those
+// paths as a missing route.
 //
 // The portfolio+sip column is portfolio/{backtest,tearsheet,holdings} and sip/backtest (POST) and
 // portfolio/benchmarks and sip/frequencies (GET); sectorrotation is POST sectorrotation and GET
@@ -47,6 +52,7 @@
 // | 2.0.1.6  |  ✓  |     -      |     -     | zerodha dhan                                      |
 // | 2.0.2.0  |  ✓  |     ✓      |     -     | zerodha dhan                                      |
 // | 2.0.3.5  |  ✓  |     ✓      |     ✓     | zerodha dhan angel fyers upstox pocketful rupeezy |
+// | 2.0.3.6  |  ✓  |     ✓      |     ✓     | zerodha dhan angel fyers upstox pocketful rupeezy |
 // | 2.0.3.7  |  ✓  |     ✓      |     ✓     | zerodha dhan angel fyers upstox pocketful rupeezy |
 
 // VALID_EXCHANGES in its own order: the 2.0.0.0 set, and the c8b2896 set.
@@ -144,6 +150,7 @@ const V2_0_3_5 = {
   gttBrokers: GTT_BROKERS_C8B2896,
   intervalAliases: false,
 }
+const V2_0_3_6 = { ...V2_0_3_5, deviceAuth: true }
 const V2_0_3_7 = { ...V2_0_3_5, deviceAuth: true }
 
 export const PROFILES = Object.freeze({
@@ -152,6 +159,7 @@ export const PROFILES = Object.freeze({
   '2.0.1.6': Object.freeze(V2_0_1_6),
   '2.0.2.0': Object.freeze(V2_0_2_0),
   '2.0.3.5': Object.freeze(V2_0_3_5),
+  '2.0.3.6': Object.freeze(V2_0_3_6),
   '2.0.3.7': Object.freeze(V2_0_3_7),
 })
 

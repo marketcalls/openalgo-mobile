@@ -1,6 +1,7 @@
-// A server older than MIN_SERVER_VERSION, or one that shows neither a version nor device sign-in
-// (design 7.1 step 2, device-only design 3 and 4.2): the floor, what the server runs, then how to
-// update it.
+// A server with no device sign-in discovery that names no version at MIN_SERVER_VERSION or later
+// (design 7.1 step 2, device-only design 3 and 4.2): the release to update to, what the server
+// runs, then how to update it. A server whose discovery answers never comes here, whatever its
+// version (owner, 2026-11-29).
 import { useRouter } from 'expo-router'
 import { ScrollView, StyleSheet } from 'react-native'
 import { Button } from '~/ui/Button'

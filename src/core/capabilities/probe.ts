@@ -1,7 +1,8 @@
 // The capability probe (design 7.1): two public GETs, then at most `maxProbes` keyless
-// `POST {}` probes. A server that never answers like OpenAlgo is not_openalgo, never
-// too_old (RF 2): only a JSON reply with a string `status` counts as OpenAlgo's.
-import { MIN_SERVER_VERSION } from '~/core/config/constants'
+// `POST {}` probes. A server that never answers like OpenAlgo is not_openalgo (RF 2): only a JSON
+// reply with a string `status` counts as OpenAlgo's. The version refuses nothing (owner,
+// 2026-11-29): any OpenAlgo gets its caps, and the server step's discovery read decides whether
+// the app can sign in there (device-only design 3).
 import { atLeast, normalizeVersion } from '~/core/config/version'
 import type { HttpClient } from '~/core/http/client'
 import type { EndpointId } from '~/core/http/endpoints'
@@ -12,7 +13,6 @@ import { type Capabilities, VERSION_GATES } from './gates'
 
 export type ProbeOutcome =
   | { kind: 'ok'; caps: Capabilities }
-  | { kind: 'too_old'; version: string | null }
   | { kind: 'not_openalgo' }
   | { kind: 'unreachable' }
   | { kind: 'banned'; form: BanForm }
@@ -31,8 +31,8 @@ const APP_INFO = '/auth/app-info'
 const SWAGGER = '/api/v1/swagger.json'
 /**
  * With no readable app-info, the endpoint that shows the server is a recent OpenAlgo (Sector
- * Rotation's, added before 2.0.3.0). It proves OpenAlgo, not the floor: the server step reads
- * discovery next, whose presence proves 2.0.3.7 (device-only design 3).
+ * Rotation's, added before 2.0.3.0): `versionSource: 'marker'`. It proves OpenAlgo, not device
+ * sign-in, which only discovery shows (device-only design 3).
  */
 const MARKER = 'sectorrotation'
 /** Probed when swagger.json is missing: the endpoints the tool gates and GTT support read. */
@@ -95,17 +95,12 @@ export async function probeServer({
     const endpoints = await readSwagger(http)
 
     let versionSource: Capabilities['versionSource'] = 'app-info'
-    if (version !== null) {
-      if (!atLeast(version, MIN_SERVER_VERSION)) return { kind: 'too_old', version }
-    } else if (endpoints) {
-      if (!endpoints.includes(MARKER)) return { kind: 'too_old', version: null }
-      versionSource = 'marker'
-    } else if (await probe(MARKER)) {
-      versionSource = 'marker'
-    } else if (await probe('ping')) {
-      return { kind: 'too_old', version: null }
-    } else {
-      return { kind: 'not_openalgo' }
+    if (version === null) {
+      if (endpoints) versionSource = endpoints.includes(MARKER) ? 'marker' : 'none'
+      else if (await probe(MARKER)) versionSource = 'marker'
+      // an OpenAlgo older than the marker: its caps all the same, for discovery to decide
+      else if (await probe('ping')) versionSource = 'none'
+      else return { kind: 'not_openalgo' }
     }
 
     // One at a time: these are the only requests outside the scheduler's budget. The marker
