@@ -133,8 +133,11 @@ export type ChartSync = {
    * Before a chart page's `chart.init`: waits, at most OPEN_WAIT_MS from the call, for an open's
    * fetch and apply in progress; applies a stored revision not yet applied when no other chart is
    * mounted; makes sure `inst`'s drawings record is written (evicting the oldest written one);
-   * then answers the page's setup. Null when chart sync does not apply to this profile. Never
-   * rejects: a failure answers what the storage holds.
+   * then answers the page's setup. While the storage holds an applied setup that the status does
+   * not let the page use (no_scope, update_app, off on a device, revision 0), that setup's custom
+   * ids alone, so the page still filters it (design 11.1). Null when chart sync does not apply to
+   * this profile and the storage holds the phone's own chart. Never rejects: a failure answers
+   * what the storage holds.
    */
   prepareChart(inst: Inst): Promise<ChartSetupInit | null>
   /** Held by the chart screen while a chart page is mounted; call the result when it unmounts. */

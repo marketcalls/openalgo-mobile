@@ -36,6 +36,19 @@ const VWAP_SHA = fixture.data.modules.indicators[0]?.sha256 as string
 const RSI_SHA = fixture.data.modules.openscript[0]?.sha256 as string
 const NIFTY = `${DRAWINGS_PREFIX}NSE_INDEX:NIFTY`
 const PHONE_DRAWING = `${DRAWINGS_PREFIX}NSE:TCS`
+/**
+ * What a page is told while a status keeps the applied setup in the storage as it is (no_scope,
+ * update_app, off on a device): the applied custom ids, so it still leaves out each study this
+ * phone cannot run, and no module, no settings, no custom JavaScript.
+ */
+const HELD = {
+  revision: 42,
+  epoch: 1,
+  settings: null,
+  customIds: fixture.data.custom_ids,
+  modules: { indicators: [], openscript: [] },
+  customJs: false,
+}
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 const msg = (m: Record<string, unknown>) => ({ v: 1, kind: 'storage', ...m }) as DomStorageMsg
 
@@ -735,7 +748,9 @@ describe('the answers (design 6)', () => {
     expect(await s.keys()).toContain(PHONE_DRAWING)
     await s.away(LONG_BACKGROUND_MS)
     expect(s.server.stateReads).toBe(2)
-    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+    // the storage still holds the web's setup: the page filters it by the applied custom ids
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
+    expect(await s.c.readModule('openscript', RSI_SHA)).toBeNull()
   })
 
   test('15 s of silence is abandoned; the copy is applied at 3 s and stays, as fetched before', async () => {
@@ -791,7 +806,7 @@ describe('the answers (design 6)', () => {
     expect(
       JSON.parse(s.files.data.get(`document/chart-sync/${PID}/state.json`) ?? '{}').version,
     ).toBe(1)
-    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a refused envelope stays refused through a later failed read: nothing is reset', async () => {
@@ -859,6 +874,16 @@ describe('the answers (design 6)', () => {
     expect(s.c.getState().status).toEqual({ kind: 'off' })
     await s.away(LONG_BACKGROUND_MS)
     expect(s.server.stateReads).toBe(1)
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
+  })
+
+  test('chart sync gone after an apply: off, and the page still filters the setup the storage holds', async () => {
+    const s = setup()
+    await cold(s)
+    s.server.next.push({ status: 404, body: '{"status":"error","message":"Not found"}' })
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'off' }, epoch: 1 })
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a ban goes to the services guard', async () => {
@@ -906,6 +931,7 @@ describe('before the reset: can this build read it (design 9)', () => {
     await s.away(LONG_BACKGROUND_MS)
     expect(s.c.getState()).toMatchObject({ status: { kind: 'update_app' }, epoch: 1 })
     expect(await s.keys()).toContain(PHONE_DRAWING)
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual(HELD)
   })
 
   test('a drawings document of version 4 does not stop the reset', async () => {
@@ -944,6 +970,39 @@ describe('before the reset: can this build read it (design 9)', () => {
       epoch: 0,
       settings: null,
       customIds: {},
+      modules: {
+        indicators: [],
+        openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],
+      },
+      customJs: false,
+    })
+  })
+
+  test("revision 0 after an apply (the server's store was reset): empty, the applied custom ids kept", async () => {
+    const s = setup()
+    await cold(s)
+    s.server.doc = {
+      ...clone(fixture.data),
+      store_id: null,
+      revision: 0,
+      saved_at: null,
+      writer: null,
+      workspace_context: null,
+      workspace: null,
+      drawings: {},
+      drawings_changed: {},
+      preferences: {},
+      custom_ids: {},
+    }
+    s.server.etag = '"cs1-ffffffffffffffffffffffffffffffff"'
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'empty' }, epoch: 1 })
+    // the storage holds revision 42's studies: the page leaves out its custom ones
+    expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toEqual({
+      revision: 0,
+      epoch: 1,
+      settings: null,
+      customIds: fixture.data.custom_ids,
       modules: {
         indicators: [],
         openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],

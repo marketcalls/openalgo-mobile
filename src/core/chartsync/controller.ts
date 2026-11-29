@@ -591,12 +591,28 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   // --- What the page is told ----------------------------------------------------------------
 
-  /** The setup the chart storage holds: the applied one, or revision 0's (nothing applied). */
-  function currentSetup(): { revision: number; setup: AppliedSetup } | null {
+  /**
+   * The setup the chart storage holds, for a page: the applied one, or revision 0's. Wherever the
+   * storage still holds an applied setup that no status lets the page use (a 403, update_app, chart
+   * sync gone from the server, revision 0 after an apply), its custom ids still go, with no module,
+   * no settings and no custom JavaScript (`held`): the page then leaves out each custom, OpenScript
+   * or unknown study, rather than give the widget a layout it refuses whole, or run a custom `ema`
+   * as the built-in one (design 11.4). Null with no chart sync, and on the phone's own chart.
+   */
+  function currentSetup(): { revision: number; setup: AppliedSetup; held: boolean } | null {
+    if (mode() === 'apikey') return null
     const kind = statusNow().kind
-    if (kind === 'empty' && copy) return { revision: 0, setup: setupOf(copy, undefined) }
     const a = record.applied
-    return NOT_FOR_A_PAGE.includes(kind) || !a ? null : { revision: a.revision, setup: a.setup }
+    if (kind === 'empty' && copy) {
+      const zero = setupOf(copy, undefined)
+      const customIds = { ...a?.setup.customIds, ...zero.customIds }
+      return { revision: 0, setup: { ...zero, customIds }, held: false }
+    }
+    if (!a) return null
+    if (!NOT_FOR_A_PAGE.includes(kind)) return { revision: a.revision, setup: a.setup, held: false }
+    const none = { indicators: [], openscript: [] }
+    const setup = { settings: null, customIds: { ...a.setup.customIds }, modules: none }
+    return { revision: a.revision, setup, held: true }
   }
 
   /** The refs whose bytes the cache holds intact. */
@@ -622,7 +638,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   }
 
   const init = (
-    current: { revision: number; setup: AppliedSetup },
+    current: { revision: number; setup: AppliedSetup; held: boolean },
     at: number,
     modules: ChartSetupInit['modules'],
   ): ChartSetupInit => ({
@@ -631,7 +647,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     settings: current.setup.settings as ChartSetupInit['settings'],
     customIds: { ...current.setup.customIds },
     modules,
-    customJs,
+    customJs: customJs && !current.held,
   })
 
   /** A refusal of the instrument route as an ApiError (design 12.2: never a 401 to a page). */
@@ -664,7 +680,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         const pending = [run?.ready, applying].filter(Boolean) as Promise<void>[]
         for (const p of pending) await Promise.race([p, wait.done])
         wait.cancel()
-        if (mode() !== 'sync') return null
+        if (mode() === 'apikey') return null
         if (pendingApply && mounted <= 1) await apply()
         // A reset under way is waited for to its end, past the window (design 10.1): its epoch
         // is already current. The setup and its epoch are then taken together.
@@ -672,7 +688,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         const current = currentSetup()
         const at = epoch
         if (!current) return null
-        if (current.revision > 0) await admit(inst)
+        if (current.revision > 0 && !current.held) await admit(inst)
         const { indicators, openscript } = current.setup.modules
         return init(current, at, {
           indicators: customJs ? await verified(indicators) : [],

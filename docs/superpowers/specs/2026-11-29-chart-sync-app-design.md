@@ -453,9 +453,16 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 
 ### 11.1 Without a setup
 
-`chart.init.setup` absent or null (an API-key profile, a server without chart sync, a device without Charts, `waiting`,
-`update_app`): the page builds exactly as today (`ChartDom.tsx:152-176`), byte for byte in behaviour, and `ready` carries no
-`dropped` and no `customJs`.
+`chart.init.setup` absent or null (an API-key profile, a server without chart sync, a device without Charts, `waiting`, and
+any status before a first apply): the page builds exactly as today (`ChartDom.tsx:152-176`), byte for byte in behaviour, and
+`ready` carries no `dropped` and no `customJs`.
+
+**While the storage holds an applied setup** that the status does not let the page use (a 403 `insufficient_scope`,
+`update_app`, chart sync gone from the server on a device, revision 0 after an apply), `prepareChart` still answers it, held:
+the applied `customIds`, no module, `settings: null`, `customJs: false` (revision 0 adds its own manifest's OpenScript). So the
+page still filters the web's stored studies (11.4) instead of handing the widget custom, OpenScript or unknown ids it would
+refuse the whole layout over, or run a custom `ema` as the built-in. (Final review fix wave: the first build answered null
+there.)
 
 ### 11.2 openalgo-charts 2.7.5 and openalgo-script 0.9.0 (task M1; the packages the design proves necessary)
 
