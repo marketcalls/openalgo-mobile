@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react-native'
 import { Activity, type ComponentType, forwardRef, useImperativeHandle, useState } from 'react'
 import { Linking } from 'react-native'
 import { log } from '~/core/log/logger'
+import { ToastHost } from '~/ui/Toast'
 import {
   ACCEPTED_REPLY,
   type DomHandlers,
@@ -78,6 +79,7 @@ async function mount(
     webview?: Record<string, unknown>
     props?: PageProps
     onGone?: () => void
+    linkPolicy?: () => string | null
   } = {},
 ) {
   const page = fakeDom(o.handle)
@@ -85,15 +87,19 @@ async function mount(
   const onGone = o.onGone ?? jest.fn()
   const props: PageProps = o.props ?? { scheme: 'dark' }
   await render(
-    <DomHost
-      Dom={page.Dom}
-      props={props}
-      handlers={o.handlers ?? {}}
-      outbox={outbox}
-      webview={o.webview}
-      testID="dom"
-      onGone={onGone}
-    />,
+    <>
+      <DomHost
+        Dom={page.Dom}
+        props={props}
+        handlers={o.handlers ?? {}}
+        outbox={outbox}
+        webview={o.webview}
+        testID="dom"
+        onGone={onGone}
+        linkPolicy={o.linkPolicy}
+      />
+      <ToastHost />
+    </>,
   )
   const bridge: Bridge = (m) => (page.seen.last as Seen).bridge(m as JSONValue)
   return { ...page, outbox, onGone, bridge }
@@ -572,6 +578,34 @@ test('an https link opens in the browser and other schemes do not', async () => 
   await Promise.resolve()
   expect(open).toHaveBeenCalledTimes(2)
   expect(warn).toHaveBeenLastCalledWith('dom', 'could not open a link')
+})
+
+test("a link the host's policy refuses opens nothing and toasts the policy's sentence; null opens it as today", async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+  open.mockClear()
+  const event = jest.fn()
+  // chart sync design 12.3: while the chart page holds the trader's own code, links are off
+  let refusal: string | null = 'Links are off while your own indicators are on this chart.'
+  const policy = jest.fn(() => refusal)
+  const { bridge } = await mount({ handlers: { event }, linkPolicy: policy })
+
+  expect(await bridge(link('https://openalgo.in/docs'))).toEqual(REFUSED_REPLY)
+  expect(open).not.toHaveBeenCalled()
+  expect(event).not.toHaveBeenCalled()
+  expect(await screen.findByTestId('toast')).toHaveTextContent(
+    'Links are off while your own indicators are on this chart.',
+  )
+  // a link the host's own rules refuse never asks the policy
+  expect(await bridge(link('javascript:alert(1)'))).toEqual(REFUSED_REPLY)
+  expect(policy).toHaveBeenCalledTimes(1)
+
+  // the policy is read at each link: once it answers null, links open again
+  refusal = null
+  now.mockReturnValue(1_000_000 + LINK_OPEN_EVERY_MS)
+  expect(await bridge(link('https://openalgo.in/docs'))).toEqual(ACCEPTED_REPLY)
+  expect(open).toHaveBeenCalledWith('https://openalgo.in/docs')
+  expect(event).toHaveBeenCalledTimes(1)
 })
 
 test('a page opens at most one link per 2 s; the rest are dropped with the limited warning', async () => {

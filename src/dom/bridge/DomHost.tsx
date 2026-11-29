@@ -18,6 +18,7 @@ import {
 } from 'react'
 import { Linking, StyleSheet, View } from 'react-native'
 import { log } from '~/core/log/logger'
+import { toast } from '~/ui/Toast'
 import type { Outbox } from './outbox'
 import type {
   DomEntryProps,
@@ -90,7 +91,14 @@ function isHttpsLink(url: string): boolean {
   return true
 }
 
-type Live = { handlers: DomHandlers; onGone: () => void }
+/**
+ * Asked at each https link the page sends, after the host's own checks: a sentence refuses the
+ * link (nothing opens, the sentence is toasted), null lets it open. Chart sync design 12.3: links
+ * are off while the trader's own code is on the chart page.
+ */
+export type LinkPolicy = () => string | null
+
+type Live = { handlers: DomHandlers; onGone: () => void; linkPolicy?: LinkPolicy }
 
 /** At most one line per 10 s, and never the page's payload. */
 function limitedWarn() {
@@ -157,6 +165,11 @@ function createHost(initial: Live, outbox: Outbox) {
       const now = Date.now()
       if (now - lastLink < LINK_OPEN_EVERY_MS) return refuse('link')
       lastLink = now
+      const refusal = live.linkPolicy?.() ?? null
+      if (refusal !== null) {
+        toast(refusal)
+        return refuse('link')
+      }
       Linking.openURL(e.url).catch(() => log.warn('dom', 'could not open a link'))
     }
     if (e.name === 'loaded') {
@@ -244,6 +257,8 @@ export type DomHostProps<P extends object> = {
   webview?: Partial<DOMProps>
   testID: string
   onGone: () => void
+  /** Whether a link the page sends may open (LinkPolicy); absent, every https link may. */
+  linkPolicy?: LinkPolicy
 }
 
 function DomHostView<P extends object>({
@@ -254,11 +269,12 @@ function DomHostView<P extends object>({
   webview,
   testID,
   onGone,
+  linkPolicy,
 }: DomHostProps<P>): JSX.Element {
-  const [host] = useState(() => createHost({ handlers, onGone }, outbox))
+  const [host] = useState(() => createHost({ handlers, onGone, linkPolicy }, outbox))
   useLayoutEffect(() => {
-    host.update({ handlers, onGone }, outbox)
-  }, [host, handlers, outbox, onGone])
+    host.update({ handlers, onGone, linkPolicy }, outbox)
+  }, [host, handlers, outbox, onGone, linkPolicy])
   useEffect(() => host.mount(), [host])
 
   // Expo's wrapper re-sends every prop, and the page re-renders its whole tree, each time the
