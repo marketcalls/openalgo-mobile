@@ -1046,6 +1046,26 @@ describe('device sign-in', () => {
     expect(screen.queryByTestId('feed-ws-hint')).toBeNull()
   })
 
+  // Discovery's endpoints always carry the origin it was read at; were a draft ever to pair a
+  // server with another origin's sign-in, the token still goes only where it was issued.
+  test("a sign-in from another origin than the draft's server: checked only where it was issued, then refused", async () => {
+    const kit = answering({ kind: 'approved', tokens: tokens() })
+    const atOrigin = endpointsAt(ORIGIN)
+    kit.readDiscovery.mockImplementation(async () => ({ kind: 'on', endpoints: atOrigin }))
+    const { kv } = setup({}, {}, kit)
+    await open()
+    await submitServer('192.168.1.20')
+    await userEvent.press(screen.getByTestId('http-ack'))
+    await waitFor(() => expect(kit.check).toHaveBeenCalled())
+    await act(() => jest.advanceTimersByTimeAsync(1000))
+    expect(screen).toHavePathname('/server')
+    expect(kit.check.mock.calls.map((c) => c[0])).toEqual([ORIGIN])
+    expect(screen.queryByTestId('feed-url')).toBeNull()
+    expect(kit.testFeed).not.toHaveBeenCalled()
+    expect(kit.save).not.toHaveBeenCalled()
+    expect(kv.data.get('oa.profiles.v1')).toBeUndefined()
+  })
+
   test('a logged-out broker says so on the device screen, and Continue goes on', async () => {
     const kit = answering({ kind: 'approved', tokens: tokens() })
     kit.check.mockImplementation(async () => ({

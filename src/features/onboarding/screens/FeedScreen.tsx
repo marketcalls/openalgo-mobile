@@ -42,7 +42,10 @@ export function FeedScreen() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!server || !signIn) return <Redirect href="/server" />
+  // a sign-in another server issued never goes on with this one (nor its token to its feed)
+  if (!server || !signIn || signIn.signIn.endpoints.origin !== server.url) {
+    return <Redirect href="/server" />
+  }
   const device = signIn.signIn
   const outcome = tested ? outcomeOf(tested.result) : null
   const viewOnly = !device.tokens.scopes.includes('write:orders')

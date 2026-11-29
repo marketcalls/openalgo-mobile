@@ -472,6 +472,18 @@ describe('saveOnboarding (design 7.1 step 5, device sign-in design 5.5 item 5)',
     expect(profile).toMatchObject({ feedMode: 'live', lastFeedRetryAt: null, wsUrl: WS_URL })
   })
 
+  test('a sign-in another origin issued is refused before anything is written', async () => {
+    const d = stores()
+    const kit = { save: jest.fn(async () => {}) }
+    const other = 'http://192.168.1.20:5000'
+    await expect(saveOnboarding({ ...RESULT, url: other }, { ...d, kit })).rejects.toThrow(
+      'the sign-in is for another server',
+    )
+    expect(kit.save).not.toHaveBeenCalled()
+    expect(d.kv.data.size).toBe(0)
+    expect(d.secureKV.data.size).toBe(0)
+  })
+
   test('a failed kit.save rejects, so the screen says the save failed', async () => {
     const d = stores()
     const kit = { save: jest.fn(async () => Promise.reject(new Error('keystore'))) }

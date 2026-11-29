@@ -124,7 +124,8 @@ function feedOutcome(r: HandshakeResult): FeedStepResult {
  * Saves onboarding (design 7.1 step 5) under the existing profile's id, or a new one: the profile
  * and its caps first, then `kit.save` (the tokens to the secure store, the profile's sign-in
  * record and the device marker last; device sign-in design 5.5 item 5), so boot sees a finished
- * onboarding or none. `secureKV` is the store the kit writes to; nothing here writes a secret.
+ * onboarding or none. `secureKV` is the store the kit writes to; nothing here writes a secret. A
+ * sign-in another origin issued is refused before anything is written.
  */
 export async function saveOnboarding(
   r: OnboardingResult,
@@ -136,6 +137,7 @@ export async function saveOnboarding(
     kit: Pick<DeviceKit, 'save'>
   },
 ): Promise<ServerProfile> {
+  if (r.signIn.endpoints.origin !== r.url) throw new Error('the sign-in is for another server')
   const repo = createProfileRepo(d.kv)
   const existing = await repo.load()
   const now = d.now()

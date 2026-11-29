@@ -90,7 +90,8 @@ export function DeviceScreen() {
   const check = async (s: DeviceSignIn) => {
     setAfter({ kind: 'checking' })
     try {
-      const r = await kit.check(server.url, s.tokens)
+      // the tokens go back only to the server that issued them
+      const r = await kit.check(s.endpoints.origin, s.tokens)
       // left while it ran: the sign-in was revoked on the way out
       if (!live.current) return
       if (r.kind === 'error') {
