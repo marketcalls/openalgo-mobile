@@ -17,7 +17,7 @@ import {
 } from '~/core/realtime/protocol'
 import type { TickStore } from '~/core/realtime/tickStore'
 import type { Realtime } from '~/core/realtime/wsClient'
-import { DOM_WS_URL, type DomSocketMsg, type NativeToDom } from '~/dom/bridge/protocol'
+import { DOM_WS_URL, type DomSocketMsg, type Inst, type NativeToDom } from '~/dom/bridge/protocol'
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 
 /** The symbols one DOM socket may hold, whatever their modes: the chart's. */
@@ -63,6 +63,12 @@ export type EmulationDeps = {
    * Defaults to the app's fixed hours (isExchangeOpen); the chart screen passes its calendar.
    */
   isOpen?: (exchange: string, now: number) => boolean | null
+  /**
+   * The chart host's (chart sync design 12.3, task M7b): the instrument on screen, read at each
+   * order update, which reaches the page only when its symbol and exchange are that instrument's;
+   * null (none yet) passes none. Absent, every update goes, as on every other host.
+   */
+  orderFilter?: () => Inst | null
 }
 
 export type WsEmulation = {
@@ -389,6 +395,13 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     })
   }
 
+  /** Whether the page may see this update: always, unless the host filters by instrument. */
+  function shown(u: OrderUpdate): boolean {
+    if (!d.orderFilter) return true
+    const inst = d.orderFilter()
+    return inst !== null && u.symbol === inst.symbol && u.exchange === inst.exchange
+  }
+
   function orderFrame(u: OrderUpdate) {
     // The server's field names; the parser's tag and the user stay in the app (conflict 15).
     const { t: _t, user_id: _user, ...fields } = u
@@ -426,7 +439,9 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
         if (!s.authed) return send(sid, NOT_AUTHENTICATED)
         if (action === 'subscribe') return subscribe(sid, s, data)
         if (action === 'subscribe_orders') {
-          s.orders ??= d.orderEvents.subscribe((u) => send(sid, orderFrame(u)))
+          s.orders ??= d.orderEvents.subscribe((u) => {
+            if (shown(u)) send(sid, orderFrame(u))
+          })
           return send(sid, {
             type: 'subscribe_orders',
             status: 'success',
