@@ -4,7 +4,7 @@
 // connection, and fetch, XMLHttpRequest and import() failing as the chart policy makes them, or
 // succeeding as without the policy. The studies are drawn on a real widget.
 import './tiers'
-import { getIndicator, hasIndicator } from 'openalgo-charts'
+import { getIndicator, hasIndicator, type IndicatorApi as Study } from 'openalgo-charts'
 import { createWidget, type Widget } from 'openalgo-charts/widget'
 import {
   CHART_NATIVE_PATHS,
@@ -18,6 +18,7 @@ import { createDomClient } from '~/dom/web/client'
 import { CALC_MS, declared, loadCustomModules, START_MS, valuesError } from './customModules'
 import { stubCanvas } from './testCanvas'
 import {
+  type FakeWorker,
   fakeWorkers,
   filesAnswer,
   fixtureFile,
@@ -324,6 +325,44 @@ test("a helper's warm-up NaN, and any number not finite, is a gap, as the web dr
   )
   expect(warm.study.values().v).toEqual(sma3)
   expect(odd.study.values().v).toEqual([null, null, null, ...closes.slice(3)])
+  expect(js.failures()).toEqual([])
+  js.dispose()
+})
+
+// `ready` waits on settled() for the first calculation of each custom study; the widget aborts a
+// calculation in flight on any key change (an input, the symbol, the interval), on a history
+// revision that is not a prepend, and when the study goes. An aborted one settles its waiter too,
+// or the page never posts `ready` and the screen fails the chart after CHART_READY_TIMEOUT_MS.
+test.each([
+  ['an input changes', (study: Study) => study.setSettings({ n: 3 })],
+  ['the study is removed', (study: Study) => study.remove()],
+])('a calculation aborted in flight as %s still settles what waits on it', async (_what, cut) => {
+  const { client, setup } = world([
+    mod('cut.js', indicator('cut', 'return { v: bars.map((b) => b.close * settings.n) }')),
+  ])
+  const js = await loadCustomModules(client, setup, workerDeps())
+  const worker = fakeWorkers.all[0] as FakeWorker
+  const post = worker.postMessage.bind(worker)
+  const sent: unknown[] = []
+  let posted = () => {}
+  const calcPosted = new Promise<void>((r) => {
+    posted = r
+  })
+  jest.spyOn(worker, 'postMessage').mockImplementation((m: unknown) => {
+    sent.push(m)
+    post(m)
+    if ((m as { t?: unknown }).t === 'calc') posted()
+  })
+  const { study } = await chartWith('cut', { n: 2 })
+  // the worker has the calculation and has not answered it
+  await calcPosted
+  const waiting = js.settled().then(() => 'settled')
+  cut(study)
+  // the worker was told: the first calculation is cancelled
+  expect(sent).toContainEqual({ t: 'cancel', rid: (sent[0] as { rid: number }).rid })
+  const stuck = new Promise((r) => setTimeout(() => r('stuck'), 500))
+  expect(await Promise.race([waiting, stuck])).toBe('settled')
+  // an abort is no failure
   expect(js.failures()).toEqual([])
   js.dispose()
 })

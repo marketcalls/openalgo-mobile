@@ -252,7 +252,13 @@ const barOf = (b: Bar) => ({
   ...(typeof b.oi === 'number' ? { oi: b.oi } : {}),
 })
 
-type Pending = { done(m: Record<string, unknown>): void; fail(e: Error): void }
+/** A calculation in flight: its two ends, and `over`, which settles however it ends (its answer,
+ *  its failure, its 2 s, the module's end, or the widget's abort). */
+type Pending = {
+  done(m: Record<string, unknown>): void
+  fail(e: Error): void
+  over: Promise<void>
+}
 
 /** One module in its worker: its calculations, and its end. */
 class Module {
@@ -310,9 +316,12 @@ class Module {
         () => this.end('module_failed', 'a calculation ran past 2 s'),
         CALC_MS,
       )
+      let over = () => {}
+      // every way a calculation ends comes through here, so whoever waits on it is let go
       const stop = () => {
         clearTimeout(timer)
         this.pending.delete(rid)
+        over()
       }
       ctx.signal?.addEventListener(
         'abort',
@@ -324,6 +333,9 @@ class Module {
         { once: true },
       )
       this.pending.set(rid, {
+        over: new Promise<void>((r) => {
+          over = r
+        }),
         fail: (e) => {
           stop()
           this.noteFailure(d.id, 'module_failed', e.message)
@@ -357,22 +369,9 @@ class Module {
       })
     })
   }
+  /** Settles once every calculation in flight now has ended, by any way (within CALC_MS). */
   settled(): Promise<void> {
-    const all = [...this.pending.values()].map(
-      (p) =>
-        new Promise<void>((r) => {
-          const { done, fail } = p
-          p.done = (m) => {
-            done(m)
-            r()
-          }
-          p.fail = (e) => {
-            fail(e)
-            r()
-          }
-        }),
-    )
-    return Promise.all(all).then(() => {})
+    return Promise.all([...this.pending.values()].map((p) => p.over)).then(() => {})
   }
 }
 
