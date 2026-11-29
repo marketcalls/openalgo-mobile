@@ -3,6 +3,7 @@ import { act, render, waitFor } from '@testing-library/react-native'
 import AppLayout from '~/app/(app)/_layout'
 import { useSession } from '~/core/services/services'
 import { toast } from '~/ui/Toast'
+import { signedIn } from '../helpers/signedIn'
 
 // The real app layout, whose stack records the screens it declares (preflight conflict 32): only
 // the options each route is given are under test here.
@@ -24,12 +25,12 @@ jest.mock('expo-splash-screen', () => ({
 
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
-  getItemAsync: jest.fn(async () => 'ab'.repeat(32)),
+  getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => {}),
   deleteItemAsync: jest.fn(async () => {}),
 }))
 
-// The unlock prompt stays up, so the shell never sends a keyed request or opens a socket.
+// The unlock prompt stays up, so the shell never sends a signed-in request or opens a socket.
 jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   authenticateAsync: jest.fn(() => new Promise(() => {})),
@@ -43,30 +44,23 @@ jest.mock('~/market/master/sqlite', () => {
 })
 
 const PID = 'p0123456789ab'
-const PROFILES = JSON.stringify({
-  activeId: PID,
-  profiles: [
-    {
-      id: PID,
-      restOrigin: 'https://algo.example.com',
-      wsUrl: 'wss://algo.example.com/ws',
-      feedMode: 'live',
-      httpWarningAcked: false,
-      serverVersion: null,
-      broker: null,
-      createdAt: 0,
-      lastFeedRetryAt: null,
-    },
-  ],
-})
+const PROFILE = {
+  id: PID,
+  restOrigin: 'https://algo.example.com',
+  wsUrl: 'wss://algo.example.com/ws',
+  feedMode: 'live' as const,
+  httpWarningAcked: false,
+  serverVersion: null,
+  broker: null,
+  createdAt: 0,
+  lastFeedRetryAt: null,
+}
 
 beforeEach(async () => {
   mockScreens.length = 0
   await AsyncStorage.clear()
-  await AsyncStorage.multiSet([
-    ['oa.profiles.v1', PROFILES],
-    [`oa.${PID}.hasKey`, '1'],
-  ])
+  // a signed-in device's profile and marker (the unlock never reads the tokens here)
+  await AsyncStorage.multiSet(Object.entries(signedIn(PROFILE).kv))
   useSession.setState({ status: 'ready', profileId: PID })
   // The cold start's app-info check fails like an unreachable server: no real network.
   jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'))

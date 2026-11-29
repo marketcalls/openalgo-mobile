@@ -1,5 +1,5 @@
 // The web stores a tool page reads, seeded from native's tool.init before the page renders (design
-// 7.8): a session with the key placeholder (the DOM never holds the key), the broker's capabilities,
+// 7.8): a session with the key placeholder (the DOM never holds a sign-in), the broker's capabilities,
 // the app's scheme in live mode (no analyzer purple on a DOM page: native's ANALYZE badge says the
 // mode), and toasts where a phone wants them.
 import { NATIVE_KEY, type ToolPageId, type ToolSeed } from '~/dom/bridge/protocol'

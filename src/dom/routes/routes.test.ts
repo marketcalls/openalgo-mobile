@@ -410,7 +410,7 @@ describe('a chain error passes its status and message; no route ever answers 401
   })
 
   const KINDS: ApiErrorKind[] = [
-    'KeyInvalid',
+    'AuthRetry',
     'BrokerLoggedOut',
     'IpBanned',
     'Unsupported',

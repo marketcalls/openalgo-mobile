@@ -1,7 +1,7 @@
 // A DOM page's HTTP requests (design 7.7). The page's fetch reaches native as a DomRequest, and
 // only the routes a page is given are answered; anything else is a JSON 403 and nothing is sent.
 // A route reads the fields it needs from the page's body, so the page's `apikey` placeholder
-// never travels: the HTTP client adds the real key. Errors reach the page as the server's error
+// never travels: the HTTP client adds the sign-in. Errors reach the page as the server's error
 // envelope with the app's own copy, never as a 401: web code would redirect to /login. A page
 // has a cap on its requests in flight (MAX_DOM_INFLIGHT, MAX_TOOL_INFLIGHT on a tool page), so a
 // buggy or hostile page cannot crowd the app's own read lane.
@@ -54,7 +54,6 @@ const STATUS: Record<ApiErrorKind, number> = {
   RateLimited: 429,
   Validation: 400,
   Unsupported: 404,
-  KeyInvalid: 403,
   BrokerLoggedOut: 403,
   IpBanned: 403,
   SemiAutoBlocked: 403,

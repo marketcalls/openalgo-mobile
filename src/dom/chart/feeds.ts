@@ -1,7 +1,7 @@
 // The chart's data (design 7.9.1, 7.9.2): openalgo-charts' own OpenAlgo feed, unchanged, over the
 // bridge. History and search go through the bridged fetch to native's two allowlisted routes; the
 // socket is native's emulation over the app's own feed. The page sends the placeholder key and
-// URLs that resolve nowhere, so it never holds the key, the server address or a real socket.
+// URLs that resolve nowhere, so it never holds a sign-in, the server address or a real socket.
 import { type BarCache, OpenAlgoLiveDataFeed, withBarCache } from 'openalgo-charts'
 import { DOM_ORIGIN, DOM_WS_URL, NATIVE_KEY } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'

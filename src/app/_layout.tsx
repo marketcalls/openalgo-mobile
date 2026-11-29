@@ -45,7 +45,7 @@ export default function RootLayout() {
   )
 }
 
-/** Exactly one group is reachable: the app once a key is saved, onboarding until then. */
+/** Exactly one group is reachable: the app once a sign-in is saved, onboarding until then. */
 function RootStack() {
   const status = useSession((s) => s.status)
   const { c } = useTheme()

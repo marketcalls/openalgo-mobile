@@ -7,34 +7,59 @@ import {
   waitFor,
 } from '@testing-library/react-native'
 import { Platform, StyleSheet, Text, View } from 'react-native'
-import { createKeyStore } from '~/core/credentials/keyStore'
+import { createDeviceSession } from '~/core/auth/session'
+import { createTokenStore } from '~/core/auth/tokenStore'
 import { createLockController } from '~/core/credentials/lock'
-import { createKeyVault } from '~/core/credentials/vault'
 import { memoryKV } from '../../test/helpers/memoryKV'
-import { LockLayer, LockOverlay } from './LockOverlay'
+import { deviceEndpointsFor, signedIn } from '../../test/helpers/signedIn'
+import { FORGET_LABEL, LockLayer, LockOverlay } from './LockOverlay'
 import { tokens } from './tokens'
 
-const KEY = 'ab'.repeat(32)
+const ORIGIN = 'https://algo.example.com'
 
+/** The lock over a signed-in device's session, as the services container builds it. */
 function setup(o: { usable?: boolean; unreadable?: boolean } = {}) {
-  const secure = memoryKV({ 'oa.p1.apikey': KEY })
+  const seed = signedIn({
+    id: 'p1',
+    restOrigin: ORIGIN,
+    wsUrl: null,
+    feedMode: 'polling',
+    httpWarningAcked: false,
+    serverVersion: '2.0.3.7',
+    broker: null,
+    createdAt: 0,
+    lastFeedRetryAt: null,
+  })
+  const secure = memoryKV(seed.secure)
   if (o.unreadable) {
     secure.get = async () => {
       throw new Error('keystore unavailable')
     }
   }
-  const store = createKeyStore(secure, memoryKV({ 'oa.p1.hasKey': '1' }), 'p1')
-  const vault = createKeyVault(store)
+  const session = createDeviceSession({
+    store: createTokenStore(secure, memoryKV(seed.kv), 'p1'),
+    wire: {
+      refresh: async () => {
+        throw new Error('the lock never refreshes')
+      },
+    },
+    endpoints: () => deviceEndpointsFor(ORIGIN),
+    scopes: () => seed.profile.auth?.scopes ?? [],
+    readDiscovery: async () => ({ kind: 'on', endpoints: deviceEndpointsFor(ORIGIN) }),
+    deviceName: () => 'Pixel 8',
+    signedOut: { halt: () => {}, notice: async () => {}, leave: () => {} },
+    now: () => Date.now(),
+  })
   const authenticate = jest.fn(async () => false)
   const controller = createLockController({
     now: () => 0,
     settings: () => ({ enabled: true, lockAfterMs: 300_000 }),
     authenticate,
     available: async () => o.usable ?? true,
-    vault,
+    credential: session,
   })
   const unlock = jest.spyOn(controller, 'unlock')
-  return { controller, vault, authenticate, unlock }
+  return { controller, session, authenticate, unlock }
 }
 
 /** A prompt the test answers by hand: `answer(true)` unlocks, `answer(false)` cancels. */
@@ -83,7 +108,7 @@ test('the OpenAlgo mark sits above the title in its colour, hidden from screen r
 })
 
 test('while the first attempt runs only the cover shows, and a success never shows the title', async () => {
-  const { controller, authenticate, vault } = setup()
+  const { controller, authenticate, session } = setup()
   const held = heldPrompt()
   authenticate.mockImplementation(held.prompt)
   await render(<LockOverlay controller={controller} />)
@@ -95,7 +120,7 @@ test('while the first attempt runs only the cover shows, and a success never sho
 
   await act(async () => held.answer(true))
   await waitFor(() => expect(controller.isLocked()).toBe(false))
-  expect(vault.get()).toBe(KEY)
+  expect(session.has()).toBe(true)
   expect(screen.queryByText('OpenAlgo is locked')).toBeNull()
   expect(screen.queryByTestId('lock-unlock')).toBeNull()
 })
@@ -143,8 +168,8 @@ test('it prompts once on mount, and not again on a re-render', async () => {
   expect(authenticate).toHaveBeenCalledTimes(1)
 })
 
-test('the button calls controller.unlock, which can open the vault', async () => {
-  const { controller, vault, authenticate, unlock } = setup()
+test('the button calls controller.unlock, which can open the sign-in', async () => {
+  const { controller, session, authenticate, unlock } = setup()
   const user = userEvent.setup()
   await render(<LockOverlay controller={controller} />)
   const button = await screen.findByTestId('lock-unlock')
@@ -153,54 +178,34 @@ test('the button calls controller.unlock, which can open the vault', async () =>
   expect(unlock).toHaveBeenCalledTimes(2)
   expect(authenticate).toHaveBeenCalledTimes(2)
   expect(controller.isLocked()).toBe(false)
-  expect(vault.get()).toBe(KEY)
+  expect(session.has()).toBe(true)
 })
 
-test('on a phone with no passcode or biometrics, mounting opens the vault with no prompt', async () => {
-  const { controller, vault, authenticate } = setup({ usable: false })
+test('on a phone with no passcode or biometrics, mounting opens the sign-in with no prompt', async () => {
+  const { controller, session, authenticate } = setup({ usable: false })
   await render(<LockOverlay controller={controller} />)
   await waitFor(() => expect(controller.isLocked()).toBe(false))
   expect(authenticate).not.toHaveBeenCalled()
-  expect(vault.get()).toBe(KEY)
+  expect(session.has()).toBe(true)
 })
 
-test('after a retry fails to read the key, it offers to forget the key', async () => {
+test('after a retry fails to read the sign-in, it offers to forget it, with one label', async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   const { controller, authenticate } = setup({ unreadable: true })
   authenticate.mockResolvedValue(true)
-  const onForgetKey = jest.fn()
+  const onForget = jest.fn()
   const user = userEvent.setup()
-  await render(<LockOverlay controller={controller} onForgetKey={onForgetKey} />)
+  await render(<LockOverlay controller={controller} onForget={onForget} />)
   await waitFor(() => expect(authenticate).toHaveBeenCalledTimes(1))
   const button = await screen.findByTestId('lock-unlock')
   expect(screen.queryByTestId('lock-forget')).toBeNull()
   await user.press(button)
-  const forget = await screen.findByRole('button', { name: 'Forget key and set up again' })
+  expect(FORGET_LABEL).toBe('Forget the saved sign-in and set up again')
+  const forget = await screen.findByRole('button', { name: FORGET_LABEL })
   expect(forget).toHaveProp('testID', 'lock-forget')
+  expect(screen.queryByText(/key/i)).toBeNull()
   await user.press(forget)
-  expect(onForgetKey).toHaveBeenCalledTimes(1)
-})
-
-test('on a device profile the way out names the saved sign-in (device sign-in design 7.2)', async () => {
-  jest.spyOn(console, 'warn').mockImplementation(() => {})
-  const { controller, authenticate } = setup({ unreadable: true })
-  authenticate.mockResolvedValue(true)
-  const onForgetKey = jest.fn()
-  const user = userEvent.setup()
-  await render(
-    <LockOverlay
-      controller={controller}
-      onForgetKey={onForgetKey}
-      forgetLabel="Forget the saved sign-in and set up again"
-    />,
-  )
-  await user.press(await screen.findByTestId('lock-unlock'))
-  const forget = await screen.findByRole('button', {
-    name: 'Forget the saved sign-in and set up again',
-  })
-  expect(forget).toHaveProp('testID', 'lock-forget')
-  await user.press(forget)
-  expect(onForgetKey).toHaveBeenCalledTimes(1)
+  expect(onForget).toHaveBeenCalledTimes(1)
 })
 
 describe('LockLayer', () => {

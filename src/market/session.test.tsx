@@ -41,9 +41,8 @@ function fakeServices(profileBroker: string | null) {
 describe('useBrokerBlocked', () => {
   test.each([
     [{}, false],
-    [{ brokerSession: 'active' as const, keyState: 'ok' as const }, false],
+    [{ brokerSession: 'active' as const }, false],
     [{ brokerSession: 'logged_out' as const }, true],
-    [{ keyState: 'invalid' as const }, true],
     [{ banned: 'text' as const }, true],
     [{ banned: 'json' as const }, true],
   ])('%p → %p', async (patch, blocked) => {
@@ -99,7 +98,7 @@ describe('openServerPage', () => {
   test.each([
     ['https://algo.example.com', '/login', 'https://algo.example.com/login'],
     ['https://algo.example.com/', '/action-center', 'https://algo.example.com/action-center'],
-    ['http://192.168.1.5:5000//', '/apikey', 'http://192.168.1.5:5000/apikey'],
+    ['http://192.168.1.5:5000//', '/login', 'http://192.168.1.5:5000/login'],
   ] as const)('%s + %s → %s', async (origin, path, url) => {
     openServerPage(origin, path)
     expect(Linking.openURL).toHaveBeenCalledWith(url)

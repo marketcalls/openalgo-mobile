@@ -1,5 +1,5 @@
 // The order endpoints' wire format: the request bodies (contract C3) and the replies (C4).
-// The client adds the apikey to every body, and a reply reaches these schemas only after the
+// The client adds the sign-in to every request, and a reply reaches these schemas only after the
 // client has classified it a success.
 import { z } from 'zod'
 import { int, num } from '~/core/http/coerce'
@@ -76,7 +76,10 @@ export function smartCloseBody(row: PositionToClose, s: Strategy = STRATEGY) {
   }
 }
 
-/** All twelve fields are required (with the apikey); the row has no disclosed quantity, so 0. */
+/**
+ * All twelve fields are required: these eleven, and the apikey the server's gate puts in for the
+ * token (device sign-in design 8.3). The row has no disclosed quantity, so 0.
+ */
 export function modifyBody(row: OrderRow, change: ModifyChange, s: Strategy = STRATEGY) {
   const pricetype = change.pricetype ?? row.pricetype
   return {
