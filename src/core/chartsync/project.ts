@@ -81,18 +81,6 @@ export function widgetInstrumentKey(docKey: string): string | null {
   }
 }
 
-/** JSON with sorted keys: "same content" whatever order the keys came in. */
-function stable(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`
-  if (isRecord(v)) {
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(v) ?? 'null'
-}
-
 const timeOf = (v: unknown): number => {
   const t = typeof v === 'string' ? Date.parse(v) : Number.NaN
   return Number.isFinite(t) ? t : 0
@@ -110,20 +98,14 @@ function sourcesOf(doc: ChartSetup, panes: readonly SetupPane[]): Map<string, So
   const out = new Map<string, Source[]>()
   panes.forEach((pane, index) => {
     const own = doc.drawings[context]?.[pane.id] ?? {}
-    const grid = context === 'grid' ? {} : (doc.drawings.grid?.[pane.id] ?? {})
-    const picks: [string, Record<string, unknown>, string][] = [
-      ...Object.entries(own).map(([k, d]) => [k, d, context] as [string, typeof d, string]),
-      ...Object.entries(grid)
-        .filter(([k]) => !(k in own))
-        .map(([k, d]) => [k, d, 'grid'] as [string, typeof d, string]),
-    ]
-    for (const [docKey, d, from] of picks) {
-      const key = widgetInstrumentKey(docKey)
-      if (key === null) continue
-      const changed = timeOf(doc.drawings_changed[from]?.[pane.id]?.[docKey])
-      const list = out.get(key) ?? []
-      list.push({ pane: index, doc: d, changed })
-      out.set(key, list)
+    for (const from of context === 'grid' ? [context] : [context, 'grid']) {
+      for (const [docKey, d] of Object.entries(doc.drawings[from]?.[pane.id] ?? {})) {
+        const key = widgetInstrumentKey(docKey)
+        // grid only for an instrument the on-screen context has no entry for
+        if (key === null || (from !== context && docKey in own)) continue
+        const changed = timeOf(doc.drawings_changed[from]?.[pane.id]?.[docKey])
+        out.set(key, [...(out.get(key) ?? []), { pane: index, doc: d, changed }])
+      }
     }
   })
   return out
@@ -150,7 +132,9 @@ function merged(sources: Source[]): Record<string, unknown> | null {
         drawings.push(d)
         continue
       }
-      const text = stable(d)
+      // The server stores and serves each document as canonical JSON (sorted keys), so the same
+      // content is the same text.
+      const text = JSON.stringify(d)
       const before = seen.get(id)
       if (before === undefined) {
         seen.set(id, text)
@@ -161,9 +145,8 @@ function merged(sources: Source[]): Record<string, unknown> | null {
       // An exact duplicate is dropped; the same id with other content is kept as its pane's.
       if (before === text) continue
       const renamed = { ...d, id: `${id}-p${s.pane}` }
-      const again = seen.get(renamed.id)
-      if (again !== undefined) continue
-      seen.set(renamed.id, stable(renamed))
+      if (seen.has(renamed.id)) continue
+      seen.set(renamed.id, '')
       drawings.push(renamed)
     }
   }
@@ -208,7 +191,8 @@ function stateOf(pane: SetupPane, phone: PhoneChart): DomStoreRecord {
   return { k: STATE_KEY, v: JSON.stringify(state) }
 }
 
-function setupOf(doc: ChartSetup, pane: SetupPane | undefined): AppliedSetup {
+/** What the page is told about `doc` (ChartSetupInit's settings, customIds and modules). */
+export function setupOf(doc: ChartSetup, pane: SetupPane | undefined): AppliedSetup {
   const settings = isRecord(pane?.settings) ? pane.settings : null
   return {
     settings: settings && Object.keys(settings).length > 0 ? settings : null,

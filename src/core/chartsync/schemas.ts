@@ -9,26 +9,26 @@ import { MODULES_MAX_PER_KIND } from './contract'
 /** A module's name: the SHA-256 of its bytes. */
 export const SHA256 = /^[0-9a-f]{64}$/
 /** The server's `custom_ids` limit (server design "Limits"). */
-export const MAX_CUSTOM_IDS = 512
+const MAX_CUSTOM_IDS = 512
 /** The library's pane limit. */
-export const MAX_PANES = 16
+const MAX_PANES = 16
 
 const Hash = z.string().regex(SHA256)
 /** An object whose values are objects (unknown keys and all). */
 const ObjectOf = <T extends z.ZodType>(v: T) => z.record(z.string(), v)
 
-export const ModuleRefSchema = z.looseObject({
+const ModuleRefSchema = z.looseObject({
   file: z.string().min(1),
   sha256: Hash,
   bytes: z.number().int().min(0),
 })
-export const ScriptRefSchema = z.looseObject({
+const ScriptRefSchema = z.looseObject({
   file: z.string().min(1),
   id: z.string().regex(/^openscript:.+$/),
   sha256: Hash,
   bytes: z.number().int().min(0),
 })
-export const SkippedSchema = z.looseObject({
+const SkippedSchema = z.looseObject({
   file: z.string(),
   reason: z.string(),
   credential: z.string().optional(),
@@ -40,7 +40,7 @@ export const ModuleManifestSchema = z.looseObject({
 })
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>
 
-export const PaneSchema = z.looseObject({
+const PaneSchema = z.looseObject({
   id: z.string(),
   symbol: z.string(),
   exchange: z.string(),

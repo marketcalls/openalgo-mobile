@@ -5,6 +5,10 @@
 // is unlocked and talking; a cold or long open then resets the chart storage to the best local
 // copy, behind the epoch, so the phone's temporary changes go. API key profiles send nothing,
 // keep no file and stay at epoch 0; the one thing they may show is the offer to sign in.
+//
+// Size (design 15): only the four flows that wait in several steps (an open, the state read, the
+// apply, prepareChart) are async functions; everything else is synchronous or a promise chain,
+// because Hermes compiles each async function several times larger than the same chain.
 import { CHART_SYNC_PATHS, type DeviceAvailability } from '~/core/auth/contract'
 import { isOriginPath } from '~/core/auth/discovery'
 import type { ServerProfile } from '~/core/config/profile'
@@ -12,19 +16,13 @@ import type { ProfileStorage } from '~/core/config/storage'
 import type { AppStateName } from '~/core/credentials/lock'
 import {
   type BearerSource,
-  type ConditionalGet,
+  type ConditionalReply,
   createConditionalGet,
   type XhrFactory,
 } from '~/core/http/conditional'
 import { ApiError, isRecord } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
-import type {
-  ChartModuleRef,
-  ChartScriptRef,
-  ChartSetupInit,
-  Inst,
-  JSONValue,
-} from '~/dom/bridge/protocol'
+import type { ChartModuleRef, ChartSetupInit, Inst, JSONValue } from '~/dom/bridge/protocol'
 import {
   chartStoreName,
   createGatedChartStorage,
@@ -37,21 +35,26 @@ import {
   CHART_SYNC_FORMAT,
   CHART_SYNC_VERSION,
   type ChartSync,
-  type ChartSyncReport,
   type ChartSyncState,
   type ChartSyncStatus,
   CUSTOM_JS_PLATFORMS,
   LONG_BACKGROUND_MS,
   MODULE_MAX_BYTES,
-  type ModuleKind,
   OFFER_SNOOZE_MS,
   OPEN_WAIT_MS,
   type SkippedModule,
 } from './contract'
 import type { ChartSyncFiles } from './files'
 import { CHART_STATE_VERSION, LIBRARY_MAJOR } from './libraryVersions'
-import { createModuleCache, type ModuleListing } from './modules'
-import { admitDrawing, type PhoneChart, type Projection, project, STATE_KEY } from './project'
+import { createModuleCache } from './modules'
+import {
+  admitDrawing,
+  type PhoneChart,
+  type Projection,
+  project,
+  STATE_KEY,
+  setupOf,
+} from './project'
 import { type ChartSetup, ChartSetupSchema, StateReplySchema } from './schemas'
 import { type AppliedSetup, type ChartSyncRecord, createChartSyncStore, freshRecord } from './store'
 
@@ -61,9 +64,9 @@ const TAG = 'chartsync'
 export const NO_SCOPE_MESSAGE =
   'This device was not allowed to read charts. Sign it out and sign it in again with Charts ticked.'
 /** A state reply's largest body: 1.2 MB of drawings, a 512 KiB workspace, 64 KiB of preferences. */
-export const STATE_MAX_CHARS = 4 * 1024 * 1024
+const STATE_MAX_CHARS = 4 * 1024 * 1024
 /** The instrument facts route's reply, as the chart route bounds it (design 12.2). */
-export const INSTRUMENT_MAX_CHARS = 64 * 1024
+const INSTRUMENT_MAX_CHARS = 64 * 1024
 const RAIL_KEY = 'oac-widget:chart:rail'
 
 export type OpenKind = 'cold' | 'long' | 'quick'
@@ -105,16 +108,11 @@ export type ChartSyncController = ChartSync & {
 }
 
 type Mode = 'apikey' | 'off' | 'no_scope' | 'sync'
+type Run = { kind: OpenKind; apply: boolean; ready: Promise<void>; markReady: () => void }
 
 const OFF: ChartSyncStatus = { kind: 'off' }
-const NO_REPORT: ChartSyncReport = { drawingsLeftOnWeb: 0, skippedModules: [] }
-const SKIP_REASONS = new Set(['too_large', 'too_many', 'outside_folder', 'contains_credential'])
-const NOT_FOR_A_PAGE = new Set(['off', 'offer', 'no_scope', 'waiting', 'update_app'])
-
-const defaultTimer = (fn: () => void, ms: number) => {
-  const h = setTimeout(fn, ms)
-  return () => clearTimeout(h)
-}
+const SKIP_REASONS = ['too_large', 'too_many', 'outside_folder', 'contains_credential']
+const NOT_FOR_A_PAGE = ['off', 'offer', 'no_scope', 'waiting', 'update_app']
 
 function parseJson(text: string): unknown {
   try {
@@ -124,74 +122,70 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Design 9: whether this build can read the copy before anything is reset. */
-export function readable(doc: ChartSetup): boolean {
-  if (doc.format !== CHART_SYNC_FORMAT || doc.version !== CHART_SYNC_VERSION) return false
-  for (const pane of doc.workspace?.panes ?? []) {
-    const v = pane.chart.version
-    if (typeof v === 'number' && v > CHART_STATE_VERSION) return false
-  }
-  const library = isRecord(doc.writer) ? doc.writer.library : undefined
-  if (typeof library === 'string') {
-    const major = Number.parseInt(library.split('.')[0] ?? '', 10)
-    if (Number.isFinite(major) && major > LIBRARY_MAJOR) return false
-  }
-  return true
+const check = (raw: unknown): ChartSetup | null => {
+  const r = ChartSetupSchema.safeParse(raw)
+  return r.success ? r.data : null
 }
 
-const skippedOf = (doc: ChartSetup | null): SkippedModule[] =>
-  (doc?.modules.skipped ?? []).map((s) => ({
-    file: s.file,
-    reason: SKIP_REASONS.has(s.reason) ? (s.reason as SkippedModule['reason']) : 'other',
-    ...(typeof s.credential === 'string' ? { credential: s.credential } : {}),
-  }))
-
-const listingsOf = (doc: ChartSetup): ModuleListing[] => [
-  ...doc.modules.indicators.map((m) => ({
-    kind: 'indicator' as const,
-    file: m.file,
-    sha256: m.sha256,
-    bytes: m.bytes,
-  })),
-  ...doc.modules.openscript.map((m) => ({
-    kind: 'openscript' as const,
-    file: m.file,
-    sha256: m.sha256,
-    bytes: m.bytes,
-  })),
-]
+/** Design 9: whether this build can read the copy before anything is reset. */
+export function readable(doc: ChartSetup): boolean {
+  const library = isRecord(doc.writer) ? doc.writer.library : undefined
+  const major = typeof library === 'string' ? Number.parseInt(library, 10) : 0
+  return (
+    doc.format === CHART_SYNC_FORMAT &&
+    doc.version === CHART_SYNC_VERSION &&
+    !(major > LIBRARY_MAJOR) &&
+    (doc.workspace?.panes ?? []).every(
+      (p) => !(typeof p.chart.version === 'number' && p.chart.version > CHART_STATE_VERSION),
+    )
+  )
+}
 
 const isBan = (e: unknown): e is ApiError => e instanceof ApiError && e.kind === 'IpBanned'
+/** The `message` of a 403 `insufficient_scope`, or undefined for any other answer. */
+const scopeRefusal = (r: ConditionalReply): string | null | undefined => {
+  const j = r.kind === 'reply' && r.status === 403 && isRecord(r.json) ? r.json : null
+  if (j?.error !== 'insufficient_scope') return undefined
+  return typeof j.message === 'string' ? j.message : null
+}
 
 export function createChartSyncController(d: ChartSyncDeps): ChartSyncController {
-  const setTimer = d.setTimer ?? defaultTimer
+  const setTimer =
+    d.setTimer ??
+    ((fn: () => void, ms: number) => {
+      const h = setTimeout(fn, ms)
+      return () => clearTimeout(h)
+    })
   const platform = d.platform
-  const pid = d.profile().id
   let forgotten = false
   let disposed = false
 
-  // Every write goes through here, so nothing lands once forget() has run.
+  // Every write goes through these, so nothing lands once forget() has run.
   const files: ChartSyncFiles | null = platform && {
     ...platform.files,
-    write: async (root, path, text) => {
-      if (!forgotten) await platform.files.write(root, path, text)
-    },
+    write: (root, path, text) =>
+      forgotten ? Promise.resolve() : platform.files.write(root, path, text),
   }
-  const storage: ProfileStorage = {
-    ...d.storage,
-    setJSON: async (name, value) => {
-      if (!forgotten) await d.storage.setJSON(name, value)
-    },
-  }
-  const store = files && createChartSyncStore({ storage, files, pid })
+  const store =
+    files &&
+    createChartSyncStore({
+      storage: {
+        ...d.storage,
+        setJSON: (name, value) => (forgotten ? Promise.resolve() : d.storage.setJSON(name, value)),
+      },
+      files,
+      pid: d.profile().id,
+    })
   const gate = createGatedChartStorage(d.storage, () => epoch)
-  const get: ConditionalGet | null =
+  const get =
     platform && d.bearer
       ? createConditionalGet({ xhr: platform.xhr, auth: d.bearer, now: d.now, setTimer })
       : null
-  const customJs = platform
-    ? (CUSTOM_JS_PLATFORMS as Record<string, boolean>)[platform.os] === true
-    : false
+  const customJs = (CUSTOM_JS_PLATFORMS as Record<string, boolean>)[platform?.os ?? ''] === true
+  const cache =
+    files &&
+    store &&
+    createModuleCache({ files, dir: store.modulesDir, fetchModule: (sha) => fetchModule(sha) })
 
   let record: ChartSyncRecord = freshRecord(d.profile().restOrigin)
   /** The copy in state.json, checked; null while there is none this build can use. */
@@ -206,18 +200,21 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   /** A 200 whose envelope this build does not read (only a broken server sends one). */
   let refusedEnvelope = false
   /** Whether the last state read this run got an answer (a 200 or a 304). */
-  let answered: boolean | null = null
+  let answered = false
   /** An apply waits for the next chart opened with no other chart on screen (design 5.3). */
   let pendingApply = false
   let phoneSkipped: SkippedModule[] = []
   let mounted = 0
   let backgroundSince: number | null = null
-  let snapshot: ChartSyncState = { status: OFF, report: NO_REPORT, epoch: 0 }
+  let snapshot: ChartSyncState = {
+    status: OFF,
+    report: { drawingsLeftOnWeb: 0, skippedModules: [] },
+    epoch: 0,
+  }
+  let snapshotText = JSON.stringify(snapshot)
   const listeners = new Set<() => void>()
   const sendWaiters = new Set<() => void>()
   const aborts = new Set<AbortController>()
-
-  type Run = { kind: OpenKind; apply: boolean; ready: Promise<void>; markReady: () => void }
   let run: Run | null = null
   let runDone: Promise<void> = Promise.resolve()
   let applying: Promise<void> | null = null
@@ -229,40 +226,30 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     return next
   }
 
-  const cache =
-    files &&
-    store &&
-    createModuleCache({ files, dir: store.modulesDir, fetchModule: (sha) => fetchModule(sha) })
-
   // --- What applies to this profile ---------------------------------------------------------
 
+  /** The validated endpoints, still the profile's origin plus their paths (a server move). */
   function endpoints() {
     const p = d.profile()
     const cs = p.auth?.method === 'device' ? p.auth.endpoints.chartSync : null
-    if (!cs) return null
-    const origin = p.restOrigin
-    // Discovery checked them; a server move must not leave them pointing at the old origin.
-    return isOriginPath(cs.state, origin, CHART_SYNC_PATHS.state) &&
-      isOriginPath(cs.modules, origin, CHART_SYNC_PATHS.modules) &&
-      isOriginPath(cs.instrument, origin, CHART_SYNC_PATHS.instrument)
-      ? cs
-      : null
+    const ok =
+      cs &&
+      (['state', 'modules', 'instrument'] as const).every((k) =>
+        isOriginPath(cs[k], p.restOrigin, CHART_SYNC_PATHS[k]),
+      )
+    return ok ? cs : null
   }
 
   function mode(): Mode {
-    const p = d.profile()
-    if (p.auth?.method !== 'device') return 'apikey'
+    const auth = d.profile().auth
+    if (auth?.method !== 'device') return 'apikey'
     const cs = endpoints()
-    if (!platform || !d.bearer || !cs) return 'off'
-    if (!p.auth.scopes.includes('read:charts')) return 'no_scope'
-    if (goneFor === JSON.stringify(cs)) return 'off'
-    return 'sync'
+    if (!get || !cs || goneFor === JSON.stringify(cs)) return 'off'
+    return auth.scopes.includes('read:charts') ? 'sync' : 'no_scope'
   }
 
-  /** A request may be sent: chart sync applies and neither a 403 nor the lock stops it. */
+  /** A request may be sent: chart sync applies and no 403 stopped it. */
   const mayRequest = () => !disposed && !forgotten && mode() === 'sync' && scopeStopped === null
-  /** The web's setup may replace the phone's: not while a 403 or a refused envelope stands. */
-  const mayApply = () => mayRequest() && !refusedEnvelope
 
   const newerThanApplied = () =>
     copy !== null && copy.revision > 0 && record.etag !== (record.applied?.etag ?? null)
@@ -271,197 +258,179 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     const m = mode()
     if (m === 'apikey') {
       const a = d.availability()
-      const offered = a?.kind === 'on' && !!a.endpoints.chartSync
-      const dismissed =
-        record.offerDismissedAt !== null && d.now() - record.offerDismissedAt < OFFER_SNOOZE_MS
-      return platform && offered && !dismissed ? { kind: 'offer' } : OFF
+      const dismissed = d.now() - (record.offerDismissedAt ?? -OFFER_SNOOZE_MS) < OFFER_SNOOZE_MS
+      return platform && a?.kind === 'on' && a.endpoints.chartSync && !dismissed
+        ? { kind: 'offer' }
+        : OFF
     }
     if (m === 'off') return OFF
-    if (m === 'no_scope') return { kind: 'no_scope', message: NO_SCOPE_MESSAGE }
-    if (scopeStopped) return { kind: 'no_scope', message: scopeStopped.message }
-    if (refusedEnvelope || (copy !== null && !readable(copy))) return { kind: 'update_app' }
+    if (m === 'no_scope' || scopeStopped) {
+      return { kind: 'no_scope', message: scopeStopped ? scopeStopped.message : NO_SCOPE_MESSAGE }
+    }
+    if (refusedEnvelope || (copy && !readable(copy))) return { kind: 'update_app' }
     if (pendingApply && newerThanApplied()) return { kind: 'changed' }
-    if (copy !== null && copy.revision === 0) return { kind: 'empty' }
+    if (copy?.revision === 0) return { kind: 'empty' }
     if (record.applied) return { kind: 'synced', asOf: answered ? null : record.fetchedAt }
     return { kind: 'waiting' }
-  }
-
-  function reportNow(): ChartSyncReport {
-    const left = projection?.report.drawingsLeftOnWeb ?? copy?.drawings_omitted ?? 0
-    return { drawingsLeftOnWeb: left, skippedModules: [...skippedOf(copy), ...phoneSkipped] }
   }
 
   function emit() {
     const next: ChartSyncState = {
       status: statusNow(),
-      report: reportNow(),
+      report: {
+        drawingsLeftOnWeb: projection?.report.drawingsLeftOnWeb ?? copy?.drawings_omitted ?? 0,
+        skippedModules: [
+          ...(copy?.modules.skipped ?? []).map((s) => ({
+            file: s.file,
+            reason: (SKIP_REASONS.includes(s.reason)
+              ? s.reason
+              : 'other') as SkippedModule['reason'],
+            ...(typeof s.credential === 'string' ? { credential: s.credential } : {}),
+          })),
+          ...phoneSkipped,
+        ],
+      },
       epoch: mode() === 'apikey' ? 0 : epoch,
     }
-    if (JSON.stringify(next) === JSON.stringify(snapshot)) return
+    const text = JSON.stringify(next)
+    if (text === snapshotText) return
     snapshot = next
+    snapshotText = text
     for (const fn of [...listeners]) fn()
   }
 
-  // --- Loading ------------------------------------------------------------------------------
-
-  async function check(raw: unknown): Promise<ChartSetup | null> {
-    const r = ChartSetupSchema.safeParse(raw)
-    return r.success ? r.data : null
+  function save(patch: Partial<ChartSyncRecord>): Promise<void> {
+    record = { ...record, ...patch }
+    return store ? store.save(record) : Promise.resolve()
   }
 
-  const loaded: Promise<void> = (async () => {
-    if (!store) return
-    try {
-      record = await store.load(d.profile().restOrigin)
-      epoch = record.epoch
-      if (mode() !== 'apikey') {
-        copy = await check(await store.readCopy())
-        // A record over a file that is gone or unreadable names no copy: fetch afresh.
-        if (copy === null && record.etag !== null) record = { ...record, etag: null }
-      }
-    } catch (e) {
-      log.warn(TAG, 'the local copy could not be read', e)
-    }
-    emit()
-  })()
+  const loaded: Promise<void> = store
+    ? store
+        .load(d.profile().restOrigin)
+        .then((r) => {
+          record = r
+          epoch = r.epoch
+          return mode() === 'apikey' ? null : store.readCopy()
+        })
+        .then((raw) => {
+          copy = raw === null ? null : check(raw)
+          // A record over a file that is gone or unreadable names no copy: fetch afresh.
+          if (!copy) record = { ...record, etag: null }
+        })
+        .catch((e: unknown) => log.warn(TAG, 'the local copy could not be read', e))
+        .then(emit)
+    : Promise.resolve()
 
   // --- The fetch ----------------------------------------------------------------------------
 
-  function tracked(): AbortSignal {
+  function request(
+    route: string,
+    url: string,
+    o: { etag?: string | null; accept?: string; maxChars: number; signal?: AbortSignal },
+  ) {
     const c = new AbortController()
     aborts.add(c)
-    return c.signal
-  }
-
-  async function save(patch: Partial<ChartSyncRecord>): Promise<void> {
-    record = { ...record, ...patch }
-    await store?.save(record)
+    return (get as NonNullable<typeof get>)({ route, url, signal: c.signal, ...o }).catch(
+      (e: unknown) => {
+        if (isBan(e)) d.onBan(e)
+        throw e
+      },
+    )
   }
 
   /** One module's text for the cache (the same 401, 403 and ban rules as the state read). */
-  async function fetchModule(sha: string): Promise<string | null> {
+  function fetchModule(sha: string): Promise<string | null> {
     const cs = endpoints()
-    if (!get || !cs || !mayRequest() || !d.canSend()) return null
-    try {
-      const r = await get({
-        route: 'module',
-        url: cs.modules + sha,
-        accept: 'text/javascript, text/plain',
-        maxChars: MODULE_MAX_BYTES,
-        signal: tracked(),
-      })
-      if (r.kind === 'ok') return r.text
-      if (r.kind === 'reply' && r.status === 403 && isRecord(r.json)) {
-        if (r.json.error === 'insufficient_scope') {
-          scopeStopped = { message: typeof r.json.message === 'string' ? r.json.message : null }
-        }
-      }
-      return null
-    } catch (e) {
-      if (isBan(e)) d.onBan(e)
-      return null
-    }
+    if (!cs || !mayRequest() || !d.canSend()) return Promise.resolve(null)
+    const accept = 'text/javascript, text/plain'
+    return request('module', cs.modules + sha, { accept, maxChars: MODULE_MAX_BYTES }).then((r) => {
+      const refused = scopeRefusal(r)
+      if (refused !== undefined) scopeStopped = { message: refused }
+      return r.kind === 'ok' ? r.text : null
+    })
   }
 
-  async function syncModules(): Promise<void> {
-    if (!cache || !copy) return
-    const keep = new Set(
-      [
-        ...(record.applied?.setup.modules.indicators ?? []),
-        ...(record.applied?.setup.modules.openscript ?? []),
-      ].map((m) => m.sha256),
-    )
-    phoneSkipped = await cache.sync(listingsOf(copy), keep)
+  /** The latest manifest's modules, keeping the hashes the applied setup still lists. */
+  function syncModules(): Promise<void> {
+    if (!cache || !copy) return Promise.resolve()
+    const m = record.applied?.setup.modules
+    const keep = new Set([...(m?.indicators ?? []), ...(m?.openscript ?? [])].map((x) => x.sha256))
+    const listed = [
+      ...copy.modules.indicators.map((x) => ({ ...x, kind: 'indicator' as const })),
+      ...copy.modules.openscript.map((x) => ({ ...x, kind: 'openscript' as const })),
+    ]
+    return cache.sync(listed, keep).then((skipped) => {
+      phoneSkipped = skipped
+    })
   }
 
   /** The state read and the modules after it (design 6, 7.3). Never rejects. */
   async function fetchState(): Promise<void> {
     const cs = endpoints()
-    if (!get || !cs || !mayRequest()) return
-    const url = `${cs.state}?v=${CHART_SYNC_VERSION}&budget=${CHART_SYNC_BUDGET}`
+    if (!cs || !mayRequest()) return
+    let result = 'failed'
+    answered = false
     try {
-      const r = await get({
-        route: 'state',
-        url,
-        etag: copy ? record.etag : null,
-        maxChars: STATE_MAX_CHARS,
-        signal: tracked(),
-      })
-      if (r.kind === 'not_modified' || (r.kind === 'ok' && copy && r.etag === record.etag)) {
-        // A platform cache can turn a 304 into a 200 of its own: the same ETag is a 304.
-        answered = true
-        refusedEnvelope = false
-        await save({ fetchedAt: d.now(), lastResult: 'not_modified' })
-        await syncModules()
-        return
-      }
-      if (r.kind === 'reply') {
-        const json = isRecord(r.json) ? r.json : null
-        if (r.status === 403 && json?.error === 'insufficient_scope') {
-          scopeStopped = { message: typeof json.message === 'string' ? json.message : null }
-          await save({ lastResult: 'no_scope' })
-        } else if (r.status === 404 || r.contentType.toLowerCase().includes('text/html')) {
-          goneFor = JSON.stringify(cs)
-          await save({ lastResult: 'gone' })
-        } else {
-          answered = false
-          await save({ lastResult: `failed ${r.status}` })
-        }
-        return
-      }
-      if (r.contentType.toLowerCase().includes('text/html')) {
+      const r = await request(
+        'state',
+        `${cs.state}?v=${CHART_SYNC_VERSION}&budget=${CHART_SYNC_BUDGET}`,
+        {
+          etag: copy ? record.etag : null,
+          maxChars: STATE_MAX_CHARS,
+        },
+      )
+      const refused = scopeRefusal(r)
+      const html = r.kind !== 'not_modified' && r.contentType.toLowerCase().includes('text/html')
+      const data = r.kind === 'ok' && !html ? StateReplySchema.safeParse(parseJson(r.text)) : null
+      const doc = data?.success && isRecord(data.data.data) ? data.data.data : null
+      const next = doc && check(doc)
+      if (refused !== undefined) {
+        scopeStopped = { message: refused }
+        result = 'no_scope'
+      } else if (html || r.status === 404) {
         goneFor = JSON.stringify(cs)
-        await save({ lastResult: 'gone' })
-        return
-      }
-      const body = StateReplySchema.safeParse(parseJson(r.text))
-      const data = body.success && isRecord(body.data.data) ? body.data.data : null
-      // Another format or envelope version is a document this build cannot read (update_app); a
-      // body without them is a shape refused, as any other (a failure, the copy kept).
-      const otherFormat = typeof data?.format === 'string' && data.format !== CHART_SYNC_FORMAT
-      const otherVersion = typeof data?.version === 'number' && data.version !== CHART_SYNC_VERSION
-      if (otherFormat || otherVersion) {
-        answered = true
-        refusedEnvelope = true
-        await save({ fetchedAt: d.now(), lastResult: 'update_app' })
-        return
-      }
-      const doc = data && (await check(data))
-      if (!doc || !store) {
-        answered = false
-        await save({ lastResult: 'refused' })
-        return
-      }
-      answered = true
-      refusedEnvelope = false
-      const patch: Partial<ChartSyncRecord> = {
-        etag: r.etag,
-        storeId: doc.store_id,
-        revision: doc.revision,
-        savedAt: doc.saved_at,
-        fetchedAt: d.now(),
-        lastResult: 'ok',
-      }
-      // The file first, then the record (design 7.2); the copy and its ETag change together.
-      await exclusive(async () => {
-        await store.writeCopy(JSON.stringify(data), { ...record, ...patch })
-        record = { ...record, ...patch }
-        copy = doc
-      })
-      await syncModules()
-    } catch (e) {
-      if (isBan(e)) d.onBan(e)
-      answered = false
-      await save({ lastResult: 'failed' }).catch(() => {})
-    } finally {
-      emit()
+        result = 'gone'
+      } else if (r.kind === 'not_modified' || (r.kind === 'ok' && copy && r.etag === record.etag)) {
+        // A platform cache can turn a 304 into a 200 of its own: the same ETag is a 304.
+        result = 'not_modified'
+      } else if (
+        doc &&
+        ((typeof doc.format === 'string' && doc.format !== CHART_SYNC_FORMAT) ||
+          (typeof doc.version === 'number' && doc.version !== CHART_SYNC_VERSION))
+      ) {
+        // Another format or envelope version: kept out, the copy kept (only a broken server).
+        result = 'update_app'
+      } else if (r.kind === 'ok' && next && store) {
+        const patch = {
+          etag: r.etag,
+          storeId: next.store_id,
+          revision: next.revision,
+          savedAt: next.saved_at,
+        }
+        // The file first, then the record (design 7.2); the copy and its ETag change together.
+        await exclusive(() =>
+          store.writeCopy(JSON.stringify(doc), { ...record, ...patch }).then(() => {
+            record = { ...record, ...patch }
+            copy = next
+          }),
+        )
+        result = 'ok'
+      } else if (r.kind === 'ok') result = 'refused'
+      answered = ['ok', 'not_modified', 'update_app'].includes(result)
+      // Only an answer decides it: a failed read leaves a refused envelope refused.
+      if (answered) refusedEnvelope = result === 'update_app'
+      await save({ lastResult: result, ...(answered ? { fetchedAt: d.now() } : {}) })
+      if (result === 'ok' || result === 'not_modified') await syncModules()
+    } catch {
+      await save({ lastResult: result }).catch(() => {})
     }
+    emit()
   }
 
   // --- The apply ----------------------------------------------------------------------------
 
   /** The phone's own rail and theme, from its stored state or its rail record (design 8.2). */
-  async function phoneChart(prefs: { k: string; v: string }[]): Promise<PhoneChart> {
+  function phoneChart(prefs: { k: string; v: string }[]): PhoneChart {
     const parsed = (k: string) => {
       const v = parseJson(prefs.find((r) => r.k === k)?.v ?? '')
       return isRecord(v) ? v : null
@@ -476,20 +445,26 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     pendingApply = false
     const doc = copy
     const etag = record.etag
-    if (!doc || !readable(doc) || doc.revision === 0 || !store || !mayApply()) {
-      emit()
-      return
+    if (
+      !doc ||
+      !readable(doc) ||
+      doc.revision === 0 ||
+      !store ||
+      !mayRequest() ||
+      refusedEnvelope
+    ) {
+      return emit()
     }
-    const existing = await readChartRecords(d.storage)
-    const p = project(doc, await phoneChart(existing.prefs))
+    const before = await readChartRecords(d.storage)
+    const p = project(doc, phoneChart(before.prefs))
     epoch = record.epoch + 1
     await save({ epoch })
     emit()
     // What a page admitted under the old epoch lands first; from here every message of it fails.
     await gate.settled()
     if (!record.beforeSyncTaken) {
-      const before = await readChartRecords(d.storage)
-      if (before.drawings.length > 0 || before.prefs.length > 0) await store.writeBeforeSync(before)
+      const now = await readChartRecords(d.storage)
+      if (now.drawings.length + now.prefs.length > 0) await store.writeBeforeSync(now)
       await save({ beforeSyncTaken: true })
     }
     if (forgotten) return
@@ -505,31 +480,24 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   /** One apply at a time; a second waits for the first. */
   function apply(): Promise<void> {
-    const next = exclusive(doApply).catch((e: unknown) => {
-      log.warn(TAG, 'the apply failed', e)
-    })
-    const mine = next.finally(() => {
-      if (applying === mine) applying = null
-    })
+    const mine: Promise<void> = exclusive(doApply)
+      .catch((e: unknown) => log.warn(TAG, 'the apply failed', e))
+      .then(() => {
+        if (applying === mine) applying = null
+      })
     applying = mine
     return mine
   }
 
   /** A cold open applies; a long one only with no chart on screen, or it waits (design 5.4). */
-  async function applyFor(kind: OpenKind): Promise<void> {
-    if (kind === 'cold' || mounted === 0) await apply()
-    else {
-      pendingApply = true
-      emit()
-    }
+  function applyFor(kind: OpenKind): Promise<void> {
+    if (kind === 'cold' || mounted === 0) return apply()
+    pendingApply = true
+    emit()
+    return Promise.resolve()
   }
 
   // --- The opens ----------------------------------------------------------------------------
-
-  function untilCanSend(): Promise<void> {
-    if (disposed || d.canSend()) return Promise.resolve()
-    return new Promise((resolve) => sendWaiters.add(resolve))
-  }
 
   /** A timer as a promise, and its cancel. */
   function deadline(ms: number): { done: Promise<void>; cancel: () => void } {
@@ -540,38 +508,23 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     return { done, cancel }
   }
 
-  /** True when `p` settled within `ms`. */
-  function within(p: Promise<unknown>, ms: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      const cancel = setTimer(() => resolve(false), ms)
-      void p.then(
-        () => {
-          cancel()
-          resolve(true)
-        },
-        () => {
-          cancel()
-          resolve(true)
-        },
-      )
-    })
-  }
-
   async function sync(r: Run): Promise<void> {
     await loaded
-    if (mode() !== 'sync' || !store) return
-    await untilCanSend()
+    if (mode() !== 'sync') return
+    if (!disposed && !d.canSend()) await new Promise<void>((resolve) => sendWaiters.add(resolve))
     if (disposed || forgotten || mode() !== 'sync') return
-    const fetching = fetchState()
-    const inTime = await within(fetching, OPEN_WAIT_MS)
-    let applied = false
-    if (r.apply) {
-      // The best local copy: the new one when the fetch settled in time, else the last one.
-      await applyFor(r.kind)
-      applied = true
-    }
+    let settled = false
+    const fetching = fetchState().then(() => {
+      settled = true
+    })
+    const wait = deadline(OPEN_WAIT_MS)
+    await Promise.race([fetching, wait.done])
+    wait.cancel()
+    // The best local copy: the new one when the fetch settled in time, else the last one.
+    const applied = r.apply
+    if (applied) await applyFor(r.kind)
     r.markReady()
-    if (!inTime) await fetching
+    if (!settled) await fetching
     if (r.apply && !applied) await applyFor(r.kind)
     // A late answer, or a quick return, with a revision the storage does not hold.
     if (newerThanApplied() && !disposed) {
@@ -586,10 +539,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     const applies = kind !== 'quick'
     if (run) {
       // At most one sync at a time: this open joins the running one (design 5.1).
-      if (applies && !run.apply) {
-        run.apply = true
-        run.kind = kind
-      }
+      if (applies && !run.apply) Object.assign(run, { apply: true, kind })
       return
     }
     let markReady = () => {}
@@ -600,7 +550,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     run = r
     runDone = sync(r)
       .catch((e: unknown) => log.warn(TAG, `the ${kind} open failed`, e))
-      .finally(() => {
+      .then(() => {
         r.markReady()
         if (run === r) run = null
         emit()
@@ -611,41 +561,58 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   /** The setup the chart storage holds: the applied one, or revision 0's (nothing applied). */
   function currentSetup(): { revision: number; setup: AppliedSetup } | null {
-    const s = statusNow()
-    if (s.kind === 'empty' && copy) {
-      const p = project(copy, { rail: null, theme: 'dark' })
-      return { revision: 0, setup: { ...p.setup, settings: null } }
-    }
-    if (NOT_FOR_A_PAGE.has(s.kind) || !record.applied) return null
-    return { revision: record.applied.revision, setup: record.applied.setup }
+    const kind = statusNow().kind
+    if (kind === 'empty' && copy) return { revision: 0, setup: setupOf(copy, undefined) }
+    const a = record.applied
+    return NOT_FOR_A_PAGE.includes(kind) || !a ? null : { revision: a.revision, setup: a.setup }
   }
 
-  async function verified<T extends ChartModuleRef>(refs: readonly T[]): Promise<T[]> {
-    if (!cache) return []
-    const out: T[] = []
-    for (const m of refs) if ((await cache.read(m.sha256)) !== null) out.push(m)
-    return out
+  /** The refs whose bytes the cache holds intact. */
+  function verified<T extends ChartModuleRef>(refs: readonly T[]): Promise<T[]> {
+    if (!cache) return Promise.resolve([])
+    return Promise.all(refs.map((m) => cache.read(m.sha256))).then((texts) =>
+      refs.filter((_, i) => texts[i] !== null),
+    )
   }
 
-  /** The projection of the applied copy, for a chart opening on an instrument it left out. */
-  function appliedProjection(): Projection | null {
-    if (projection) return projection
-    if (copy && record.applied && record.etag === record.applied.etag) {
+  /** A chart opens on `inst`: its drawings, when the budget left them out (design 8.5). */
+  function admit(inst: Inst): Promise<unknown> {
+    if (!projection && copy && record.applied && record.etag === record.applied.etag) {
       projection = project(copy, { rail: null, theme: 'dark' })
-      return projection
     }
-    return null
+    const a = projection && admitDrawing(projection, inst)
+    if (!a?.write) return Promise.resolve()
+    const write = a.write
+    projection = a.projection
+    return Promise.all(a.evict.map((k) => d.storage.del(chartStoreName(k))))
+      .then(() => writeChartRecords(d.storage, { drawings: [write], prefs: [] }))
+      .then(emit)
   }
 
-  async function admit(inst: Inst): Promise<void> {
-    const p = appliedProjection()
-    if (!p) return
-    const a = admitDrawing(p, inst)
-    if (!a.write) return
-    for (const k of a.evict) await d.storage.del(chartStoreName(k))
-    await writeChartRecords(d.storage, { drawings: [a.write], prefs: [] })
-    projection = a.projection
-    emit()
+  const init = (
+    current: { revision: number; setup: AppliedSetup },
+    modules: ChartSetupInit['modules'],
+  ): ChartSetupInit => ({
+    revision: current.revision,
+    epoch,
+    settings: current.setup.settings as ChartSetupInit['settings'],
+    customIds: { ...current.setup.customIds },
+    modules,
+    customJs,
+  })
+
+  /** A refusal of the instrument route as an ApiError (design 12.2: never a 401 to a page). */
+  function factsError(r: ConditionalReply): ApiError {
+    const s = r.status
+    const kind: ApiError['kind'] =
+      scopeRefusal(r) !== undefined
+        ? 'NotPermitted'
+        : s === 404
+          ? 'Unsupported'
+          : s === 429
+            ? 'RateLimited'
+            : 'Server'
+    return new ApiError({ kind, status: s, endpoint: 'chartsync.instrument' })
   }
 
   const controller: ChartSyncController = {
@@ -661,42 +628,24 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       const wait = deadline(OPEN_WAIT_MS)
       try {
         await Promise.race([loaded, wait.done])
-        const r = run
-        if (r) await Promise.race([r.ready, wait.done])
-        if (applying) await Promise.race([applying, wait.done])
+        const pending = [run?.ready, applying].filter(Boolean) as Promise<void>[]
+        for (const p of pending) await Promise.race([p, wait.done])
         wait.cancel()
         if (mode() !== 'sync') return null
         if (pendingApply && mounted <= 1) await apply()
         const current = currentSetup()
         if (!current) return null
         if (current.revision > 0) await admit(inst)
-        const { setup } = current
-        const init: ChartSetupInit = {
-          revision: current.revision,
-          epoch,
-          settings: setup.settings as ChartSetupInit['settings'],
-          customIds: { ...setup.customIds },
-          modules: {
-            indicators: customJs ? await verified(setup.modules.indicators) : [],
-            openscript: await verified<ChartScriptRef>(setup.modules.openscript),
-          },
-          customJs,
-        }
-        return init
+        const { indicators, openscript } = current.setup.modules
+        return init(current, {
+          indicators: customJs ? await verified(indicators) : [],
+          openscript: await verified(openscript),
+        })
       } catch (e) {
         wait.cancel()
         log.warn(TAG, 'prepareChart answered what the storage holds', e)
         const current = currentSetup()
-        return current
-          ? {
-              revision: current.revision,
-              epoch,
-              settings: current.setup.settings as ChartSetupInit['settings'],
-              customIds: { ...current.setup.customIds },
-              modules: { indicators: [], openscript: [] },
-              customJs,
-            }
-          : null
+        return current ? init(current, { indicators: [], openscript: [] }) : null
       }
     },
 
@@ -704,9 +653,8 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       mounted++
       let held = true
       return () => {
-        if (!held) return
+        if (held) mounted--
         held = false
-        mounted--
       }
     },
 
@@ -715,76 +663,40 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
       return (m) => (mode() === 'sync' ? gated(m) : gate.ungated(m))
     },
 
-    async readModule(kind: ModuleKind, sha256: string) {
-      await loaded
-      if (!cache || mode() !== 'sync') return null
-      if (kind === 'indicator' && !customJs) return null
-      const setup = currentSetup()?.setup
-      const list = kind === 'indicator' ? setup?.modules.indicators : setup?.modules.openscript
-      if (!list?.some((m) => m.sha256 === sha256)) return null
-      return cache.read(sha256)
-    },
+    readModule: (kind, sha256) =>
+      loaded.then(() => {
+        const modules = mode() === 'sync' ? currentSetup()?.setup.modules : undefined
+        const list =
+          kind === 'indicator' ? (customJs ? modules?.indicators : []) : modules?.openscript
+        return cache && list?.some((m) => m.sha256 === sha256) ? cache.read(sha256) : null
+      }),
 
-    async instrumentFacts(q, signal) {
-      const endpoint = 'chartsync.instrument'
+    instrumentFacts(q, signal) {
       const cs = endpoints()
-      if (!get || !cs || !mayRequest()) {
-        throw new ApiError({ kind: 'Unsupported', status: 0, endpoint })
+      if (!cs || !mayRequest() || !d.canSend()) {
+        const kind = cs && mayRequest() ? 'Network' : 'Unsupported'
+        return Promise.reject(new ApiError({ kind, status: 0, endpoint: 'chartsync.instrument' }))
       }
-      if (!d.canSend()) throw new ApiError({ kind: 'Network', status: 0, endpoint })
       const query = `symbol=${encodeURIComponent(q.symbol)}&exchange=${encodeURIComponent(q.exchange)}`
-      let r: Awaited<ReturnType<ConditionalGet>>
-      try {
-        r = await get({
-          route: 'instrument',
-          url: `${cs.instrument}?${query}`,
-          maxChars: INSTRUMENT_MAX_CHARS,
-          signal,
-        })
-      } catch (e) {
-        if (isBan(e)) d.onBan(e)
-        throw e
-      }
-      if (r.kind === 'ok') {
-        const body = parseJson(r.text)
-        if (body === undefined) throw new ApiError({ kind: 'Server', status: 200, endpoint })
+      return request('instrument', `${cs.instrument}?${query}`, {
+        maxChars: INSTRUMENT_MAX_CHARS,
+        signal,
+      }).then((r) => {
+        const body = r.kind === 'ok' ? parseJson(r.text) : undefined
+        if (body === undefined) throw factsError(r)
         return body as JSONValue
-      }
-      const status = r.status
-      const json = r.kind === 'reply' && isRecord(r.json) ? r.json : null
-      const serverMessage = typeof json?.message === 'string' ? json.message : undefined
-      const kind: ApiError['kind'] =
-        status === 403 && json?.error === 'insufficient_scope'
-          ? 'NotPermitted'
-          : status === 404 || (r.kind === 'reply' && r.contentType.includes('text/html'))
-            ? 'Unsupported'
-            : status === 429
-              ? 'RateLimited'
-              : status >= 400 && status < 500
-                ? 'Validation'
-                : 'Server'
-      throw new ApiError({ kind, status, endpoint, serverMessage })
+      })
     },
 
-    async dismissOffer() {
-      await loaded
-      if (!store) return
-      await save({ offerDismissedAt: d.now() })
-      emit()
-    },
+    dismissOffer: () =>
+      loaded.then(() => (store ? save({ offerDismissedAt: d.now() }).then(emit) : undefined)),
 
-    async beforeSync() {
-      await loaded
-      return store ? store.readBeforeSync() : null
-    },
+    beforeSync: () => loaded.then(() => (store ? store.readBeforeSync() : null)),
 
     open,
 
     appState(next) {
-      if (next === 'background') {
-        backgroundSince ??= d.monotonicNow()
-        return
-      }
+      if (next === 'background') backgroundSince ??= d.monotonicNow()
       if (next !== 'active' || backgroundSince === null) return
       const away = d.monotonicNow() - backgroundSince
       backgroundSince = null
@@ -792,35 +704,32 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     },
 
     poke() {
-      if (!d.canSend() && !disposed) return
+      if (!disposed && !d.canSend()) return
       for (const fn of [...sendWaiters]) fn()
       sendWaiters.clear()
       emit()
     },
 
-    async forget() {
+    forget() {
       controller.dispose()
       forgotten = true
-      await store?.forget()
+      return store ? store.forget() : Promise.resolve()
     },
 
     dispose() {
       disposed = true
       for (const c of aborts) c.abort()
       aborts.clear()
-      for (const fn of [...sendWaiters]) fn()
-      sendWaiters.clear()
+      controller.poke()
     },
 
-    async idle() {
-      await loaded
-      for (;;) {
-        const r = runDone
-        const a = applying
-        await r
-        if (a) await a
-        if (runDone === r && applying === null) return
-      }
+    idle() {
+      const r = runDone
+      const a = applying
+      return loaded
+        .then(() => r)
+        .then(() => a)
+        .then(() => (runDone === r && applying === null ? undefined : controller.idle()))
     },
   }
   return controller

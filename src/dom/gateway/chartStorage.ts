@@ -91,17 +91,18 @@ export function createGatedChartStorage(
   const base = createChartStorageHandler(storage)
   let inFlight = 0
   const idle: (() => void)[] = []
+  const done = () => {
+    inFlight--
+    if (inFlight === 0) for (const fn of idle.splice(0)) fn()
+  }
   return {
     ungated: base,
-    handler: (pageEpoch) => async (m) => {
-      if (pageEpoch !== epoch()) return STALE
+    handler: (pageEpoch) => (m) => {
+      if (pageEpoch !== epoch()) return Promise.resolve(STALE)
       inFlight++
-      try {
-        return await base(m)
-      } finally {
-        inFlight--
-        if (inFlight === 0) for (const fn of idle.splice(0)) fn()
-      }
+      const run = base(m)
+      run.then(done, done)
+      return run
     },
     settled: () =>
       inFlight === 0 ? Promise.resolve() : new Promise<void>((resolve) => idle.push(resolve)),
@@ -113,11 +114,11 @@ export function createGatedChartStorage(
  * timeframes preferences go, then the projected records are written. The phone's own keymap,
  * rail, templates and the page's settings marker stay. The count written.
  */
-export async function resetChartStorage(
+export function resetChartStorage(
   storage: ProfileStorage,
   projected: { drawings: DomStoreRecord[]; prefs: DomStoreRecord[] },
 ): Promise<number> {
-  await removeDomRecords(storage, DRAWINGS)
-  for (const key of RESET_PREFS) await storage.del(PREFS + key)
-  return writeChartRecords(storage, projected)
+  return removeDomRecords(storage, DRAWINGS)
+    .then(() => Promise.all(RESET_PREFS.map((key) => storage.del(PREFS + key))))
+    .then(() => writeChartRecords(storage, projected))
 }

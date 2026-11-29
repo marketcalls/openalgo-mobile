@@ -646,6 +646,25 @@ describe('the answers (design 6)', () => {
     expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
   })
 
+  test('a refused envelope stays refused through a later failed read: nothing is reset', async () => {
+    const s = setup()
+    await cold(s)
+    await s.draw(1)
+    s.server.next.push({
+      status: 200,
+      body: JSON.stringify({ status: 'success', data: { ...s.server.doc, version: 2 } }),
+      headers: { etag: '"cs1-v2"' },
+    })
+    await s.away(LONG_BACKGROUND_MS)
+    s.server.next.push('error')
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'update_app' }, epoch: 1 })
+    expect(await s.keys()).toContain(PHONE_DRAWING)
+    // a readable answer ends it
+    await s.away(LONG_BACKGROUND_MS)
+    expect(s.c.getState()).toMatchObject({ status: { kind: 'synced', asOf: null }, epoch: 2 })
+  })
+
   test.each([
     [
       '503 check_unavailable',

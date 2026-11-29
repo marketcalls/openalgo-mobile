@@ -28,30 +28,34 @@ export function createModuleCache(d: {
   fetchModule: (sha256: string) => Promise<string | null>
 }) {
   const pathOf = (sha: string) => `${d.dir}/${sha}`
+  const drop = (sha: string) => d.files.remove('cache', pathOf(sha)).catch(() => {})
+  /** The text when it hashes to `sha` within the size limit; else null. */
+  const intact = (sha: string, text: string | null): Promise<string | null> =>
+    text === null || utf8Length(text) > MODULE_MAX_BYTES
+      ? Promise.resolve(null)
+      : d.files.sha256(text).then((h) => (h === sha ? text : null))
 
   /** The file's text when it still hashes to its name; else the file is deleted and null. */
-  async function read(sha: string): Promise<string | null> {
-    if (!SHA256.test(sha)) return null
-    const text = await d.files.read('cache', pathOf(sha))
-    if (text === null) return null
-    if (utf8Length(text) <= MODULE_MAX_BYTES && (await d.files.sha256(text)) === sha) return text
-    await d.files.remove('cache', pathOf(sha)).catch(() => {})
-    return null
-  }
+  const read = (sha: string): Promise<string | null> =>
+    !SHA256.test(sha)
+      ? Promise.resolve(null)
+      : d.files
+          .read('cache', pathOf(sha))
+          .then((text) =>
+            text === null
+              ? null
+              : intact(sha, text).then((ok) => (ok === null ? drop(sha).then(() => null) : ok)),
+          )
 
   /** Fetches, verifies and keeps one module; false when it did not arrive intact. */
-  async function fetchOne(sha: string): Promise<boolean> {
-    let text: string | null
-    try {
-      text = await d.fetchModule(sha)
-    } catch {
-      return false
-    }
-    if (text === null || utf8Length(text) > MODULE_MAX_BYTES) return false
-    if ((await d.files.sha256(text)) !== sha) return false
-    await d.files.write('cache', pathOf(sha), text)
-    return true
-  }
+  const fetchOne = (sha: string): Promise<boolean> =>
+    d
+      .fetchModule(sha)
+      .then((text) => intact(sha, text))
+      .then((ok) =>
+        ok === null ? false : d.files.write('cache', pathOf(sha), ok).then(() => true),
+      )
+      .catch(() => false)
 
   return {
     read,
@@ -61,40 +65,39 @@ export function createModuleCache(d: {
      * four at a time, within MODULE_MAX_BYTES each and MODULES_MAX_BYTES in all (in the
      * manifest's order); then every cached file neither `listed` nor in `keep` (the setup the
      * chart storage holds, while a newer one waits) is deleted. Answers the modules that did not
-     * arrive intact.
+     * arrive intact, in the manifest's order.
      */
-    async sync(
-      listed: readonly ModuleListing[],
-      keep: ReadonlySet<string>,
-    ): Promise<SkippedModule[]> {
-      const failed: SkippedModule[] = []
-      const wanted: ModuleListing[] = []
+    sync(listed: readonly ModuleListing[], keep: ReadonlySet<string>): Promise<SkippedModule[]> {
+      const failed = new Set<ModuleListing>()
+      const queue: ModuleListing[] = []
       let total = 0
       for (const m of listed) {
-        if (m.bytes > MODULE_MAX_BYTES || total + m.bytes > MODULES_MAX_BYTES) {
-          failed.push({ file: m.file, reason: 'not_verified' })
-          continue
-        }
-        total += m.bytes
-        wanted.push(m)
-      }
-      const queue = [...wanted]
-      const worker = async () => {
-        for (let m = queue.shift(); m !== undefined; m = queue.shift()) {
-          const ok = (await read(m.sha256)) !== null || (await fetchOne(m.sha256))
-          if (!ok) failed.push({ file: m.file, reason: 'not_verified' })
+        if (m.bytes > MODULE_MAX_BYTES || total + m.bytes > MODULES_MAX_BYTES) failed.add(m)
+        else {
+          total += m.bytes
+          queue.push(m)
         }
       }
-      await Promise.all(
-        Array.from({ length: Math.min(MODULE_FETCHES_AT_ONCE, queue.length) }, worker),
-      )
+      const worker = (): Promise<void> => {
+        const m = queue.shift()
+        return m
+          ? read(m.sha256)
+              .then((text) => text !== null || fetchOne(m.sha256))
+              .then((ok) => {
+                if (!ok) failed.add(m)
+                return worker()
+              })
+          : Promise.resolve()
+      }
       const kept = new Set([...listed.map((m) => m.sha256), ...keep])
-      for (const name of await d.files.list('cache', d.dir)) {
-        if (!kept.has(name)) await d.files.remove('cache', pathOf(name)).catch(() => {})
-      }
-      // In the manifest's order, whatever order the downloads finished in.
-      const order = new Map(listed.map((m, i) => [m.file, i]))
-      return failed.sort((a, b) => (order.get(a.file) ?? 0) - (order.get(b.file) ?? 0))
+      return Promise.all(Array.from({ length: MODULE_FETCHES_AT_ONCE }, worker))
+        .then(() => d.files.list('cache', d.dir))
+        .then((names) => Promise.all(names.filter((n) => !kept.has(n)).map(drop)))
+        .then(() =>
+          listed
+            .filter((m) => failed.has(m))
+            .map((m) => ({ file: m.file, reason: 'not_verified' as const })),
+        )
     },
   }
 }

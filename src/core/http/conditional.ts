@@ -111,12 +111,6 @@ export function createConditionalGet(d: ConditionalGetDeps) {
         cancelIdle()
         cancelTotal()
         req.signal?.removeEventListener('abort', onAbort)
-        x.onreadystatechange = null
-        x.onprogress = null
-        x.onload = null
-        x.onerror = null
-        x.ontimeout = null
-        x.onabort = null
         fn()
       }
       function fail(why: 'timeout' | 'failed' | 'aborted' | 'too large', status = 0) {
@@ -151,14 +145,14 @@ export function createConditionalGet(d: ConditionalGetDeps) {
       // Keeps the reply out of OkHttp's and NSURLCache's stores (design 6, "Caches").
       x.setRequestHeader('Cache-Control', 'no-store')
       // Every byte, and every state change before the first, says the server is still there.
-      x.onreadystatechange = () => {
-        if (!done) armIdle()
-      }
-      x.onprogress = (e) => {
+      // (No XHR timeout is set and only this code aborts: no ontimeout or onabort is needed.)
+      const alive = (e?: { loaded?: number }) => {
         if (done) return
         armIdle()
         if (overCap(e?.loaded)) fail('too large', x.status)
       }
+      x.onreadystatechange = alive
+      x.onprogress = alive
       x.onload = () => {
         if (done) return
         const status = x.status
@@ -175,8 +169,6 @@ export function createConditionalGet(d: ConditionalGetDeps) {
         })
       }
       x.onerror = () => fail('failed')
-      x.ontimeout = () => fail('timeout')
-      x.onabort = () => fail('aborted')
       req.signal?.addEventListener('abort', onAbort, { once: true })
       armIdle()
       cancelTotal = setTimer(() => fail('timeout'), FETCH_TOTAL_MS)
@@ -184,51 +176,36 @@ export function createConditionalGet(d: ConditionalGetDeps) {
     })
   }
 
+  /** One exchange with `token`, and its classification; `retry` once after a 401 invalid_token. */
+  function attempt(
+    req: ConditionalRequest,
+    token: string,
+    retry: boolean,
+  ): Promise<ConditionalReply> {
+    return exchange(req, token).then((raw): ConditionalReply | Promise<ConditionalReply> => {
+      const json = raw.status === 200 || raw.status === 304 ? undefined : parseJson(raw.text)
+      if (isInvalidToken(raw.status, json)) {
+        if (retry) return d.auth.rejected(token).then((next) => attempt(req, next, false))
+      } else d.auth.accepted(token)
+      const banForm = banFormOf({ ...raw, json })
+      if (banForm) {
+        const endpoint = `chartsync.${req.route}`
+        throw new ApiError({ kind: 'IpBanned', status: raw.status, endpoint, banForm })
+      }
+      const { status, text, etag, contentType } = raw
+      if (status === 200) return { kind: 'ok', status, text, etag, contentType }
+      if (status === 304) return { kind: 'not_modified', status, etag }
+      return { kind: 'reply', status, text, json, contentType }
+    })
+  }
+
   /**
    * GETs `req.url` with the device's token. A 401 `invalid_token` gets one more try with the
    * token `rejected` hands back; a ban rejects IpBanned (the services guard stops all traffic).
+   * Promise chains, not async functions, which Hermes compiles much smaller.
    */
-  return async function conditionalGet(req: ConditionalRequest): Promise<ConditionalReply> {
-    let token = await d.auth.token()
-    for (let attempt = 0; ; attempt++) {
-      const raw = await exchange(req, token)
-      const json = raw.status === 200 || raw.status === 304 ? undefined : parseJson(raw.text)
-      if (isInvalidToken(raw.status, json)) {
-        if (attempt === 0) {
-          token = await d.auth.rejected(token)
-          continue
-        }
-      } else {
-        d.auth.accepted(token)
-      }
-      const banForm = banFormOf({ ...raw, json })
-      if (banForm) {
-        throw new ApiError({
-          kind: 'IpBanned',
-          status: raw.status,
-          endpoint: `chartsync.${req.route}`,
-          banForm,
-        })
-      }
-      if (raw.status === 200) {
-        return {
-          kind: 'ok',
-          status: 200,
-          text: raw.text,
-          etag: raw.etag,
-          contentType: raw.contentType,
-        }
-      }
-      if (raw.status === 304) return { kind: 'not_modified', status: 304, etag: raw.etag }
-      return {
-        kind: 'reply',
-        status: raw.status,
-        text: raw.text,
-        json,
-        contentType: raw.contentType,
-      }
-    }
-  }
+  return (req: ConditionalRequest): Promise<ConditionalReply> =>
+    d.auth.token().then((token) => attempt(req, token, true))
 }
 
 export type ConditionalGet = ReturnType<typeof createConditionalGet>

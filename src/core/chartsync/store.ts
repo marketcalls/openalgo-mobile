@@ -11,7 +11,7 @@ import type { ChartRecordsCopy } from './contract'
 import type { ChartSyncFiles } from './files'
 
 const TAG = 'chartsync'
-export const RECORD_NAME = 'chartSync'
+const RECORD_NAME = 'chartSync'
 
 const ModuleRef = z.object({ sha256: z.string(), file: z.string() })
 const ScriptRef = z.object({ sha256: z.string(), file: z.string(), id: z.string() })
@@ -21,14 +21,14 @@ const ScriptRef = z.object({ sha256: z.string(), file: z.string(), id: z.string(
  * flat settings, `custom_ids` and the manifest, kept with `applied` so a chart opened before a
  * pending revision is applied is told about the setup it shows, not the newer copy.
  */
-export const AppliedSetupSchema = z.object({
+const AppliedSetupSchema = z.object({
   settings: z.record(z.string(), z.unknown()).nullable(),
   customIds: z.record(z.string(), z.string()),
   modules: z.object({ indicators: z.array(ModuleRef), openscript: z.array(ScriptRef) }),
 })
 export type AppliedSetup = z.infer<typeof AppliedSetupSchema>
 
-export const ChartSyncRecordSchema = z.object({
+const ChartSyncRecordSchema = z.object({
   v: z.literal(1),
   /** The REST origin the copy was fetched from. */
   origin: z.string(),
@@ -98,12 +98,12 @@ export function createChartSyncStore(d: {
   const dir = `chart-sync/${d.pid}`
   const STATE = `${dir}/state.json`
   const BEFORE = `${dir}/before-sync.json`
-
-  async function forget(): Promise<void> {
-    await d.files.remove('document', dir)
-    await d.files.remove('cache', dir)
-    await d.storage.del(RECORD_NAME)
-  }
+  // Plain functions over promise chains: Hermes compiles an async function several times larger.
+  const forget = (): Promise<void> =>
+    d.files
+      .remove('document', dir)
+      .then(() => d.files.remove('cache', dir))
+      .then(() => d.storage.del(RECORD_NAME))
 
   return {
     /** `<cache>/chart-sync/<pid>/modules`: the module bytes, by hash. */
@@ -113,32 +113,26 @@ export function createChartSyncStore(d: {
      * The record for `origin`. None, or one this build cannot read, is the fresh record; one of
      * another origin is discarded with the files first. Loading stores nothing.
      */
-    async load(origin: string): Promise<ChartSyncRecord> {
-      const r = await d.storage.getJSON(RECORD_NAME, ChartSyncRecordSchema)
-      if (r === null) return freshRecord(origin)
-      if (r.origin !== origin) {
+    load: (origin: string): Promise<ChartSyncRecord> =>
+      d.storage.getJSON(RECORD_NAME, ChartSyncRecordSchema).then((r) => {
+        if (r === null) return freshRecord(origin)
+        if (r.origin === origin) return r
         log.info(TAG, 'the server address changed: the local copy is discarded')
-        await forget()
-        return freshRecord(origin)
-      }
-      return r
-    },
+        return forget().then(() => freshRecord(origin))
+      }),
     save: (r: ChartSyncRecord): Promise<void> => d.storage.setJSON(RECORD_NAME, r),
     /** The document in state.json, parsed; null when there is none or it cannot be read. */
-    async readCopy(): Promise<unknown> {
-      return parse(await d.files.read('document', STATE))
-    },
+    readCopy: (): Promise<unknown> => d.files.read('document', STATE).then(parse),
     /** A new copy: the file first, then the record that names it. */
-    async writeCopy(text: string, r: ChartSyncRecord): Promise<void> {
-      await d.files.write('document', STATE, text)
-      await d.storage.setJSON(RECORD_NAME, r)
-    },
+    writeCopy: (text: string, r: ChartSyncRecord): Promise<void> =>
+      d.files.write('document', STATE, text).then(() => d.storage.setJSON(RECORD_NAME, r)),
     writeBeforeSync: (copy: ChartRecordsCopy): Promise<void> =>
       d.files.write('document', BEFORE, JSON.stringify(copy)),
-    async readBeforeSync(): Promise<ChartRecordsCopy | null> {
-      const r = RecordsCopySchema.safeParse(parse(await d.files.read('document', BEFORE)))
-      return r.success ? r.data : null
-    },
+    readBeforeSync: (): Promise<ChartRecordsCopy | null> =>
+      d.files.read('document', BEFORE).then((t) => {
+        const r = RecordsCopySchema.safeParse(parse(t))
+        return r.success ? r.data : null
+      }),
     /** Sign-out: `chart-sync/<pid>/` under both roots, and the record. */
     forget,
   }
