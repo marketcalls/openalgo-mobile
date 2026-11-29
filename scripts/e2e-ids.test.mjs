@@ -175,7 +175,8 @@ test('tools-maxpain checks the layout probe and screenshots Max Pain, then GEX a
     return i
   }
   const layout = '- assertVisible:\n    id: tool-layout\n    text: "overflow 0"'
-  const maxPain = at('visible: "Max Pain: \\\\d+"')
+  // the label alone: it and the strike are two text nodes in the WebView (run 46239801260)
+  const maxPain = at('visible: "Max Pain:.*"')
   const firstLayout = at(layout)
   assert.ok(maxPain < firstLayout && firstLayout < at('- takeScreenshot: tools-maxpain'))
   const gex = at('id: tool-tile-GEX')
@@ -300,6 +301,8 @@ test('tools-strategy-basket reaches Short Straddle through Neutral and its searc
   const csp = stepAt(steps, ['- assertVisible:', 'id: tool-csp', 'text: "violations 0"'], ready)
   const neutral = stepAt(steps, ['- tapOn:', 'text: "Neutral.*"'], ready)
   assert.ok(prices < neutral && layout < neutral && csp < neutral)
+  // at 360 dp and font 1.3 the chips are below the fold: scrolled to first
+  assert.equal(stepAt(steps, ['- scrollUntilVisible:', 'text: "Neutral.*"'], ready), neutral - 1)
   const search = stepAt(steps, ['- tapOn:', 'text: "Search strategy.*"'], neutral)
   assert.equal(steps[search + 1], '- inputText: Short Straddle')
   // the card: its text runs past the name, so the search field holding the name is not it
@@ -309,6 +312,10 @@ test('tools-strategy-basket reaches Short Straddle through Neutral and its searc
   const execute = stepAt(steps, ['- tapOn:', 'text: "Execute"\n'], scroll)
   const dialog = stepAt(steps, ['- tapOn:', 'text: "Execute \\\\(2\\\\)"'], execute)
   const review = stepAt(steps, ['- extendedWaitUntil:', 'id: basket-review'], dialog)
+  // a press the emulator read as a long press is made once more: the press and the wait for the
+  // review are one retry block
+  assert.equal(review, dialog)
+  assert.match(steps[dialog], /^- retry:\n\s+maxRetries: 1\n\s+commands:\n\s+- tapOn:/)
   // BR-1: Confirm in view with no scroll, then the screenshot the phone pass names basket-review
   const confirm = stepAt(steps, ['- assertVisible:', 'id: basket-confirm'], review)
   assert.ok(!steps.slice(review, confirm).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))

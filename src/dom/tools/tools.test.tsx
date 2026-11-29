@@ -1844,6 +1844,22 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   })
 
+  test('a press on a button selects no text, in the page or in a dialog it portals (T11-18)', () => {
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '<button data-slot="button">Execute</button>',
+      (main, portal) => {
+        expect(phoneRule(main.querySelector('button') as Element, 'user-select')?.value).toBe(
+          'none',
+        )
+        for (const button of portal.querySelectorAll('button'))
+          expect(phoneRule(button, 'user-select')?.value).toBe('none')
+      },
+      '<div data-slot="dialog-content"><div data-slot="dialog-footer"><button data-slot="button">Cancel</button><button data-slot="button">Execute (2)</button></div></div><div data-slot="alert-dialog-content"><button>Delete</button></div><div data-radix-popper-content-wrapper><div data-slot="popover-content"><button>Apply</button></div></div>',
+    )
+  })
+
   test('no text in a dialog, alert dialog or popover is under 12 px either (G6)', () => {
     asPhone(
       'strategybuilder',

@@ -21,8 +21,12 @@ appId: in.openalgo.mobile
     visible:
       id: tool-ready
     timeout: 20000
+# The badge "Max Pain: {strike}" is shown only once the route answered with status success
+# (MaxPain.tsx). It is two text nodes, which the WebView's accessibility tree reports apart: in
+# run 46239801260 the figure was on screen and "Max Pain: \d+" never matched. So the label is
+# matched alone, as GEX's "Net GEX: .*" is below.
 - extendedWaitUntil:
-    visible: "Max Pain: \\d+"
+    visible: "Max Pain:.*"
     timeout: 20000
 - assertVisible:
     id: tool-layout

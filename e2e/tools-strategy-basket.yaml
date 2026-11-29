@@ -62,7 +62,14 @@ appId: in.openalgo.mobile
 - takeScreenshot: tools-strategy-builder
 
 # The builder opens on Bullish templates: Short Straddle is a Neutral one. The chip's text
-# carries its count ("Neutral 20"), so it is matched by its start (SB-2).
+# carries its count ("Neutral 20"), so it is matched by its start (SB-2). At 360 dp and font 1.3
+# the chips are below the fold (run 46239801260).
+- scrollUntilVisible:
+    element:
+      text: "Neutral.*"
+    direction: DOWN
+    timeout: 20000
+    waitToSettleTimeoutMs: 500
 - tapOn:
     text: "Neutral.*"
     waitToSettleTimeoutMs: 500
@@ -92,14 +99,21 @@ appId: in.openalgo.mobile
     text: "Execute"
     enabled: true
     waitToSettleTimeoutMs: 500
-- tapOn:
-    text: "Execute \\(2\\)"
-    enabled: true
-    waitToSettleTimeoutMs: 500
-- extendedWaitUntil:
-    visible:
-      id: basket-review
-    timeout: 15000
+# On the CI emulator the WebView can read this press as a long press, which clicks nothing: in
+# run 46239801260 the app's main thread stalled 1.2 s across a 100 ms tap and the review never
+# opened. A press that opens no review is made once more (retry runs the block again only when
+# it failed). The review asks for Confirm, so a press places nothing by itself.
+- retry:
+    maxRetries: 1
+    commands:
+      - tapOn:
+          text: "Execute \\(2\\)"
+          enabled: true
+          waitToSettleTimeoutMs: 500
+      - extendedWaitUntil:
+          visible:
+            id: basket-review
+          timeout: 15000
 # BR-1: Confirm is pinned in the footer, in view with no scroll
 - assertVisible:
     id: basket-confirm
