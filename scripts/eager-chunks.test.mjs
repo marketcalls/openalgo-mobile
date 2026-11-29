@@ -32,6 +32,19 @@ test('the pinned widget has 8 lazy chunks, every one a literal import', () => {
   assert.equal(every.length, lazy.length)
 })
 
+test("2.7.5's lazy chunks are 2.7.3's, by name: the move left both eager lists as they were", () => {
+  assert.deepEqual([...new Set(lazyImports(WIDGET_MJS))].sort(), [
+    './openalgo-charts.widget.chart-data-export-dialog-we0VDywF.mjs',
+    './openalgo-charts.widget.chart-type-settings-DYCCD4Ax.mjs',
+    './openalgo-charts.widget.grid-bar-CWfujvFQ.mjs',
+    './openalgo-charts.widget.grid-menus-Ujc8dpxO.mjs',
+    './openalgo-charts.widget.keymap-editor-Uozy6qFE.mjs',
+    './openalgo-charts.widget.layouts-menu-B7XYKPAW.mjs',
+    './openalgo-charts.widget.layouts-templates-menu-DPPa9Cn1.mjs',
+    './openalgo-charts.widget.storage-idb-JzCQh1Se.mjs',
+  ])
+})
+
 test('lazyImports lists literal targets; eagerChunkFiles names the dist files a list imports', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lazy-imports-'))
   try {

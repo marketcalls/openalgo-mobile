@@ -6,8 +6,8 @@
 // bundle, where the widget's own dynamic import of it resolves. The paths are relative because the
 // hashed files are not in the package's exports.
 //
-// Tied to openalgo-charts 2.7.3 (scripts/lib/pins.mjs): scripts/eager-chunks.test.mjs fails when
-// the widget's lazy chunks and this list differ.
+// Tied to openalgo-charts 2.7.5 (scripts/lib/pins.mjs), whose chunk names are 2.7.3's:
+// scripts/eager-chunks.test.mjs fails when the widget's lazy chunks and this list differ.
 import '../../../node_modules/openalgo-charts/dist/openalgo-charts.widget.chart-data-export-dialog-we0VDywF.mjs'
 import '../../../node_modules/openalgo-charts/dist/openalgo-charts.widget.chart-type-settings-DYCCD4Ax.mjs'
 import '../../../node_modules/openalgo-charts/dist/openalgo-charts.widget.grid-bar-CWfujvFQ.mjs'

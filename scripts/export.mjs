@@ -45,6 +45,20 @@ export function mergeExports(androidDir, iosDir) {
   writeFileSync(join(androidDir, 'metadata.json'), JSON.stringify(meta))
 }
 
+/** The chart runtime files (chart sync design 11.3) beside the DOM pages, in
+ *  `<out>/www.bundle/chart-runtime/`, as Expo's embed export puts public/ there for a native build
+ *  (exportEmbedAsync.js:281-282): `expo export` copies public/ to the output's root only. */
+export function copyChartRuntime(root, outDir) {
+  const from = join(root, 'public', 'chart-runtime')
+  const to = join(outDir, 'www.bundle', 'chart-runtime')
+  if (!existsSync(from))
+    throw new Error('public/chart-runtime is missing: node scripts/gen-chart-runtime.mjs')
+  if (!existsSync(join(outDir, 'www.bundle'))) throw new Error(`${outDir} holds no www.bundle`)
+  rmSync(to, { recursive: true, force: true })
+  cpSync(from, to, { recursive: true })
+  return files(to)
+}
+
 function expoExport(platform, outDir, extra = []) {
   const r = spawnSync(
     'npx',
@@ -61,6 +75,7 @@ function main() {
   expoExport('ios', ios)
   mergeExports(out, ios)
   rmSync(ios, { recursive: true, force: true })
+  copyChartRuntime(resolve('.'), out)
   console.log(`Exported: ${out}`)
 }
 

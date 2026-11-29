@@ -4,12 +4,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { compare, measure } from './check-bundles.mjs'
-import { checkDomExport, DOM_MARKERS, domPages, preludeNeedles } from './lib/dom-export.mjs'
+import { RUNTIME_FILES } from './gen-chart-runtime.mjs'
+import {
+  CHART_RUNTIME,
+  checkChartRuntime,
+  checkDomExport,
+  DOM_MARKERS,
+  domPages,
+  pageNeedles,
+  preludeNeedles,
+} from './lib/dom-export.mjs'
 import { loadPage, loadProblems, nativePushes, TOOL_PAGE } from './lib/dom-load.mjs'
 
 const NEEDLES = preludeNeedles()
 /** What a page's JS holds when its prelude shipped: the policy, the env seed and the literal. */
 const PRELUDE_JS = `var P="${NEEDLES.policy}",E={MODE:'production',VITE_API_URL:''},L='${NEEDLES.prelude}';`
+/** The chart page's: its own policy (chart sync design 11.7). */
+const CHART_PRELUDE_JS = PRELUDE_JS.replace(NEEDLES.policy, NEEDLES.chartPolicy)
 
 const page = (scripts, styles = []) =>
   `<!DOCTYPE html><html><head>${styles.map((s) => `<link rel="stylesheet" href="${s}">`).join('')}<style>x{}</style></head><body><div id="root"></div><script>var polyfill=1</script>${scripts.map((s) => `<script src="${s}" defer></script>`).join('')}</body></html>`
@@ -27,7 +38,7 @@ function exportDir(pages, extra = {}) {
   return dir
 }
 
-const CHART_JS = `${PRELUDE_JS}document.title="${DOM_MARKERS.chartDom}";window.__loadBundleAsync=function(){}`
+const CHART_JS = `${CHART_PRELUDE_JS}document.title="${DOM_MARKERS.chartDom}";window.__loadBundleAsync=function(){}`
 
 test('domPages finds each page, its one script and its marker', () => {
   const dir = exportDir([
@@ -84,8 +95,37 @@ test('a correct page, whose JS holds __loadBundleAsync, passes', () => {
 
 test('the needles are the app source: the whole release policy and the prelude literal', () => {
   assert.match(NEEDLES.policy, /^default-src 'none'; script-src 'self'; .*connect-src 'none'; /)
-  assert.match(NEEDLES.policy, /base-uri 'none'$/)
+  assert.match(NEEDLES.policy, /worker-src 'none'; form-action 'none'; base-uri 'none'$/)
   assert.equal(NEEDLES.prelude, 'oa-prelude:csp+env')
+  // the chart page's own policy (src/dom/web/csp.ts DOM_CSP_CHART), whole
+  assert.equal(
+    NEEDLES.chartPolicy,
+    "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+      "font-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; " +
+      "worker-src blob:; form-action 'none'; base-uri 'none'",
+  )
+  // a page is held to its own: the chart's on the chart page, DOM_CSP on every tool page
+  assert.equal(pageNeedles({ marker: 'chartDom' }, NEEDLES).policy, NEEDLES.chartPolicy)
+  assert.equal(pageNeedles({ marker: 'toolDom' }, NEEDLES).policy, NEEDLES.policy)
+  assert.equal(pageNeedles({ marker: null }, NEEDLES).policy, NEEDLES.policy)
+})
+
+test("each page must hold its own policy: the chart page the chart's, a tool page DOM_CSP", () => {
+  const tool = (js) => `${js}document.title="${DOM_MARKERS.toolDom}";`
+  // the chart page with the tool pages' policy, a tool page with the chart's
+  const swapped = exportDir([
+    { name: 'a', scripts: { 'c.js': CHART_JS.replace(NEEDLES.chartPolicy, NEEDLES.policy) } },
+    { name: 'b', scripts: { 't.js': tool(CHART_PRELUDE_JS) } },
+  ])
+  assert.deepEqual(checkDomExport(swapped), [
+    'a.html: its JS holds no release Content-Security-Policy (DOM_CSP_CHART)',
+    'b.html: its JS holds no release Content-Security-Policy (DOM_CSP)',
+  ])
+  const right = exportDir([
+    { name: 'a', scripts: { 'c.js': CHART_JS } },
+    { name: 'b', scripts: { 't.js': tool(PRELUDE_JS) } },
+  ])
+  assert.deepEqual(checkDomExport(right), [])
 })
 
 test('a page whose JS lacks the policy, the env seed or the prelude fails the export check', () => {
@@ -152,6 +192,67 @@ test('a page that throws at load, or loads without its CSP, env or entry, fails'
     const r = await loadPage(dir, p, { settleMs: 100 })
     assert.match(loadProblems(p.name, r, NEEDLES).join('\n'), want)
   }
+})
+
+test("a chart page loaded in jsdom must install the chart's policy, a tool page DOM_CSP", async () => {
+  const chart = `${LOADING_JS().replace(NEEDLES.policy, NEEDLES.chartPolicy)};document.title="${DOM_MARKERS.chartDom}"`
+  const dir = exportDir([{ name: 'a', scripts: { 'c.js': chart } }])
+  const [p] = domPages(dir)
+  const r = await loadPage(dir, p, { settleMs: 100 })
+  assert.equal(r.csp, NEEDLES.chartPolicy)
+  assert.deepEqual(loadProblems(p.name, r, pageNeedles(p, NEEDLES)), [])
+  // held to the tool pages' policy, it would fail
+  assert.match(loadProblems(p.name, r, NEEDLES).join('\n'), /no release CSP <meta> after load/)
+})
+
+/** An export whose www.bundle/chart-runtime holds the committed runtime files, less `drop`. */
+function withRuntime(drop = [], edit = {}) {
+  const dir = exportDir([{ name: 'a', scripts: { 'c.js': CHART_JS } }])
+  const to = join(dir, 'www.bundle', CHART_RUNTIME)
+  mkdirSync(to, { recursive: true })
+  for (const name of Object.values(RUNTIME_FILES)) {
+    if (drop.includes(name)) continue
+    const text = readFileSync(new URL(`../public/chart-runtime/${name}`, import.meta.url), 'utf8')
+    writeFileSync(join(to, name), edit[name]?.(text) ?? text)
+  }
+  return dir
+}
+
+test('the chart runtime files are in the export, as committed, and each loads in jsdom', async () => {
+  const ok = await checkChartRuntime(withRuntime())
+  assert.deepEqual(ok.problems, [])
+  assert.deepEqual(
+    ok.files.map((f) => f.name),
+    [RUNTIME_FILES.openscript, RUNTIME_FILES.worker],
+  )
+  for (const f of ok.files) assert.ok(f.bytes > 100_000, f.name)
+  // the compiler compiled a study, and the worker's source names its loop
+  assert.deepEqual(ok.loaded, { openscript: 'openscript:check', worker: true })
+
+  const missing = await checkChartRuntime(withRuntime([RUNTIME_FILES.worker]))
+  assert.deepEqual(missing.problems, [
+    `${CHART_RUNTIME}/${RUNTIME_FILES.worker} is not in the export`,
+  ])
+
+  const stale = await checkChartRuntime(
+    withRuntime([], { [RUNTIME_FILES.openscript]: (t) => `${t}\n;` }),
+  )
+  assert.match(
+    stale.problems.join('\n'),
+    /openscript-0\.9\.0\.js differs from public\/chart-runtime/,
+  )
+
+  const broken = await checkChartRuntime(
+    withRuntime([], {
+      [RUNTIME_FILES.openscript]: () => 'globalThis.OpenAlgoScriptRuntime={}',
+      [RUNTIME_FILES.worker]: () => 'throw new Error("no")',
+    }),
+    { committed: false },
+  )
+  assert.deepEqual(broken.problems, [
+    `${CHART_RUNTIME}/${RUNTIME_FILES.openscript}: OpenAlgoScriptRuntime did not compile a study (R.sourceFile is not a function)`,
+    `${CHART_RUNTIME}/${RUNTIME_FILES.worker}: threw while it loaded: no`,
+  ])
 })
 
 /** A tool page of `entry` that loads, then on tool.init runs `onInit` and says it is ready; it

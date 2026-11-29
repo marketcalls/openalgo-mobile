@@ -429,14 +429,17 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 ### 10.3 The page's journal and its settings marker
 
 - `chart.init.setup.epoch` carries the epoch. Before it builds its storage, the page compares it with the epoch it last saw,
-  kept beside the journal in its own `localStorage` as `oa-chart:epoch`; on a newer one it removes `oac-widget-journal:chart`
+  kept beside the journal in its own `localStorage` as `oa-chart:epoch`; on any other one it removes `oac-widget-journal:chart`
   and records the new epoch, so a phone drawing still journaled from before the reset is never merged back over the web's
-  setup. Within one epoch the journal works as today. (Where the page has no real `localStorage`, Android's in-memory
+  setup. A lower epoch counts: sign-out, "Clear data" and a server move delete the record (7.2, 7.4), so epochs restart at 1,
+  and `oa-chart:epoch` is the WebView's, shared by every profile. Within one epoch the journal works as today. (Where the page has no real `localStorage`, Android's in-memory
   stand-in, `safeLocalStorage()` returns null and there is no journal to clear, `src/dom/web/storage.ts:57-67`.)
 - **Reconciled** (the PRD kept "settings applied this epoch" in the page's `localStorage`, which Android does not keep): the
   page records the epoch whose settings it applied in the bridged native storage, key `oac-widget:oa-mobile:settings-epoch`
   (outside the widget's `chart` namespace, so the widget never reads it; filed by `chartStoreName` as a preference). The reset
-  leaves it. Settings are applied when `setup.settings` is not null and the marker is below `setup.epoch`.
+  leaves it. Settings are applied when `setup.settings` is not null and the marker is another epoch than `setup.epoch`. A
+  marker above it counts: the marker is a `chartPrefs` key (USER_CONTENT), so sign-out and "Clear data" that keep content, and
+  a server move, keep it while they delete the record and its epochs restart at 1, as for the journal above.
 
 ## 11. The chart page (`src/dom/chart/`, track B)
 
@@ -501,7 +504,8 @@ stops saving over it. So, when `setup` is present:
    the widget opened on and `interval` kept. It returns `{applied, reason}` instead of toasting. On a refusal, restore again
    without the study the report names (or, when it names none, without each remaining custom or OpenScript study in turn), at
    most once per study (`settings_mismatch`); the widget then saves what it applied as usual.
-5. **Settings:** when `setup.settings` is not null and the marker (10.3) is below `setup.epoch`, `applyChartSettings(settings)`
+5. **Settings:** when `setup.settings` is not null and the marker (10.3) is another epoch than `setup.epoch` (a higher one is
+   an older record's), `applyChartSettings(settings)`
    (it writes only keys it knows, `src/model/chart-settings.ts:869-874`), then the marker. So a pane the web built from stored
    preferences (`chart` holds only `version`, `grid`, `indicators`) still opens with the web's chart settings, and within an
    epoch the trader's temporary changes stay.
@@ -546,7 +550,9 @@ cannot save files"; the page keeps private copies of `createObjectURL`/`revokeOb
   values computed outside the bars' calculation (`createTier2Indicator`, `openalgo-charts/indicators`, `src/indicators/external.ts`):
   a calculation posts the bars and settings to the worker and resolves with the values the worker computed; a newer request
   or the study's removal cancels an older one; **2 s per request**. The page treats everything the worker posts as data, checks
-  it against the descriptor (plot keys, lengths equal to the bars, finite numbers or null) and never evaluates it.
+  it against the descriptor (plot keys, lengths equal to the bars, finite numbers or null) and never evaluates it. The worker
+  posts a number that is not finite as `null`, a gap, as the web draws it (the library's helpers, `sma`, `rsi`, `stdev`...,
+  give `NaN` for the bars before their window fills); a string, an object or a wrong length is refused.
 - **Failures** (each a dropped reason, none stopping the others): no default-exported function, never called
   `registerIndicator`, a descriptor error (`module_failed` with the detail); a module that needs the DOM, the chart object, a
   drawing or render hook, or a timer-driven fetch (`not_allowed`); a calculation that throws or runs past 2 s (`module_failed`).
@@ -582,7 +588,8 @@ when the state's epoch changes while mounted (the one remount of 5.4). The stora
 ### 12.2 Bridge routes (task M7; `src/dom/gateway/chartRoutes.ts`)
 
 Three `GET` routes beside history and search (`:48-60`), on the chart's request router (its cap of 8 in flight,
-`src/dom/gateway/requests.ts`), matched by anchored `match` patterns, none forwarded as the page sent it:
+`src/dom/gateway/requests.ts`; the page asks for at most 4 of its files at once, scripts and modules together,
+`FILES_AT_ONCE` in `src/dom/chart/nativeFile.ts`), matched by anchored `match` patterns, none forwarded as the page sent it:
 
 | Path (`CHART_NATIVE_PATHS`) | Answer |
 |---|---|
@@ -728,16 +735,19 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
 - **Chart page:** an unregistered study is removed before the restore and reported; a study whose id is in `customIds` is
   removed unless its module loaded, so a custom `ema` with no module never runs as the built-in; an unknown chart type becomes
   candlestick; a study the descriptor refuses is dropped and the restore retried without it, with no widget toast; the settings
-  are applied once per epoch with `applyChartSettings` and an unknown key is ignored; the widget then restores the remaining
+  are applied once per epoch with `applyChartSettings` and an unknown key is ignored (a marker above the epoch, after the
+  record restarted, applies them again); the widget then restores the remaining
   studies and the drawings of `NSE:INFY` (extending the persistence round-trip at `chart.test.ts:879-941`, which still fails on
   any unexpected key); a newer epoch removes `oac-widget-journal:chart` before the storage is built and a journaled drawing from
-  before the reset does not reappear; the same epoch keeps the journal; without a setup the page is today's.
+  before the reset does not reappear (a lower epoch, after the record restarted, the same); the same epoch keeps the journal;
+  without a setup the page is today's.
 - **OpenScript:** the fixture's `rsi_div.oscript` compiles and registers `openscript:rsi_div`; a compile error is reported; facts
   are asked once per instrument.
 - **Worker loader** (jsdom has no Worker: a fake worker that runs the loop in a separate `vm` context with no `document`): a module
   blob registers an asynchronous study whose values come from the worker; refused and reported each, without stopping the others:
-  no default export, a throw, never registering, touching the DOM, a calculation past 2 s; values of the wrong length or not finite
-  are refused by the page; the probe's every failing case gives its `customJs` value; `customJs: false` loads nothing.
+  no default export, a throw, never registering, touching the DOM, a calculation past 2 s; values of the wrong length or not
+  numbers are refused by the page (and one not finite that reaches it), while a helper's warm-up `NaN` draws as a gap; the
+  probe's every failing case gives its `customJs` value; `customJs: false` loads nothing.
 - **Policy and prelude:** the chart policy string exactly; every tool page's unchanged; the export check finds each; the prelude
   leaves `RTCPeerConnection`, `webkitRTCPeerConnection` and `RTCDataChannel` undefined and not redefinable.
 - **M1:** the existing chart and tool suites pass on 2.7.5; the registry count is 2.7.5's built-ins; the export check passes;

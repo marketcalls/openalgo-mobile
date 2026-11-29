@@ -1,23 +1,41 @@
 // The DOM components `expo export` writes under `<dir>/www.bundle/`: one html page each, with
 // its JS and CSS. The chart and the tool pages are told apart by a literal each page's JS holds.
+// Beside them, the chart runtime files (chart sync design 11.3), which the chart page loads only
+// when its setup needs them.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { JSDOM, VirtualConsole } from 'jsdom'
+import { RUNTIME_DIR, RUNTIME_FILES } from '../gen-chart-runtime.mjs'
 
 const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
+/** A policy declaration of src/dom/web/csp.ts, its quoted parts joined. */
+function policyOf(csp, name) {
+  const decl = new RegExp(`export const ${name} =([\\s\\S]*?)\\n\\n`).exec(csp)
+  if (!decl) throw new Error(`src/dom/web/csp.ts: no ${name} declaration`)
+  return [...decl[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('')
+}
+
 /** What the prelude puts in every page (design 7.7), read from the app's own source: the release
- *  policy (src/dom/web/csp.ts DOM_CSP) and the prelude's literal (src/dom/web/prelude.ts). */
+ *  policy of the tool pages (src/dom/web/csp.ts DOM_CSP) and of the chart page (DOM_CSP_CHART,
+ *  chart sync design 11.7), and the preludes' literal (src/dom/web/prelude.ts). */
 export function preludeNeedles(root = APP_ROOT) {
   const csp = readFileSync(join(root, 'src/dom/web/csp.ts'), 'utf8')
-  const decl = /export const DOM_CSP =([\s\S]*?)\n\n/.exec(csp)
-  if (!decl) throw new Error('src/dom/web/csp.ts: no DOM_CSP declaration')
-  const policy = [...decl[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('')
   const prelude = /export const PRELUDE = '([^']+)'/.exec(
     readFileSync(join(root, 'src/dom/web/prelude.ts'), 'utf8'),
   )
   if (!prelude) throw new Error('src/dom/web/prelude.ts: no PRELUDE literal')
-  return { policy, prelude: prelude[1] }
+  return {
+    policy: policyOf(csp, 'DOM_CSP'),
+    chartPolicy: policyOf(csp, 'DOM_CSP_CHART'),
+    prelude: prelude[1],
+  }
+}
+
+/** The needles one page is held to: the chart page holds its own policy, every other DOM_CSP. */
+export function pageNeedles(page, needles) {
+  return { ...needles, policy: page.marker === 'chartDom' ? needles.chartPolicy : needles.policy }
 }
 
 /** The import.meta.env seed (src/dom/web/env.ts VITE_ENV): the frontend's api/client reads
@@ -117,8 +135,10 @@ export function checkDomExport(dir, needles = preludeNeedles()) {
       }
     }
     if (p.scripts.length === 0) continue
-    if (!js.includes(needles.policy)) {
-      problems.push(`${p.name}: its JS holds no release Content-Security-Policy (DOM_CSP)`)
+    const own = pageNeedles(p, needles).policy
+    if (!js.includes(own)) {
+      const name = own === needles.chartPolicy ? 'DOM_CSP_CHART' : 'DOM_CSP'
+      problems.push(`${p.name}: its JS holds no release Content-Security-Policy (${name})`)
     }
     if (!ENV_SEED.test(js)) {
       problems.push(`${p.name}: its JS holds no import.meta.env seed (VITE_ENV)`)
@@ -133,4 +153,80 @@ export function checkDomExport(dir, needles = preludeNeedles()) {
     }
   }
   return problems
+}
+
+/** Where the chart page finds its runtime files, beside the pages (src/dom/chart/runtime.ts). */
+export const CHART_RUNTIME = 'chart-runtime'
+
+/** Runs `code` in a fresh jsdom window; what it threw, and the window. */
+function evaluate(code) {
+  const vc = new VirtualConsole()
+  const dom = new JSDOM('<!DOCTYPE html><html><head></head><body></body></html>', {
+    runScripts: 'outside-only',
+    virtualConsole: vc,
+  })
+  let thrown = null
+  try {
+    dom.window.eval(code)
+  } catch (e) {
+    thrown = String(e?.message ?? e)
+  }
+  return { w: dom.window, thrown }
+}
+
+/** A one-line study, through the compiler as the chart page compiles one (dom/chart/openscript.ts). */
+const CHECK_STUDY = 'version 1\nstudy("check")\nplot(close, "Close")\n'
+
+/**
+ * The chart runtime files (chart sync design 11.3) in `<dir>/www.bundle/chart-runtime/`: each one
+ * the generator names, as committed in public/chart-runtime/ (unless `committed` is false), and
+ * each loaded in jsdom as the page loads it: the compiler compiles a study, the worker's source is
+ * a string with its loop. Sizes are for the report.
+ */
+export async function checkChartRuntime(dir, { committed = true, root = APP_ROOT } = {}) {
+  const problems = []
+  const files = []
+  const loaded = {}
+  const base = join(dir, 'www.bundle', CHART_RUNTIME)
+  for (const [kind, name] of Object.entries(RUNTIME_FILES)) {
+    const path = join(base, name)
+    const label = `${CHART_RUNTIME}/${name}`
+    if (!existsSync(path)) {
+      problems.push(`${label} is not in the export`)
+      continue
+    }
+    const text = readFileSync(path, 'utf8')
+    files.push({ name, bytes: statSync(path).size })
+    const source = join(root, RUNTIME_DIR, name)
+    if (committed && (!existsSync(source) || readFileSync(source, 'utf8') !== text)) {
+      problems.push(`${label} differs from ${RUNTIME_DIR}/${name}`)
+      continue
+    }
+    const { w, thrown } = evaluate(text)
+    if (thrown !== null) {
+      problems.push(`${label}: threw while it loaded: ${thrown}`)
+      w.close()
+      continue
+    }
+    if (kind === 'openscript') {
+      try {
+        const R = w.OpenAlgoScriptRuntime
+        const src = R.sourceFile('check.oscript', CHECK_STUDY)
+        const bag = new R.DiagnosticBag()
+        const checked = R.check(src, R.parseTokens(src, R.lex(src, bag), bag), bag)
+        const { program } = R.emit(src, checked, bag, {})
+        loaded.openscript = R.descriptorFor(program, { id: 'openscript:check' }).id
+      } catch (e) {
+        problems.push(
+          `${label}: OpenAlgoScriptRuntime did not compile a study (${String(e?.message ?? e)})`,
+        )
+      }
+    } else {
+      const worker = w.OpenAlgoChartWorker
+      loaded.worker = typeof worker === 'string' && worker.includes("post({ t: 'hello'")
+      if (!loaded.worker) problems.push(`${label}: OpenAlgoChartWorker is not the worker's source`)
+    }
+    w.close()
+  }
+  return { problems, files, loaded }
 }

@@ -71,6 +71,40 @@ test('measure reads bundle sizes from metadata.json', () => {
   assert.deepEqual(measure(dir), { android: 10, ios: 20 })
 })
 
+// Chart sync design 11.3, 15: the chart runtime files are reported, each with its bytes, under no
+// limit yet (owner question 3), and never fail the check.
+test('the chart runtime files are measured and reported, with no limit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bundles-rt-'))
+  mkdirSync(join(dir, '_expo/static/js/android'), { recursive: true })
+  mkdirSync(join(dir, 'www.bundle/chart-runtime'), { recursive: true })
+  writeFileSync(join(dir, '_expo/static/js/android/a.hbc'), 'x'.repeat(10))
+  writeFileSync(join(dir, 'www.bundle/chart-runtime/openscript-0.9.0.js'), 's'.repeat(707))
+  writeFileSync(join(dir, 'www.bundle/chart-runtime/indicator-worker-2.7.5.js'), 'w'.repeat(868))
+  writeFileSync(
+    join(dir, 'metadata.json'),
+    JSON.stringify({ fileMetadata: { android: { bundle: '_expo/static/js/android/a.hbc' } } }),
+  )
+  const m = measure(dir)
+  assert.deepEqual(m.chartRuntime, {
+    'indicator-worker-2.7.5.js': 868,
+    'openscript-0.9.0.js': 707,
+  })
+  const r = compare({ ...m, ios: 1000, android: 1000 }, cfg(base))
+  assert.equal(r.ok, true)
+  assert.deepEqual(
+    r.lines.filter((l) => l.startsWith('chart-runtime/')),
+    [
+      'chart-runtime/indicator-worker-2.7.5.js: 868 B (reported, no limit)',
+      'chart-runtime/openscript-0.9.0.js: 707 B (reported, no limit)',
+    ],
+  )
+  // an export without them reports nothing of them
+  assert.equal(
+    compare({ android: 1000, ios: 1000 }, cfg(base)).lines.some((l) => l.includes('chart-runtime')),
+    false,
+  )
+})
+
 // Plan F (rulings 7, 12 and 14; design 17.6): tool pages with limits of their own, and growth per
 // page. The M4 baseline knew three pages; a page it has not seen is held to its limit only, until
 // a milestone rebaseline (--update) gives it a baseline.

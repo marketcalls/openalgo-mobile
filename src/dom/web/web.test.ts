@@ -15,7 +15,16 @@ import {
   NATIVE_KEY,
 } from '~/dom/bridge/protocol'
 import { createDomClient, isOk, nextRid } from './client'
-import { DOM_CSP, DOM_CSP_DEV, installCsp, probeCsp } from './csp'
+import {
+  DOM_CSP,
+  DOM_CSP_CHART,
+  DOM_CSP_CHART_DEV,
+  DOM_CSP_DEV,
+  installCsp,
+  probeCsp,
+  removeWebRtc,
+  WEBRTC_NAMES,
+} from './csp'
 import { seedImportMetaEnv, VITE_ENV } from './env'
 import { createBridgedFetch } from './fetch'
 import { guardLinks } from './links'
@@ -119,17 +128,78 @@ describe('csp', () => {
     expect(cspMetas()).toHaveLength(1)
   })
 
+  test("the chart page's policy is exactly DOM_CSP_CHART: blob: scripts and workers, nothing else (chart sync 11.7)", () => {
+    expect(DOM_CSP_CHART).toBe(
+      "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        "font-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; " +
+        "worker-src blob:; form-action 'none'; base-uri 'none'",
+    )
+    // no eval, no data: script, no network origin
+    expect(DOM_CSP_CHART).not.toContain("'unsafe-eval'")
+    expect(directives(DOM_CSP_CHART)).toEqual({
+      ...directives(DOM_CSP),
+      'script-src': ["'self'", 'blob:'],
+      'worker-src': ['blob:'],
+    })
+    // its dev form adds what DOM_CSP_DEV adds, and nothing else
+    expect(DOM_CSP_CHART_DEV).toBe(
+      "default-src 'none'; script-src 'self' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        "font-src 'self' data:; connect-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; " +
+        "worker-src blob:; form-action 'none'; base-uri 'none'",
+    )
+    expect(installCsp(document, false, DOM_CSP_CHART).content).toBe(DOM_CSP_CHART)
+    document.head.innerHTML = ''
+    expect(installCsp(document, true, DOM_CSP_CHART).content).toBe(DOM_CSP_CHART_DEV)
+    expect(cspMetas()).toHaveLength(1)
+  })
+
+  test('the WebRTC names are undefined, non-writable and non-configurable once removed', () => {
+    // a WebView's window before the prelude: a constructor of each, configurable as WebIDL makes them
+    const win: Record<string, unknown> = {}
+    for (const name of WEBRTC_NAMES) {
+      Object.defineProperty(win, name, {
+        value: function fake() {},
+        writable: true,
+        configurable: true,
+      })
+    }
+    removeWebRtc(win as unknown as Window)
+    // a second call (both preludes on one window) changes nothing and throws nothing
+    removeWebRtc(win as unknown as Window)
+    expect(WEBRTC_NAMES).toEqual(['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'])
+    for (const name of WEBRTC_NAMES) {
+      expect(Object.getOwnPropertyDescriptor(win, name)).toEqual({
+        value: undefined,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      })
+      expect(() => Object.defineProperty(win, name, { value: function again() {} })).toThrow(
+        TypeError,
+      )
+      // an assignment is refused (a TypeError in strict code)
+      expect(Reflect.set(win, name, function assigned() {})).toBe(false)
+      expect(win[name]).toBeUndefined()
+    }
+    // one the WebView already fixed in place stays as it is, and the rest are still removed
+    const fixed: Record<string, unknown> = {}
+    Object.defineProperty(fixed, 'RTCPeerConnection', { value: 1, configurable: false })
+    removeWebRtc(fixed as unknown as Window)
+    expect(fixed.RTCPeerConnection).toBe(1)
+    expect(Object.getOwnPropertyDescriptor(fixed, 'RTCDataChannel')?.configurable).toBe(false)
+  })
+
   describe('prelude', () => {
     const g = globalThis as unknown as {
       __DEV__: boolean
       __ExpoImportMetaRegistry?: { url: string; env: object }
     }
-    const runPrelude = (dev: boolean) => {
+    const runPrelude = (dev: boolean, file: './prelude' | './preludeChart' = './prelude') => {
       const was = g.__DEV__
       g.__DEV__ = dev
       try {
         jest.isolateModules(() => {
-          require('./prelude')
+          require(file)
         })
       } finally {
         g.__DEV__ = was
@@ -151,6 +221,47 @@ describe('csp', () => {
       expect(meta.content).toBe(DOM_CSP)
     })
 
+    test('the chart prelude installs the chart policy (its dev form under __DEV__) and the same steps', () => {
+      const meta = runPrelude(false, './preludeChart')
+      expect(meta.content).toBe(DOM_CSP_CHART)
+      expect(g.__ExpoImportMetaRegistry).toEqual({ url: location.href, env: VITE_ENV })
+      expect(cspMetas()).toHaveLength(1)
+      document.head.innerHTML = ''
+      expect(runPrelude(true, './preludeChart').content).toBe(DOM_CSP_CHART_DEV)
+      // the export check finds one literal in every page
+      const chart = jest.requireActual<{ PRELUDE: string }>('./preludeChart')
+      const tool = jest.requireActual<{ PRELUDE: string }>('./prelude')
+      expect(chart.PRELUDE).toBe(tool.PRELUDE)
+    })
+
+    test('both preludes leave the WebRTC names undefined and not redefinable', () => {
+      for (const file of ['./prelude', './preludeChart'] as const) {
+        // removeWebRtc (proved on a fresh window above) is called on this window by each prelude
+        const removed: unknown[] = []
+        jest.isolateModules(() => {
+          const csp = jest.requireActual<typeof import('./csp')>('./csp')
+          jest.doMock('./csp', () => ({
+            ...csp,
+            removeWebRtc: (w: Window) => {
+              removed.push(w)
+              csp.removeWebRtc(w)
+            },
+          }))
+          require(file)
+        })
+        jest.dontMock('./csp')
+        expect([file, removed]).toEqual([file, [window]])
+        for (const name of WEBRTC_NAMES) {
+          expect([file, name, Object.getOwnPropertyDescriptor(window, name)]).toEqual([
+            file,
+            name,
+            { value: undefined, writable: false, enumerable: false, configurable: false },
+          ])
+          expect(() => Object.defineProperty(window, name, { value: () => {} })).toThrow(TypeError)
+        }
+      }
+    })
+
     test("every 'use dom' entry imports the prelude first, by a name it uses", () => {
       // Expo's tree shaking drops a bare `import '~/dom/web/prelude'` (prelude.ts), which shipped
       // every page without its CSP or env; a named import that the entry uses is kept.
@@ -166,7 +277,9 @@ describe('csp', () => {
       for (const f of entries) {
         const code = readFileSync(f, 'utf8')
         const imports = code.split('\n').filter((l) => /^import\b/.test(l))
-        expect([f, imports[0]]).toEqual([f, "import { PRELUDE } from '~/dom/web/prelude'"])
+        // the chart page's own, with its policy (chart sync 11.7); every tool page keeps prelude.ts
+        const prelude = f.endsWith('/chart/ChartDom.tsx') ? 'preludeChart' : 'prelude'
+        expect([f, imports[0]]).toEqual([f, `import { PRELUDE } from '~/dom/web/${prelude}'`])
         expect(code).not.toMatch(/^import ['"][^'"]*prelude['"]/m)
         // used beyond its import, so the tree shaker counts the binding as used
         expect(code.split('PRELUDE').length).toBeGreaterThan(2)

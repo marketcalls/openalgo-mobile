@@ -90,6 +90,10 @@ jobs:
       - name: Frontend constants match the pinned web
         run: OPENALGO_DIR=$GITHUB_WORKSPACE/openalgo npm run gen:frontend:check
 
+      - name: Chart runtime files match a fresh build
+        # public/chart-runtime/ (chart sync design 11.3), rebuilt from the installed packages
+        run: node scripts/gen-chart-runtime.mjs --check
+
       - name: Expo dependency versions
         run: npx expo install --check
 

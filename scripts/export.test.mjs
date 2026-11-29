@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mergeExports } from './export.mjs'
+import { copyChartRuntime, mergeExports } from './export.mjs'
 
 function exp(platform, files) {
   const dir = mkdtempSync(join(tmpdir(), `export-${platform}-`))
@@ -31,4 +31,33 @@ test('the iOS bundle and files join the Android export, and shared DOM files mus
   const a2 = exp('android', { 'www.bundle/p.html': 'one' })
   const i2 = exp('ios', { 'www.bundle/p.html': 'two' })
   assert.throws(() => mergeExports(a2, i2), /differs between/)
+})
+
+test("the chart runtime files go beside the DOM pages, as Expo's embed export puts public/ there", () => {
+  const root = mkdtempSync(join(tmpdir(), 'export-root-'))
+  mkdirSync(join(root, 'public', 'chart-runtime'), { recursive: true })
+  writeFileSync(join(root, 'public', 'chart-runtime', 'openscript-0.9.0.js'), 'S')
+  writeFileSync(join(root, 'public', 'chart-runtime', 'indicator-worker-2.7.5.js'), 'W')
+  const out = exp('android', {
+    'www.bundle/p.html': 'page',
+    'www.bundle/chart-runtime/old.js': 'x',
+  })
+  assert.deepEqual(copyChartRuntime(root, out).sort(), [
+    'indicator-worker-2.7.5.js',
+    'openscript-0.9.0.js',
+  ])
+  assert.equal(readFileSync(join(out, 'www.bundle/chart-runtime/openscript-0.9.0.js'), 'utf8'), 'S')
+  // a file the generator no longer writes does not stay
+  assert.equal(existsSync(join(out, 'www.bundle/chart-runtime/old.js')), false)
+  // the repo's own: exactly the generated pair
+  const repo = new URL('..', import.meta.url).pathname
+  const into = exp('android', { 'www.bundle/p.html': 'page' })
+  assert.deepEqual(copyChartRuntime(repo, into).sort(), [
+    'indicator-worker-2.7.5.js',
+    'openscript-0.9.0.js',
+  ])
+  assert.throws(
+    () => copyChartRuntime(mkdtempSync(join(tmpdir(), 'empty-')), out),
+    /gen-chart-runtime/,
+  )
 })
