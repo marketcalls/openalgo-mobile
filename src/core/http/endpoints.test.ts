@@ -1,4 +1,4 @@
-import { ENDPOINTS, type EndpointId, KEYED_GETS } from './endpoints'
+import { AUTHED_GETS, ENDPOINTS, type EndpointId } from './endpoints'
 
 const BOOKS = [
   'funds',
@@ -36,7 +36,6 @@ const DATA = [
   'optionchain',
   'multioptiongreeks',
   'analyzer',
-  'analyzer/toggle',
 ]
 const GTT = ['placegttorder', 'modifygttorder', 'cancelgttorder', 'gttorderbook']
 const TOOLS = [
@@ -91,7 +90,7 @@ test('timeouts: 15 s default, instruments 120 s, history and basketorder 30 s, s
   for (const id of ids) expect([id, ENDPOINTS[id].timeoutMs]).toEqual([id, special[id] ?? 15_000])
 })
 
-test('lanes: order, smart, control and history as listed; everything else reads', () => {
+test('lanes: order, smart and history as listed; everything else reads', () => {
   const lanes: Record<string, string> = {
     placegttorder: 'order',
     modifygttorder: 'order',
@@ -106,14 +105,16 @@ test('lanes: order, smart, control and history as listed; everything else reads'
     optionsorder: 'order',
     optionsmultiorder: 'order',
     placesmartorder: 'smart',
-    'analyzer/toggle': 'control',
     history: 'history',
   }
   for (const id of ids) expect([id, ENDPOINTS[id].lane]).toEqual([id, lanes[id] ?? 'read'])
 })
 
-test('flags: search is keyOnly; history, optionchain and gttorderbook list their optional fields', () => {
-  expect(ids.filter((id) => ENDPOINTS[id].keyOnly)).toEqual(['search'])
+test('no mode switch: a signed-in device may not toggle LIVE and ANALYZE (design 8.5)', () => {
+  expect(ids).not.toContain('analyzer/toggle')
+})
+
+test('flags: history, optionchain and gttorderbook list their optional fields', () => {
   const optional = ids.filter((id) => ENDPOINTS[id].optional)
   expect(Object.fromEntries(optional.map((id) => [id, ENDPOINTS[id].optional]))).toEqual({
     history: ['source'],
@@ -122,7 +123,7 @@ test('flags: search is keyOnly; history, optionchain and gttorderbook list their
   })
 })
 
-test('KEYED_GETS is the two GET-only routes that take the key in the query', () => {
-  expect([...KEYED_GETS].sort()).toEqual(['instruments', 'portfolio/benchmarks'])
-  for (const id of KEYED_GETS) expect(ENDPOINTS[id].method).toBe('GET')
+test('AUTHED_GETS is the two GET-only routes that need the sign-in', () => {
+  expect([...AUTHED_GETS].sort()).toEqual(['instruments', 'portfolio/benchmarks'])
+  for (const id of AUTHED_GETS) expect(ENDPOINTS[id].method).toBe('GET')
 })

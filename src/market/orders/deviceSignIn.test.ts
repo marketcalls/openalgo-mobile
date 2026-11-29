@@ -81,12 +81,7 @@ async function setup(o: Setup = {}) {
     now: () => Date.now(),
   })
   await session.unlock()
-  const http = createHttpClient({
-    origin: ORIGIN,
-    fetch: fake.fetch,
-    auth: session.requestAuth,
-    resolveAuth403: async () => 'broker_logged_out',
-  })
+  const http = createHttpClient({ origin: ORIGIN, fetch: fake.fetch, auth: session.requestAuth })
   const books = { poke: jest.fn() }
   const place = () =>
     submitOrderAction({

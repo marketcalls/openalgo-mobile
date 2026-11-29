@@ -4,11 +4,8 @@ import type { EndpointId } from '~/core/http/endpoints'
 import { ApiError } from '~/core/http/errors'
 import type { DeviceScope } from './contract'
 
-/**
- * `any`: any granted scope (ping). `not_for_devices`: refused unsent whatever the token holds.
- * `none`: a keyless route, sent without a credential on both paths.
- */
-export type EndpointScope = DeviceScope | 'any' | 'not_for_devices' | 'none'
+/** `any`: any granted scope (ping). `none`: a keyless route, sent without a credential. */
+export type EndpointScope = DeviceScope | 'any' | 'none'
 
 const ACCOUNT: DeviceScope = 'read:account'
 const ORDERS: DeviceScope = 'write:orders'
@@ -59,8 +56,6 @@ export const ENDPOINT_SCOPE: Record<EndpointId, EndpointScope> = {
   'sip/frequencies': 'none',
   'sectorrotation/options': 'none',
   ping: 'any',
-  // It switches every surface of the install between Sandbox and Live (PRD M-3).
-  'analyzer/toggle': 'not_for_devices',
 }
 
 /** The PRD's sentences for a read scope the device was not given. */
@@ -71,7 +66,7 @@ const NOT_GIVEN: Partial<Record<DeviceScope, string>> = {
 
 /**
  * The NotPermitted error a device gives before sending `id` with `granted`, or null when it may
- * send. Nothing is sent for a refusal (design 8.4: view only, the toggle).
+ * send. Nothing is sent for a refusal (design 8.4: view only).
  */
 export function refusalFor(id: EndpointId, granted: readonly DeviceScope[]): ApiError | null {
   const need = ENDPOINT_SCOPE[id]
@@ -81,8 +76,12 @@ export function refusalFor(id: EndpointId, granted: readonly DeviceScope[]): Api
       ? null
       : new ApiError({ kind: 'NotPermitted', status: 0, endpoint: id })
   }
-  if (need !== 'not_for_devices' && granted.includes(need)) return null
-  // The trading copy and the toggle's are userMessage's own; a read names what is missing.
-  const serverMessage = need === 'not_for_devices' ? undefined : NOT_GIVEN[need]
-  return new ApiError({ kind: 'NotPermitted', status: 0, endpoint: id, serverMessage })
+  if (granted.includes(need)) return null
+  // The trading copy is userMessage's own; a read names what is missing.
+  return new ApiError({
+    kind: 'NotPermitted',
+    status: 0,
+    endpoint: id,
+    serverMessage: NOT_GIVEN[need],
+  })
 }

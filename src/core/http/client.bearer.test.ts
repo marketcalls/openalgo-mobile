@@ -1,16 +1,15 @@
-// The device profile's requests (device sign-in design 8.1-8.4), beside an API key profile's,
-// which must stay byte for byte what they were.
+// The sign-in on every request (device sign-in design 8.1-8.4; device-only design 5.1): the token
+// in the header and no API key anywhere, the 401 retry, AuthRetry, and the keyless client.
 import { z } from 'zod'
 import { ENDPOINT_SCOPE } from '~/core/auth/scopes'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { fakeAccessToken } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { createHttpClient, type RequestAuth } from './client'
-import { ENDPOINTS, type EndpointId, KEYED_GETS } from './endpoints'
+import { AUTHED_GETS, ENDPOINTS, type EndpointId } from './endpoints'
 import { ApiError } from './errors'
 
 const ORIGIN = 'https://algo.example.com'
-const KEY = 'ab'.repeat(32)
 const ANY = z.unknown()
 const OK = { status: 200, body: { status: 'success', data: {} } }
 
@@ -34,9 +33,9 @@ function tokens(n = 3) {
 
 function bearer(routes: Record<string, Route>, auth: RequestAuth = tokens().auth) {
   const fetch = scriptedFetch(routes)
-  const resolveAuth403 = jest.fn(async () => 'key_invalid' as const)
-  const http = createHttpClient({ origin: ORIGIN, fetch, auth, resolveAuth403 })
-  return { http, fetch, resolveAuth403 }
+  const onBrokerLoggedOut = jest.fn()
+  const http = createHttpClient({ origin: ORIGIN, fetch, auth, onBrokerLoggedOut })
+  return { http, fetch, onBrokerLoggedOut }
 }
 
 async function failure(p: Promise<unknown>): Promise<ApiError> {
@@ -62,6 +61,11 @@ describe('a bearer request (design 8.1)', () => {
     (id) => ENDPOINT_SCOPE[id] !== 'none',
   )
 
+  test('every endpoint id is mapped, and every one but the keyless GETs needs the sign-in', () => {
+    expect(Object.keys(ENDPOINT_SCOPE).sort()).toEqual(Object.keys(ENDPOINTS).sort())
+    expect(authed).toHaveLength(Object.keys(ENDPOINTS).length - 2)
+  })
+
   test.each(authed)('%s carries the header and no key, in the body or the query', async (id) => {
     const { auth, list } = tokens()
     const def = ENDPOINTS[id]
@@ -70,8 +74,10 @@ describe('a bearer request (design 8.1)', () => {
     if (def.method === 'POST') {
       await http.request(id, { apikey: 'stale', api_key: 'stale', symbol: 'SBIN' }, ANY)
     } else {
-      expect(KEYED_GETS.has(id)).toBe(true)
-      await http.get(id, { exchange: 'NSE', apikey: 'stale' }, ANY, { withKey: true })
+      expect(AUTHED_GETS.has(id)).toBe(true)
+      await http.get(id, { exchange: 'NSE', apikey: 'stale', api_key: 'stale' }, ANY, {
+        authed: true,
+      })
     }
     const [call] = fetch.calls
     expect(call?.headers.authorization).toBe(`Bearer ${list[0]}`)
@@ -176,11 +182,10 @@ describe('classification additions (design 8.3)', () => {
     })
   })
 
-  test('403 Invalid openalgo apikey is BrokerLoggedOut whatever the split says, with no search', async () => {
-    // The split is asked so the services record the logged-out broker (the banner, as with a
-    // key); a device profile's split sends no search (core/credentials/status.ts), and its
-    // answer cannot make this a bad key: the gate substituted the account's own key.
-    const { http, fetch, resolveAuth403 } = bearer({
+  test('403 Invalid openalgo apikey is BrokerLoggedOut and is reported once per reply, with no search', async () => {
+    // The gate substituted the account's own key, so this can only be the broker's session; the
+    // services record it at once (the banner, stale styling, polling paused).
+    const { http, fetch, onBrokerLoggedOut } = bearer({
       'POST /api/v1/funds': {
         status: 403,
         body: { status: 'error', message: 'Invalid openalgo apikey' },
@@ -192,7 +197,7 @@ describe('classification additions (design 8.3)', () => {
     })
     expect((await failure(http.request('funds', {}, ANY))).kind).toBe('BrokerLoggedOut')
     expect((await failure(http.request('search', {}, ANY))).kind).toBe('BrokerLoggedOut')
-    expect(resolveAuth403).toHaveBeenCalledTimes(2)
+    expect(onBrokerLoggedOut).toHaveBeenCalledTimes(2)
     expect(fetch.calls.map((c) => c.url)).toEqual([
       `${ORIGIN}/api/v1/funds`,
       `${ORIGIN}/api/v1/search`,
@@ -258,86 +263,38 @@ describe('classification additions (design 8.3)', () => {
   })
 })
 
-describe('an API key profile is byte for byte what it was', () => {
-  test('the fetch calls of a POST, a keyed GET, a keyless GET and a probe', async () => {
+describe('a client without a sign-in (device-only design 5.1)', () => {
+  test('reads public routes and probes with no credential; request and get are programming errors', async () => {
     const fetch = scriptedFetch({
+      'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
+      'POST /api/v1/ping': { status: 400, body: { status: 'error', message: 'x' } },
       'POST /api/v1/funds': OK,
-      'POST /api/v1/placeorder': OK,
       'GET /api/v1/instruments': { status: 200, contentType: 'text/csv', body: 'a' },
       'GET /api/v1/sip/frequencies': OK,
-      'POST /api/v1/search': { status: 400, body: { status: 'error', message: 'x' } },
     })
-    const http = createHttpClient({
-      origin: ORIGIN,
-      getKey: () => KEY,
-      fetch,
-      resolveAuth403: async () => 'key_invalid',
-    })
-    await http.request('funds', {}, ANY)
-    await http.request('placeorder', { symbol: 'SBIN', apikey: 'ignored' }, ANY)
-    await http.get('instruments', { exchange: 'NSE' }, ANY, { withKey: true })
-    await http.get('sip/frequencies', {}, ANY)
-    await http.probe('search')
-    expect(fetch.calls).toEqual([
-      {
-        method: 'POST',
-        url: `${ORIGIN}/api/v1/funds`,
-        headers: {
-          accept: 'application/json',
-          'ngrok-skip-browser-warning': '1',
-          'content-type': 'application/json',
-        },
-        credentials: 'omit',
-        body: { apikey: KEY },
-      },
-      {
-        method: 'POST',
-        url: `${ORIGIN}/api/v1/placeorder`,
-        headers: {
-          accept: 'application/json',
-          'ngrok-skip-browser-warning': '1',
-          'content-type': 'application/json',
-        },
-        credentials: 'omit',
-        body: { symbol: 'SBIN', apikey: KEY },
-      },
-      {
-        method: 'GET',
-        url: `${ORIGIN}/api/v1/instruments?exchange=NSE&apikey=${KEY}`,
-        headers: {
-          accept: 'application/json',
-          'ngrok-skip-browser-warning': '1',
-          'cache-control': 'no-store',
-        },
-        credentials: 'omit',
-        body: undefined,
-      },
-      {
-        method: 'GET',
-        url: `${ORIGIN}/api/v1/sip/frequencies`,
-        headers: {
-          accept: 'application/json',
-          'ngrok-skip-browser-warning': '1',
-          'cache-control': 'no-store',
-        },
-        credentials: 'omit',
-        body: undefined,
-      },
-      {
-        method: 'POST',
-        url: `${ORIGIN}/api/v1/search`,
-        headers: {
-          accept: 'application/json',
-          'ngrok-skip-browser-warning': '1',
-          'content-type': 'application/json',
-        },
-        credentials: 'omit',
-        body: {},
-      },
+    const http = createHttpClient({ origin: ORIGIN, fetch })
+    expect((await http.getPublic('/auth/app-info')).status).toBe(200)
+    expect(await http.probe('ping')).toBe('present')
+    for (const p of [
+      http.request('funds', {}, ANY),
+      http.get('instruments', {}, ANY, { authed: true }),
+      http.get('sip/frequencies', {}, ANY),
+    ]) {
+      const e = await p.then(
+        () => null,
+        (x: unknown) => x,
+      )
+      expect(e).toBeInstanceOf(Error)
+      expect(e).not.toBeInstanceOf(ApiError)
+    }
+    expect(fetch.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `GET ${ORIGIN}/auth/app-info`,
+      `POST ${ORIGIN}/api/v1/ping`,
     ])
-    // the raw strings too: key order included
-    expect(JSON.stringify(fetch.calls.map((c) => c.body))).toBe(
-      `[{"apikey":"${KEY}"},{"symbol":"SBIN","apikey":"${KEY}"},null,null,{}]`,
-    )
+    for (const c of fetch.calls) {
+      expect(c.headers.authorization).toBeUndefined()
+      expect(c.url).not.toMatch(/api_?key/i)
+    }
+    expect(fetch.calls[1]?.body).toEqual({})
   })
 })

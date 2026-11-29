@@ -7,13 +7,11 @@ import { useConnection } from '~/core/services/connection'
 import { type Services, useServices } from '~/core/services/services'
 
 /**
- * True while broker-backed calls cannot succeed: the broker is logged out, the key is refused
- * or the IP is banned. Nothing polls then, and order buttons are disabled.
+ * True while broker-backed calls cannot succeed: the broker is logged out or the IP is banned.
+ * Nothing polls then, and order buttons are disabled.
  */
 export function useBrokerBlocked(): boolean {
-  return useConnection(
-    (c) => c.brokerSession === 'logged_out' || c.keyState === 'invalid' || c.banned !== null,
-  )
+  return useConnection((c) => c.brokerSession === 'logged_out' || c.banned !== null)
 }
 
 /**
@@ -32,7 +30,7 @@ export function currentBroker(s: Pick<Services, 'realtime' | 'profile'>): string
   return s.realtime.status().broker ?? useConnection.getState().broker ?? s.profile.get().broker
 }
 
-export type ServerPage = '/login' | '/action-center' | '/apikey'
+export type ServerPage = '/login' | '/action-center'
 
 /** Opens one of the server's web pages in the system browser; a failure is only logged. */
 export function openServerPage(origin: string, path: ServerPage): void {

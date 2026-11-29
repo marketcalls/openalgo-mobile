@@ -1,5 +1,5 @@
 // The backup file (design 7.7): the user's own content as JSON and nothing else. Pure, so the
-// whole format is tested without a file system. Never the key, the server address or the
+// whole format is tested without a file system. Never a sign-in, the server address or the
 // profile id: only the content goes in, and the text is checked once more before it is shared.
 import { istClock, istDate } from '~/core/realtime/marketHours'
 import { chartRecordStorable } from '~/dom/gateway/chartStorage'
@@ -27,6 +27,8 @@ import {
 
 export const BACKUP_KIND = 'openalgo-mobile-backup'
 export const BACKUP_SCHEMA = 2
+/** The oldest schema a restore reads: 1 was 0.1.0's, which no one has (device-only design 6). */
+const OLDEST_SCHEMA = 2
 export const MAX_BACKUP_BYTES = 2_000_000
 
 /** A parsed chart record: its key at most MAX_DOM_KEY characters, its value a string of at most MAX_DOM_VALUE. */
@@ -57,14 +59,15 @@ const RESTORABLE = ['watchlists', 'chartDrawings', 'chartPrefs', 'strategyPortfo
 
 export class BackupLeakError extends Error {
   constructor() {
-    super('A backup would have carried an API key or a sign-in.')
+    super('A backup would have carried a sign-in.')
     this.name = 'BackupLeakError'
   }
 }
 
 /**
- * A JSON key named apikey, or a device sign-in's token or code (design 14 of device sign-in);
- * a list or symbol that merely is called that is not a key.
+ * A JSON key named apikey (a page or a hand-edited record may still carry one: device-only design
+ * 7), or a device sign-in's token or code (design 14 of device sign-in); a list or symbol that
+ * merely is called that is not a key.
  */
 const LEAK = /\\*"(api_?key|access_token|refresh_token|device_code)\\*"\s*:/i
 /** A refresh token or a JWT-shaped string (an access token) anywhere in the text. */
@@ -319,7 +322,7 @@ export function parseBackup(text: string, newId: () => string = fallbackId): Par
     raw.kind !== BACKUP_KIND ||
     typeof raw.schema !== 'number' ||
     !Number.isInteger(raw.schema) ||
-    raw.schema < 1 ||
+    raw.schema < OLDEST_SCHEMA ||
     !isRecord(raw.content)
   ) {
     return { ok: false, reason: 'not_backup' }

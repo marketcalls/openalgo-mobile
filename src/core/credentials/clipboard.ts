@@ -1,3 +1,4 @@
+// TRANSITIONAL (device-only design 9.3): deleted at the merge step.
 import { log } from '~/core/log/logger'
 import { normalizeKeyInput } from './keyFormat'
 

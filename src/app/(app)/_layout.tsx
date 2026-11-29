@@ -4,7 +4,6 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
 import { AuthControlContext } from '~/core/auth/contract'
-import { createTokenStore } from '~/core/auth/tokenStore'
 import { ChartSyncContext } from '~/core/chartsync/contract'
 import { createProfileRepo } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
@@ -15,7 +14,7 @@ import { defaultDeps } from '~/core/services/deps'
 import {
   createServices,
   disposeServices,
-  forgetStoredKey,
+  forgetStoredSignIn,
   type Services,
   ServicesProvider,
   useSession,
@@ -26,7 +25,7 @@ import { openMasterDb } from '~/market/master/sqlite'
 import { TradingProvider } from '~/market/trading'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
-import { LockLayer, LockOverlay } from '~/ui/LockOverlay'
+import { FORGET_LABEL, LockLayer, LockOverlay } from '~/ui/LockOverlay'
 import { ToastHost } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
 
@@ -38,15 +37,9 @@ export default function AppLayout() {
   return <ShellLoader key={attempt} onRetry={() => setAttempt((n) => n + 1)} />
 }
 
-/** The way out's label: a device profile holds a sign-in, not a key (device sign-in design 7.2). */
-const forgetLabel = (device: boolean) =>
-  device ? 'Forget the saved sign-in and set up again' : 'Forget key and set up again'
-
 function ShellLoader({ onRetry }: { onRetry: () => void }) {
   const shell = useActiveServices()
-  if (shell.kind === 'failed') {
-    return <StartFailed onRetry={onRetry} profileId={shell.profileId} device={shell.device} />
-  }
+  if (shell.kind === 'failed') return <StartFailed onRetry={onRetry} profileId={shell.profileId} />
   if (shell.kind === 'loading') return null
   return <AppShell s={shell.services} />
 }
@@ -54,7 +47,7 @@ function ShellLoader({ onRetry }: { onRetry: () => void }) {
 type Shell =
   | { kind: 'loading' }
   | { kind: 'ready'; services: Services }
-  | { kind: 'failed'; profileId: string | null; device: boolean }
+  | { kind: 'failed'; profileId: string | null }
 
 /**
  * One container per saved profile, disposed when the group unmounts (sign-out, onboarding). A
@@ -67,7 +60,6 @@ function useActiveServices(): Shell {
     let live = true
     let made: Services | null = null
     let profileId = useSession.getState().profileId
-    let device = false
     const start = async () => {
       const profile = await createProfileRepo(defaultDeps.kv).load()
       if (!live) return
@@ -76,21 +68,14 @@ function useActiveServices(): Shell {
         return
       }
       profileId = profile.id
-      device = profile.auth?.method === 'device'
       made = createServices(profile, defaultDeps)
       setShell({ kind: 'ready', services: made })
     }
-    start().catch(async (e) => {
+    start().catch((e) => {
       log.error(TAG, 'could not start the app', e)
-      // The profile itself could not be read: the device marker boot found names the way out.
-      if (!device && profileId) {
-        device = await createTokenStore(defaultDeps.secureKV, defaultDeps.kv, profileId)
-          .hasDevice()
-          .catch(() => false)
-      }
       if (!live) return
       void SplashScreen.hideAsync()
-      setShell({ kind: 'failed', profileId, device })
+      setShell({ kind: 'failed', profileId })
     })
     return () => {
       live = false
@@ -101,19 +86,11 @@ function useActiveServices(): Shell {
   return shell
 }
 
-/** The start failed: try again, or drop the key (or the sign-in) and set the server up afresh. */
-function StartFailed({
-  onRetry,
-  profileId,
-  device,
-}: {
-  onRetry: () => void
-  profileId: string | null
-  device: boolean
-}) {
+/** The start failed: try again, or drop the saved sign-in and set the server up afresh. */
+function StartFailed({ onRetry, profileId }: { onRetry: () => void; profileId: string | null }) {
   const { c } = useTheme()
   const forget = () => {
-    if (profileId) void forgetStoredKey(defaultDeps, profileId)
+    if (profileId) void forgetStoredSignIn(defaultDeps, profileId)
     else useSession.getState().set({ status: 'onboarding' })
   }
   return (
@@ -126,7 +103,7 @@ function StartFailed({
             <Button testID="start-retry" title="Try again" onPress={onRetry} />
             <Button
               testID="start-forget"
-              title={forgetLabel(device)}
+              title={FORGET_LABEL}
               variant="secondary"
               onPress={forget}
             />
@@ -272,8 +249,7 @@ function AppShell({ s }: { s: Services }) {
                     <LockLayer>
                       <LockOverlay
                         controller={s.lock}
-                        onForgetKey={() => void s.lifecycle.forgetKey()}
-                        forgetLabel={forgetLabel(s.auth.getState().method === 'device')}
+                        onForget={() => void s.lifecycle.forgetSignIn()}
                       />
                     </LockLayer>
                   ) : null}

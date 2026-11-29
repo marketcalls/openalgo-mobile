@@ -1,15 +1,14 @@
 // The session calls the web code makes at startup (design 7.7), answered on the phone so that no
 // tool needs a web session: the CSRF token every POST waits for, the seeded broker store, the
 // mode, the WebSocket placeholders the shim accepts, and the error reporter. None is sent. The
-// mode switch is denied: only the app's Account screen changes it.
+// mode switch is denied: a signed-in device never switches it (device sign-in design 8.5).
 import { DOM_WS_URL, type DomReply, NATIVE_KEY, type ToolSeed } from '~/dom/bridge/protocol'
 import type { Route } from './requests'
 
 /** Any token will do: the bridge carries no headers and the gateway checks none. */
 export const CSRF_REPLY = { csrf_token: 'native' }
 // Device sign-in design 8.5: a signed-in device switches the mode on the OpenAlgo web.
-export const TOGGLE_DENIED =
-  "Switch LIVE or ANALYZE in the app's Account screen, or on the OpenAlgo web."
+export const TOGGLE_DENIED = 'Switch LIVE or ANALYZE on the OpenAlgo web.'
 
 const answer = (method: Route['method'], path: string, reply: () => Promise<DomReply>): Route => ({
   method,

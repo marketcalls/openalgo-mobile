@@ -22,6 +22,7 @@ import { REQUIRED_COPY } from '~/dom/routes/query'
 import { expiryInstantMs, optionsExchangeOf } from '~/market/options/expiry'
 import { createStrategyStore, type StrategyStore } from '~/market/strategies/store'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route as FetchRoute, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { type GoldenInput, goldenCasesE } from '../../../test/helpers/golden'
 import { memoryKV } from '../../../test/helpers/memoryKV'
@@ -44,7 +45,8 @@ import { MAX_PAGE_BODY, PassThroughSchema, TOOL_ALLOWLIST } from './toolAllowlis
 import { createToolRoutes, type SavedFile } from './toolRoutes'
 
 const ORIGIN = 'https://algo.example.com'
-const KEY = 'ab'.repeat(32)
+/** This device's token: the client sends it as `Authorization: Bearer`, never a key. */
+const AUTH = fixedTokenAuth()
 // 10:30 IST on Friday 27 Nov 2026
 const NOW = Date.UTC(2026, 10, 27, 5, 0)
 const SEED: ToolSeed = {
@@ -100,15 +102,26 @@ const get = (path: string, query?: Record<string, string>) =>
 const post = (path: string, body?: JSONValue) =>
   request('POST', path, body === undefined ? {} : { body })
 
+/** The GET-only routes the server takes with no credential (core/auth/scopes.ts `none`). */
+const KEYLESS = /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/
+/** Every scripted server: each request reached it with the token and no key (design 5.1). */
+const wires: ReturnType<typeof scriptedFetch>[] = []
+afterEach(() => {
+  for (const f of wires.splice(0)) {
+    for (const c of f.calls) {
+      const keyless = KEYLESS.test(c.url)
+      expect(c.headers.authorization).toBe(keyless ? undefined : `Bearer ${AUTH.bearer}`)
+      expect(c.url).not.toMatch(/api_?key/i)
+      expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    }
+  }
+})
+
 /** The real Api, scheduler and HTTP client over a scripted server: what reaches the wire. */
 function wire(routes: Record<string, FetchRoute>) {
   const fetch = scriptedFetch(routes)
-  const http = createHttpClient({
-    origin: ORIGIN,
-    getKey: () => KEY,
-    fetch,
-    resolveAuth403: async () => 'key_invalid',
-  })
+  wires.push(fetch)
+  const http = createHttpClient({ origin: ORIGIN, auth: AUTH, fetch })
   const api: KeyedApi = createApi({ http, scheduler: createScheduler(), fields: ALL_FIELDS })
   return { fetch, api }
 }
@@ -277,9 +290,7 @@ describe('startup calls', () => {
   test('analyzer-toggle and /auth/logout are refused with JSON 403, never 401', async () => {
     const g = gateway('ivsmile')
     expect(await g.send(post('/auth/analyzer-toggle'))).toEqual(error(403, TOGGLE_DENIED))
-    expect(TOGGLE_DENIED).toBe(
-      "Switch LIVE or ANALYZE in the app's Account screen, or on the OpenAlgo web.",
-    )
+    expect(TOGGLE_DENIED).toBe('Switch LIVE or ANALYZE on the OpenAlgo web.')
     for (const r of [
       post('/auth/logout'),
       get('/auth/logout'),
@@ -379,7 +390,7 @@ describe('allowlists', () => {
       (id) => ENDPOINTS[id].lane !== 'read' && ENDPOINTS[id].lane !== 'history',
     )
     expect(offLane).toEqual(
-      expect.arrayContaining(['optionsorder', 'closeposition', 'analyzer/toggle', 'cancelorder']),
+      expect.arrayContaining(['optionsorder', 'closeposition', 'placegttorder', 'cancelorder']),
     )
     const { api } = wire({})
     for (const id of offLane) {
@@ -598,7 +609,7 @@ describe('pass-through, lookups and downloads', () => {
     expect(g.sent()).toEqual([
       {
         to: 'POST /api/v1/portfolio/holdings',
-        body: { lookback_days: 365, benchmark: 'NIFTY', source: 'api', apikey: KEY },
+        body: { lookback_days: 365, benchmark: 'NIFTY', source: 'api' },
       },
     ])
     expect(g.call).toHaveBeenCalledWith(
@@ -657,10 +668,8 @@ describe('pass-through, lookups and downloads', () => {
       status: 200,
       body: benchmarks,
     })
-    // the real key, once and last; the page's placeholder never travels
-    expect(b.sent()).toEqual([
-      { to: `GET /api/v1/portfolio/benchmarks?apikey=${KEY}`, body: undefined },
-    ])
+    // the sign-in in the header; the page's placeholder never travels
+    expect(b.sent()).toEqual([{ to: 'GET /api/v1/portfolio/benchmarks', body: undefined }])
 
     const s = gateway('sector-rotation', { server })
     expect(await s.send(get('/api/v1/sectorrotation/options'))).toEqual({
@@ -703,7 +712,7 @@ describe('pass-through, lookups and downloads', () => {
     expect(g.sent()).toEqual([
       {
         to: 'POST /api/v1/portfolio/tearsheet',
-        body: { symbols: req.symbols, apikey: KEY },
+        body: { symbols: req.symbols },
       },
     ])
     expect(g.save).toHaveBeenCalledTimes(1)
@@ -804,7 +813,6 @@ describe('optionchain', () => {
           exchange: c.input.exchange,
           expiry_date: c.input.expiry,
           strike_count: 25,
-          apikey: KEY,
         },
       ])
       expect(reply.status).toBe(200)
@@ -846,7 +854,7 @@ describe('optionchain', () => {
     }
     expect(await g.send(asked)).toEqual({ status: 200, body: chain })
     const { apikey: _, ...rest } = asked
-    expect(g.fetch.calls.map((x) => x.body)).toEqual([{ ...rest, apikey: KEY }])
+    expect(g.fetch.calls.map((x) => x.body)).toEqual([rest])
   })
 
   test('a server that left greeks_included false gets them priced on the phone', async () => {
@@ -903,7 +911,7 @@ describe('optionchain', () => {
     const g = chainGateway(chain, { version: '2.0.0.0', now: NOW })
     const asked = { underlying: 'NIFTY', exchange: 'NFO', expiry_date: '01DEC26', strike_count: 1 }
     expect(await g.send({ ...asked, apikey: NATIVE_KEY })).toEqual({ status: 200, body: chain })
-    expect(g.fetch.calls.map((x) => x.body)).toEqual([{ ...asked, apikey: KEY }])
+    expect(g.fetch.calls.map((x) => x.body)).toEqual([asked])
 
     // priced on the phone, the unpriced leg gets no Greeks and its ltp stays the server's null
     const p = chainGateway(chain, { version: '2.0.0.0', now: NOW })
@@ -1014,8 +1022,8 @@ describe('optionchain', () => {
         body: reply,
       })
     }
-    // a 2.0.0.0 server is never sent with_greeks; every body carries the real key, never the
-    // placeholder
+    // a 2.0.0.0 server is never sent with_greeks; no body carries the placeholder (the sign-in is
+    // the header's)
     expect(g.sent()).toEqual([
       {
         to: 'POST /api/v1/optionchain',
@@ -1024,12 +1032,11 @@ describe('optionchain', () => {
           exchange: c.input.exchange,
           expiry_date: c.input.expiry,
           strike_count: 25,
-          apikey: KEY,
         },
       },
       ...asked.map(([id, fields]) => ({
         to: `POST /api/v1/${id}`,
-        body: { ...fields, apikey: KEY },
+        body: { ...fields },
       })),
     ])
   })

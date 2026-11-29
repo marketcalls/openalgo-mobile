@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { createHttpClient } from './client'
 import type { EndpointId, Lane } from './endpoints'
@@ -92,7 +93,8 @@ test('B2 Priority lanes', async () => {
   for (let i = 1; i <= 15; i++) h.queue(`r${i}`, 'read')
   // 5 reads took the whole bucket, so 10 wait behind them
   h.queue('order', 'order', { endpoint: 'placeorder' })
-  h.queue('toggle', 'control', { endpoint: 'analyzer/toggle' })
+  // A lane with no endpoint since the mode switch went (device-only design 5.1).
+  h.queue('toggle', 'control', { endpoint: 'ping' })
   for (const n of [1, 2, 3]) h.queue(`smart${n}`, 'smart', { endpoint: 'placesmartorder' })
 
   await until(0)
@@ -152,9 +154,8 @@ test('B5 429 gate', async () => {
   })
   const http = createHttpClient({
     origin: 'https://algo.example.com',
-    getKey: () => 'ab'.repeat(32),
+    auth: fixedTokenAuth(),
     fetch,
-    resolveAuth403: async () => 'key_invalid',
   })
   const s = createScheduler()
   const call = (id: EndpointId) =>
@@ -223,9 +224,8 @@ describe('Orders never wait behind a 429 gate (ruling 3a)', () => {
     )
     const http = createHttpClient({
       origin: 'https://algo.example.com',
-      getKey: () => 'ab'.repeat(32),
+      auth: fixedTokenAuth(),
       fetch: scriptedFetch(routes),
-      resolveAuth403: async () => 'key_invalid',
     })
     const s = createScheduler()
     const call = (id: EndpointId, lane: Lane) => {
@@ -310,7 +310,8 @@ test('B7 Pause', async () => {
   h.queue('history', 'history', { endpoint: 'history' })
   h.queue('order', 'order', { endpoint: 'placeorder' })
   h.queue('smart', 'smart', { endpoint: 'placesmartorder' })
-  h.queue('toggle', 'control', { endpoint: 'analyzer/toggle' })
+  // A lane with no endpoint since the mode switch went (device-only design 5.1).
+  h.queue('toggle', 'control', { endpoint: 'ping' })
 
   await until(10_000)
   expect(h.names()).toEqual(['order', 'smart', 'toggle'])

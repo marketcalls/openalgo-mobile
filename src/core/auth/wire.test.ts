@@ -158,7 +158,12 @@ describe('start (POST /oauth/device/code)', () => {
       status: 200,
       body: { ...ok, verification_uri: 'http://192.168.1.21:5000/device' },
     })
-    expect(other).toMatchObject({ kind: 'refused', error: 'address_mismatch' })
+    expect(other).toMatchObject({
+      kind: 'refused',
+      error: 'address_mismatch',
+      message:
+        "This server's sign-in link does not match the address you entered. Use the address you open OpenAlgo with.",
+    })
     // the code in the link may be spelled differently and still be the same code
     const spaced = await start({
       status: 200,

@@ -238,7 +238,6 @@ describe('the chart routes', () => {
 
   test.each<[ApiErrorKind, number]>([
     ['RateLimited', 429],
-    ['KeyInvalid', 403],
     ['MaybePlaced', 502],
     ['Unsupported', 404],
     ['Validation', 400],
@@ -247,9 +246,11 @@ describe('the chart routes', () => {
     ['SemiAutoBlocked', 403],
     ['Server', 502],
     ['Network', 502],
+    ['NotPermitted', 403],
+    ['AuthRetry', 403],
   ])('%s maps to %i, never 401', async (kind, status) => {
     const { call, route } = setup()
-    // The server's own status is not passed on: a KeyInvalid is its 401.
+    // The server's own status is not passed on: an AuthRetry is its 401.
     const e = new ApiError({
       kind,
       status: 401,

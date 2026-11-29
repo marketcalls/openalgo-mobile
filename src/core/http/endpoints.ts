@@ -8,8 +8,6 @@ export type EndpointDef = {
   expect: 'json' | 'csv' | 'html'
   timeoutMs: number
   lane: Lane
-  /** The server checks only the key, not the broker session (S3). */
-  keyOnly?: boolean
   /** Request fields an older server rejects as unknown (S7, S10). */
   optional?: readonly string[]
 }
@@ -46,7 +44,7 @@ const SPECS = {
   gttorderbook: { optional: ['status'] },
   // data
   ping: {},
-  search: { keyOnly: true },
+  search: {},
   symbol: {},
   expiry: {},
   quotes: {},
@@ -59,15 +57,14 @@ const SPECS = {
   optionchain: { optional: ['with_greeks', 'interest_rate'] },
   multioptiongreeks: {},
   analyzer: {},
-  'analyzer/toggle': { lane: 'control' },
   // tools
   'portfolio/backtest': {},
   'portfolio/holdings': {},
   'portfolio/tearsheet': { expect: 'html' },
   'sip/backtest': {},
   sectorrotation: {},
-  // GET-only: `instruments` and `portfolio/benchmarks` take the key in the query string
-  // (KEYED_GETS); the other two take none
+  // GET-only: `instruments` and `portfolio/benchmarks` need the sign-in (AUTHED_GETS); the
+  // other two take no credential
   instruments: { method: 'GET', expect: 'csv', timeoutMs: 120_000 },
   'portfolio/benchmarks': { method: 'GET' },
   'sip/frequencies': { method: 'GET' },
@@ -92,8 +89,11 @@ export const ENDPOINTS = Object.fromEntries(
   ]),
 ) as Record<EndpointId, EndpointDef>
 
-/** The GET-only routes whose key goes in the query string (design 7.2); `HttpClient.get` sends it. */
-export const KEYED_GETS: ReadonlySet<EndpointId> = new Set<EndpointId>([
+/**
+ * The GET-only routes that need the sign-in (design 7.2): `HttpClient.get` sends the token in the
+ * Authorization header, never a key in the query.
+ */
+export const AUTHED_GETS: ReadonlySet<EndpointId> = new Set<EndpointId>([
   'instruments',
   'portfolio/benchmarks',
 ])

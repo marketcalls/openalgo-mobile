@@ -14,8 +14,9 @@ export type JSONValue =
 
 export const BRIDGE_VERSION = 1 as const
 /**
- * The API-key placeholder the DOM sends in place of a real key. Only the native gateway swaps it
- * for the real key, and only on allowlisted routes; the DOM never holds the key.
+ * The API-key placeholder the pinned web pages send where they expect a key. The native gateway
+ * drops it on allowlisted routes and the HTTP client sends the device's sign-in instead; no real
+ * key exists on the phone, and the DOM never holds a sign-in (device-only design 7).
  */
 export const NATIVE_KEY = '__native__'
 /** The socket URL the DOM opens; the gateway emulates it. It never resolves on a network. */

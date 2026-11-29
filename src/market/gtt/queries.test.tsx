@@ -209,7 +209,7 @@ beforeEach(() => {
   keepExpectedLogs()
   screenActive.mockReturnValue(true)
   useConnection.getState().reset()
-  useConnection.getState().set({ brokerSession: 'active', keyState: 'ok', analyzer: 'live' })
+  useConnection.getState().set({ brokerSession: 'active', analyzer: 'live' })
 })
 afterEach(() => {
   focusManager.setFocused(undefined)

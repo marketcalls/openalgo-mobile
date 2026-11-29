@@ -1,7 +1,10 @@
+// The client's classification, timeouts, GETs, probes and public reads (design 7.5), over a fixed
+// device token; what the sign-in adds (the header, the 401 retry, AuthRetry) is client.bearer.test.ts.
 import { z } from 'zod'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import multiquotes from '../../../test/fixtures/openalgo-docs/multiquotes.json'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { createHttpClient } from './client'
 import type { EndpointId } from './endpoints'
@@ -9,21 +12,14 @@ import { ApiError } from './errors'
 import { envelope, FundsSchema, MultiQuotesSchema } from './schemas'
 
 const ORIGIN = 'https://algo.example.com'
-const KEY = 'ab'.repeat(32)
-type Auth = 'key_invalid' | 'broker_logged_out'
 
-function setup(routes: Record<string, Route>, auth: Auth = 'key_invalid') {
+function setup(routes: Record<string, Route>) {
   const fetch = scriptedFetch(routes)
-  const resolveAuth403 = jest.fn(async (): Promise<Auth> => auth)
+  const auth = fixedTokenAuth()
   const onResponse = jest.fn()
-  const http = createHttpClient({
-    origin: ORIGIN,
-    getKey: () => KEY,
-    fetch,
-    resolveAuth403,
-    onResponse,
-  })
-  return { http, fetch, resolveAuth403, onResponse }
+  const onBrokerLoggedOut = jest.fn()
+  const http = createHttpClient({ origin: ORIGIN, auth, fetch, onResponse, onBrokerLoggedOut })
+  return { http, fetch, onResponse, onBrokerLoggedOut, token: auth.bearer }
 }
 
 async function failure(p: Promise<unknown>): Promise<ApiError> {
@@ -52,7 +48,7 @@ const BAN_JSON = json(403, { error: 'Access Denied' })
 const INVALID_KEY = err(403, 'Invalid openalgo apikey')
 const SEMI_AUTO =
   'Cancel order operation is not allowed in Semi-Auto mode. Please switch to Auto mode to cancel orders.'
-const BUSY = 'Another mode change is still in progress. Try again in a moment.'
+const CONFLICT = 'This order is being modified. Try again in a moment.'
 
 beforeEach(() => {
   clearLogs()
@@ -69,7 +65,7 @@ describe('classification (first match wins)', () => {
       'kind' | 'banForm' | 'serverMessage' | 'unknownFields' | 'invalidSymbols' | 'refusedAt'
     >
   >
-  test.each<[string, EndpointId, ScriptedReply | 'throw', Expected, Auth?]>([
+  test.each<[string, EndpointId, ScriptedReply | 'throw', Expected]>([
     ['fetch throws on the order lane', 'placeorder', 'throw', { kind: 'MaybePlaced' }],
     ['fetch throws on the smart lane', 'placesmartorder', 'throw', { kind: 'MaybePlaced' }],
     ['fetch throws on a read', 'funds', 'throw', { kind: 'Network' }],
@@ -160,21 +156,9 @@ describe('classification (first match wins)', () => {
       err(403, SEMI_AUTO),
       { kind: 'SemiAutoBlocked', serverMessage: SEMI_AUTO },
     ],
-    ['403 invalid key on keyOnly search', 'search', INVALID_KEY, { kind: 'KeyInvalid' }],
-    [
-      '403 invalid key, resolved key_invalid',
-      'funds',
-      INVALID_KEY,
-      { kind: 'KeyInvalid' },
-      'key_invalid',
-    ],
-    [
-      '403 invalid key, resolved broker_logged_out',
-      'ping',
-      INVALID_KEY,
-      { kind: 'BrokerLoggedOut' },
-      'broker_logged_out',
-    ],
+    // The gate put the account's own key in for the token: only the broker can be logged out.
+    ['403 invalid key on search', 'search', INVALID_KEY, { kind: 'BrokerLoggedOut' }],
+    ['403 invalid key on ping', 'ping', INVALID_KEY, { kind: 'BrokerLoggedOut' }],
     [
       '400 with unknown fields',
       'history',
@@ -230,7 +214,7 @@ describe('classification (first match wins)', () => {
       { kind: 'Validation', refusedAt: [3] },
     ],
     ['401', 'multioptiongreeks', err(401, 'Unauthorized'), { kind: 'Validation' }],
-    ['409', 'analyzer/toggle', err(409, BUSY), { kind: 'Validation', serverMessage: BUSY }],
+    ['409', 'modifyorder', err(409, CONFLICT), { kind: 'Validation', serverMessage: CONFLICT }],
     ['422', 'placeorder', err(422, 'Unprocessable'), { kind: 'Validation' }],
     ['other 4xx', 'funds', err(405, 'Method not allowed'), { kind: 'Validation' }],
     [
@@ -267,9 +251,8 @@ describe('classification (first match wins)', () => {
       json(200, { status: 'ok' }),
       { kind: 'MaybePlaced' },
     ],
-    // A rest parameter: a fifth named one would make jest wait for `done` on 4-cell rows.
-  ])('%s', async (...[, id, reply, expected, auth]) => {
-    const { http } = setup({ [`POST /api/v1/${id}`]: reply }, auth)
+  ])('%s', async (_name, id, reply, expected) => {
+    const { http } = setup({ [`POST /api/v1/${id}`]: reply })
     const e = await failure(http.request(id, {}, FundsSchema))
     expect(e).toMatchObject({
       ...expected,
@@ -280,8 +263,8 @@ describe('classification (first match wins)', () => {
 })
 
 describe('request', () => {
-  test('POSTs to origin/api/v1/<path> with the key, JSON headers, the ngrok header and no cookies', async () => {
-    const { http, fetch } = setup({
+  test('POSTs to origin/api/v1/<path> with the token, JSON headers, the ngrok header and no cookies', async () => {
+    const { http, fetch, token } = setup({
       'POST /api/v1/quotes': json(200, { status: 'success', data: {} }),
     })
     await http.request('quotes', { symbol: 'RELIANCE', exchange: 'NSE' }, z.unknown())
@@ -291,23 +274,19 @@ describe('request', () => {
         url: 'https://algo.example.com/api/v1/quotes',
         headers: {
           accept: 'application/json',
+          authorization: `Bearer ${token}`,
           'content-type': 'application/json',
           'ngrok-skip-browser-warning': '1',
         },
         credentials: 'omit',
-        body: { symbol: 'RELIANCE', exchange: 'NSE', apikey: KEY },
+        body: { symbol: 'RELIANCE', exchange: 'NSE' },
       },
     ])
   })
 
   test('a trailing slash on the origin is dropped', async () => {
     const fetch = scriptedFetch({ 'POST /api/v1/funds': json(200, funds) })
-    const http = createHttpClient({
-      origin: `${ORIGIN}/`,
-      getKey: () => KEY,
-      fetch,
-      resolveAuth403: async () => 'key_invalid',
-    })
+    const http = createHttpClient({ origin: `${ORIGIN}/`, auth: fixedTokenAuth(), fetch })
     await http.request('funds', {}, FundsSchema)
     expect(fetch.calls[0]?.url).toBe('https://algo.example.com/api/v1/funds')
   })
@@ -330,38 +309,19 @@ describe('request', () => {
     expect(await http.request('portfolio/tearsheet', {}, z.string())).toBe(page)
   })
 
-  test('resolveAuth403 runs only when the endpoint is not keyOnly', async () => {
-    const { http, resolveAuth403 } = setup({
-      'POST /api/v1/search': INVALID_KEY,
-      'POST /api/v1/funds': INVALID_KEY,
-    })
-    expect((await failure(http.request('search', { query: 'NIFTY' }, z.unknown()))).kind).toBe(
-      'KeyInvalid',
-    )
-    expect(resolveAuth403).not.toHaveBeenCalled()
-    expect((await failure(http.request('funds', {}, FundsSchema))).kind).toBe('KeyInvalid')
-    expect(resolveAuth403).toHaveBeenCalledTimes(1)
+  test("'Invalid openalgo apikey' records the broker's logout once and sends nothing more", async () => {
+    const { http, fetch, onBrokerLoggedOut } = setup({ 'POST /api/v1/funds': INVALID_KEY })
+    expect((await failure(http.request('funds', {}, FundsSchema))).kind).toBe('BrokerLoggedOut')
+    expect(onBrokerLoggedOut).toHaveBeenCalledTimes(1)
+    expect(fetch.calls.map((c) => c.url)).toEqual([`${ORIGIN}/api/v1/funds`])
   })
 
-  test.each([
-    ['Network', new ApiError({ kind: 'Network', status: 0, endpoint: 'search' })],
-    ['Server', new ApiError({ kind: 'Server', status: 503, endpoint: 'search' })],
-    ['a plain Error', new Error('boom')],
-  ])(
-    'a key check that fails with %s keeps the 403, so the read is never retried',
-    async (_name, rejection) => {
-      const { http, resolveAuth403 } = setup({ 'POST /api/v1/funds': INVALID_KEY })
-      resolveAuth403.mockRejectedValueOnce(rejection)
-      const e = await failure(http.request('funds', {}, FundsSchema))
-      expect(e).toMatchObject({ kind: 'Server', status: 403, endpoint: 'funds' })
-    },
-  )
-
-  test('a key check that hits a ban passes the ban on', async () => {
-    const { http, resolveAuth403 } = setup({ 'POST /api/v1/funds': INVALID_KEY })
-    const ban = new ApiError({ kind: 'IpBanned', status: 403, endpoint: 'search', banForm: 'text' })
-    resolveAuth403.mockRejectedValueOnce(ban)
-    expect(await failure(http.request('funds', {}, FundsSchema))).toBe(ban)
+  test('a failing broker-logout listener still rejects with BrokerLoggedOut', async () => {
+    const { http, onBrokerLoggedOut } = setup({ 'POST /api/v1/funds': INVALID_KEY })
+    onBrokerLoggedOut.mockImplementation(() => {
+      throw new Error('the store went away')
+    })
+    expect((await failure(http.request('funds', {}, FundsSchema))).kind).toBe('BrokerLoggedOut')
   })
 
   test('onResponse sees every response before classification', async () => {
@@ -389,28 +349,14 @@ describe('request', () => {
     ])
   })
 
-  test('a getKey error rejects before any fetch', async () => {
-    const fetch = scriptedFetch({ 'POST /api/v1/funds': json(200, funds) })
-    const http = createHttpClient({
-      origin: ORIGIN,
-      getKey: () => {
-        throw new Error('locked')
-      },
-      fetch,
-      resolveAuth403: async () => 'key_invalid',
-    })
-    await expect(http.request('funds', {}, FundsSchema)).rejects.toThrow('locked')
-    expect(fetch.calls).toHaveLength(0)
-  })
-
-  test('a GET-only endpoint is refused, since its key would go in the URL', async () => {
+  test('a GET-only endpoint is refused by request()', async () => {
     const { http, fetch } = setup({})
     await expect(http.request('instruments', {}, z.unknown())).rejects.toThrow(/GET/)
     expect(fetch.calls).toHaveLength(0)
   })
 
-  test('logs only id, status and ms, never the key or response values', async () => {
-    const { http } = setup({
+  test('logs only id, status and ms, never the token or response values', async () => {
+    const { http, token } = setup({
       'POST /api/v1/funds': json(200, funds),
       'POST /api/v1/depth': json(200, { status: 'success', data: { bids: 'SECRET-VALUE' } }),
       'POST /api/v1/quotes': 'throw',
@@ -426,7 +372,7 @@ describe('request', () => {
     expect(lines.find((l) => l.includes('[http] quotes'))).toMatch(/\[http\] quotes failed \d+ms$/)
     expect(lines.some((l) => /\[http\] depth schema mismatch at data\.bids$/.test(l))).toBe(true)
     const all = lines.join('\n')
-    expect(all).not.toContain(KEY)
+    expect(all).not.toContain(token)
     expect(all).not.toContain('[redacted')
     expect(all).not.toContain('SECRET-VALUE')
   })
@@ -436,49 +382,50 @@ describe('get', () => {
   const CSV = 'exchange,symbol\nNSE,RELIANCE\n'
   const csv = (status = 200): ScriptedReply => ({ status, contentType: 'text/csv', body: CSV })
 
-  test('a keyed GET puts the key in the query once and logs no URL', async () => {
-    const { http, fetch } = setup({ 'GET /api/v1/instruments': csv() })
-    await http.get('instruments', { exchange: 'NSE' }, z.string(), { withKey: true })
+  test('an authed GET carries the token in the header, never in the URL, and logs no URL', async () => {
+    const { http, fetch, token } = setup({ 'GET /api/v1/instruments': csv() })
+    await http.get('instruments', { exchange: 'NSE' }, z.string(), { authed: true })
     expect(fetch.calls).toHaveLength(1)
     expect(fetch.calls[0]?.method).toBe('GET')
-    expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/api/v1/instruments?exchange=NSE&apikey=${KEY}`)
+    expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/api/v1/instruments?exchange=NSE`)
+    expect(fetch.calls[0]?.headers.authorization).toBe(`Bearer ${token}`)
     expect(fetch.calls[0]?.body).toBeUndefined()
     const all = getLogLines().join('\n')
     expect(all).toMatch(/\[http\] instruments 200 \d+ms/)
-    expect(all).not.toContain('apikey')
-    expect(all).not.toContain(KEY)
+    expect(all).not.toContain(token)
     expect(all).not.toContain('exchange=NSE')
   })
 
-  test('every get() sends Cache-Control: no-store so the key URL is not disk-cached', async () => {
+  test('every get() sends Cache-Control: no-store so account data is not disk-cached', async () => {
     const { http, fetch } = setup({
       'GET /api/v1/instruments': csv(),
       'GET /api/v1/sip/frequencies': json(200, { status: 'success', data: [] }),
     })
-    await http.get('instruments', {}, z.string(), { withKey: true })
+    await http.get('instruments', {}, z.string(), { authed: true })
     await http.get('sip/frequencies', {}, z.unknown())
     expect(fetch.calls[0]?.headers['cache-control']).toBe('no-store')
     expect(fetch.calls[1]?.headers['cache-control']).toBe('no-store')
   })
 
-  test('a keyed GET with an empty query still sends the key', async () => {
+  test('an authed GET with an empty query has no query string', async () => {
     const { http, fetch } = setup({
       'GET /api/v1/portfolio/benchmarks': json(200, { status: 'success', data: [] }),
     })
-    await http.get('portfolio/benchmarks', {}, z.unknown(), { withKey: true })
-    expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/api/v1/portfolio/benchmarks?apikey=${KEY}`)
+    await http.get('portfolio/benchmarks', {}, z.unknown(), { authed: true })
+    expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/api/v1/portfolio/benchmarks`)
   })
 
-  test('a keyless GET sends no key; withKey on it throws; get on a POST endpoint throws', async () => {
+  test('a keyless GET sends no credential; authed on it throws; get on a POST endpoint throws', async () => {
     const { http, fetch } = setup({
       'GET /api/v1/sip/frequencies': json(200, { status: 'success', data: [] }),
     })
     await http.get('sip/frequencies', {}, z.unknown())
     expect(fetch.calls[0]?.url).toBe(`${ORIGIN}/api/v1/sip/frequencies`)
-    await expect(http.get('sip/frequencies', {}, z.unknown(), { withKey: true })).rejects.toThrow(
-      /no key/,
+    expect(fetch.calls[0]?.headers.authorization).toBeUndefined()
+    await expect(http.get('sip/frequencies', {}, z.unknown(), { authed: true })).rejects.toThrow(
+      /no sign-in/,
     )
-    await expect(http.get('instruments', {}, z.string())).rejects.toThrow(/withKey/)
+    await expect(http.get('instruments', {}, z.string())).rejects.toThrow(/authed/)
     await expect(http.get('funds', {}, z.unknown())).rejects.toThrow(/POST/)
     expect(fetch.calls).toHaveLength(1)
   })
@@ -490,7 +437,7 @@ describe('get', () => {
         'GET /api/v1/instruments': () =>
           new Promise<ScriptedReply>((resolve) => setTimeout(() => resolve(csv()), 100_000)),
       })
-      const p = http.get('instruments', { exchange: 'NSE' }, z.string(), { withKey: true })
+      const p = http.get('instruments', { exchange: 'NSE' }, z.string(), { authed: true })
       await jest.advanceTimersByTimeAsync(100_000)
       await expect(p).resolves.toBe(CSV)
     } finally {
@@ -499,13 +446,13 @@ describe('get', () => {
   })
 
   test('a text/plain 403 on instruments is Server and never retried', async () => {
-    const { http, fetch, resolveAuth403 } = setup({
+    const { http, fetch, onBrokerLoggedOut } = setup({
       'GET /api/v1/instruments': { status: 403, contentType: 'text/plain', body: 'Forbidden' },
     })
-    const e = await failure(http.get('instruments', {}, z.string(), { withKey: true }))
+    const e = await failure(http.get('instruments', {}, z.string(), { authed: true }))
     expect([e.kind, e.status]).toEqual(['Server', 403])
     expect(fetch.calls).toHaveLength(1)
-    expect(resolveAuth403).not.toHaveBeenCalled()
+    expect(onBrokerLoggedOut).not.toHaveBeenCalled()
   })
 
   test('a dropped GET is Network, and onResponse sees the date and elapsed time', async () => {
@@ -514,9 +461,9 @@ describe('get', () => {
       'GET /api/v1/portfolio/benchmarks': 'throw',
     })
     expect(
-      (await failure(http.get('portfolio/benchmarks', {}, z.unknown(), { withKey: true }))).kind,
+      (await failure(http.get('portfolio/benchmarks', {}, z.unknown(), { authed: true }))).kind,
     ).toBe('Network')
-    await http.get('instruments', {}, z.string(), { withKey: true })
+    await http.get('instruments', {}, z.string(), { authed: true })
     const res = onResponse.mock.calls[0]?.[1]
     expect(res?.date).toBe('Tue, 24 Nov 2026 04:00:00 GMT')
     expect(typeof res?.elapsedMs).toBe('number')
@@ -573,7 +520,7 @@ describe('timeouts', () => {
 })
 
 describe('probe', () => {
-  test('POSTs an empty JSON body with no key', async () => {
+  test('POSTs an empty JSON body with no credential', async () => {
     const reply = err(400, { apikey: ['x'] })
     const { http, fetch, onResponse } = setup({ 'POST /api/v1/multioptiongreeks': reply })
     await http.probe('multioptiongreeks')
@@ -621,7 +568,7 @@ describe('probe', () => {
 })
 
 describe('getPublic', () => {
-  test('GETs origin + path with no key and no content type, and returns the raw response', async () => {
+  test('GETs origin + path with no credential and no content type, and returns the raw response', async () => {
     const body = { status: 'success', version: '2.0.3.5', name: 'OpenAlgo' }
     const { http, fetch } = setup({ 'GET /auth/app-info': json(200, body) })
     expect(await http.getPublic('/auth/app-info')).toMatchObject({

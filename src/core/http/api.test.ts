@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { createApi, type FieldGate } from './api'
 import { createHttpClient } from './client'
@@ -7,7 +8,6 @@ import type { ApiErrorKind } from './errors'
 import { createScheduler } from './scheduler'
 import { envelope } from './schemas'
 
-const KEY = 'ab'.repeat(32)
 const ANY = envelope(z.unknown())
 const OK: ScriptedReply = { status: 200, body: { status: 'success', data: { ok: true } } }
 
@@ -39,26 +39,27 @@ function setup(routes: Record<string, Route>) {
   const fetch = scriptedFetch(routes)
   /** The signal each fetch got, in call order. */
   const signals: (AbortSignal | null | undefined)[] = []
+  const auth = fixedTokenAuth()
   const http = createHttpClient({
     origin: 'https://algo.example.com',
-    getKey: () => KEY,
+    auth,
     fetch: (input, init) => {
       signals.push(init?.signal)
       return fetch(input, init)
     },
-    resolveAuth403: async () => 'key_invalid',
   })
   const scheduler = createScheduler()
   const run = jest.spyOn(scheduler, 'run')
   const fields = memoryGate()
   const api = createApi({ http, scheduler, fields })
-  /** The bodies sent to `id`, without the key the client adds. */
+  /** The bodies sent to `id`; each request carried the token and no key. */
   const sent = (id: EndpointId) =>
     fetch.calls
       .filter((c) => c.url.endsWith(`/api/v1/${id}`))
-      .map(({ body }) => {
-        const { apikey: _, ...rest } = body as Record<string, unknown>
-        return rest
+      .map(({ body, headers }) => {
+        expect(headers.authorization).toBe(`Bearer ${auth.bearer}`)
+        expect(body).not.toHaveProperty('apikey')
+        return body as Record<string, unknown>
       })
   return { api, fetch, fields, run, sent, signals, scheduler }
 }
@@ -114,7 +115,7 @@ test('B4 Dedupe', async () => {
 
   const key = run.mock.calls[0]?.[0].dedupeKey
   expect(key).toMatch(/^quotes s\d+ \{"exchange":"NSE","symbol":"RELIANCE"\}$/)
-  expect(key).not.toContain(KEY)
+  expect(key).not.toMatch(/bearer|apikey/i)
 
   // once the shared request settles, the next read goes out afresh
   const again = api.call('quotes', { symbol: 'RELIANCE', exchange: 'NSE' }, ANY)
@@ -263,7 +264,7 @@ test('B6 No retry', async () => {
       'funds',
       {},
       { status: 403, body: { status: 'error', message: 'Invalid openalgo apikey' } },
-      'KeyInvalid',
+      'BrokerLoggedOut',
     ],
     // endpoint-level Unsupported: nothing to drop, even on a lane that self-heals
     [
@@ -424,12 +425,12 @@ describe('KeyedApi.get', () => {
     const { api, fetch } = setup({ 'GET /api/v1/instruments': CSV })
     const text = z.string()
     const [a, b] = await Promise.all([
-      api.get('instruments', { exchange: 'NSE', x: '1' }, text, { withKey: true }),
-      api.get('instruments', { x: '1', exchange: 'NSE' }, text, { withKey: true }),
+      api.get('instruments', { exchange: 'NSE', x: '1' }, text, { authed: true }),
+      api.get('instruments', { x: '1', exchange: 'NSE' }, text, { authed: true }),
     ])
     expect([a, b]).toEqual(['a,b\n', 'a,b\n'])
     expect(fetch.calls).toHaveLength(1)
-    await api.get('instruments', { exchange: 'NFO' }, text, { withKey: true })
+    await api.get('instruments', { exchange: 'NFO' }, text, { authed: true })
     expect(fetch.calls).toHaveLength(2)
   })
 
@@ -437,7 +438,7 @@ describe('KeyedApi.get', () => {
     const { api, fetch, fields } = setup({
       'GET /api/v1/instruments': { status: 403, body: 'Forbidden' },
     })
-    await expect(api.get('instruments', {}, z.string(), { withKey: true })).rejects.toMatchObject({
+    await expect(api.get('instruments', {}, z.string(), { authed: true })).rejects.toMatchObject({
       kind: 'Server',
     })
     expect(fetch.calls).toHaveLength(1)

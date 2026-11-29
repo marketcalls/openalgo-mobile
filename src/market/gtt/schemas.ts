@@ -1,6 +1,6 @@
 // The GTT endpoints' wire format: the request bodies (G2), the write replies (G3) and the book
-// (G4). The client adds the apikey to every body, and a reply reaches these schemas only after
-// the client has classified it a success.
+// (G4). The client adds the sign-in to every request, and a reply reaches these schemas only
+// after the client has classified it a success.
 import { z } from 'zod'
 import { num } from '~/core/http/coerce'
 import { lenientRows, optText, optValue, orderId, side } from '../books/schemas'

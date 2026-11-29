@@ -5,7 +5,7 @@
 // (heldWrites.ts), whatever its list. The kinds:
 // - device: a session route ported to the phone (dom/routes), never sent;
 // - pass: an /api/v1 POST, sent with the page's body less its key placeholder;
-// - lookup: a GET-only /api/v1 route, with the real key in its query only where KEYED_GETS says;
+// - lookup: a GET-only /api/v1 route, with the sign-in only where AUTHED_GETS says;
 // - download: an /api/v1 POST whose file native saves itself (the tearsheet);
 // - optionchain: /api/v1/optionchain, its Greeks priced on the phone when the server has none;
 // - local: a web route of the phone's own data, answered from its store (Strategy Portfolio's
@@ -127,7 +127,7 @@ export const MAX_PAGE_BODY = 200_000
 
 /**
  * A page's body as a pass-through sends it: an object of at most MAX_PAGE_BODY characters, less
- * the page's `apikey` placeholder (the HTTP client adds the real key). Null when it is not one.
+ * the page's `apikey` placeholder (the HTTP client adds the sign-in). Null when it is not one.
  */
 export function pageBody(body: unknown): Record<string, unknown> | null {
   if (!isRecord(body) || JSON.stringify(body).length > MAX_PAGE_BODY) return null

@@ -23,6 +23,7 @@ import { applyServerUrl } from '~/features/account/serverChange'
 import { signOut } from '~/features/account/signOut'
 import { liveRiskNotice } from '~/market/orders/liveRisk'
 import { type Trading, useTrading } from '~/market/trading'
+import { signedIn } from '../helpers/signedIn'
 
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(async () => true),
@@ -31,12 +32,12 @@ jest.mock('expo-splash-screen', () => ({
 
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
-  getItemAsync: jest.fn(async () => 'ab'.repeat(32)),
+  getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => {}),
   deleteItemAsync: jest.fn(async () => {}),
 }))
 
-// The unlock prompt stays up, so the shell never sends a keyed request or opens a socket.
+// The unlock prompt stays up, so the shell never sends a signed-in request or opens a socket.
 jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   authenticateAsync: jest.fn(() => new Promise(() => {})),
@@ -49,26 +50,22 @@ jest.mock('~/market/master/sqlite', () => {
   return { openMasterDb: jest.fn(async () => createMemoryMasterDb()) }
 })
 
-const secure: { deleteItemAsync: jest.Mock } = jest.requireMock('expo-secure-store')
+const secure: { getItemAsync: jest.Mock; deleteItemAsync: jest.Mock } =
+  jest.requireMock('expo-secure-store')
 const sqlite: { openMasterDb: jest.Mock } = jest.requireMock('~/market/master/sqlite')
 
 const PID = 'p0123456789ab'
-const PROFILES = JSON.stringify({
-  activeId: PID,
-  profiles: [
-    {
-      id: PID,
-      restOrigin: 'https://algo.example.com',
-      wsUrl: 'wss://algo.example.com/ws',
-      feedMode: 'live',
-      httpWarningAcked: false,
-      serverVersion: null,
-      broker: null,
-      createdAt: 0,
-      lastFeedRetryAt: null,
-    },
-  ],
-})
+const PROFILE = {
+  id: PID,
+  restOrigin: 'https://algo.example.com',
+  wsUrl: 'wss://algo.example.com/ws',
+  feedMode: 'live' as const,
+  httpWarningAcked: false,
+  serverVersion: null,
+  broker: null,
+  createdAt: 0,
+  lastFeedRetryAt: null,
+}
 
 // The real root and app layouts over stand-in screens.
 const routes = {
@@ -94,11 +91,12 @@ function failAppProfileRead(times: number) {
 }
 
 beforeEach(async () => {
+  // A phone signed in with device sign-in (device-only design 8.1): the profile with its record,
+  // the marker, and the tokens in the secure store.
+  const seed = signedIn(PROFILE)
   await AsyncStorage.clear()
-  await AsyncStorage.multiSet([
-    ['oa.profiles.v1', PROFILES],
-    [`oa.${PID}.hasKey`, '1'],
-  ])
+  await AsyncStorage.multiSet(Object.entries(seed.kv))
+  secure.getItemAsync.mockImplementation(async (k: string) => seed.secure[k] ?? null)
   useSession.setState({ status: 'loading', profileId: null })
   // The cold start's app-info check fails like an unreachable server: no real network.
   jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'))
@@ -131,75 +129,42 @@ test('a failed start hides the splash and shows an error; "Try again" builds the
   expect(screen.queryByText('OpenAlgo is locked')).toBeNull()
 })
 
-test('"Forget key and set up again" on the error drops the key and its marker, then onboarding', async () => {
+test('"Forget the saved sign-in and set up again" on the error drops the tokens and the marker, then onboarding', async () => {
+  // the app group cannot read the profile: the way out is the same one label
   failAppProfileRead(1)
   const user = userEvent.setup()
   await renderRouter(routes, { initialUrl: '/' })
   await screen.findByText('OpenAlgo could not start')
+  expect(screen.queryByText(/key/i)).toBeNull()
+  const forget = screen.getByRole('button', { name: 'Forget the saved sign-in and set up again' })
+  expect(forget).toHaveProp('testID', 'start-forget')
 
-  await user.press(screen.getByRole('button', { name: 'Forget key and set up again' }))
+  await user.press(forget)
   expect(await screen.findByText('onboarding home')).toBeOnTheScreen()
   expect(useSession.getState().status).toBe('onboarding')
-  expect(secure.deleteItemAsync).toHaveBeenCalledWith(`oa.${PID}.apikey`, expect.anything())
-  await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasKey`)).toBeNull())
-})
-
-test('a device profile whose start fails offers to forget the saved sign-in, and it does', async () => {
-  const profile = JSON.parse(PROFILES)
-  profile.profiles[0].auth = {
-    method: 'device',
-    deviceName: 'Pixel 8',
-    deviceId: 'grant-1',
-    scopes: ['read:market', 'read:account', 'write:orders'],
-    endpoints: {
-      origin: 'https://algo.example.com',
-      authorization: 'https://algo.example.com/oauth/device/code',
-      token: 'https://algo.example.com/oauth/device/token',
-      revocation: 'https://algo.example.com/oauth/device/revoke',
-      verification: 'https://algo.example.com/device',
-      scopes: ['read:market', 'read:account', 'write:orders'],
-      websocket: { url: null, reachableFromNetwork: true },
-    },
-    signedInAt: 0,
-  }
-  await AsyncStorage.multiRemove([`oa.${PID}.hasKey`])
-  await AsyncStorage.multiSet([
-    ['oa.profiles.v1', JSON.stringify(profile)],
-    [`oa.${PID}.hasDevice`, '1'],
-  ])
-  // the app group cannot read the profile, so only the marker tells it is a device's
-  failAppProfileRead(1)
-  const user = userEvent.setup()
-  await renderRouter(routes, { initialUrl: '/' })
-  await screen.findByText('OpenAlgo could not start')
-  expect(screen.queryByRole('button', { name: 'Forget key and set up again' })).toBeNull()
-
-  await user.press(
-    screen.getByRole('button', { name: 'Forget the saved sign-in and set up again' }),
-  )
-  expect(await screen.findByText('onboarding home')).toBeOnTheScreen()
   expect(secure.deleteItemAsync).toHaveBeenCalledWith(`oa.${PID}.device`, expect.anything())
+  expect(secure.deleteItemAsync).not.toHaveBeenCalledWith(`oa.${PID}.apikey`, expect.anything())
   await waitFor(async () => expect(await AsyncStorage.getItem(`oa.${PID}.hasDevice`)).toBeNull())
 })
 
 /** What the seams handed the app's home. */
-const seen: { kit: boolean; method: string | null } = { kit: false, method: null }
+const seen: { kit: boolean; device: string | null } = { kit: false, device: null }
 function Probe() {
   const kit = useDeviceKit()
   const auth = useAuthControl()
   useEffect(() => {
     seen.kit = typeof kit.start === 'function'
-    seen.method = auth.getState().method
+    seen.device = auth.getState().device?.name ?? null
   }, [kit, auth])
   return <Text>app home</Text>
 }
 
 test('the root provides the device kit and the app group its sign-in control', async () => {
   seen.kit = false
-  seen.method = null
+  seen.device = null
   await renderRouter({ ...routes, '(app)/index': Probe }, { initialUrl: '/' })
   await screen.findByText('app home', { includeHiddenElements: true })
-  expect(seen).toEqual({ kit: true, method: 'apikey' })
+  expect(seen).toEqual({ kit: true, device: 'Pixel 8' })
 })
 
 /** Each services container the app group built, with its trading container, in order. */
@@ -248,10 +213,10 @@ test('sign-out and a server change each give the app a new trading container: no
   expect(second.t.depthDowngrades.getState().keys.size).toBe(0)
   second.t.depthDowngrades.getState().add('dhan:NSE')
 
-  // sign out, then sign in again (onboarding saves the key, then the session is ready)
+  // sign out, then sign in again (onboarding saves the sign-in, then the session is ready)
   await act(() => signOut(second.s, second.t, { deleteUserContent: false }))
   expect(await screen.findByText('onboarding home')).toBeOnTheScreen()
-  await AsyncStorage.setItem(`oa.${PID}.hasKey`, '1')
+  await AsyncStorage.setItem(`oa.${PID}.hasDevice`, '1')
   await act(async () => useSession.getState().set({ status: 'ready', profileId: PID }))
   await waitFor(() => expect(shells).toHaveLength(3))
   const third = shells[2] as (typeof shells)[number]

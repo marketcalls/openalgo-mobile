@@ -1,6 +1,6 @@
 import { profileStorage } from '~/core/config/storage'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { addItem, createList, DEFAULT_WATCHLISTS, setSort, WatchlistsSchema } from './model'
+import { addItem, createList, DEFAULT_WATCHLISTS, WatchlistsSchema } from './model'
 import { createWatchlistsStore, loadWatchlists, saveWatchlists } from './store'
 
 const KEY = 'oa.p1.watchlists'
@@ -38,40 +38,17 @@ describe('loadWatchlists', () => {
   })
 })
 
-describe('version 1 documents', () => {
+describe('version 1 documents (0.1.0 never shipped to anyone: device-only design 6)', () => {
   const v1 = {
     version: 1,
     activeId: 'b',
-    lists: [
-      { id: 'a', name: 'A', items: [{ exchange: 'NSE', symbol: 'TCS' }] },
-      {
-        id: 'b',
-        name: 'B',
-        items: [
-          { exchange: 'NFO', symbol: 'X' },
-          { exchange: 'NSE', symbol: 'ITC' },
-        ],
-      },
-    ],
+    lists: [{ id: 'b', name: 'B', items: [{ exchange: 'NSE', symbol: 'ITC' }] }],
   }
-  test('loads intact with no groups and the added sort, and is never overwritten by defaults', async () => {
+  test('a stored version 1 document is not read: the defaults load and are stored', async () => {
     const { s, kv } = setup({ [KEY]: JSON.stringify(v1) })
-    const w = await loadWatchlists(s)
-    expect(w).toEqual({
-      version: 2,
-      activeId: 'b',
-      lists: v1.lists.map((l) => ({ ...l, groups: [], sort: 'added' })),
-    })
-    expect(kv.data.get(KEY)).toBe(JSON.stringify(v1))
-  })
-  test('the first change saves a version 2 document', async () => {
-    const { s, kv } = setup({ [KEY]: JSON.stringify(v1) })
-    const store = createWatchlistsStore(s)
-    expect(await store.getState().apply(setSort, 'a', 'az')).toBe('ok')
-    const saved = JSON.parse(kv.data.get(KEY) ?? 'null')
-    expect(saved.version).toBe(2)
-    expect(saved.lists.map((l: { id: string }) => l.id)).toEqual(['a', 'b'])
-    expect(saved.lists[0].sort).toBe('az')
+    expect(await loadWatchlists(s)).toEqual(DEFAULT_WATCHLISTS)
+    expect(JSON.parse(kv.data.get(KEY) ?? 'null')).toEqual(DEFAULT_WATCHLISTS)
+    expect(WatchlistsSchema.safeParse(v1).success).toBe(false)
   })
 })
 

@@ -62,7 +62,6 @@ const TABLE: [readonly string[], string][] = [
   ],
   [['sip/frequencies', 'sectorrotation/options'], 'none'],
   [['ping'], 'any'],
-  [['analyzer/toggle'], 'not_for_devices'],
 ]
 
 test('ENDPOINT_SCOPE is design table 8.2, and maps every endpoint the app calls', () => {
@@ -84,9 +83,8 @@ describe('refusalFor', () => {
   const ALL = ['read:market', 'read:account', 'write:orders'] as const
   const VIEW_ONLY = ['read:market', 'read:account'] as const
 
-  test('a full grant sends everything but the toggle', () => {
+  test('a full grant sends everything', () => {
     for (const id of Object.keys(ENDPOINT_SCOPE) as EndpointId[]) {
-      if (id === 'analyzer/toggle') continue
       expect(refusalFor(id, ALL)).toBeNull()
     }
   })
@@ -102,14 +100,6 @@ describe('refusalFor', () => {
     }
     expect(refusalFor('funds', VIEW_ONLY)).toBeNull()
     expect(refusalFor('ping', VIEW_ONLY)).toBeNull()
-  })
-
-  test('the mode switch is refused whatever the token holds, with its own sentence', () => {
-    const e = refusalFor('analyzer/toggle', ALL)
-    expect(e?.kind).toBe('NotPermitted')
-    expect(e && userMessage(e)).toBe(
-      'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.',
-    )
   })
 
   test('a read scope that is missing names itself; ping needs any scope', () => {

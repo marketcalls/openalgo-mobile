@@ -74,7 +74,7 @@ describe('the sign-in record (design 7.1)', () => {
     signedInAt: 5,
   }
 
-  test('a 0.1.0 profile has none and still loads', async () => {
+  test('a profile saved before its sign-in has none and still loads: not signed in', async () => {
     const repo = createProfileRepo(memoryKV())
     await repo.save(base)
     const loaded = await repo.load()
@@ -82,7 +82,7 @@ describe('the sign-in record (design 7.1)', () => {
     expect(loaded).toEqual(base)
   })
 
-  test('a device profile round-trips; patching auth away makes it an API key profile', async () => {
+  test('a device profile round-trips; patching auth away leaves a profile not signed in', async () => {
     const kv = memoryKV()
     const repo = createProfileRepo(kv)
     await repo.save({ ...base, auth })

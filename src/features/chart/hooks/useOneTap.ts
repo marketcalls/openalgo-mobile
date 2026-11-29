@@ -70,13 +70,7 @@ const orderIds = (b: Orderbook | undefined): string[] => b?.orders.map((o) => o.
  */
 function blockedReason(c: ConnectionState): string | null {
   const kind: ApiErrorKind | null =
-    c.banned !== null
-      ? 'IpBanned'
-      : c.keyState === 'invalid'
-        ? 'KeyInvalid'
-        : c.brokerSession === 'logged_out'
-          ? 'BrokerLoggedOut'
-          : null
+    c.banned !== null ? 'IpBanned' : c.brokerSession === 'logged_out' ? 'BrokerLoggedOut' : null
   return kind === null
     ? null
     : userMessage(new ApiError({ kind, status: 0, endpoint: 'placeorder' }))

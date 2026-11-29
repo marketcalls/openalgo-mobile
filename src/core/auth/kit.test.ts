@@ -117,7 +117,7 @@ test('readDiscovery, start, poll: the flow end to end against the device endpoin
   expect(h.fake.stats.mcpHits).toEqual([])
 })
 
-test('check: funds then ping with the new token, as keyStep does', async () => {
+test('check: funds then ping with the new token, and no key anywhere', async () => {
   const h = setup()
   const t = h.fake.signIn()
   const tokens = {
@@ -135,8 +135,16 @@ test('check: funds then ping with the new token, as keyStep does', async () => {
   })
   const urls = h.fake.fetch.calls.map((c) => c.url)
   expect(urls).toEqual([`${ORIGIN}/api/v1/funds`, `${ORIGIN}/api/v1/ping`])
-  for (const c of h.fake.fetch.calls)
+  for (const c of h.fake.fetch.calls) {
     expect(c.headers.authorization).toBe(`Bearer ${t.access_token}`)
+    expect(c.body).toEqual({})
+  }
+  expect(h.fake.stats.lastAuth).toEqual({ funds: 'bearer', ping: 'bearer' })
+
+  // readDiscovery sends no credential at all
+  const d = setup()
+  await d.kit.readDiscovery(ORIGIN)
+  for (const c of d.fake.fetch.calls) expect(c.headers.authorization).toBeUndefined()
 
   const out = setup({
     routes: {

@@ -228,7 +228,7 @@ const nonNegative = z.number().finite().min(0)
 
 /**
  * The placeorder body a page may send, its `apikey` placeholder aside (the HTTP client adds the
- * real key): every field the review shows, and nothing it does not. The prices default to 0, as
+ * sign-in): every field the review shows, and nothing it does not. The prices default to 0, as
  * the server's OrderSchema does; the type and product never default, so the review shows what
  * the page chose.
  */

@@ -1,3 +1,4 @@
+// TRANSITIONAL (device-only design 9.3): deleted at the merge step.
 import type { KV } from '~/core/config/storage'
 import type { SecureKV } from './secureKV'
 

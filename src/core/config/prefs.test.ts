@@ -95,7 +95,7 @@ test('the disclosure ack survives a prefs rehydration; a stored pref from before
   await kv.set('oa.prefs.v1', raw)
   await usePrefs.persist.rehydrate()
   expect(usePrefs.getState().disclosureAck).toBe(true)
-  // 0.1.0's prefs have no such field: onboarding then asks only an install with no saved profile
+  // prefs stored without the field read as not acked: onboarding shows the disclosure
   await kv.set('oa.prefs.v1', JSON.stringify({ state: { theme: 'dark' }, version: 0 }))
   await usePrefs.persist.rehydrate()
   expect(usePrefs.getState().disclosureAck).toBe(false)

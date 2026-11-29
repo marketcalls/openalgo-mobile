@@ -987,16 +987,23 @@ test('a narrower scope answer updates the profile (view only)', async () => {
 })
 
 test('requestAuth refuses unsent what the grant does not allow', async () => {
-  const h = setup({ answers: [] })
-  await h.session.unlock()
-  await expect(
-    h.session.requestAuth.credential('analyzer/toggle', { order: false }),
-  ).rejects.toMatchObject({
-    kind: 'NotPermitted',
+  const h = setup({
+    stored: {
+      refresh: fakeRefreshToken(),
+      access: fakeAccessToken(),
+      expiresInS: 900,
+      receivedAt: T0 - 901 * S,
+    },
+    answers: [okAnswer(900, ['read:market', 'read:account'])],
   })
+  await h.session.unlock()
+  const { token } = await h.session.requestAuth.credential('funds', { order: false })
+  await expect(
+    h.session.requestAuth.credential('placeorder', { order: true }),
+  ).rejects.toMatchObject({ kind: 'NotPermitted', status: 0 })
   expect(await h.session.requestAuth.credential('funds', { order: false })).toEqual({
     kind: 'bearer',
-    token: h.stored?.access,
+    token,
   })
 })
 

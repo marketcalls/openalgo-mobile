@@ -35,8 +35,6 @@ const PrefsSchema = z.object({
     .union([z.literal(60_000), z.literal(300_000), z.literal(900_000)])
     .catch(DEFAULT_LOCK_AFTER_MS),
   hideContentAndroid: z.boolean().catch(false),
-  // 0.1.0's confirmLiveWrites ("Confirm live actions with biometrics") is gone (owner,
-  // 2026-11-28): a stored one is dropped on read, so an install that had it on stops prompting.
   updateCheck: z.boolean().catch(true),
   /** BUY and SELL on the chart place a market order without the review (Account, off by default). */
   chartOneTap: z.boolean().catch(false),
@@ -44,9 +42,8 @@ const PrefsSchema = z.object({
   /** Vol Surface's Map or 3D, as the trader last chose it; null: by the screen's width. */
   volSurfaceMode: z.enum(['map', '3d']).nullable().catch(null),
   /**
-   * The trader tapped "I understand" under onboarding's disclosure. Never in a backup (that holds
-   * the trader's content only) or the secure store. An install with a saved profile counts as
-   * acked without it (onboarding reads both), so an update from 0.1.0 is never asked.
+   * The trader tapped "I understand" under onboarding's disclosure, which shows exactly while
+   * this is false. Never in a backup (that holds the trader's content only) or the secure store.
    */
   disclosureAck: z.boolean().catch(false),
   /**

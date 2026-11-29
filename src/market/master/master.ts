@@ -1,5 +1,5 @@
 // The symbol master (design 7.8): each F&O exchange's instruments CSV, downloaded lazily at most
-// once per IST day (design 7.2: a keyed GET) and kept in SQLite, so the tools' pickers list what the
+// once per IST day (design 7.2: an authed GET) and kept in SQLite, so the tools' pickers list what the
 // server lists. At the first broker login of the day the server deletes its symbol table and fills
 // it again (e.g. broker/zerodha/database/master_contract_db.py), and meanwhile the CSV is empty,
 // short or an error: such a download is never stored, the earlier master (or the web's defaults)
@@ -60,7 +60,7 @@ export type SymbolMaster = {
 }
 
 const TAG = 'master'
-/** A keyed GET's CSV body: the client hands the text over unparsed. */
+/** The instruments GET's CSV body: the client hands the text over unparsed. */
 const CsvText = z.string()
 
 const isMasterExchange = (ex: string) => (MASTER_EXCHANGES as readonly string[]).includes(ex)
@@ -105,7 +105,7 @@ export function createSymbolMaster(d: {
     aborts.add(ctrl)
     try {
       const text = await api.get('instruments', { exchange, format: 'csv' }, CsvText, {
-        withKey: true,
+        authed: true,
         signal: ctrl.signal,
       })
       await store.write(pid, exchange, day, async (add) => {

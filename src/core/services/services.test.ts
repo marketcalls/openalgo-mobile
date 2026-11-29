@@ -1,14 +1,19 @@
+// The services container (design 7.4) on a signed-in device (device-only design 8.1): every suite
+// seeds the storage onboarding leaves (test/helpers/signedIn.ts), and no request or frame ever
+// carries an API key. The sign-in's own cases (refresh, revocation, statuses) are
+// services.device.test.ts.
 import { onlineManager } from '@tanstack/react-query'
 import { z } from 'zod'
 import type { Capabilities } from '~/core/capabilities/gates'
 import type { ServerProfile } from '~/core/config/profile'
-import type { SecureKV } from '~/core/credentials/keyStore'
+import type { SecureKV } from '~/core/credentials/secureKV'
 import { FundsSchema } from '~/core/http/schemas'
 import { qk } from '~/core/query/keys'
 import { type ConnectionState, useConnection } from '~/core/services/connection'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, wsError } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import {
   type AppDeps,
   BROKER_RECHECK_MS,
@@ -23,13 +28,12 @@ import {
 const ORIGIN = 'https://algo.example.com'
 const WS_URL = 'wss://algo.example.com/ws'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
-const KEY2 = 'cd'.repeat(32)
 const H = 3_600_000
 // A Tuesday; 04:00 UTC is 09:30 IST, inside the NSE session.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
-const BAD_KEY = { status: 403, body: { status: 'error', message: 'Invalid openalgo apikey' } }
+/** On a token's request, the server's sentence for a logged-out broker (device sign-in design 8.3). */
+const LOGGED_OUT = { status: 403, body: { status: 'error', message: 'Invalid openalgo apikey' } }
 const BANNED = { status: 403, body: 'Access Denied: Your IP has been banned' }
 const FUNDS_OK = { status: 200, body: { status: 'success', data: { availablecash: '320.66' } } }
 const SEARCH_OK = { status: 200, body: { status: 'success', data: [] } }
@@ -47,7 +51,7 @@ const DEPTH_OK = {
 const BASE_ROUTES: Record<string, Route> = {
   'GET /auth/app-info': {
     status: 200,
-    body: { status: 'success', version: '2.0.3.5', name: 'OpenAlgo' },
+    body: { status: 'success', version: '2.0.3.7', name: 'OpenAlgo' },
   },
   'GET /api/v1/swagger.json': {
     status: 200,
@@ -59,7 +63,7 @@ const BASE_ROUTES: Record<string, Route> = {
 }
 const CAPS: Capabilities = {
   host: ORIGIN,
-  version: '2.0.3.5',
+  version: '2.0.3.7',
   versionSource: 'app-info',
   endpoints: ['multioptiongreeks', 'funds', 'search'],
   probed: {},
@@ -74,34 +78,35 @@ type SetupOptions = {
   routes?: Record<string, Route>
   lockEnabled?: boolean
   authenticate?: () => Promise<boolean>
-  storedKey?: boolean
+  /** False: the profile and marker are there, the tokens are not. */
+  storedTokens?: boolean
   secureKV?: SecureKV
 }
 
 const made: Services[] = []
+/** Every fetch the tests made: none may ever carry an API key (device-only design 5.1). */
+const fetches: ReturnType<typeof scriptedFetch>[] = []
 
 function setup(o: SetupOptions = {}) {
   const routes: Record<string, Route> = { ...BASE_ROUTES, ...o.routes }
   const fetch = scriptedFetch(routes)
+  fetches.push(fetch)
   const ws = fakeSockets()
-  const profile: ServerProfile = {
+  const seed = signedIn({
     id: PID,
     restOrigin: ORIGIN,
     wsUrl: WS_URL,
     feedMode: 'live',
     httpWarningAcked: false,
-    serverVersion: '2.0.3.5',
+    serverVersion: '2.0.3.7',
     broker: 'zerodha',
     createdAt: T0,
     lastFeedRetryAt: null,
     ...o.profile,
-  }
-  const kv = memoryKV({
-    'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [profile] }),
-    [`oa.${PID}.hasKey`]: '1',
-    [`oa.${PID}.caps`]: JSON.stringify(CAPS),
   })
-  const secure = memoryKV(o.storedKey === false ? {} : { [`oa.${PID}.apikey`]: KEY })
+  const profile = seed.profile
+  const kv = memoryKV({ ...seed.kv, [`oa.${PID}.caps`]: JSON.stringify(CAPS) })
+  const secure = memoryKV(o.storedTokens === false ? {} : seed.secure)
   const authenticate = jest.fn(o.authenticate ?? (async () => true))
   const deps: AppDeps = {
     fetch,
@@ -123,11 +128,25 @@ function setup(o: SetupOptions = {}) {
   const nav = { go: jest.fn() }
   const count = (key: string) =>
     fetch.calls.filter((c) => `${c.method} ${c.url.slice(ORIGIN.length)}` === key).length
-  const keyed = () =>
-    fetch.calls.filter((c) => (c.body as Record<string, unknown> | undefined)?.apikey).length
+  /** Requests that carried this device's token. */
+  const authed = () => fetch.calls.filter((c) => bearerOf(c) === seed.accessToken).length
   const banners = () => shellBanners(useConnection.getState(), s, nav)
   const banner = (id: string) => banners().find((b) => b.testID === id)
-  return { s, fetch, ws, kv, secure, routes, authenticate, nav, count, keyed, banners, banner }
+  return {
+    s,
+    fetch,
+    ws,
+    kv,
+    secure,
+    routes,
+    authenticate,
+    nav,
+    count,
+    authed,
+    banners,
+    banner,
+    seed,
+  }
 }
 
 type Harness = ReturnType<typeof setup>
@@ -159,6 +178,12 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const s of made.splice(0)) disposeServices(s)
+  for (const f of fetches.splice(0)) {
+    for (const c of f.calls) {
+      expect(c.url).not.toMatch(/api_?key/i)
+      expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    }
+  }
   jest.useRealTimers()
   jest.restoreAllMocks()
 })
@@ -168,44 +193,54 @@ describe('bootSession', () => {
     const secureKV = { get: jest.fn(), set: jest.fn(), del: jest.fn() }
     return { kv: memoryKV(seed), secureKV }
   }
-  const PROFILES = JSON.stringify({
-    activeId: PID,
-    profiles: [
-      {
-        id: PID,
-        restOrigin: ORIGIN,
-        wsUrl: WS_URL,
-        feedMode: 'live',
-        httpWarningAcked: false,
-        serverVersion: null,
-        broker: null,
-        createdAt: T0,
-        lastFeedRetryAt: null,
-      },
-    ],
-  })
+  const PROFILE = {
+    id: PID,
+    restOrigin: ORIGIN,
+    wsUrl: WS_URL,
+    feedMode: 'live' as const,
+    httpWarningAcked: false,
+    serverVersion: null,
+    broker: null,
+    createdAt: T0,
+    lastFeedRetryAt: null,
+  }
 
-  test('a profile and the key marker go to ready, without reading the secure store', async () => {
-    const d = bootDeps({ 'oa.profiles.v1': PROFILES, [`oa.${PID}.hasKey`]: '1' })
+  test('a profile with its sign-in record and the device marker goes to ready, without reading the secure store', async () => {
+    const d = bootDeps(signedIn(PROFILE).kv)
     await bootSession(d)
     expect(useSession.getState()).toMatchObject({ status: 'ready', profileId: PID })
     expect(d.secureKV.get).not.toHaveBeenCalled()
   })
 
-  test('no profile, or a profile without the marker, goes to onboarding', async () => {
+  test('no profile, a profile without the marker, or one without a sign-in record goes to onboarding', async () => {
     const none = bootDeps({})
     await bootSession(none)
     expect(useSession.getState()).toMatchObject({ status: 'onboarding', profileId: null })
-    const noMarker = bootDeps({ 'oa.profiles.v1': PROFILES })
+    const noMarker = bootDeps({ 'oa.profiles.v1': signedIn(PROFILE).kv['oa.profiles.v1'] ?? '' })
     await bootSession(noMarker)
     expect(useSession.getState()).toMatchObject({ status: 'onboarding', profileId: PID })
-    expect(none.secureKV.get).not.toHaveBeenCalled()
-    expect(noMarker.secureKV.get).not.toHaveBeenCalled()
+    // the marker without the record: a sign-in that never finished, or one this build cannot read
+    const noRecord = bootDeps({
+      'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [PROFILE] }),
+      [`oa.${PID}.hasDevice`]: '1',
+    })
+    await bootSession(noRecord)
+    expect(useSession.getState()).toMatchObject({ status: 'onboarding', profileId: PID })
+    // a stray API key marker is nothing to this build
+    const keyMarker = bootDeps({
+      'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [PROFILE] }),
+      [`oa.${PID}.hasKey`]: '1',
+    })
+    await bootSession(keyMarker)
+    expect(useSession.getState().status).toBe('onboarding')
+    for (const d of [none, noMarker, noRecord, keyMarker]) {
+      expect(d.secureKV.get).not.toHaveBeenCalled()
+    }
   })
 })
 
 describe('services', () => {
-  test('cold start while locked sends no key and opens no socket until unlock (ruling 6)', async () => {
+  test('cold start while locked sends no token and opens no socket until unlock (ruling 6)', async () => {
     let answer: (ok: boolean) => void = () => {}
     const h = setup({
       lockEnabled: true,
@@ -218,7 +253,8 @@ describe('services', () => {
     const unlocking = h.s.lock.unlock()
     await flush()
     expect(h.count('GET /auth/app-info')).toBe(1)
-    expect(h.keyed()).toBe(0)
+    expect(h.authed()).toBe(0)
+    expect(h.fetch.calls.every((c) => c.headers.authorization === undefined)).toBe(true)
     expect(h.ws.sockets).toHaveLength(0)
     expect(h.s.scheduler.stats().paused).toBe(true)
 
@@ -227,9 +263,16 @@ describe('services', () => {
     await flush()
     expect(h.s.scheduler.stats().paused).toBe(false)
     expect(h.count('POST /api/v1/funds')).toBe(1)
-    expect(h.fetch.calls.find((c) => c.url.endsWith('/funds'))?.body).toEqual({ apikey: KEY })
+    const funds = h.fetch.calls.find((c) => c.url.endsWith('/funds'))
+    expect(funds?.body).toEqual({})
+    expect(funds && bearerOf(funds)).toBe(h.seed.accessToken)
     expect(h.ws.sockets).toHaveLength(1)
-    expect(conn()).toMatchObject({ keyState: 'ok', brokerSession: 'active', transport: 'https' })
+    h.ws.last().serverOpen()
+    expect(h.ws.last().frames()[0]).toEqual({
+      action: 'authenticate',
+      access_token: h.seed.accessToken,
+    })
+    expect(conn()).toMatchObject({ brokerSession: 'active', transport: 'https' })
   })
 
   test('IpBanned halts the scheduler and stops realtime; "Try again" unhalts, re-probes and restarts realtime', async () => {
@@ -280,7 +323,7 @@ describe('services', () => {
     h.routes['POST /api/v1/funds'] = FUNDS_OK
     await h.s.lifecycle.retryAfterBan()
     expect(h.count('POST /api/v1/funds')).toBe(funds + 1)
-    expect(conn()).toMatchObject({ banned: null, keyState: 'ok', brokerSession: 'active' })
+    expect(conn()).toMatchObject({ banned: null, brokerSession: 'active' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.root(PID) })
   })
 
@@ -302,88 +345,14 @@ describe('services', () => {
     expect(invalidate).not.toHaveBeenCalled()
   })
 
-  test('RF 3: 20 concurrent 403s with search 403 make one search, banner-key, then nothing; a replace restarts', async () => {
-    const h = setup()
-    await ready(h)
-    h.routes['POST /api/v1/funds'] = BAD_KEY
-    h.routes['POST /api/v1/search'] = BAD_KEY
-
-    const results = await Promise.allSettled(
-      Array.from({ length: 20 }, () => h.s.http.request('funds', {}, FundsSchema)),
-    )
-    for (const r of results) {
-      expect(r.status).toBe('rejected')
-      expect((r as PromiseRejectedResult).reason).toMatchObject({ kind: 'KeyInvalid' })
-    }
-    expect(h.count('POST /api/v1/search')).toBe(1)
-    const b = h.banner('banner-key')
-    expect(b?.text).toBe('Your API key no longer works on this server. Enter it again.')
-    expect(b?.action.label).toBe('Enter key')
-    b?.action.onPress()
-    expect(h.nav.go).toHaveBeenCalledWith('/account/key')
-    expect(h.s.scheduler.stats().halted).toBe(true)
-    expect(h.s.realtime.status().state).toBe('stopped')
-    expect(h.ws.sockets.every((x) => x.closeCode !== undefined)).toBe(true)
-
-    // no further fetch and no socket
-    const sent = h.fetch.calls.length
-    const sockets = h.ws.sockets.length
-    await expect(h.s.api.call('funds', {}, FundsSchema)).rejects.toMatchObject({
-      kind: 'KeyInvalid',
-    })
-    await h.s.lifecycle.appState('background')
-    await jest.advanceTimersByTimeAsync(60_000)
-    await h.s.lifecycle.appState('active')
-    await jest.advanceTimersByTimeAsync(60_000)
-    expect(h.fetch.calls).toHaveLength(sent)
-    expect(h.ws.sockets).toHaveLength(sockets)
-
-    h.routes['POST /api/v1/funds'] = FUNDS_OK
-    await h.s.vault.replace(KEY2)
-    expect(conn().keyState).toBe('ok')
-    expect(h.banner('banner-key')).toBeUndefined()
-    expect(h.s.scheduler.stats().halted).toBe(false)
-    expect(h.ws.sockets).toHaveLength(sockets + 1)
-    h.ws.last().serverOpen()
-    expect(h.ws.last().frames()[0]).toEqual({ action: 'authenticate', api_key: KEY2 })
-    await expect(h.s.api.call('funds', {}, FundsSchema)).resolves.toBeDefined()
-  })
-
-  test('a replace forgets the cached 403 split, so a broker logout right after is not a bad key (ruling 16)', async () => {
-    const h = setup({ routes: { 'POST /api/v1/funds': BAD_KEY, 'POST /api/v1/search': BAD_KEY } })
-    await h.s.lifecycle.coldStart()
-    await h.s.lock.unlock()
-    await flush()
-    expect(conn().keyState).toBe('invalid')
-
-    h.routes['POST /api/v1/search'] = SEARCH_OK
-    await h.s.vault.replace(KEY2)
-    await expect(h.s.broker.check()).resolves.toBe('logged_out')
-    expect(conn()).toMatchObject({ keyState: 'ok', brokerSession: 'logged_out' })
-    expect(h.s.scheduler.stats().halted).toBe(false)
-  })
-
-  test('a WS AUTHENTICATION_ERROR shows the same banner-key', async () => {
+  test('BROKER_ERROR with a funds 403 is logged_out with no search; active again restarts realtime', async () => {
     const h = setup()
     const sock = await ready(h)
-    h.routes['POST /api/v1/search'] = BAD_KEY
-    sock.serverSend(wsError('AUTHENTICATION_ERROR', 'Invalid API key'))
-    await flush()
-    expect(h.count('POST /api/v1/search')).toBe(1)
-    expect(conn().keyState).toBe('invalid')
-    expect(h.banner('banner-key')).toBeDefined()
-    expect(h.s.scheduler.stats().halted).toBe(true)
-    expect(h.s.realtime.status().state).toBe('stopped')
-    expect(h.ws.sockets).toHaveLength(1)
-  })
-
-  test('BROKER_ERROR with funds 403 and search 200 is logged_out; active again restarts realtime', async () => {
-    const h = setup()
-    const sock = await ready(h)
-    h.routes['POST /api/v1/funds'] = BAD_KEY
+    h.routes['POST /api/v1/funds'] = LOGGED_OUT
     sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
     await flush()
-    expect(conn()).toMatchObject({ keyState: 'ok', brokerSession: 'logged_out' })
+    expect(conn().brokerSession).toBe('logged_out')
+    expect(h.count('POST /api/v1/search')).toBe(0)
     expect(h.s.realtime.status().state).toBe('broker_logged_out')
     // The tabs layout shows the one broker banner, market's BrokerBanner (ruling 9).
     expect(h.banners()).toEqual([])
@@ -452,7 +421,7 @@ describe('services', () => {
     const h = setup({ lockEnabled: true })
     await ready(h)
     const funds = h.count('POST /api/v1/funds')
-    const keyed = h.keyed()
+    const authed = h.authed()
     await h.s.lifecycle.appState('background')
     jest.setSystemTime(T0 + 25 * H)
     await h.s.lifecycle.appState('active')
@@ -460,7 +429,7 @@ describe('services', () => {
     expect(h.s.lock.isLocked()).toBe(true)
     expect(h.count('GET /api/v1/swagger.json')).toBe(1)
     expect(h.s.caps.get()?.probedAt).toBe(T0 + 25 * H)
-    expect(h.keyed()).toBe(keyed)
+    expect(h.authed()).toBe(authed)
     expect(h.count('POST /api/v1/funds')).toBe(funds)
     expect(h.ws.sockets).toHaveLength(1)
 
@@ -530,6 +499,7 @@ describe('services', () => {
       h.ws.last().serverClose(1006)
       const sockets = h.ws.sockets.length
       onlineManager.setOnline(true)
+      await flush()
       expect(h.ws.sockets).toHaveLength(sockets + 1)
       h.ws.last().serverOpen()
       h.ws.last().serverSend(AUTH_OK)
@@ -578,7 +548,7 @@ describe('services', () => {
     watch(h)
     await jest.advanceTimersByTimeAsync(5000)
     expect(h.s.store.isStale()).toBe(false)
-    h.routes['POST /api/v1/funds'] = BAD_KEY // search still takes the key: the broker logged out
+    h.routes['POST /api/v1/funds'] = LOGGED_OUT // the broker logged out
     await h.s.broker.check()
     expect(conn().brokerSession).toBe('logged_out')
     expect(h.s.store.isStale()).toBe(true)
@@ -592,7 +562,7 @@ describe('services', () => {
     await ready(h)
     expect(h.s.realtime.status().state).toBe('live')
     expect(h.s.store.isStale()).toBe(false)
-    h.routes['POST /api/v1/funds'] = BAD_KEY
+    h.routes['POST /api/v1/funds'] = LOGGED_OUT
     await h.s.broker.check()
     expect(h.s.realtime.status().state).toBe('live')
     expect(h.s.store.isStale()).toBe(true)
@@ -610,7 +580,7 @@ describe('services', () => {
     await jest.advanceTimersByTimeAsync(5000)
     expect(h.count('POST /api/v1/multiquotes')).toBeGreaterThan(0)
 
-    h.routes['POST /api/v1/funds'] = BAD_KEY // search still takes the key: the broker logged out
+    h.routes['POST /api/v1/funds'] = LOGGED_OUT // the broker logged out
     await h.s.broker.check()
     expect(conn().brokerSession).toBe('logged_out')
     const before = h.count('POST /api/v1/multiquotes')
@@ -736,7 +706,7 @@ describe('services', () => {
     await jest.advanceTimersByTimeAsync(300_000)
     await h.s.lifecycle.appState('active')
     expect(h.s.lock.isLocked()).toBe(true)
-    expect(h.s.vault.has()).toBe(false)
+    expect(h.s.auth.diagnostics().accessValidForS).toBeNull()
     expect(h.s.realtime.status().state).toBe('stopped')
     expect(h.s.scheduler.stats().paused).toBe(true)
     expect(h.count('POST /api/v1/funds')).toBe(funds)
@@ -752,15 +722,27 @@ describe('services', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.orderbook(PID) })
   })
 
-  test('no stored key at unlock goes to onboarding', async () => {
-    const h = setup({ storedKey: false })
+  test('no stored tokens at unlock goes to onboarding, and the marker is dropped', async () => {
+    const h = setup({ storedTokens: false })
     useSession.setState({ status: 'ready', profileId: PID })
     await h.s.lock.unlock()
     expect(useSession.getState().status).toBe('onboarding')
-    expect(h.kv.data.has(`oa.${PID}.hasKey`)).toBe(false)
+    expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
+    expect(h.fetch.calls.filter((c) => c.url.includes('/api/v1/'))).toHaveLength(0)
   })
 
-  test('an unreadable key can be forgotten, which goes to onboarding', async () => {
+  test('a profile without a sign-in record unlocks to none: onboarding, nothing sent', async () => {
+    const h = setup()
+    await h.s.profile.update({ auth: undefined })
+    useSession.setState({ status: 'ready', profileId: PID })
+    expect(await h.s.lock.unlock()).toBe(false)
+    expect(useSession.getState().status).toBe('onboarding')
+    await flush()
+    expect(h.fetch.calls.filter((c) => c.url.includes('/api/v1/'))).toHaveLength(0)
+    expect(h.ws.sockets).toHaveLength(0)
+  })
+
+  test('an unreadable sign-in can be forgotten: the tokens and the marker go, then onboarding', async () => {
     const secureKV: SecureKV = {
       get: jest.fn(async () => {
         throw new Error('keystore unavailable')
@@ -771,12 +753,12 @@ describe('services', () => {
     const h = setup({ secureKV })
     useSession.setState({ status: 'ready', profileId: PID })
     expect(await h.s.lock.unlock()).toBe(false)
-    expect(h.s.lock.keyUnreadable()).toBe(false)
+    expect(h.s.lock.unreadable()).toBe(false)
     expect(await h.s.lock.unlock()).toBe(false)
-    expect(h.s.lock.keyUnreadable()).toBe(true)
-    await h.s.lifecycle.forgetKey()
-    expect(secureKV.del).toHaveBeenCalledWith(`oa.${PID}.apikey`)
-    expect(h.kv.data.has(`oa.${PID}.hasKey`)).toBe(false)
+    expect(h.s.lock.unreadable()).toBe(true)
+    await h.s.lifecycle.forgetSignIn()
+    expect(secureKV.del).toHaveBeenCalledWith(`oa.${PID}.device`)
+    expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
     expect(useSession.getState().status).toBe('onboarding')
   })
 
@@ -795,10 +777,10 @@ describe('services', () => {
     useSession.setState({ status: 'ready', profileId: PID })
     await h.s.lock.unlock()
     await h.s.lock.unlock()
-    expect(h.s.lock.keyUnreadable()).toBe(true)
-    await expect(h.s.lifecycle.forgetKey()).resolves.toBeUndefined()
-    expect(secureKV.del).toHaveBeenCalledWith(`oa.${PID}.apikey`)
-    expect(h.kv.data.has(`oa.${PID}.hasKey`)).toBe(false)
+    expect(h.s.lock.unreadable()).toBe(true)
+    await expect(h.s.lifecycle.forgetSignIn()).resolves.toBeUndefined()
+    expect(secureKV.del).toHaveBeenCalledWith(`oa.${PID}.device`)
+    expect(h.kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
     expect(useSession.getState().status).toBe('onboarding')
     // the next boot reads the marker alone, so it starts in onboarding, not at the lock
     await bootSession({ kv: h.kv, secureKV })
@@ -839,7 +821,7 @@ describe('services', () => {
     test('logged out, in front and unlocked: one check a minute; once logged in the feed starts again and the checks stop', async () => {
       const h = setup()
       const sock = await ready(h)
-      h.routes['POST /api/v1/funds'] = BAD_KEY
+      h.routes['POST /api/v1/funds'] = LOGGED_OUT
       sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
       await flush()
       expect(conn().brokerSession).toBe('logged_out')
@@ -878,7 +860,7 @@ describe('services', () => {
       await h.s.lock.unlock()
       await flush()
       watch(h)
-      h.routes['POST /api/v1/funds'] = BAD_KEY
+      h.routes['POST /api/v1/funds'] = LOGGED_OUT
       await h.s.broker.check()
       expect(conn().brokerSession).toBe('logged_out')
       expect(h.s.store.isStale()).toBe(true)
@@ -894,8 +876,8 @@ describe('services', () => {
       expect(h.s.store.isStale()).toBe(false)
     })
 
-    test('no checks in the background, while locked, banned or with a bad key', async () => {
-      const h = setup({ lockEnabled: true, routes: { 'POST /api/v1/funds': BAD_KEY } })
+    test('no checks in the background, while locked or banned', async () => {
+      const h = setup({ lockEnabled: true, routes: { 'POST /api/v1/funds': LOGGED_OUT } })
       await h.s.lifecycle.coldStart()
       await h.s.lock.unlock()
       await flush()
@@ -933,11 +915,6 @@ describe('services', () => {
       useConnection.getState().set({ banned: null })
       await jest.advanceTimersByTimeAsync(60_000)
       expect(funds(h)).toBe(n + 3)
-
-      // a bad key: nothing
-      useConnection.getState().set({ keyState: 'invalid' })
-      await jest.advanceTimersByTimeAsync(180_000)
-      expect(funds(h)).toBe(n + 3)
     })
 
     // A check that learns nothing is no news of a login (finding on fdabd4b: one hung check made
@@ -945,7 +922,7 @@ describe('services', () => {
     // broker_logged_out). The session stays logged out, so its banner stays, orders stay blocked
     // and the next minute asks again.
     test('a check with no reply keeps the session logged out, and the next minute checks again; dispose stops them', async () => {
-      const h = setup({ routes: { 'POST /api/v1/funds': BAD_KEY } })
+      const h = setup({ routes: { 'POST /api/v1/funds': LOGGED_OUT } })
       await h.s.lifecycle.coldStart()
       await h.s.lock.unlock()
       await flush()
@@ -967,7 +944,7 @@ describe('services', () => {
     test('live feed: a check that hangs to its timeout, then the login is found within the next minute and the feed starts again', async () => {
       const h = setup()
       const sock = await ready(h)
-      h.routes['POST /api/v1/funds'] = BAD_KEY
+      h.routes['POST /api/v1/funds'] = LOGGED_OUT
       sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
       await flush()
       expect(conn().brokerSession).toBe('logged_out')
@@ -1007,7 +984,7 @@ describe('services', () => {
     test('polling, onboarded while the broker was logged out: once it is logged in, one ping names it, and the profile keeps it', async () => {
       const h = setup({
         profile: { wsUrl: null, feedMode: 'polling', broker: null },
-        routes: { 'POST /api/v1/funds': BAD_KEY, 'POST /api/v1/ping': PING_OK },
+        routes: { 'POST /api/v1/funds': LOGGED_OUT, 'POST /api/v1/ping': PING_OK },
       })
       await h.s.lifecycle.coldStart()
       await h.s.lock.unlock()
@@ -1031,7 +1008,7 @@ describe('services', () => {
       }
       await settle(h.s.lifecycle.appState('background'))
       await settle(h.s.lifecycle.appState('active'))
-      h.routes['POST /api/v1/funds'] = BAD_KEY
+      h.routes['POST /api/v1/funds'] = LOGGED_OUT
       await settle(h.s.broker.check())
       expect(conn().brokerSession).toBe('logged_out')
       h.routes['POST /api/v1/funds'] = FUNDS_OK
@@ -1069,13 +1046,14 @@ describe('services', () => {
     })
   })
 
-  test('dispose locks the vault, resets the store, clears the queries and stops the feed', async () => {
+  test('dispose drops the tokens from memory, resets the store, clears the queries and stops the feed', async () => {
     const h = setup()
     const sock = await ready(h)
     h.s.store.put('NSE:RELIANCE', { ltp: 1424 }, 'ws')
     h.s.queryClient.setQueryData(qk.funds(PID), { availablecash: 1 })
+    expect(h.s.auth.diagnostics().accessValidForS).not.toBeNull()
     disposeServices(h.s)
-    expect(h.s.vault.has()).toBe(false)
+    expect(h.s.auth.diagnostics().accessValidForS).toBeNull()
     expect(h.s.store.get('NSE:RELIANCE')).toBeUndefined()
     expect(h.s.queryClient.getQueryData(qk.funds(PID))).toBeUndefined()
     expect(h.s.realtime.status().state).toBe('stopped')

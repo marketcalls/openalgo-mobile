@@ -35,6 +35,7 @@ import {
 } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { GttList } from './components/GttList'
 import { earlierGtt, GTT_OTHER_OUT } from './components/GttReview'
 import { GTT_ROW_OUT, useGttWrites } from './hooks/useGttWrites'
@@ -59,7 +60,6 @@ const auth: { authenticateAsync: jest.Mock; getEnrolledLevelAsync: jest.Mock } =
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE and NFO are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
@@ -134,21 +134,26 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /** The real container over a scripted server. */
 async function setup(routes: Record<string, Route> = {}) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const sockets = fakeSockets()
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -160,7 +165,7 @@ async function setup(routes: Record<string, Route> = {}) {
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -296,6 +301,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -434,7 +452,6 @@ describe('review and send', () => {
     expect(requests('placegttorder')).toHaveLength(1)
     // (RF 6) below the LTP: it fires on a fall
     expect(bodyOf('placegttorder')).toEqual({
-      apikey: KEY,
       strategy: 'mobile',
       trigger_type: 'SINGLE',
       exchange: 'NSE',
@@ -857,7 +874,6 @@ describe('modify', () => {
     await press('gtt-confirm')
     expect(requests('modifygttorder')).toHaveLength(1)
     expect(bodyOf('modifygttorder')).toEqual({
-      apikey: KEY,
       trigger_id: '1001',
       strategy: 'mobile',
       trigger_type: 'SINGLE',

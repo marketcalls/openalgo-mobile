@@ -39,6 +39,7 @@ import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import {
   NO_POSITION,
   NOT_OPEN,
@@ -102,7 +103,6 @@ const auth: { authenticateAsync: jest.Mock; getEnrolledLevelAsync: jest.Mock } =
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE and NFO are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 const FUT = 'NIFTY30DEC26FUT'
@@ -232,6 +232,8 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 let sockets = fakeSockets()
 let trading: Trading | undefined
 /** The instrument the chart shows; a symbol intent (T14) changes it at once. */
@@ -248,10 +250,13 @@ const viewOrderbook = jest.fn()
 
 /** The real container over a scripted server; the instrument cache knows both contracts. */
 async function setup(routes: Record<string, Route> = {}, o: { live?: boolean } = {}) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   sockets = fakeSockets()
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
     [`oa.${PID}.instruments`]: JSON.stringify({
       day: '2026-11-24',
@@ -259,11 +264,11 @@ async function setup(routes: Record<string, Route> = {}, o: { live?: boolean } =
       unknown: [],
     }),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -275,7 +280,7 @@ async function setup(routes: Record<string, Route> = {}, o: { live?: boolean } =
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -428,6 +433,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null

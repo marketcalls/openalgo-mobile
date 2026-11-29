@@ -158,12 +158,12 @@ type Reply = string | Error | Promise<string>
 
 function setup(o: { db?: Promise<MasterDb> } = {}) {
   let t = DAY1
-  const calls: { id: string; query: Record<string, string>; withKey?: boolean }[] = []
+  const calls: { id: string; query: Record<string, string>; authed?: boolean }[] = []
   const signals: (AbortSignal | undefined)[] = []
   const replies = new Map<string, Reply[]>()
   const api: Pick<KeyedApi, 'get'> = {
     async get(id, query, schema, opts) {
-      calls.push({ id, query, withKey: opts?.withKey })
+      calls.push({ id, query, authed: opts?.authed })
       signals.push(opts?.signal)
       const next = replies.get(query.exchange ?? '')?.shift()
       if (next === undefined) throw new Error(`no instruments reply queued for ${query.exchange}`)
@@ -526,7 +526,7 @@ describe('SymbolMaster', () => {
     ])
     expect(await h.master.ensure('NFO')).toBe('today')
     expect(h.calls).toEqual([
-      { id: 'instruments', query: { exchange: 'NFO', format: 'csv' }, withKey: true },
+      { id: 'instruments', query: { exchange: 'NFO', format: 'csv' }, authed: true },
     ])
     expect(await h.master.ensure('BFO')).toBe('today')
     expect(h.calls).toHaveLength(2)

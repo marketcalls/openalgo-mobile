@@ -29,7 +29,7 @@ export type KeyedApi = Api & {
     id: EndpointId,
     query: Record<string, string>,
     schema: z.ZodType<T>,
-    o?: RequestOptions & { withKey?: boolean },
+    o?: RequestOptions & { authed?: boolean },
   ): Promise<T>
 }
 
@@ -84,7 +84,7 @@ export function createApi({ http, scheduler, fields }: ApiDeps): KeyedApi {
     return scheduler.run({
       endpoint: id,
       lane: ENDPOINTS[id].lane,
-      // The body never holds the key: the client adds it. The scheduler skips orders, and a
+      // The body never holds the sign-in: the client adds it. The scheduler skips orders, and a
       // fresh read is never shared; a read parsed with another schema is another read.
       dedupeKey: o?.fresh ? undefined : `${id} s${schemaKey(schema)} ${stableJson(body)}`,
       // The caller's abort rejects only this call; the request itself aborts on the

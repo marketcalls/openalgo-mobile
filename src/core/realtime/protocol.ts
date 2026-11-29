@@ -168,10 +168,7 @@ export const parseInbound = (raw: string): Inbound | null => {
 
 export type SymbolPair = { symbol: string; exchange: string }
 
-export const authMsg = (apiKey: string): string =>
-  JSON.stringify({ action: 'authenticate', api_key: apiKey })
-
-/** A device profile's frame (PRD "Authenticating"): the access token, never a key. */
+/** The authenticate frame (PRD "Authenticating"): the device's access token, never a key. */
 export const tokenAuthMsg = (accessToken: string): string =>
   JSON.stringify({ action: 'authenticate', access_token: accessToken })
 

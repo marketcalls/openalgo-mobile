@@ -1,4 +1,4 @@
-// Every key starts with ['p', profileId]. The API key never appears in a key.
+// Every key starts with ['p', profileId]. No sign-in ever appears in a key.
 
 export type ProfileKey = readonly ['p', string]
 

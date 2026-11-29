@@ -1,15 +1,15 @@
-// The one place that talks HTTP to the server (design 7.5). The key goes only in a POST
-// body; a device profile's token only in the Authorization header (device sign-in design 8.1);
-// logs carry only `id status ms`.
+// The one place that talks HTTP to the server (design 7.5). The device's token goes only in the
+// Authorization header (device sign-in design 8.1), never an API key in a body or a query; logs
+// carry only `id status ms`.
 import type { z } from 'zod'
 import { NGROK_HEADER } from '~/core/config/constants'
 import { log } from '~/core/log/logger'
 import {
+  AUTHED_GETS,
   DEFAULT_TIMEOUT_MS,
   ENDPOINTS,
   type EndpointDef,
   type EndpointId,
-  KEYED_GETS,
   type Lane,
 } from './endpoints'
 import {
@@ -43,7 +43,7 @@ export type RequestOptions = {
 }
 
 export type HttpClient = {
-  /** POSTs `body` plus the key, classifies the reply, and parses a success with `schema`. */
+  /** POSTs `body` with the sign-in's token, classifies the reply, and parses a success with `schema`. */
   request<T>(
     id: EndpointId,
     body: Record<string, unknown>,
@@ -51,18 +51,18 @@ export type HttpClient = {
     o?: RequestOptions,
   ): Promise<T>
   /**
-   * A GET-only route. `withKey` must be true exactly for the ids in `KEYED_GETS`, whose key is
-   * appended last in the query; the log line is `id status ms`, never the URL.
+   * A GET-only route. `authed` must be true exactly for the ids in `AUTHED_GETS`, which carry the
+   * sign-in's token in the header; the log line is `id status ms`, never the URL.
    */
   get<T>(
     id: EndpointId,
     query: Record<string, string>,
     schema: z.ZodType<T>,
-    o?: RequestOptions & { withKey?: boolean },
+    o?: RequestOptions & { authed?: boolean },
   ): Promise<T>
-  /** A keyless GET. Throws only Network or IpBanned; any other reply comes back raw. */
+  /** A GET with no credential. Throws only Network or IpBanned; any other reply comes back raw. */
   getPublic(path: string): Promise<RawResponse>
-  /** POSTs `{}` with no key: an existing endpoint answers 400 JSON (S7). A ban throws. */
+  /** POSTs `{}` with no credential: an existing endpoint answers 400 JSON (S7). A ban throws. */
   probe(id: EndpointId): Promise<'present' | 'absent' | 'unknown'>
 }
 
@@ -70,52 +70,63 @@ export type HttpClient = {
  * How one request authenticates: contract's `WireAuth`, restated so the client needs nothing from
  * core/auth (whose contract reaches this file through the scheduler).
  */
-export type WireAuth = { kind: 'apikey'; key: string } | { kind: 'bearer'; token: string }
+export type WireAuth = { kind: 'bearer'; token: string }
 
 /**
- * A request auth source (device sign-in design 8.1): per request, `{kind:'apikey', key}` or
- * `{kind:'bearer', token}`. Every method rejects with an ApiError, so a request it refuses is
- * never mistaken for one that may have gone (design 8.4).
+ * A request auth source (device sign-in design 8.1): a device's access token per request. Every
+ * method rejects with an ApiError, so a request it refuses is never mistaken for one that may have
+ * gone (design 8.4).
  */
 export type RequestAuth = {
   /** The credential for one request to `id`; `order` asks for one that lasts the send. */
   credential(id: EndpointId, o: { order: boolean }): Promise<WireAuth>
   /** A 401 `invalid_token` to `token`: the credential to send a read once more with. */
   rejected(token: string): Promise<WireAuth>
-  /** A bearer request got any other answer. */
+  /** A request got any other answer. */
   accepted?(token: string): void
 }
-
-type KeySource = {
-  /** Today's API key source (kept: onboarding's keyStep and every API key profile use it). */
-  getKey: () => string
-  auth?: never
-}
-type AuthSource = { auth: RequestAuth; getKey?: never }
 
 export type HttpClientDeps = {
   origin: string
   fetch: typeof fetch
-  /** Splits a 403 "Invalid openalgo apikey" on an endpoint that also checks the broker. */
-  resolveAuth403: () => Promise<'key_invalid' | 'broker_logged_out'>
+  /**
+   * The sign-in every /api/v1 request carries. Without it the client is keyless: `getPublic` and
+   * `probe` only, and `request` or `get` is a programming error.
+   */
+  auth?: RequestAuth
   /** Sees every endpoint response (request and probe) before it is classified. */
   onResponse?: (id: EndpointId, res: RawResponse) => void
-} & (KeySource | AuthSource)
+  /**
+   * A 403 "Invalid openalgo apikey": the server's gate put the account's own key in for the
+   * token, so it can only mean the broker's session has ended (device sign-in design 8.3, 15).
+   * Called once per such reply, before the request rejects with BrokerLoggedOut.
+   */
+  onBrokerLoggedOut?: () => void
+}
 
 const TAG = 'http'
 const GET_HEADERS = { Accept: 'application/json', ...NGROK_HEADER }
-// A keyed GET carries the API key in its URL. no-store keeps OkHttp (Android) from writing
-// that URL to the HTTP disk cache; iOS honouring a request-side no-store is unverified.
-const KEYED_GET_HEADERS = { ...GET_HEADERS, 'Cache-Control': 'no-store' }
+// An /api/v1 GET answers with account data. no-store keeps OkHttp (Android) from writing it to
+// the HTTP disk cache; iOS honouring a request-side no-store is unverified.
+const API_GET_HEADERS = { ...GET_HEADERS, 'Cache-Control': 'no-store' }
 // Flask refuses request.json without it, and the handlers turn that into a 500 (GC).
 const POST_HEADERS = { ...GET_HEADERS, 'Content-Type': 'application/json' }
 const ORDER_LANES: ReadonlySet<string> = new Set(['order', 'smart'])
+/** The server's sentence that, on a token's request, means the broker is logged out (design 7). */
 const INVALID_KEY = 'Invalid openalgo apikey'
-/** The body fields the server's gate reads as an API key: a bearer request carries none. */
+/**
+ * The fields the server's gate reads as an API key: a key anywhere sends it down the API key
+ * path, ignoring the token, so none is ever sent (device-only design 7). The pinned web pages
+ * still put their placeholder key in some bodies; it is dropped here.
+ */
 const KEY_FIELDS = ['apikey', 'api_key']
 
 const withoutKey = (o: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(o).filter(([k]) => !KEY_FIELDS.includes(k)))
+
+const keyless = (id: EndpointId): never => {
+  throw new Error(`${id} needs a sign-in; this client is keyless`)
+}
 
 /** The gate refused the token before any endpoint ran (PRD "the device path", step 3). */
 const isInvalidToken = (raw: RawResponse) =>
@@ -216,12 +227,7 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
   }
 
   /** The classification table (first match wins); null means a success to parse. */
-  async function failureOf(
-    id: EndpointId,
-    def: EndpointDef,
-    raw: RawResponse,
-    bearer: boolean,
-  ): Promise<ApiError | null> {
+  function failureOf(id: EndpointId, def: EndpointDef, raw: RawResponse): ApiError | null {
     const s = raw.status
     const ok = s >= 200 && s < 300
     const orderLane = ORDER_LANES.has(def.lane)
@@ -241,38 +247,21 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
       if (orderLane && (ok || (s >= 500 && s !== 501 && s !== 503))) return fail('MaybePlaced')
       return fail('Server')
     }
-    if (bearer) {
-      const oauthError = typeof raw.json.error === 'string' ? raw.json.error : null
-      // A malformed header is a bug in the app, not something to send again.
-      if (s === 401 && oauthError === 'invalid_request') return fail('Server')
-      if (s === 403 && oauthError !== null) return fail('NotPermitted')
-      if (s === 403 && serverMessage === INVALID_KEY) {
-        // The gate substituted the account's own key, so this can only be the broker's session
-        // (design 8.3, 15). The split is still asked, so the logged-out broker is recorded as on
-        // the key path (the banner, stale styling, polling paused); a device profile's sends no
-        // `search` (core/credentials/status.ts), and its answer cannot make this a bad key.
-        try {
-          await d.resolveAuth403()
-        } catch (e) {
-          if (e instanceof ApiError && e.kind === 'IpBanned') return e
-        }
-        return fail('BrokerLoggedOut')
+    const oauthError = typeof raw.json.error === 'string' ? raw.json.error : null
+    // A malformed header is a bug in the app, not something to send again.
+    if (s === 401 && oauthError === 'invalid_request') return fail('Server')
+    if (s === 403 && oauthError !== null) return fail('NotPermitted')
+    if (s === 403 && serverMessage === INVALID_KEY) {
+      // The gate substituted the account's own key, so this can only be the broker's session
+      // (design 8.3, 15): recorded at once (the banner, stale styling, polling paused).
+      try {
+        d.onBrokerLoggedOut?.()
+      } catch (e) {
+        log.warn(TAG, 'the broker logout could not be recorded', e)
       }
+      return fail('BrokerLoggedOut')
     }
     if (s === 403 && serverMessage?.includes('Semi-Auto')) return fail('SemiAutoBlocked')
-    if (s === 403 && serverMessage === INVALID_KEY) {
-      if (def.keyOnly) return fail('KeyInvalid')
-      let split: 'key_invalid' | 'broker_logged_out'
-      try {
-        split = await d.resolveAuth403()
-      } catch (e) {
-        if (e instanceof ApiError && e.kind === 'IpBanned') return e
-        // The key check got no answer: the 403 stands (status 403), so it is never retried.
-        log.warn(TAG, `${id} 403: the key check failed`)
-        return fail('Server')
-      }
-      return fail(split === 'key_invalid' ? 'KeyInvalid' : 'BrokerLoggedOut')
-    }
     const unknown = s === 400 ? unknownFields(raw.json) : undefined
     if (unknown || s === 404 || s === 501) return fail('Unsupported', { unknownFields: unknown })
     if ((s >= 400 && s < 500) || (ok && raw.json.status === 'error')) {
@@ -289,15 +278,9 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
   }
 
   /** Reports the reply, classifies it, and parses a success with `schema`. */
-  async function settle<T>(
-    id: EndpointId,
-    def: EndpointDef,
-    raw: RawResponse,
-    schema: z.ZodType<T>,
-    bearer = false,
-  ): Promise<T> {
+  function settle<T>(id: EndpointId, def: EndpointDef, raw: RawResponse, schema: z.ZodType<T>): T {
     d.onResponse?.(id, raw)
-    const failure = await failureOf(id, def, raw, bearer)
+    const failure = failureOf(id, def, raw)
     if (failure) throw failure
     const parsed = schema.safeParse(def.expect === 'json' ? raw.json : raw.text)
     if (parsed.success) return parsed.data
@@ -344,7 +327,7 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
       } catch {
         throw noReplyError(id, def.lane)
       }
-      if (cred.kind === 'bearer' && isInvalidToken(raw)) {
+      if (isInvalidToken(raw)) {
         d.onResponse?.(id, raw)
         const refused = cred.token
         if (order || attempt > 0) {
@@ -355,8 +338,8 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
         cred = await credentialFor(() => auth.rejected(refused))
         continue
       }
-      if (cred.kind === 'bearer') auth.accepted?.(cred.token)
-      return settle(id, def, raw, schema, cred.kind === 'bearer')
+      auth.accepted?.(cred.token)
+      return settle(id, def, raw, schema)
     }
   }
 
@@ -364,47 +347,24 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
     async request(id, body, schema, o) {
       const def = ENDPOINTS[id]
       if (def.method !== 'POST') {
-        throw new Error(`${id} is a GET route, which takes the key in its URL; the app sends none`)
+        throw new Error(`${id} is a GET route; request() takes POST routes only`)
       }
-      if (d.auth) {
-        return authed(
-          d.auth,
-          id,
-          def,
-          (cred) => ({
-            path: def.path,
-            init:
-              cred.kind === 'apikey'
-                ? {
-                    method: 'POST',
-                    headers: POST_HEADERS,
-                    body: JSON.stringify({ ...body, apikey: cred.key }),
-                  }
-                : {
-                    method: 'POST',
-                    headers: { ...POST_HEADERS, Authorization: `Bearer ${cred.token}` },
-                    // A key anywhere sends the gate down the API key path, ignoring the token.
-                    body: JSON.stringify(withoutKey(body)),
-                  },
-          }),
-          schema,
-          o?.signal,
-        )
-      }
-      const payload = JSON.stringify({ ...body, apikey: (d.getKey as () => string)() })
-      let raw: RawResponse
-      try {
-        raw = await exchange(
-          id,
-          def.path,
-          { method: 'POST', headers: POST_HEADERS, body: payload },
-          def.timeoutMs,
-          o?.signal,
-        )
-      } catch {
-        throw noReplyError(id, def.lane)
-      }
-      return settle(id, def, raw, schema)
+      const auth = d.auth ?? keyless(id)
+      return authed(
+        auth,
+        id,
+        def,
+        (cred) => ({
+          path: def.path,
+          init: {
+            method: 'POST',
+            headers: { ...POST_HEADERS, Authorization: `Bearer ${cred.token}` },
+            body: JSON.stringify(withoutKey(body)),
+          },
+        }),
+        schema,
+        o?.signal,
+      )
     },
 
     async get(id, query, schema, o) {
@@ -412,47 +372,38 @@ export function createHttpClient(d: HttpClientDeps): HttpClient {
       if (def.method !== 'GET') {
         throw new Error(`${id} is a POST route; get() takes GET routes only`)
       }
-      const keyed = KEYED_GETS.has(id)
-      if (!!o?.withKey !== keyed) {
-        throw new Error(`${id} ${keyed ? 'needs withKey: true' : 'takes no key'}`)
+      const needsAuth = AUTHED_GETS.has(id)
+      if (!!o?.authed !== needsAuth) {
+        throw new Error(`${id} ${needsAuth ? 'needs authed: true' : 'takes no sign-in'}`)
       }
-      const pairs = Object.entries(query).map(
-        ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`,
+      const auth = d.auth ?? keyless(id)
+      const pairs = Object.entries(withoutKey(query)).map(
+        ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`,
       )
-      if (keyed && d.auth) {
-        const plain = Object.entries(query)
-          .filter(([k]) => !KEY_FIELDS.includes(k))
-          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      const path = def.path + (pairs.length ? `?${pairs.join('&')}` : '')
+      if (needsAuth) {
         return authed(
-          d.auth,
+          auth,
           id,
           def,
-          (cred) =>
-            cred.kind === 'apikey'
-              ? {
-                  path: `${def.path}?${[...pairs, `apikey=${encodeURIComponent(cred.key)}`].join('&')}`,
-                  init: { method: 'GET', headers: KEYED_GET_HEADERS },
-                }
-              : {
-                  // No key in the URL at all: the header carries the credential.
-                  path: def.path + (plain.length ? `?${plain.join('&')}` : ''),
-                  init: {
-                    method: 'GET',
-                    headers: { ...KEYED_GET_HEADERS, Authorization: `Bearer ${cred.token}` },
-                  },
-                },
+          (cred) => ({
+            path,
+            init: {
+              method: 'GET',
+              headers: { ...API_GET_HEADERS, Authorization: `Bearer ${cred.token}` },
+            },
+          }),
           schema,
           o?.signal,
         )
       }
-      if (keyed) pairs.push(`apikey=${encodeURIComponent((d.getKey as () => string)())}`)
-      const path = def.path + (pairs.length ? `?${pairs.join('&')}` : '')
+      // A route the server takes with no credential (`none` in core/auth/scopes.ts).
       let raw: RawResponse
       try {
         raw = await exchange(
           id,
           path,
-          { method: 'GET', headers: KEYED_GET_HEADERS },
+          { method: 'GET', headers: API_GET_HEADERS },
           def.timeoutMs,
           o?.signal,
         )

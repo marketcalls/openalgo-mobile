@@ -29,8 +29,9 @@ export const DeviceEndpointsSchema = z.object({
 })
 
 /**
- * A device profile's sign-in record (design 7.1). Not secret: the tokens live in the secure store
- * (core/auth/tokenStore.ts). Absent means the API key, as on every 0.1.0 profile.
+ * The device's sign-in record (design 7.1). Not secret: the tokens live in the secure store
+ * (core/auth/tokenStore.ts). `method` stays until chart sync stops reading it (device-only design
+ * 9.6).
  */
 export const ProfileAuthSchema = z.object({
   method: z.literal('device'),
@@ -55,8 +56,9 @@ export const ServerProfileSchema = z.object({
   createdAt: z.number(),
   lastFeedRetryAt: z.number().nullable(),
   /**
-   * Optional (design 19.2): absent is the API key. A record this app cannot read counts as absent,
-   * so the profile, its watchlists and its address survive it (the unlock then finds no key).
+   * Absent means not signed in: between onboarding's profile save and its sign-in save, or a
+   * record this build cannot read. Such a profile, its watchlists and its address survive, and
+   * the app goes to onboarding (bootSession and the unlock read no sign-in).
    */
   auth: ProfileAuthSchema.optional().catch(undefined),
 })

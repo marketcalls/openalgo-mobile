@@ -38,6 +38,7 @@ import {
 } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { earlierChange, ORDER_OUT, ROW_OUT } from './hooks/useOrderWrites'
 import { orderSummary, useOrderWrites } from './index'
 import { MODIFY_HOLD, MODIFY_STILL_SENDING } from './screens/ModifySheet'
@@ -63,7 +64,6 @@ const auth: { authenticateAsync: jest.Mock; getEnrolledLevelAsync: jest.Mock } =
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE and NFO are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 const FUT = 'NIFTY30DEC26FUT'
@@ -149,6 +149,8 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /**
@@ -160,9 +162,12 @@ async function setup(
   routes: Record<string, Route> = {},
   o: { features?: Capabilities['features']; unknown?: string[] } = {},
 ) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify({ ...CAPS, features: o.features ?? {} }),
     [`oa.${PID}.instruments`]: JSON.stringify({
       day: '2026-11-24',
@@ -170,11 +175,11 @@ async function setup(
       unknown: (o.unknown ?? []).map((k) => ({ k, at: T0 })),
     }),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: fakeSockets().WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -186,7 +191,7 @@ async function setup(
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -345,6 +350,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -577,7 +595,7 @@ describe('cancel', () => {
     await pass(200)
     await press('order-cancel')
     expect(requests('cancelorder')).toHaveLength(1)
-    expect(bodyOf('cancelorder')).toEqual({ apikey: KEY, orderid: 'A1', strategy: 'mobile' })
+    expect(bodyOf('cancelorder')).toEqual({ orderid: 'A1', strategy: 'mobile' })
     expect(text('toast')).toBe('Order cancelled')
   })
 
@@ -741,7 +759,7 @@ describe('from the chart', () => {
     expect(asked.map((a) => [a.title, a.body])).toEqual([
       ['LIVE · Cancel this order?', 'BUY LIMIT 1 YESBANK @ 16.50 · MIS'],
     ])
-    expect(bodyOf('cancelorder')).toEqual({ apikey: KEY, orderid: 'A1', strategy: 'mobile-chart' })
+    expect(bodyOf('cancelorder')).toEqual({ orderid: 'A1', strategy: 'mobile-chart' })
 
     await pass(200)
     await press('order-row-A1')
@@ -779,7 +797,7 @@ describe('cancel all', () => {
         keep: 'Keep orders',
       },
     ])
-    expect(bodyOf('cancelallorder')).toEqual({ apikey: KEY, strategy: 'mobile' })
+    expect(bodyOf('cancelallorder')).toEqual({ strategy: 'mobile' })
     expect(text('toast')).toBe('Cancelled 2. Failed 0.')
   })
 
@@ -853,7 +871,7 @@ describe('cancel all', () => {
 })
 
 describe('modify', () => {
-  test("the body is the row's 12 C3 fields with only the price changed; done toasts and closes", async () => {
+  test("the body is the row's C3 fields with only the price changed; done toasts and closes", async () => {
     await setup({ 'POST /api/v1/modifyorder': ok({ status: 'success', orderid: 'A1' }) })
     await show(['orders'])
     await openModify('A1')
@@ -866,7 +884,6 @@ describe('modify', () => {
     expect(requests('modifyorder')).toHaveLength(1)
     const sent = bodyOf('modifyorder')
     expect(sent).toEqual({
-      apikey: KEY,
       orderid: 'A1',
       strategy: 'mobile',
       symbol: 'YESBANK',
@@ -879,7 +896,8 @@ describe('modify', () => {
       trigger_price: 0,
       disclosed_quantity: 0,
     })
-    expect(Object.keys(sent)).toHaveLength(12)
+    // the twelfth, the apikey, is the server's gate's: the phone sends the token
+    expect(Object.keys(sent)).toHaveLength(11)
     expect(text('toast')).toBe('Order modified')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
   })
@@ -1697,7 +1715,6 @@ describe('the GTT segment', () => {
     await press('gtt-cancel')
     expect(requests('cancelgttorder')).toHaveLength(1)
     expect(bodyOf('cancelgttorder')).toEqual({
-      apikey: KEY,
       strategy: 'mobile',
       trigger_id: '1001',
     })

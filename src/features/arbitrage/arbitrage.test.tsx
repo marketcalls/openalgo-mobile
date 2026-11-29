@@ -45,6 +45,7 @@ import {
 } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { ArbitrageScreen } from '.'
 import { rowColumns } from './components/SpreadRow'
 import { FLASH_MS, flashTint, NO_QUOTE } from './components/TradeSheet'
@@ -141,7 +142,6 @@ jest.mock('@shopify/flash-list', () => {
 const ORIGIN = 'https://algo.example.com'
 const HOME = 'http://192.168.1.20:5000'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // Tue 24 Nov 2026, 10:00 IST: NFO and MCX are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 30)
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -298,6 +298,8 @@ const HARNESS_LOGS = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 let sockets = fakeSockets()
 let masterDb = createMemoryMasterDb()
 /** The symbols held on the socket now (by quote key, with how many holds), and the most at once. */
@@ -325,15 +327,18 @@ async function setup(
   masterDb = createMemoryMasterDb()
   if (o.master !== false) await fillMaster()
   const profile = { ...PROFILE, ...o.profile }
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(profile)
+  bearer = seed.accessToken
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify({ ...CAPS, host: profile.restOrigin }),
   })
-  await createProfileRepo(kv).save(profile)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -345,7 +350,7 @@ async function setup(
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(profile, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   held = new Map()
   maxHeld = 0
@@ -483,6 +488,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -664,7 +682,6 @@ test('trade → review → confirm sends one basketorder with strategy calendar_
   await pass(300)
   expect(requests('basketorder')).toHaveLength(1)
   expect(requests('basketorder')[0]?.body).toEqual({
-    apikey: KEY,
     strategy: 'calendar_arbitrage',
     orders: [
       {

@@ -76,7 +76,7 @@ const HeldBasketSchema = z.strictObject({
 
 /**
  * The basket a held basketorder carries, or null when it cannot be read: then it is answered
- * without a send. The page's `apikey` placeholder is dropped (the HTTP client adds the real key).
+ * without a send. The page's `apikey` placeholder is dropped (the HTTP client adds the sign-in).
  */
 export function parseHeldBasket(body: unknown): BasketSpec | null {
   if (!isRecord(body)) return null
@@ -86,7 +86,7 @@ export function parseHeldBasket(body: unknown): BasketSpec | null {
   return { endpoint: 'basketorder', strategy: r.data.strategy, legs: r.data.orders }
 }
 
-/** The body sent, the apikey aside: each leg carries the prices its type does (C9). */
+/** The body sent: each leg carries the prices its type does (C9). */
 export function basketBody(s: BasketSpec): Record<string, JSONValue> {
   return {
     strategy: s.strategy,

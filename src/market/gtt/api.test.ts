@@ -1,7 +1,9 @@
 import type { Api } from '~/core/http/api'
 import { createHttpClient } from '~/core/http/client'
 import { ApiError } from '~/core/http/errors'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
+import { bearerOf } from '../../../test/helpers/signedIn'
 import { createGttApi, type GttApi, type GttSeen } from './api'
 import { type GttSpec, gttCancelBody, gttModifyBody, gttPlaceBody } from './schemas'
 
@@ -56,12 +58,8 @@ const ok = (body: Record<string, unknown>): Route => ({
 /** The GTT API over the real HTTP client, so each reply goes through its classification. */
 function overHttp(routes: Record<string, Route>) {
   const fetch = scriptedFetch(routes)
-  const http = createHttpClient({
-    origin: 'https://algo.example.com',
-    getKey: () => 'ab'.repeat(32),
-    fetch,
-    resolveAuth403: async () => 'key_invalid',
-  })
+  const auth = fixedTokenAuth()
+  const http = createHttpClient({ origin: 'https://algo.example.com', auth, fetch })
   const api: Api = { call: (id, body, schema, o) => http.request(id, body, schema, o) }
   const recorded: [boolean, 'live' | 'analyze'][] = []
   const seen: GttSeen = { record: (ok, mode) => void recorded.push([ok, mode]) }
@@ -70,8 +68,10 @@ function overHttp(routes: Record<string, Route>) {
     fetch.calls
       .filter((c) => c.url.endsWith(`/api/v1/${id}`))
       .map((c) => {
-        const { apikey: _, ...rest } = c.body as Record<string, unknown>
-        return rest
+        // the sign-in in the header, never a key in the body (device-only design 5.1)
+        expect(bearerOf(c)).toBe(auth.bearer)
+        expect(c.body).not.toHaveProperty('apikey')
+        return c.body as Record<string, unknown>
       })
   return { gtt: createGttApi(api, seen, (m) => void modes.push(m)), recorded, modes, bodies }
 }

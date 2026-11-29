@@ -48,7 +48,7 @@ export default function TabsLayout() {
           viewOnly={viewOnly}
         />
       </View>
-      {/* Most serious first: the ban and the key, the broker (ruling 9), then polling. */}
+      {/* Most serious first: the ban and the sign-in, the broker (ruling 9), then polling. */}
       {banners.filter((b) => b.tone === 'danger').map(show)}
       <BrokerBanner />
       {banners.filter((b) => b.tone !== 'danger').map(show)}

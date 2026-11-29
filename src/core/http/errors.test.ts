@@ -1,4 +1,28 @@
-import { ApiError, type ApiErrorKind, invalidSymbols, unknownFields, userMessage } from './errors'
+import {
+  ApiError,
+  type ApiErrorKind,
+  invalidSymbols,
+  SIGN_IN_COPY,
+  unknownFields,
+  userMessage,
+} from './errors'
+
+/** Every kind, so a new one fails the typecheck until a test reads its copy. */
+const FIXED_KINDS: Record<ApiErrorKind, true> = {
+  BrokerLoggedOut: true,
+  IpBanned: true,
+  Unsupported: true,
+  SemiAutoBlocked: true,
+  RateLimited: true,
+  Validation: true,
+  Server: true,
+  Network: true,
+  MaybePlaced: true,
+  SignedOut: true,
+  SignInUnavailable: true,
+  NotPermitted: true,
+  AuthRetry: true,
+}
 
 describe('unknownFields reads the four S7 shapes', () => {
   test.each([
@@ -108,7 +132,6 @@ describe('userMessage', () => {
       undefined,
       "This server has banned your IP address. Unban it in OpenAlgo's Security page from another network, then try again.",
     ],
-    ['KeyInvalid', undefined, 'Your API key no longer works on this server. Enter it again.'],
     [
       'BrokerLoggedOut',
       undefined,
@@ -183,17 +206,22 @@ describe('device sign-in kinds (design 8.3)', () => {
     expect(msg({ kind: 'NotPermitted', endpoint: 'placeorder' })).toBe(
       'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
     )
-    expect(msg({ kind: 'NotPermitted', endpoint: 'analyzer/toggle' })).toBe(
-      'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.',
-    )
+  })
+
+  test('no sentence names an API key: the phone never holds one', () => {
+    const kinds = Object.keys(FIXED_KINDS) as ApiErrorKind[]
+    for (const kind of kinds) expect(msg({ kind })).not.toMatch(/api key/i)
+    for (const signIn of ['turned_off', 'not_offered', 'refused'] as const) {
+      expect(SIGN_IN_COPY[signIn]).not.toMatch(/api key/i)
+    }
   })
 
   test("SignInUnavailable reads its status's sentence, or the server's", () => {
     expect(msg({ kind: 'SignInUnavailable', signIn: 'turned_off' })).toBe(
-      'Device sign-in is turned off on this server. Turn it on in OpenAlgo, or use your API key.',
+      "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
     )
     expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered' })).toBe(
-      'This server no longer offers device sign-in. Use your API key.',
+      'This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later.',
     )
     expect(msg({ kind: 'SignInUnavailable', signIn: 'refused' })).toBe(
       "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",

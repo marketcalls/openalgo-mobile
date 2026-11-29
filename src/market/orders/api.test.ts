@@ -10,6 +10,7 @@ import orderbook from '../../../test/fixtures/openalgo-docs/orderbook.json'
 import positionbook from '../../../test/fixtures/openalgo-docs/positionbook.json'
 import splitOrder from '../../../test/fixtures/openalgo-docs/splitorder.json'
 import tradebook from '../../../test/fixtures/openalgo-docs/tradebook.json'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import type { OrderRow } from '../books/schemas'
 import { createOrderApi, type OrderApi } from './api'
@@ -229,12 +230,8 @@ describe('the strategy option', () => {
 /** The order API over the real HTTP client, so a reply goes through its classification. */
 function overHttp(routes: Record<string, Route>) {
   const fetch = scriptedFetch(routes)
-  const http = createHttpClient({
-    origin: 'https://algo.example.com',
-    getKey: () => 'ab'.repeat(32),
-    fetch,
-    resolveAuth403: async () => 'key_invalid',
-  })
+  const auth = fixedTokenAuth()
+  const http = createHttpClient({ origin: 'https://algo.example.com', auth, fetch })
   const api: Api = { call: (id, body, schema, o) => http.request(id, body, schema, o) }
   return { orders: createOrderApi(api), fetch }
 }
