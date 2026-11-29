@@ -101,10 +101,7 @@ test('the chart runtime files are one line under their limit, each file reported
   assert.ok(r.lines.includes('chartRuntime: 1575 ok, 25 B under the limit'), r.lines.join('\n'))
   assert.deepEqual(
     r.lines.filter((l) => l.startsWith('chart-runtime/')),
-    [
-      'chart-runtime/indicator-worker-2.7.5.js: 868 B',
-      'chart-runtime/openscript-0.9.0.js: 707 B',
-    ],
+    ['chart-runtime/indicator-worker-2.7.5.js: 868 B', 'chart-runtime/openscript-0.9.0.js: 707 B'],
   )
 })
 
