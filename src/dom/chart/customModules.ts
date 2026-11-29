@@ -215,7 +215,9 @@ const columnsOf = (plot: IndicatorPlot): string[] => {
 
 /**
  * The web's calcOutputError, and every value a finite number or null (design 11.6): what the
- * worker computed, read as data. Null when it is fit to draw.
+ * worker computed, read as data. Null when it is fit to draw. The worker's loop already posts a
+ * number that is not finite as null (a gap, as the web draws a helper's warm-up NaN), so one that
+ * arrives here did not come from it.
  */
 export function valuesError(
   values: unknown,

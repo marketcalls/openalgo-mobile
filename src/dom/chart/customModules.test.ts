@@ -242,8 +242,8 @@ test('a calculation that throws, runs past 2 s, or gives values the page refuses
   const modules = [
     mod('throwcalc.js', indicator('throwcalc', "throw new Error('no values')")),
     mod('short.js', indicator('short', 'return { v: [1] }')),
-    mod('nan.js', indicator('nan', 'return { v: bars.map(() => NaN) }')),
     mod('text.js', indicator('text', "return { v: bars.map(() => 'x') }")),
+    mod('object.js', indicator('object', 'return { v: bars.map(() => ({ n: 1 })) }')),
     mod('fine.js', indicator('fine', 'return { v: bars.map((b) => b.close * settings.n) }')),
     mod(
       'slow.js',
@@ -256,7 +256,7 @@ test('a calculation that throws, runs past 2 s, or gives values the page refuses
   const { client, setup } = world(modules)
   const js = await loadCustomModules(client, setup, workerDeps())
   expect([...js.modules.values()].every((o) => o.ok)).toBe(true)
-  const ids = ['throwcalc', 'short', 'nan', 'text', 'fine']
+  const ids = ['throwcalc', 'short', 'text', 'object', 'fine']
   const studies = await Promise.all(ids.map((id) => chartWith(id, { n: 2 })))
   const status = (i: number) => studies[i]?.study.dataStatus()?.state
   const settledAll = () => ids.every((_, i) => ['ready', 'error'].includes(String(status(i))))
@@ -276,16 +276,16 @@ test('a calculation that throws, runs past 2 s, or gives values the page refuses
       detail: "column 'v' returned 1 values for 20 bars",
     },
     {
-      id: 'nan',
-      reason: 'module_failed',
-      file: 'nan.js',
-      detail: "column 'v' holds NaN, not a finite number or null",
-    },
-    {
       id: 'text',
       reason: 'module_failed',
       file: 'text.js',
       detail: "column 'v' holds x, not a finite number or null",
+    },
+    {
+      id: 'object',
+      reason: 'module_failed',
+      file: 'object.js',
+      detail: "column 'v' holds [object Object], not a finite number or null",
     },
     { id: 'slow', reason: 'module_failed', file: 'slow.js', detail: 'a calculation ran past 2 s' },
   ])
@@ -294,6 +294,39 @@ test('a calculation that throws, runs past 2 s, or gives values the page refuses
   expect(fakeWorkers.all.filter((w) => w.terminated)).toHaveLength(1)
   js.dispose()
 }, 15_000)
+
+// The library's helpers (sma, rsi, stdev, highest...) give NaN for the bars before their window
+// fills, and the web draws those bars as gaps: the worker posts a number that is not finite as
+// null, so an ordinary indicator built on them draws as on the web.
+test("a helper's warm-up NaN, and any number not finite, is a gap, as the web draws it", async () => {
+  const modules = [
+    mod(
+      'warm.js',
+      indicator('warm', 'return { v: api.sma(bars.map((b) => b.close), settings.n) }'),
+    ),
+    mod(
+      'odd.js',
+      indicator(
+        'odd',
+        'return { v: bars.map((b, i) => [NaN, Infinity, -Infinity][i] ?? b.close) }',
+      ),
+    ),
+  ]
+  const { client, setup } = world(modules)
+  const js = await loadCustomModules(client, setup, workerDeps())
+  expect([...js.modules.values()].every((o) => o.ok)).toBe(true)
+  const [warm, odd] = await Promise.all([chartWith('warm', { n: 3 }), chartWith('odd')])
+  const ready = () => [warm, odd].every((c) => c?.study.dataStatus()?.state === 'ready')
+  await until(ready)
+  const closes = bars(20).map((b) => b.close)
+  const sma3 = closes.map((_, i) =>
+    i < 2 ? null : ((closes[i - 2] ?? 0) + (closes[i - 1] ?? 0) + (closes[i] ?? 0)) / 3,
+  )
+  expect(warm.study.values().v).toEqual(sma3)
+  expect(odd.study.values().v).toEqual([null, null, null, ...closes.slice(3)])
+  expect(js.failures()).toEqual([])
+  js.dispose()
+})
 
 test("a first module native does not serve leaves no worker behind: the probe's ends", async () => {
   const gone = mod('gone.js', indicator('gone', 'return {}'))
@@ -497,8 +530,12 @@ test('what a worker declares is checked again as data, and so are its values', (
     valuesError({ v: [1, null], o: [1, 2], h: [1, 2], l: [1, 2], c2: [1, 2] }, 2, plots),
   ).toBeNull()
   expect(valuesError({ v: [1, null] }, 2, plots)).toBe("calc returned no column 'o' for plot 'c'")
+  // the worker posts no number that is not finite; one that arrives anyway is refused
   expect(
     valuesError({ v: [1, Number.POSITIVE_INFINITY] }, 2, [{ key: 'v', type: 'line' }] as never),
   ).toBe("column 'v' holds Infinity, not a finite number or null")
+  expect(valuesError({ v: [Number.NaN, 1] }, 2, [{ key: 'v', type: 'line' }] as never)).toBe(
+    "column 'v' holds NaN, not a finite number or null",
+  )
   expect(valuesError([1, 2], 2, [] as never)).toBe('calc must return an object of columns')
 })

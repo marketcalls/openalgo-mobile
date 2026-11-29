@@ -116,12 +116,16 @@
 
   // JSON-safe copies: what crosses to the page is data, never a function.
   const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)))
-  // A column as numbers and nulls; anything else as text, which the page refuses.
+  // A column as numbers and nulls; anything else as text, which the page refuses. A number that is
+  // not finite is a gap (null), as the web draws it: the library's helpers (sma, rsi, stdev...)
+  // give NaN for the bars before their window fills.
+  const cell = (v) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null
+    return v === null || v === undefined ? null : String(v)
+  }
   const column = (col) => {
     if (col === null || typeof col !== 'object' || typeof col.length !== 'number') return col
-    return Array.from(col, (v) =>
-      typeof v === 'number' ? v : v === null || v === undefined ? null : String(v),
-    )
+    return Array.from(col, cell)
   }
   const columns = (values) => {
     if (values === null || typeof values !== 'object' || Array.isArray(values)) return null

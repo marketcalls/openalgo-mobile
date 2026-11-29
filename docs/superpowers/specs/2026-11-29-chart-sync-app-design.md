@@ -546,7 +546,9 @@ cannot save files"; the page keeps private copies of `createObjectURL`/`revokeOb
   values computed outside the bars' calculation (`createTier2Indicator`, `openalgo-charts/indicators`, `src/indicators/external.ts`):
   a calculation posts the bars and settings to the worker and resolves with the values the worker computed; a newer request
   or the study's removal cancels an older one; **2 s per request**. The page treats everything the worker posts as data, checks
-  it against the descriptor (plot keys, lengths equal to the bars, finite numbers or null) and never evaluates it.
+  it against the descriptor (plot keys, lengths equal to the bars, finite numbers or null) and never evaluates it. The worker
+  posts a number that is not finite as `null`, a gap, as the web draws it (the library's helpers, `sma`, `rsi`, `stdev`...,
+  give `NaN` for the bars before their window fills); a string, an object or a wrong length is refused.
 - **Failures** (each a dropped reason, none stopping the others): no default-exported function, never called
   `registerIndicator`, a descriptor error (`module_failed` with the detail); a module that needs the DOM, the chart object, a
   drawing or render hook, or a timer-driven fetch (`not_allowed`); a calculation that throws or runs past 2 s (`module_failed`).
@@ -736,8 +738,9 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
   are asked once per instrument.
 - **Worker loader** (jsdom has no Worker: a fake worker that runs the loop in a separate `vm` context with no `document`): a module
   blob registers an asynchronous study whose values come from the worker; refused and reported each, without stopping the others:
-  no default export, a throw, never registering, touching the DOM, a calculation past 2 s; values of the wrong length or not finite
-  are refused by the page; the probe's every failing case gives its `customJs` value; `customJs: false` loads nothing.
+  no default export, a throw, never registering, touching the DOM, a calculation past 2 s; values of the wrong length or not
+  numbers are refused by the page (and one not finite that reaches it), while a helper's warm-up `NaN` draws as a gap; the
+  probe's every failing case gives its `customJs` value; `customJs: false` loads nothing.
 - **Policy and prelude:** the chart policy string exactly; every tool page's unchanged; the export check finds each; the prelude
   leaves `RTCPeerConnection`, `webkitRTCPeerConnection` and `RTCDataChannel` undefined and not redefinable.
 - **M1:** the existing chart and tool suites pass on 2.7.5; the registry count is 2.7.5's built-ins; the export check passes;
