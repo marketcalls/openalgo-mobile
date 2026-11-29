@@ -8,9 +8,10 @@
 // - The widget's own symbol box changes the instrument here at once, without a new page; the
 //   intents then act only on the new one (RF 1).
 // - A page that does not get ready in 20 s, fails its first load, or whose WebView the OS killed
-//   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page. A
-//   first load that failed while the chart was hidden (its requests wait for the chart) loads
-//   again once the chart is back in front. Any other page error is only logged.
+//   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page, sent
+//   nothing before its own 'loaded' (the last load's wait and setup are not its). A first load
+//   that failed while the chart was hidden (its requests wait for the chart) loads again once
+//   the chart is back in front. Any other page error is only logged.
 // - Chart sync (its design 5.4, 12), with a provider only: the web's setup for the page
 //   (prepareChart) is one more source of chart.init, and one the init always waits for, as the
 //   page would otherwise build the web's stored studies without the checks the setup asks for;
@@ -235,6 +236,11 @@ function Chart({ opening }: { opening: Inst }) {
   const [loads, setLoads] = useState(0)
   /** The load whose 3 s wait for its sources is over. */
   const [waited, setWaited] = useState(0)
+  /**
+   * The page on screen has sent 'loaded'. A new page has not: until it does, `loads`, `waited`
+   * and `prepared` are the last page's, and nothing of them may reach the new page's outbox.
+   */
+  const pageLoaded = useRef(false)
   const sent = useRef<Sent>({})
   const lastErrorLog = useRef(Number.NEGATIVE_INFINITY)
   const activeRef = useRef(active)
@@ -308,6 +314,7 @@ function Chart({ opening }: { opening: Inst }) {
       case 'loaded':
         // a page that loads again on its host is a new widget: init again, and ready again
         sent.current = {}
+        pageLoaded.current = true
         setLoads((n) => n + 1)
         setPhase(LOADING)
         return
@@ -368,6 +375,9 @@ function Chart({ opening }: { opening: Inst }) {
   const reload = () => {
     reset()
     sent.current = {}
+    // the new page gets its init from its own load: the last load's wait and setup are not its
+    pageLoaded.current = false
+    setPrepared(null)
     setPage((p) => newPage(p.n + 1, epochRef.current))
     setReport(NO_PAGE_REPORT)
     setPhase(LOADING)
@@ -420,9 +430,10 @@ function Chart({ opening }: { opening: Inst }) {
     return () => clearTimeout(t)
   }, [loads])
 
-  // chart.init once every source is in, or the wait is over; then what changes after it.
+  // chart.init once every source is in, or the wait is over; then what changes after it. Only to a
+  // page that has loaded: a reload's new page waits for its own 'loaded'.
   useEffect(() => {
-    if (loads === 0) return
+    if (!pageLoaded.current) return
     const k = sent.current
     if (!k.init) {
       const pending = intervals === undefined || calendars === undefined || metaPending

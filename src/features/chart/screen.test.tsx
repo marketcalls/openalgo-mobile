@@ -952,8 +952,21 @@ describe('loading', () => {
     expect(mockDom.mounts).toBe(2)
     expect(host().n).toBe(2)
     expect(host().outbox).not.toBe(first.outbox)
+    // a source of the init changes before the new page has loaded: it waits for the page's own
+    await act(async () =>
+      usePrefs.setState({
+        oneTapDefaults: {
+          ...usePrefs.getState().oneTapDefaults,
+          equity: { product: 'MIS', qty: 40 },
+        },
+      }),
+    )
+    await settle()
+    expect(host().outbox.stats().queued).toBe(0)
     await load()
-    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    expect(pushes(CHART_TOPICS.init)).toEqual([
+      expect.objectContaining({ meta: expect.objectContaining({ startLots: 40 }) }),
+    ])
   })
 
   test("Reload after the timeout releases every hold, and the new page's sid 0 opens cleanly", async () => {
@@ -1362,6 +1375,49 @@ describe('chart sync', () => {
     await store('set', 'oac-widget:chart:state')
     expect(chartSync.storage.map((x) => x.epoch)).toEqual([2])
   })
+
+  test.each([
+    ["the old load's 3 s wait ends", () => pass(3_000)],
+    [
+      'a source of the init changes',
+      async () => {
+        await act(async () =>
+          usePrefs.setState({
+            oneTapDefaults: {
+              ...usePrefs.getState().oneTapDefaults,
+              equity: { product: 'MIS', qty: 40 },
+            },
+          }),
+        )
+        await settle()
+      },
+    ],
+  ])(
+    'after the remount the new page is sent only its own init, though %s before it loads',
+    async (_, meanwhile) => {
+      chartSync = fakeChartSync({ epoch: 1 })
+      chartSync.answer = fakeSetup({ epoch: 1, revision: 7 })
+      await setup()
+      await open()
+      await load()
+      expect(pushes(CHART_TOPICS.init)).toEqual([
+        expect.objectContaining({ setup: expect.objectContaining({ epoch: 1, revision: 7 }) }),
+      ])
+      // the apply lands before the first page's 3 s wait is over
+      chartSync.answer = fakeSetup({ epoch: 2, revision: 8 })
+      await act(async () => chartSync?.set({ epoch: 2 }))
+      await settle()
+      expect(mockDom.mounts).toBe(2)
+      await meanwhile()
+      // nothing waits for the new page before it has loaded
+      expect(host().outbox.stats().queued).toBe(0)
+      await load()
+      await settle()
+      expect(pushes(CHART_TOPICS.init)).toEqual([
+        expect.objectContaining({ setup: expect.objectContaining({ epoch: 2, revision: 8 }) }),
+      ])
+    },
+  )
 
   test("without a provider chart.init has no setup, the storage is today's and no line shows", async () => {
     await setup()
