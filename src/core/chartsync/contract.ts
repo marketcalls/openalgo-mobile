@@ -42,8 +42,6 @@ export const PROJECTION_MAX_BYTES = 1_200_000
 export const PROJECTION_MAX_RECORDS = 1_800
 /** One drawings record over this is never written (the bridge's MAX_VALUE). */
 export const PROJECTION_MAX_ENTRY_BYTES = 1_000_000
-/** The API-key profile's "Sign in with a code" line stays hidden this long once dismissed. */
-export const OFFER_SNOOZE_MS = 30 * 86_400_000
 /**
  * Custom JavaScript indicators, per platform (design 11.6). Off until the release-build device
  * test (task M13, the PRD's M2 gate) passes on that platform; only the merge step flips one, with
@@ -64,8 +62,6 @@ export type ModuleKind = 'indicator' | 'openscript'
 export type ChartSyncStatus =
   /** An older server, no `chart_sync`, chart sync refused by discovery's checks: nothing is shown. */
   | { kind: 'off' }
-  /** An API-key profile on a server that offers chart sync, not dismissed in the last 30 days. */
-  | { kind: 'offer' }
   /** A device without `read:charts`: its grant lacks it, or the server's 403 (its sentence). */
   | { kind: 'no_scope'; message: string | null }
   /** A device with chart sync that has never fetched a setup, and the server was not reached. */
@@ -160,8 +156,6 @@ export type ChartSync = {
    * (`Unsupported` where chart sync does not apply, the usual kinds otherwise).
    */
   instrumentFacts(q: { symbol: string; exchange: string }, signal: AbortSignal): Promise<JSONValue>
-  /** The API-key offer's "Not now": hidden for OFFER_SNOOZE_MS. */
-  dismissOffer(): Promise<void>
   /** The copy of the chart records taken before the first apply, or null (the Backup screen's). */
   beforeSync(): Promise<ChartRecordsCopy | null>
 }

@@ -30,11 +30,10 @@ export const DeviceEndpointsSchema = z.object({
 
 /**
  * The device's sign-in record (design 7.1). Not secret: the tokens live in the secure store
- * (core/auth/tokenStore.ts). `method` stays until chart sync stops reading it (device-only design
- * 9.6).
+ * (core/auth/tokenStore.ts). Not strict: the `method: 'device'` an earlier build wrote beside it is
+ * dropped on load, and the record stays.
  */
 export const ProfileAuthSchema = z.object({
-  method: z.literal('device'),
   /** The `device_name` this app sent, which the web's Connected devices list shows. */
   deviceName: z.string(),
   /** The grant's public id; never logged. */

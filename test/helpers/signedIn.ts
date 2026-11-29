@@ -64,7 +64,6 @@ export function signedIn(profile: Omit<ServerProfile, 'auth'>, o: SignedInOption
   const withAuth: ServerProfile = {
     ...profile,
     auth: {
-      method: 'device',
       deviceName: o.deviceName ?? 'Pixel 8',
       deviceId,
       scopes,

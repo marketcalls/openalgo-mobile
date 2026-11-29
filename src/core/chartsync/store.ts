@@ -29,6 +29,10 @@ const AppliedSetupSchema = z.object({
 })
 export type AppliedSetup = z.infer<typeof AppliedSetupSchema>
 
+/**
+ * Not strict: a field this build does not know is dropped on load, so a record an earlier build
+ * wrote with a field this one no longer has still loads, its copy and epoch as they were.
+ */
 const ChartSyncRecordSchema = z.object({
   v: z.literal(1),
   /** The REST origin the copy was fetched from. */
@@ -55,8 +59,6 @@ const ChartSyncRecordSchema = z.object({
   epoch: z.number().int().min(0),
   /** before-sync.json was taken (or there was nothing to take) at the first apply. */
   beforeSyncTaken: z.boolean(),
-  /** The API key profile's "Not now" on the offer. */
-  offerDismissedAt: z.number().nullable(),
   /** The last state read's outcome, for diagnostics. */
   lastResult: z.string().nullable(),
 })
@@ -74,7 +76,6 @@ export function freshRecord(origin: string): ChartSyncRecord {
     applied: null,
     epoch: 0,
     beforeSyncTaken: false,
-    offerDismissedAt: null,
     lastResult: null,
   }
 }

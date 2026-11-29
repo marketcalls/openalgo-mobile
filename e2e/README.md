@@ -278,11 +278,10 @@ Chart
   the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
   the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
   Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a
-  change made here "Changes made here last until the app is opened again"; on an API-key profile
-  "Sign in with a code to use your chart setup from OpenAlgo web", a tap opening device sign-in),
-  `chart-setup-offer-dismiss` ("Not now"), `chart-setup-sheet` * (the line's sheet: the
-  explanation), `chart-setup-sheet-close` *, `chart-setup-dropped` (one per study this phone left
-  out, with why), `chart-setup-left` ("Drawings on {n} instruments stayed on OpenAlgo web.")
+  change made here "Changes made here last until the app is opened again"; no line offers a
+  sign-in), `chart-setup-sheet` * (the line's sheet: the explanation), `chart-setup-sheet-close` *,
+  `chart-setup-dropped` (one per study this phone left out, with why), `chart-setup-left`
+  ("Drawings on {n} instruments stayed on OpenAlgo web.")
 
 Tools
 - the tab: `tools-grid`, `tool-tile-{ID}` * (the tool's web id in upper case, such as `MAXPAIN` or

@@ -85,6 +85,20 @@ test("a record of another origin (a server move) is discarded with the profile's
   expect(await store.readBeforeSync()).toEqual(before)
 })
 
+test('a record an earlier build wrote with the gone API key offer field loads as it was, the field dropped', async () => {
+  const { store, kv } = setup()
+  const r = { ...copied(await store.load(ORIGIN)), epoch: 5 }
+  kv.data.set(`oa.${PID}.chartSync`, JSON.stringify({ ...r, offerDismissedAt: 1234 }))
+  const loaded = await store.load(ORIGIN)
+  expect(loaded).toEqual(r)
+  expect(loaded).not.toHaveProperty('offerDismissedAt')
+  // the next save writes the record without it
+  await store.save(loaded)
+  expect(JSON.parse(kv.data.get(`oa.${PID}.chartSync`) ?? '{}')).not.toHaveProperty(
+    'offerDismissedAt',
+  )
+})
+
 test('an unreadable record or document counts as none', async () => {
   const { store, kv, files } = setup()
   kv.data.set(`oa.${PID}.chartSync`, '{"v":1,"epoch":"x"}')

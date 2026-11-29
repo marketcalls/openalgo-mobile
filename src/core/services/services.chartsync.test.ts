@@ -131,7 +131,6 @@ function setup(o: { chartSync?: boolean } = {}) {
     createdAt: T0,
     lastFeedRetryAt: null,
     auth: {
-      method: 'device' as const,
       deviceName: 'Pixel 8',
       deviceId: grant.device_id,
       scopes: ALL,
@@ -283,9 +282,10 @@ test('Services.chartSync is the contract every chart screen reads', () => {
     'storageHandler',
     'readModule',
     'instrumentFacts',
-    'dismissOffer',
     'beforeSync',
   ] as const) {
     expect(typeof c[m]).toBe('function')
   }
+  // the API key offer and its "Not now" went with the API key
+  expect('dismissOffer' in c).toBe(false)
 })

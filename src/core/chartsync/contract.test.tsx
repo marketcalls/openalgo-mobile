@@ -43,7 +43,6 @@ function fakeSync(initial: ChartSyncState) {
     storageHandler: () => no,
     readModule: no,
     instrumentFacts: no,
-    dismissOffer: no,
     beforeSync: no,
   }
   return {

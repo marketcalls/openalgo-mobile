@@ -562,7 +562,6 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   // unlocked and talking, a ban through the guard.
   const chartSync = createChartSyncController({
     profile: () => profile.get(),
-    availability: () => auth.control.getState().availability,
     storage,
     platform: deps.chartSync ?? null,
     bearer: {

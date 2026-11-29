@@ -455,7 +455,6 @@ describe('chart sync (design 7.4, 12.5)', () => {
     [{ kind: 'changed' }, true],
     [{ kind: 'waiting' }, false],
     [{ kind: 'empty' }, false],
-    [{ kind: 'offer' }, false],
     [{ kind: 'off' }, false],
   ])(
     "under the restore on a %o profile: the web's setup replaces restored drawings (%s)",

@@ -2,7 +2,7 @@
 // leaves, the check before the reset, the reset behind the epoch, and what the page is told.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import type { DeviceAvailability, DeviceScope } from '~/core/auth/contract'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { ServerProfile } from '~/core/config/profile'
 import { profileStorage } from '~/core/config/storage'
 import type { XhrLike } from '~/core/http/conditional'
@@ -13,7 +13,7 @@ import { readChartRecords } from '~/dom/gateway/chartStorage'
 import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
 import fixture from '../../../test/fixtures/chartSync/state-reply.json'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { FETCH_IDLE_MS, LONG_BACKGROUND_MS, OFFER_SNOOZE_MS, OPEN_WAIT_MS } from './contract'
+import { FETCH_IDLE_MS, LONG_BACKGROUND_MS, OPEN_WAIT_MS } from './contract'
 import { createChartSyncController, NO_SCOPE_MESSAGE } from './controller'
 import { DRAWINGS_PREFIX } from './project'
 import { testFiles } from './testFiles'
@@ -186,11 +186,11 @@ class FakeServer {
 }
 
 type SetupOptions = {
-  device?: boolean
+  /** False: the profile has no sign-in record (between onboarding's two saves). */
+  signedIn?: boolean
   scopes?: DeviceScope[]
   chartSync?: typeof CS | null
   canSend?: boolean
-  availability?: DeviceAvailability | null
   kv?: ReturnType<typeof memoryKV>
   files?: ReturnType<typeof testFiles>
   server?: FakeServer
@@ -210,7 +210,7 @@ function setup(o: SetupOptions = {}) {
   let canSend = o.canSend ?? true
   let now = o.at ?? T0
   let mono = 0
-  const device = o.device ?? true
+  const signedIn = o.signedIn ?? true
   const profile: ServerProfile = {
     id: PID,
     restOrigin: ORIGIN,
@@ -221,10 +221,9 @@ function setup(o: SetupOptions = {}) {
     broker: 'zerodha',
     createdAt: T0,
     lastFeedRetryAt: null,
-    ...(device
+    ...(signedIn
       ? {
           auth: {
-            method: 'device' as const,
             deviceName: 'Pixel 8',
             deviceId: 'grant-1',
             scopes: o.scopes ?? ALL,
@@ -251,7 +250,6 @@ function setup(o: SetupOptions = {}) {
   const onBan = jest.fn()
   const c = createChartSyncController({
     profile: () => profile,
-    availability: () => o.availability ?? null,
     storage,
     platform: {
       files,
@@ -262,7 +260,7 @@ function setup(o: SetupOptions = {}) {
       },
       os: o.os ?? 'android',
     },
-    bearer: device ? bearer : null,
+    bearer,
     canSend: () => canSend,
     onBan,
     now: () => now,
@@ -575,27 +573,15 @@ describe('when it syncs (design 5)', () => {
 })
 
 describe('profiles and servers chart sync does not apply to', () => {
-  test('an API key profile sends nothing, keeps no file, stays at epoch 0', async () => {
-    const on: DeviceAvailability = {
-      kind: 'on',
-      endpoints: {
-        origin: ORIGIN,
-        authorization: '',
-        token: '',
-        revocation: '',
-        verification: '',
-        scopes: ALL,
-        websocket: { url: null, reachableFromNetwork: true },
-        chartSync: CS,
-      },
-    }
-    const s = setup({ device: false, availability: on })
+  test('a profile with no sign-in record sends nothing, keeps no file, and is off: no sign-in is offered', async () => {
+    const s = setup({ signedIn: false })
     await cold(s)
     await s.away(LONG_BACKGROUND_MS)
     expect(s.xhrs).toHaveLength(0)
+    expect(s.bearer.token).not.toHaveBeenCalled()
     expect([...s.files.data.keys()]).toEqual([])
     expect(s.c.getState()).toEqual({
-      status: { kind: 'offer' },
+      status: { kind: 'off' },
       report: { drawingsLeftOnWeb: 0, skippedModules: [] },
       epoch: 0,
     })
@@ -605,28 +591,8 @@ describe('profiles and servers chart sync does not apply to', () => {
     ).rejects.toMatchObject({ kind: 'Unsupported' })
     // its storage is today's, whatever epoch the page names
     expect((await s.draw(7)).status).toBe(204)
-    await s.c.dismissOffer()
-    expect(s.c.getState().status).toEqual({ kind: 'off' })
-    const soon = setup({
-      device: false,
-      availability: on,
-      kv: s.kv,
-      at: T0 + LONG_BACKGROUND_MS + OFFER_SNOOZE_MS - 1,
-    })
-    await soon.c.idle()
-    expect(soon.c.getState().status).toEqual({ kind: 'off' })
-    const again = setup({
-      device: false,
-      availability: on,
-      kv: s.kv,
-      at: T0 + LONG_BACKGROUND_MS + OFFER_SNOOZE_MS,
-    })
-    await again.c.idle()
-    expect(again.c.getState().status).toEqual({ kind: 'offer' })
-    // a server that does not offer it: off
-    const plain = setup({ device: false, availability: { kind: 'absent' } })
-    await plain.c.idle()
-    expect(plain.c.getState().status).toEqual({ kind: 'off' })
+    // the API key offer and its "Not now" are gone with the API key
+    expect('dismissOffer' in s.c).toBe(false)
   })
 
   test('an older server (no chart_sync) sends nothing and is off', async () => {

@@ -4,7 +4,7 @@
 // (shown to the trader only: nothing native decides rests on it). No provider, or a server
 // without chart sync: no line at all, the chart as before.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type SkippedModule, useChartSync, useChartSyncState } from '~/core/chartsync/contract'
+import { type SkippedModule, useChartSyncState } from '~/core/chartsync/contract'
 import { istClock, istDate } from '~/core/realtime/marketHours'
 import type { DroppedReason, DroppedStudy } from '~/dom/bridge/protocol'
 
@@ -31,8 +31,6 @@ export const SETUP_COPY = {
   noScope:
     'This device was not allowed to read charts. Sign it out and sign it in again with Charts ticked.',
   updateApp: 'Update the app to use your chart setup from OpenAlgo web',
-  offer: 'Sign in with a code to use your chart setup from OpenAlgo web',
-  notNow: 'Not now',
   hint: 'Changes made here last until the app is opened again',
   title: 'Chart setup',
   explain:
@@ -68,11 +66,10 @@ const SKIPPED: Record<Exclude<SkippedModule['reason'], 'other'>, (id: string) =>
   not_verified: (id) => `${id} (did not arrive intact; it is fetched again next time)`,
 }
 
-/** The line: its sentence, what a tap does, and whether it carries the offer's "Not now". */
+/** The line: its sentence, and whether a tap opens the sheet. No line offers a sign-in. */
 export type SetupLine = {
   text: string
-  tap: 'sheet' | 'signin' | null
-  offer: boolean
+  tap: 'sheet' | null
 }
 
 /** What the page reported at `ready`, with the setup's custom_ids it was posted (their files). */
@@ -105,10 +102,7 @@ export function useChartSetupNote(page: PageReport): {
   left: string | null
   /** A change made here, after the page was ready: the hint, for HINT_MS. */
   changed(): void
-  /** The offer's "Not now". */
-  dismissOffer(): void
 } {
-  const sync = useChartSync()
   const state = useChartSyncState()
   const [hint, setHint] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -126,21 +120,14 @@ export function useChartSetupNote(page: PageReport): {
       setHint(false)
     }, HINT_MS)
   }, [])
-  const dismissOffer = useCallback(() => {
-    void sync?.dismissOffer()
-  }, [sync])
-
   const status = state?.status ?? { kind: 'off' as const }
   const report = state?.report
-  const sheet = (text: string): SetupLine => ({ text, tap: 'sheet', offer: false })
-  const said = (text: string): SetupLine => ({ text, tap: null, offer: false })
+  const sheet = (text: string): SetupLine => ({ text, tap: 'sheet' })
+  const said = (text: string): SetupLine => ({ text, tap: null })
   let line: SetupLine | null
   switch (status.kind) {
     case 'off':
       line = null
-      break
-    case 'offer':
-      line = { text: SETUP_COPY.offer, tap: 'signin', offer: true }
       break
     case 'no_scope':
       line = said(status.message ?? SETUP_COPY.noScope)
@@ -173,6 +160,5 @@ export function useChartSetupNote(page: PageReport): {
     rows: droppedRows(page, report?.skippedModules ?? []),
     left: n > 0 ? SETUP_COPY.left(n) : null,
     changed,
-    dismissOffer,
   }
 }

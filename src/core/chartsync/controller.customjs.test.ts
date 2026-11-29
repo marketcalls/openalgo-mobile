@@ -88,14 +88,12 @@ function controller(os: string) {
     id: 'p1',
     restOrigin: ORIGIN,
     auth: {
-      method: 'device',
       scopes: ['read:market', 'read:account', 'read:charts'],
       endpoints: { chartSync: cs },
     },
   } as unknown as ServerProfile
   return createChartSyncController({
     profile: () => profile,
-    availability: () => null,
     storage: profileStorage(memoryKV(), 'p1'),
     platform: { files: testFiles(), xhr, os },
     bearer: { token: async () => 't', rejected: async () => 't', accepted: () => {} },

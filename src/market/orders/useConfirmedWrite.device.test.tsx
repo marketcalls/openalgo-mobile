@@ -133,7 +133,6 @@ async function setup(o: Setup = {}) {
     createdAt: T0,
     lastFeedRetryAt: null,
     auth: {
-      method: 'device',
       deviceName: 'Pixel 8',
       deviceId: grant.device_id,
       scopes,

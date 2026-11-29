@@ -507,12 +507,7 @@ function Chart({ opening }: { opening: Inst }) {
         onBack={() => router.back()}
         onDepth={() => openOrBack('depth/[key]', inst, depthHref(inst.exchange, inst.symbol))}
       />
-      <ChartSetupNote
-        line={note.line}
-        onSheet={() => setSetupSheet(true)}
-        onSignIn={() => router.push('/account/device-sign-in' as Href)}
-        onDismissOffer={note.dismissOffer}
-      />
+      <ChartSetupNote line={note.line} onSheet={() => setSetupSheet(true)} />
       <View style={styles.badges}>
         {/* the header shows the mode: one LIVE or ANALYZE badge on the screen */}
         <StatusBadges

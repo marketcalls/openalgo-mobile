@@ -4,13 +4,13 @@
 // in the background, `quick` before) fetches the web's setup with the device token once the app
 // is unlocked and talking; a cold or long open then resets the chart storage to the best local
 // copy, behind the epoch, so the phone's temporary changes go, a chart on screen included (its
-// page is keyed by the epoch and posted again). API key profiles send nothing, keep no file and
-// stay at epoch 0; the one thing they may show is the offer to sign in.
+// page is keyed by the epoch and posted again). A profile with no sign-in record (none is read
+// while an app group runs) or no chart sync at its server sends nothing.
 //
 // Size (design 15): only the four flows that wait in several steps (an open, the state read, the
 // apply, prepareChart) are async functions; everything else is synchronous or a promise chain,
 // because Hermes compiles each async function several times larger than the same chain.
-import { CHART_SYNC_PATHS, type DeviceAvailability } from '~/core/auth/contract'
+import { CHART_SYNC_PATHS } from '~/core/auth/contract'
 import { isOriginPath } from '~/core/auth/discovery'
 import type { ServerProfile } from '~/core/config/profile'
 import type { ProfileStorage } from '~/core/config/storage'
@@ -41,7 +41,6 @@ import {
   CUSTOM_JS_PLATFORMS,
   LONG_BACKGROUND_MS,
   MODULE_MAX_BYTES,
-  OFFER_SNOOZE_MS,
   OPEN_WAIT_MS,
   type SkippedModule,
 } from './contract'
@@ -75,14 +74,12 @@ const SETTINGS_MARKER = 'oac-widget:oa-mobile:settings-epoch'
 export type OpenKind = 'cold' | 'long' | 'quick'
 
 export type ChartSyncDeps = {
-  /** The profile now: its origin, its sign-in method, scopes and endpoints. */
+  /** The profile now: its origin, its sign-in's scopes and endpoints. */
   profile: () => ServerProfile
-  /** The last discovery reading for this profile (an API key profile's offer). */
-  availability: () => DeviceAvailability | null
   storage: ProfileStorage
   /** The phone's files, XMLHttpRequest and OS; null where the build has none (chart sync off). */
   platform: { files: ChartSyncFiles; xhr: XhrFactory; os: string } | null
-  /** The device session's token (design 4.3); null on an API key profile. */
+  /** The device session's token (design 4.3); null where there is none (chart sync off). */
   bearer: BearerSource | null
   /** Unlocked and talking (design 4.3): a request may go out now. `poke()` when it may change. */
   canSend: () => boolean
@@ -113,7 +110,7 @@ export type ChartSyncController = ChartSync & {
   idle(): Promise<void>
 }
 
-type Mode = 'apikey' | 'off' | 'no_scope' | 'sync'
+type Mode = 'off' | 'no_scope' | 'sync'
 type Run = { kind: OpenKind; apply: boolean; ready: Promise<void>; markReady: () => void }
 
 const OFF: ChartSyncStatus = { kind: 'off' }
@@ -123,7 +120,7 @@ const OFF: ChartSyncStatus = { kind: 'off' }
  * the sheet then words the page's own reason, `custom_js_off`, "not supported on this phone yet".
  */
 const SKIP_REASONS = ['too_large', 'too_many', 'outside_folder', 'contains_credential']
-const NOT_FOR_A_PAGE = ['off', 'offer', 'no_scope', 'waiting', 'update_app']
+const NOT_FOR_A_PAGE = ['off', 'no_scope', 'waiting', 'update_app']
 
 function parseJson(text: string): unknown {
   try {
@@ -243,7 +240,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
   /** The validated endpoints, still the profile's origin plus their paths (a server move). */
   function endpoints() {
     const p = d.profile()
-    const cs = p.auth?.method === 'device' ? p.auth.endpoints.chartSync : null
+    const cs = p.auth?.endpoints.chartSync
     const ok =
       cs &&
       (['state', 'modules', 'instrument'] as const).every((k) =>
@@ -254,9 +251,8 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   function mode(): Mode {
     const auth = d.profile().auth
-    if (auth?.method !== 'device') return 'apikey'
     const cs = endpoints()
-    if (!get || !cs || goneFor === JSON.stringify(cs)) return 'off'
+    if (!auth || !get || !cs || goneFor === JSON.stringify(cs)) return 'off'
     return auth.scopes.includes('read:charts') ? 'sync' : 'no_scope'
   }
 
@@ -278,13 +274,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
 
   function statusNow(): ChartSyncStatus {
     const m = mode()
-    if (m === 'apikey') {
-      const a = d.availability()
-      const dismissed = d.now() - (record.offerDismissedAt ?? -OFFER_SNOOZE_MS) < OFFER_SNOOZE_MS
-      return platform && a?.kind === 'on' && a.endpoints.chartSync && !dismissed
-        ? { kind: 'offer' }
-        : OFF
-    }
     if (m === 'off') return OFF
     if (m === 'no_scope' || scopeStopped) {
       return { kind: 'no_scope', message: scopeStopped ? scopeStopped.message : NO_SCOPE_MESSAGE }
@@ -312,7 +301,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
           ...phoneSkipped,
         ],
       },
-      epoch: mode() === 'apikey' ? 0 : epoch,
+      epoch,
     }
     const text = JSON.stringify(next)
     if (text === snapshotText) return
@@ -332,7 +321,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         .then((r) => {
           record = r
           epoch = r.epoch
-          return mode() === 'apikey' ? null : store.readCopy()
+          return store.readCopy()
         })
         .then((raw) => {
           copy = raw === null ? null : check(raw)
@@ -616,7 +605,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
    * as the built-in one (design 11.4). Null with no chart sync, and on the phone's own chart.
    */
   function currentSetup(): { revision: number; setup: AppliedSetup; held: boolean } | null {
-    if (mode() === 'apikey') return null
     const kind = statusNow().kind
     const a = record.applied
     if (kind === 'empty' && copy) {
@@ -696,7 +684,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         const pending = [run?.ready, applying].filter(Boolean) as Promise<void>[]
         for (const p of pending) await Promise.race([p, wait.done])
         wait.cancel()
-        if (mode() === 'apikey') return null
         if (pendingApply && mounted <= 1) await apply()
         // A reset under way is waited for to its end, past the window (design 10.1): its epoch
         // is already current. The setup and its epoch are then taken together.
@@ -756,9 +743,6 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         return body as JSONValue
       })
     },
-
-    dismissOffer: () =>
-      loaded.then(() => (store ? save({ offerDismissedAt: d.now() }).then(emit) : undefined)),
 
     beforeSync: () => loaded.then(() => (store ? store.readBeforeSync() : null)),
 

@@ -55,7 +55,6 @@ export type FakeChartSync = ChartSync & {
   /** The instrument facts route's answer, or a rejection to throw. */
   facts: JSONValue | Error
   factsCalls: { q: { symbol: string; exchange: string }; signal: AbortSignal }[]
-  dismissed: number
   copy: ChartRecordsCopy | null
 }
 
@@ -128,11 +127,6 @@ export function fakeChartSync(
       fake.factsCalls.push({ q, signal })
       if (fake.facts instanceof Error) throw fake.facts
       return fake.facts
-    },
-    dismissed: 0,
-    async dismissOffer() {
-      fake.dismissed++
-      fake.set({ status: { kind: 'off' } })
     },
     copy: null,
     async beforeSync() {

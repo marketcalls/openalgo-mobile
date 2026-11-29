@@ -58,7 +58,6 @@ test('unreadable stored data loads as no profile', async () => {
 
 describe('the sign-in record (design 7.1)', () => {
   const auth = {
-    method: 'device' as const,
     deviceName: 'Pixel 8',
     deviceId: 'grant-1',
     scopes: ['read:market' as const, 'read:account' as const],
@@ -92,6 +91,18 @@ describe('the sign-in record (design 7.1)', () => {
     expect(kv.data.get('oa.profiles.v1')).not.toContain('"auth"')
   })
 
+  test("an earlier build's record with `method: 'device'` loads, the field dropped", async () => {
+    const kv = memoryKV({
+      'oa.profiles.v1': JSON.stringify({
+        activeId: 'p1',
+        profiles: [{ ...base, auth: { method: 'device', ...auth } }],
+      }),
+    })
+    const loaded = await createProfileRepo(kv).load()
+    expect(loaded?.auth).toEqual(auth)
+    expect(loaded?.auth).not.toHaveProperty('method')
+  })
+
   test('a record this app cannot read counts as absent and keeps the profile', async () => {
     const kv = memoryKV({
       'oa.profiles.v1': JSON.stringify({
@@ -123,7 +134,6 @@ describe("discovery's chart_sync block on the sign-in record (chart sync design 
     websocket: { url: null, reachableFromNetwork: true },
   }
   const auth = (e: unknown) => ({
-    method: 'device' as const,
     deviceName: 'Pixel 8',
     deviceId: 'grant-1',
     scopes: ['read:market' as const, 'read:account' as const, 'read:charts' as const],
@@ -149,7 +159,7 @@ describe("discovery's chart_sync block on the sign-in record (chart sync design 
       }),
     })
     const loaded = await createProfileRepo(kv).load()
-    expect(loaded?.auth?.method).toBe('device')
+    expect(loaded?.auth?.deviceId).toBe('grant-1')
     expect(loaded?.auth?.endpoints.chartSync).toBeNull()
   })
 })

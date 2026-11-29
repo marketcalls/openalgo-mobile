@@ -1651,16 +1651,17 @@ describe('chart sync', () => {
     expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
   })
 
-  test('the API-key offer opens device sign-in, and Not now dismisses it', async () => {
-    chartSync = fakeChartSync({ status: { kind: 'offer' } })
+  test('no line opens a sign-in: a line without a sheet does nothing on a tap and pushes no route', async () => {
+    chartSync = fakeChartSync({ status: { kind: 'no_scope', message: null } })
     chartSync.answer = null
     await setup()
     await open()
-    expect(text('chart-setup-note')).toBe(SETUP_COPY.offer)
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.noScope)
+    mockRouter.push.mockClear()
     await press('chart-setup-note')
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/account/device-sign-in')
-    await press('chart-setup-offer-dismiss')
-    expect(chartSync.dismissed).toBe(1)
-    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    // the API key offer and its "Not now" are gone
+    expect(screen.queryByTestId('chart-setup-offer-dismiss')).toBeNull()
   })
 })

@@ -187,7 +187,6 @@ test('save: the tokens, the profile’s sign-in record, then the marker last', a
     `kv.set oa.${PID}.hasDevice`,
   ])
   expect((await createProfileRepo(h.kv).load())?.auth).toEqual({
-    method: 'device',
     deviceName: 'Pixel 8',
     deviceId: t.device_id,
     scopes: ['read:market', 'read:account', 'write:orders'],

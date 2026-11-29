@@ -45,7 +45,6 @@ export const storedPair = (t: TokenSet): StoredTokens => ({
 
 /** The profile's non-secret sign-in record (design 7.1). */
 export const signInRecord = (s: DeviceSignIn): ProfileAuth => ({
-  method: 'device',
   deviceName: s.deviceName,
   deviceId: s.tokens.deviceId,
   scopes: [...s.tokens.scopes],

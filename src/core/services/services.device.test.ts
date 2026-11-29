@@ -93,7 +93,6 @@ function setup(o: Setup = {}) {
     createdAt: T0,
     lastFeedRetryAt: null,
     auth: {
-      method: 'device' as const,
       deviceName: 'Pixel 8',
       deviceId: grant.device_id,
       scopes,
@@ -216,7 +215,6 @@ describe('boot and unlock', () => {
             createdAt: T0,
             lastFeedRetryAt: null,
             auth: {
-              method: 'device',
               deviceName: 'Pixel 8',
               deviceId: 'grant-1',
               scopes: ['read:market', 'read:account'],

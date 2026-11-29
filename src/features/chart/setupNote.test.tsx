@@ -1,7 +1,8 @@
 // The line under the chart header and its sheet (chart sync design 12.4, 14.3), over a fake chart
-// sync: each status's sentence and tap, the hint after a change made here, the API-key offer's
-// "Not now", the sheet's dropped rows with the server's reason first, and the 360 dp, font 1.3
-// bar (ux-bar G4, G9, G12): one line with an ellipsis, 44 dp targets, a scrolling sheet.
+// sync: each status's sentence and tap (the sheet or nothing: no line offers a sign-in), the hint
+// after a change made here, the sheet's dropped rows with the server's reason first, and the
+// 360 dp, font 1.3 bar (ux-bar G4, G9, G12): one line with an ellipsis, 44 dp targets, a
+// scrolling sheet.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { useState } from 'react'
 import { Dimensions, StyleSheet } from 'react-native'
@@ -24,7 +25,6 @@ import {
 const FETCHED = Date.UTC(2026, 10, 28, 11, 12)
 
 let sync: FakeChartSync
-const signIn = jest.fn()
 let note: ReturnType<typeof useChartSetupNote> | null = null
 
 function Harness({ page }: { page: PageReport }) {
@@ -33,12 +33,7 @@ function Harness({ page }: { page: PageReport }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <ChartSetupNote
-        line={n.line}
-        onSheet={() => setOpen(true)}
-        onSignIn={signIn}
-        onDismissOffer={n.dismissOffer}
-      />
+      <ChartSetupNote line={n.line} onSheet={() => setOpen(true)} />
       {open ? <ChartSetupSheet rows={n.rows} left={n.left} onClose={() => setOpen(false)} /> : null}
     </>
   )
@@ -62,7 +57,6 @@ const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.sty
 
 beforeEach(() => {
   jest.useFakeTimers()
-  signIn.mockClear()
   note = null
   // a 360 dp phone at font scale 1.3: the ux-bar's global bar
   jest
@@ -81,7 +75,7 @@ test("the fetched time is the app's IST day and a 12-hour clock", () => {
   expect(fetchedWhen(Date.UTC(2026, 11, 31, 3, 39))).toBe('31 Dec at 9:09 am')
 })
 
-test.each<[string, ChartSyncStatus, string, 'sheet' | 'signin' | null]>([
+test.each<[string, ChartSyncStatus, string, 'sheet' | null]>([
   ['synced', { kind: 'synced', asOf: null }, 'Chart setup comes from OpenAlgo web', 'sheet'],
   [
     'synced from the copy',
@@ -125,21 +119,18 @@ test.each<[string, ChartSyncStatus, string, 'sheet' | 'signin' | null]>([
     'Update the app to use your chart setup from OpenAlgo web',
     null,
   ],
-  [
-    'offer',
-    { kind: 'offer' },
-    'Sign in with a code to use your chart setup from OpenAlgo web',
-    'signin',
-  ],
 ])('%s: its sentence on one line, and its tap', async (_name, status, sentence, tap) => {
   await show(status)
   expect(lineText()).toHaveTextContent(sentence)
   expect(lineText().props.accessibilityLabel).toBe(sentence)
+  expect(note?.line?.tap).toBe(tap)
+  // the line alone: no sign-in to switch to, no "Not now" beside it (the API key offer is gone)
+  expect(screen.queryAllByRole('button').length).toBe(tap ? 1 : 0)
+  expect(screen.queryByText(/sign in with a code|not now/i)).toBeNull()
+  expect(screen.queryByTestId('chart-setup-offer-dismiss')).toBeNull()
   await fireEvent.press(lineText())
   if (tap === 'sheet') expect(screen.getByTestId('chart-setup-sheet')).toBeOnTheScreen()
   else expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
-  expect(signIn).toHaveBeenCalledTimes(tap === 'signin' ? 1 : 0)
-  expect(screen.queryByTestId('chart-setup-offer-dismiss') !== null).toBe(status.kind === 'offer')
 })
 
 test('off: no line at all, and none without a provider', async () => {
@@ -172,14 +163,6 @@ test('the hint after a change made here: 4 s on a synced or changed line, restar
   await act(async () => sync.set({ status: { kind: 'waiting' } }))
   await act(async () => note?.changed())
   expect(lineText()).toHaveTextContent(SETUP_COPY.waiting)
-})
-
-test('the offer\'s "Not now" asks chart sync to hide it (30 days, its own record); the line goes', async () => {
-  await show({ kind: 'offer' })
-  await fireEvent.press(screen.getByTestId('chart-setup-offer-dismiss'))
-  expect(sync.dismissed).toBe(1)
-  expect(screen.queryByTestId('chart-setup-note')).toBeNull()
-  expect(signIn).not.toHaveBeenCalled()
 })
 
 const REASONS: [DroppedReason, string][] = [
@@ -304,23 +287,17 @@ test('nothing left out: the sheet is the explanation alone', async () => {
 })
 
 test('360 dp at font 1.3: one ellipsized line capped at 1.3, 44 dp targets, a sheet whose body scrolls and wraps', async () => {
-  await show({ kind: 'offer' })
+  await show({ kind: 'waiting' })
   const line = lineText()
   // the caption: one line, an ellipsis past the width, never larger than font 1.3
-  const caption = screen.getByText(SETUP_COPY.offer)
+  const caption = screen.getByText(SETUP_COPY.waiting)
   expect(caption.props.numberOfLines).toBe(1)
   expect(caption.props.maxFontSizeMultiplier).toBe(1.3)
   // G4: a 36 dp row with 4 dp of slop above and below
   const slop = line.props.hitSlop as { top: number; bottom: number }
   expect(flat('chart-setup-note').minHeight + slop.top + slop.bottom).toBeGreaterThanOrEqual(44)
-  // the row gives the sentence what "Not now" leaves: it shrinks, never pushes past 360
+  // the sentence shrinks to the row, never pushes past 360
   expect(flat('chart-setup-note')).toMatchObject({ flex: 1, minWidth: 0 })
-  const dismiss = screen.getByTestId('chart-setup-offer-dismiss')
-  const dslop = dismiss.props.hitSlop as { top: number; bottom: number }
-  expect(
-    flat('chart-setup-offer-dismiss').minHeight + dslop.top + dslop.bottom,
-  ).toBeGreaterThanOrEqual(44)
-  expect(flat('chart-setup-offer-dismiss').minWidth).toBeGreaterThanOrEqual(44)
 
   await act(async () => sync.set({ status: { kind: 'synced', asOf: FETCHED } }))
   await fireEvent.press(lineText())
