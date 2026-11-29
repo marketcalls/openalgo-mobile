@@ -852,6 +852,28 @@ describe('the reset behind the epoch (design 10)', () => {
     expect(JSON.parse(r.body as string)).toMatchObject({ exchange: 'NSE_INDEX', symbol: 'NIFTY' })
   })
 
+  test('after a sign-out the next epoch is above the settings marker the page left', async () => {
+    const kv = memoryKV()
+    const first = setup({ kv })
+    await cold(first)
+    // pages applied the web's settings up to epoch 5 (the record said 5 then)
+    const marker = 'oac-widget:oa-mobile:settings-epoch'
+    await first.c.storageHandler(1)(msg({ op: 'set', key: marker, value: '5' }))
+    // sign-out: the record and the files go, the chart's records (user content) stay
+    await first.c.forget()
+    expect(kv.data.has(`oa.${PID}.chartSync`)).toBe(false)
+    const again = setup({ kv })
+    await cold(again)
+    expect(again.c.getState().epoch).toBe(6)
+    expect((await again.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }))?.epoch).toBe(6)
+    // a marker that is not a small whole number is not a seed
+    await again.c.storageHandler(6)(msg({ op: 'set', key: marker, value: '1e300' }))
+    await again.c.forget()
+    const third = setup({ kv })
+    await cold(third)
+    expect(third.c.getState().epoch).toBe(1)
+  })
+
   test("the phone's rail pins stay in the state, under the web pane's magnet and stay", async () => {
     const s = setup()
     await s.c.storageHandler(0)(

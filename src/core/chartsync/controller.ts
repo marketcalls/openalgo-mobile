@@ -68,6 +68,8 @@ const STATE_MAX_CHARS = 4 * 1024 * 1024
 /** The instrument facts route's reply, as the chart route bounds it (design 12.2). */
 const INSTRUMENT_MAX_CHARS = 64 * 1024
 const RAIL_KEY = 'oac-widget:chart:rail'
+/** The epoch whose settings a page applied (design 10.3): user content, so it outlives the record. */
+const SETTINGS_MARKER = 'oac-widget:oa-mobile:settings-epoch'
 
 export type OpenKind = 'cold' | 'long' | 'quick'
 
@@ -457,7 +459,10 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     }
     const before = await readChartRecords(d.storage)
     const p = project(doc, phoneChart(before.prefs))
-    epoch = record.epoch + 1
+    // Above the marker too: a sign-out or a server move drops the record, not the chart's records,
+    // and a page skips settings at an epoch no higher than the one it last applied them at.
+    const marker = Number(before.prefs.find((r) => r.k === SETTINGS_MARKER)?.v)
+    epoch = Math.max(record.epoch, marker >= 0 && marker < 2 ** 31 ? Math.floor(marker) : 0) + 1
     // The new epoch's messages wait for step 3; from here every message of the old one fails.
     const release = gate.hold()
     try {
