@@ -1,4 +1,4 @@
-import type { SecureKV } from '~/core/credentials/keyStore'
+import type { SecureKV } from '~/core/credentials/secureKV'
 import { fakeAccessToken, fakeRefreshToken } from '../../../test/helpers/fakeDeviceAuth'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { createTokenStore, type StoredTokens } from './tokenStore'

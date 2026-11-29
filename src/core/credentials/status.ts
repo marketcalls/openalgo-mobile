@@ -2,19 +2,12 @@
 // 403 "Invalid openalgo apikey" can only mean the broker's session has ended: the gate put the
 // account's own key in for the token (device sign-in design 8.3, 15), so no `search` splits it.
 import type { Api } from '~/core/http/api'
-import type { HttpClient } from '~/core/http/client'
 import { ApiError } from '~/core/http/errors'
 import { FundsSchema, PingSchema } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
 import type { BrokerSession, ConnectionHandle } from '~/core/services/connection'
 
 const TAG = 'status'
-
-// TRANSITIONAL (device-only design 9.3): deleted at the merge step.
-// Kept only so the old onboarding files still bundle in this tree; it sends nothing.
-export async function checkKey(_http: Pick<HttpClient, 'request'>): Promise<'ok' | 'invalid'> {
-  return 'invalid'
-}
 
 export type BrokerStatusDeps = {
   api: Pick<Api, 'call'>
