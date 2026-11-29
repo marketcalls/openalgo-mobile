@@ -14,10 +14,12 @@ const moduleNameMapper = {
 }
 
 // The node_modules packages babel compiles like app code: openalgo-charts ships ESM (.mjs) only,
-// and so does expo/dom, which a 'use dom' entry imports for useDOMImperativeHandle; then the web
-// frontend's DOM packages. The dom project, jest.compat.config.js and jest.real.config.js use it.
+// and so does expo/dom, which a 'use dom' entry imports for useDOMImperativeHandle; openalgo-script
+// (ESM only), which the chart page's tests compile OpenScript with; then the web frontend's DOM
+// packages. The dom project, jest.compat.config.js and jest.real.config.js use it.
 const ESM_PACKAGES = [
   'openalgo-charts',
+  'openalgo-script',
   'expo/build/dom',
   'axios',
   'lucide-react',

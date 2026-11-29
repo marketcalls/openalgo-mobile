@@ -1,4 +1,4 @@
-// The storage keys the openalgo-charts 2.7.3 widget writes on the chart page (persist 'chart'),
+// The storage keys the openalgo-charts 2.7.5 widget writes on the chart page (persist 'chart'),
 // as the page's test (src/dom/chart/chart.test.ts) sees them cross the bridge. Native's storage
 // test (src/dom/gateway/chartStorage.test.ts) maps the same keys to its areas. A WebView page may
 // not import the gateway, so these literals are the tie: a library or key change that would move

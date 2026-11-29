@@ -97,10 +97,12 @@ beforeAll(() => {
 afterAll(() => restoreCanvas())
 
 describe('registries and tiers', () => {
-  test('all 112 built-in indicators register, each with defaults', () => {
+  // 2.7.4 added pivot-points (113 from 112), which 2.7.5 keeps.
+  test('all 113 built-in indicators register, each with defaults', () => {
     const all = registeredIndicators()
-    expect(all).toHaveLength(112)
-    expect(new Set(all.map((d) => d.id)).size).toBe(112)
+    expect(all).toHaveLength(113)
+    expect(new Set(all.map((d) => d.id)).size).toBe(113)
+    expect(all.map((d) => d.id)).toContain('pivot-points')
     for (const defaults of all.map(indicatorDefaults)) expect(defaults).toEqual(expect.any(Object))
   })
 
@@ -633,7 +635,7 @@ describe('ChartDom', () => {
     })
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
-    expect(page.ready()?.info).toEqual({ bars: 3, indicators: 112, mobile: false, csp: true })
+    expect(page.ready()?.info).toEqual({ bars: 3, indicators: 113, mobile: false, csp: true })
     const history = page.sent.find(isHistory)
     expect(history).toMatchObject({
       body: { apikey: NATIVE_KEY, symbol: 'INFY', exchange: 'NSE', interval: '15m' },
@@ -874,7 +876,7 @@ describe('ChartDom', () => {
   })
 
   // Design 7.9.5: drawings and preferences live in native storage, so a new page (Reload, a
-  // killed WebView, the next open) puts them back. The keys are the ones the 2.7.3 widget writes;
+  // killed WebView, the next open) puts them back. The keys are the ones the 2.7.5 widget writes;
   // gateway/chartStorage.test.ts maps the same WIDGET_KEYS to native's drawings and prefs areas.
   test("a drawing and the interval are saved under the widget's keys and a new page puts them back, the drawing for that instrument only", async () => {
     const built = jest.spyOn(glue, 'attachTrading')
