@@ -244,6 +244,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
+
       - name: Build APK
         uses: ./.github/actions/android-build
         env:
@@ -293,6 +299,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
+
       - name: Build simulator app
         uses: ./.github/actions/ios-build
         with:
@@ -336,6 +348,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
 
       - name: Build unsigned IPA
         uses: ./.github/actions/ios-build
@@ -396,6 +414,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
 
       - name: Build APK (x86_64)
         # A test APK for a fresh emulator: the debug key installs fine, so the release keystore
