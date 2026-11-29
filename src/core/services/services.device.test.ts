@@ -832,6 +832,32 @@ describe('the app ends the sign-in itself: what the revoke sets off signs nothin
     expect(h.kv.data.has(SIGNED_OUT_NOTICE_KEY)).toBe(true)
   })
 
+  test('the minute broker check while the revoke is out sends nothing; after cancelSignOut it runs again', async () => {
+    const h = setup({ routes: { 'POST /api/v1/funds': LOGGED_OUT } })
+    await h.s.lock.unlock()
+    await flush()
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+    const funds = () => h.fake.fetch.calls.filter((c) => c.url.endsWith('/api/v1/funds')).length
+    h.revokeWith((_send, signal) => noAnswer(signal))
+    const r = h.s.auth.revokeAtServer()
+    await jest.advanceTimersByTimeAsync(5 * S)
+    expect(await r).toBe('unreachable')
+    // the sign-out screen's choice is open: three minutes go by with nothing sent
+    const before = h.fake.fetch.calls.length
+    await jest.advanceTimersByTimeAsync(3 * BROKER_RECHECK_MS)
+    expect(h.fake.fetch.calls.length).toBe(before)
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+    expect(useSession.getState().status).toBe('ready')
+    // the user stays: the broker is checked again, then once a minute
+    const n = funds()
+    h.s.lifecycle.cancelSignOut()
+    await flush()
+    expect(funds()).toBe(n + 1)
+    await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+    expect(funds()).toBe(n + 2)
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+  })
+
   test('cancelSignOut after the local sign-out, or on the API key path, does nothing', async () => {
     const h = await signedIn()
     h.revokeWith((send) => send())

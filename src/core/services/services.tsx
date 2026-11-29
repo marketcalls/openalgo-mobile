@@ -332,9 +332,11 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
    * A broker logged in on the web while the app stays open in front: nothing else asks again
    * (price polls stop while it is logged out, ruling 7), so while the session is logged_out and
    * the app is in front, unlocked and talking, `broker.check()` runs once a minute: one funds
-   * call, whose 403 the 30 s cached search splits. Turning active then starts the feed, names the
-   * broker and resumes polling (the connection listener below). Stopped in the background, while
-   * locked, banned or with a bad key, once the session is anything but logged_out, and on dispose;
+   * call, whose 403 the 30 s cached search splits (a device's 403 is the broker's at once, device
+   * sign-in design 8.3). Turning active then starts the feed, names the broker and resumes polling
+   * (the connection listener below). Stopped in the background, while locked, banned, with a bad
+   * key or a sign-in status (talking), once the session is anything but logged_out, and on dispose;
+   * while the app's own revoke is out the halted scheduler sends nothing for it;
    * a check still out when the minute comes round is not joined by another. A check that gets no
    * answer leaves the session logged_out (broker.check), so the next minute asks again.
    */
