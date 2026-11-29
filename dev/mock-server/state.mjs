@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { PROFILES } from './profiles.mjs'
 
 export const DEFAULT_PROFILE = '2.0.3.5'
@@ -7,6 +8,25 @@ export const USER_ID = 'mock'
 /** Device sign-in's grantable scopes in catalogue order, and the reserved ones (PRD "Scopes"). */
 export const DEVICE_SCOPES = Object.freeze(['read:market', 'read:account', 'write:orders'])
 export const RESERVED_SCOPES = Object.freeze(['read:charts', 'write:charts'])
+/**
+ * Chart sync's scope (chart sync app design 13.1): reserved until the `chartSync` control turns
+ * it on, then grantable and in openalgo-mobile's defaults, as the server's deferred task D2 makes
+ * it. Every scope a device can hold then, in catalogue order.
+ */
+export const CHART_SCOPE = 'read:charts'
+export const ALL_DEVICE_SCOPES = Object.freeze([...DEVICE_SCOPES, CHART_SCOPE])
+
+// The shared chart sync example (test/fixtures/chartSync): its two modules and the manifest's
+// skipped list are the controls' defaults, so `{"chartSync": true, "chartSyncDoc": "fixture"}`
+// serves exactly the document the app's tests read.
+const FIXTURES = new URL('../../test/fixtures/chartSync/', import.meta.url)
+const fixtureText = (name) => readFileSync(new URL(name, FIXTURES), 'utf8')
+export const CHART_SYNC_FIXTURE = Object.freeze(JSON.parse(fixtureText('state-reply.json')).data)
+const FIXTURE_MODULES = Object.freeze([
+  { kind: 'indicator', file: 'vwap_bands.js', text: fixtureText('modules/vwap_bands.js') },
+  { kind: 'openscript', file: 'rsi_div.oscript', text: fixtureText('modules/rsi_div.oscript') },
+])
+const FIXTURE_SKIPPED = Object.freeze(CHART_SYNC_FIXTURE.modules.skipped)
 
 const initial = (profile, broker) => ({
   profile,
@@ -46,6 +66,14 @@ const initial = (profile, broker) => ({
   deviceWsLoopback: false,
   deviceWsGraceMs: 30_000,
   mcp: false,
+  // Chart sync (chartSync.mjs), on the 2.0.3.7 profile only and off by default.
+  chartSync: false,
+  chartSyncDoc: null,
+  chartSyncModules: structuredClone(FIXTURE_MODULES),
+  chartSyncSkipped: structuredClone(FIXTURE_SKIPPED),
+  chartSyncVersion: null,
+  chartSyncStall: null,
+  chartSyncTrickle: null,
 })
 
 const oneOf = (values) => (v) => values.includes(v) || `must be one of ${JSON.stringify(values)}`
@@ -55,9 +83,11 @@ const intIn = (lo, hi) => (v) =>
   (Number.isInteger(v) && v >= lo && v <= hi) || `must be a whole number from ${lo} to ${hi}`
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const onlyKeys = (v, keys) => Object.keys(v).every((k) => keys.includes(k))
+// read:charts is named here too; it is grantable only while `chartSync` is on (deviceAuth.mjs
+// refuses an approval that names it otherwise).
 const isScopes = (v) =>
-  Array.isArray(v) && v.length > 0 && v.every((s) => DEVICE_SCOPES.includes(s))
-const SCOPES_RULE = `a non-empty array of ${DEVICE_SCOPES.join(', ')}`
+  Array.isArray(v) && v.length > 0 && v.every((s) => ALL_DEVICE_SCOPES.includes(s))
+const SCOPES_RULE = `a non-empty array of ${DEVICE_SCOPES.join(', ')} (and ${CHART_SCOPE} with chartSync)`
 /** true, or an object with only `keys`, each passing its rule. */
 const trueOr = (rules) => (v) => {
   if (v === true) return true
@@ -144,6 +174,86 @@ const STORED = {
   deviceWsGraceMs: intIn(0, 3_600_000),
   // Serve the Remote MCP stubs (mcp.mjs); their hits are counted either way.
   mcp: isBool,
+  // Chart sync (chartSync.mjs; chart sync app design 13.1). true: read:charts is grantable and in
+  // openalgo-mobile's defaults, discovery carries the chart_sync block, the three routes answer.
+  chartSync: isBool,
+  // The stored setup: 'fixture' (the shared example) or its parts; each set is a new revision of
+  // the same store_id, null nothing saved (revision 0).
+  chartSyncDoc: (v) =>
+    v === null ||
+    v === 'fixture' ||
+    (isObject(v) &&
+      onlyKeys(v, [
+        'workspace',
+        'workspace_context',
+        'drawings',
+        'drawings_changed',
+        'preferences',
+        'custom_ids',
+        'writer',
+      ]) &&
+      (v.workspace === undefined ||
+        v.workspace === null ||
+        (isObject(v.workspace) && Array.isArray(v.workspace.panes))) &&
+      (v.drawings === undefined || isObject(v.drawings)) &&
+      (v.drawings_changed === undefined || isObject(v.drawings_changed)) &&
+      (v.preferences === undefined || isObject(v.preferences)) &&
+      (v.custom_ids === undefined || isObject(v.custom_ids)) &&
+      (v.writer === undefined || v.writer === null || isObject(v.writer)) &&
+      (v.workspace_context === undefined ||
+        v.workspace_context === null ||
+        typeof v.workspace_context === 'string')) ||
+    "must be null, 'fixture' or {workspace?, workspace_context?, drawings?, drawings_changed?, preferences?, custom_ids?, writer?}",
+  // The files in strategies/indicators and strategies/openscript, as the manifest lists them.
+  chartSyncModules: (v) =>
+    (Array.isArray(v) &&
+      v.every(
+        (m) =>
+          isObject(m) &&
+          onlyKeys(m, ['kind', 'file', 'text']) &&
+          (m.kind === 'indicator' || m.kind === 'openscript') &&
+          typeof m.file === 'string' &&
+          /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(m.file) &&
+          m.file.endsWith(m.kind === 'indicator' ? '.js' : '.oscript') &&
+          typeof m.text === 'string',
+      )) ||
+    "must be an array of {kind: 'indicator' | 'openscript', file (a .js or .oscript name), text}",
+  // The manifest's own skipped entries (the server's credential check, links), added to the ones
+  // the mock's limits skip.
+  chartSyncSkipped: (v) =>
+    (Array.isArray(v) &&
+      v.every(
+        (m) =>
+          isObject(m) &&
+          onlyKeys(m, ['file', 'reason', 'credential']) &&
+          typeof m.file === 'string' &&
+          typeof m.reason === 'string' &&
+          (m.credential === undefined || typeof m.credential === 'string'),
+      )) ||
+    'must be an array of {file, reason, credential?}',
+  // A forced envelope `version` in the reply (only a broken server sends one).
+  chartSyncVersion: (v) =>
+    v === null || (Number.isInteger(v) && v >= 0) || 'must be null or a whole number',
+  // The state reply stops after `afterBytes` for `ms`, then sends the rest.
+  chartSyncStall: (v) =>
+    v === null ||
+    (isObject(v) &&
+      onlyKeys(v, ['afterBytes', 'ms']) &&
+      Number.isInteger(v.afterBytes) &&
+      v.afterBytes >= 0 &&
+      Number.isInteger(v.ms) &&
+      v.ms >= 0) ||
+    'must be null or {afterBytes, ms}',
+  // The state reply is sent `bytesPerChunk` at a time, one chunk every `everyMs`.
+  chartSyncTrickle: (v) =>
+    v === null ||
+    (isObject(v) &&
+      onlyKeys(v, ['bytesPerChunk', 'everyMs']) &&
+      Number.isInteger(v.bytesPerChunk) &&
+      v.bytesPerChunk >= 1 &&
+      Number.isInteger(v.everyMs) &&
+      v.everyMs >= 0) ||
+    'must be null or {bytesPerChunk (1 or more), everyMs}',
 }
 // One-shot actions: the feed, the order engine or the GTT engine carries them out, and they are
 // not stored.
@@ -170,6 +280,9 @@ const ACTIONS = {
   // Every live grant, or the one with this device_id: REST 401, refresh invalid_grant, 4403.
   deviceRevoke: trueOr({ device_id: isString }),
   deviceExpireAccess: (v) => v === true || 'must be true',
+  // Chart sync: the server's copy replaced (a deleted or restored database): a new store_id, the
+  // revision starting again.
+  chartSyncReplace: (v) => v === true || 'must be true',
 }
 
 export class ControlError extends Error {}
@@ -202,12 +315,25 @@ const emptyDeviceStats = () => ({
   lastAuth: {},
   mcpHits: {},
 })
+// stats.chartSync (chart sync app design 13.1): what the routes were asked, never a token.
+// `lastAuth` is the credential each route last carried (bearer, apikey or none).
+export const emptyChartSyncStats = () => ({
+  stateReads: 0,
+  notModified: 0,
+  moduleReads: {},
+  instrumentReads: 0,
+  lastQuery: null,
+  lastIfNoneMatch: null,
+  lastAuth: {},
+  gzipReplies: 0,
+})
 const emptyStats = () => ({
   requests: {},
   wsConnections: 0,
   wsAuthAttempts: 0,
   lastBody: {},
   device: emptyDeviceStats(),
+  chartSync: emptyChartSyncStats(),
 })
 
 export function createState({ profile = DEFAULT_PROFILE, broker = DEFAULT_BROKER } = {}) {

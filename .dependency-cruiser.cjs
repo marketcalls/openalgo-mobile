@@ -11,6 +11,10 @@ const DOM_CONTENT = `${SRC}dom/(chart|tools|web)/`
 const DOM_ENTRY = `${SRC}dom/(chart|tools)/[A-Z][A-Za-z]*Dom\\.tsx$`
 // The pinned web frontend (./openalgo, `@/`). Its own src/ matches SRC too.
 const FRONTEND = '(?:^|/)openalgo/frontend/src/'
+// The chart library and the OpenScript runtime, resolved or (openalgo-script before it is
+// installed) not: only a chart or tool page runs either (chart sync design 15).
+const CHART_LIBRARIES =
+  '(?:^|/)node_modules/(openalgo-charts|openalgo-script)/|^(openalgo-charts|openalgo-script)(/|$)'
 
 // Packages a DOM page cannot run. By name: react-native*, @react-native*/*, expo-*, @expo/*.
 // By need, whatever the name (e.g. @shopify/flash-list, expo itself): every package.json
@@ -77,11 +81,11 @@ module.exports = {
       severity: 'error',
       comment:
         'WebView content never sees the key, a device sign-in, the HTTP client, the server config, ' +
-        'the socket or the gateway.',
+        'the socket, the gateway or chart sync (whose token reads and files are native).',
       from: { path: DOM_CONTENT },
       to: {
         path: [
-          `${SRC}core/(credentials|http|auth)/`,
+          `${SRC}core/(credentials|http|auth|chartsync)/`,
           `${SRC}dom/gateway/`,
           `${SRC}core/(config|realtime)/`,
         ],
@@ -92,13 +96,13 @@ module.exports = {
       severity: 'error',
       comment:
         'Nor through any chain of imports: WebView content never reaches the key, a device ' +
-        'sign-in, the HTTP client, the server config, the socket, the services container or the ' +
-        'gateway.',
+        'sign-in, the HTTP client, the server config, the socket, the services container, the ' +
+        'gateway or chart sync.',
       from: { path: DOM_CONTENT },
       to: {
         reachable: true,
         path: [
-          `${SRC}core/(credentials|http|services|auth)/`,
+          `${SRC}core/(credentials|http|services|auth|chartsync)/`,
           `${SRC}dom/gateway/`,
           `${SRC}core/(config|realtime)/`,
         ],
@@ -190,6 +194,17 @@ module.exports = {
       to: {
         path: `(?:^|/)node_modules/${RN}/|^${RN}(/|$)`,
       },
+    },
+    {
+      name: 'chart-libraries-in-dom-pages',
+      severity: 'error',
+      comment:
+        'The native bundle never runs openalgo-charts or openalgo-script (chart sync design 15): ' +
+        'outside the chart and tool pages an import of either is type-only, so native code can ' +
+        'name their shapes and carries none of their code.',
+      // The frontend runs in a tool page only (frontend-runtime-in-dom-tools).
+      from: { path: SRC, pathNot: [`${SRC}dom/(chart|tools)/`, FRONTEND] },
+      to: { path: CHART_LIBRARIES, dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'frontend-runtime-in-dom-tools',

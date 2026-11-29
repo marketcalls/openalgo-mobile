@@ -52,6 +52,7 @@ const ERROR_RULES = [
   'market-no-features',
   'frontend-runtime-in-dom-tools',
   'frontend-types-in-routes',
+  'chart-libraries-in-dom-pages',
   'no-unresolvable',
 ]
 
@@ -108,6 +109,35 @@ test('device sign-in (core/auth) is off limits to WebView content, and pure but 
   )
   assert.deepEqual(rulesFrom('core/auth/native.ts'), ['core-logic-pure'])
   assert.deepEqual(rulesFrom('core/auth/bindings.ts'), [])
+})
+
+test('chart sync (core/chartsync) is off limits to WebView content, directly or not', () => {
+  assert.deepEqual(rulesFrom('dom/chart/uses-chartsync.ts'), [
+    'dom-content-allowlist',
+    'dom-content-no-secrets',
+    'dom-content-no-secrets-reachable',
+  ])
+  assert.ok(
+    targets('dom-content-no-secrets-reachable', 'dom/web/reaches-chartsync.ts').some((to) =>
+      to.endsWith('core/chartsync/contract.ts'),
+    ),
+  )
+  assert.equal(targets('dom-content-no-secrets', 'dom/web/reaches-chartsync.ts').length, 0)
+})
+
+test('only the chart and tool pages run openalgo-charts or openalgo-script; types go anywhere', () => {
+  assert.deepEqual(rulesFrom('market/uses-charts-runtime.ts'), ['chart-libraries-in-dom-pages'])
+  assert.ok(
+    targets('chart-libraries-in-dom-pages', 'market/uses-charts-runtime.ts').every((to) =>
+      to.includes('node_modules/openalgo-charts/'),
+    ),
+  )
+  // openalgo-script is refused before it is installed too (and is unresolvable until then)
+  assert.ok(
+    rulesFrom('core/chartsync/uses-script-runtime.ts').includes('chart-libraries-in-dom-pages'),
+  )
+  assert.deepEqual(rulesFrom('core/chartsync/uses-charts-types.ts'), [])
+  assert.deepEqual(rulesFrom('dom/chart/uses-charts.ts'), [])
 })
 
 test('a feature may render a DOM entry and use the gateway, nothing else under dom/', () => {

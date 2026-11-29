@@ -14,6 +14,12 @@
 // access_token on the live feed (feed.mjs). Every other profile answers discovery and
 // /oauth/device/* as a missing route and has no gate. 2.0.3.7 is otherwise 2.0.3.5.
 //
+// Chart sync (openalgo docs/prd/chart-sync.md at 6a531eda9; the app's chart sync design 13.1) is
+// on 2.0.3.7 only, behind the `chartSync` control (off by default, so every flow above is as it
+// was): read:charts grantable, discovery's chart_sync block, and GET /chart-sync/api/state,
+// /chart-sync/api/modules/<sha256> and /chart-sync/api/instrument (chartSync.mjs). Every other
+// profile, and 2.0.3.7 with the control off, answers those paths as a missing route.
+//
 // The portfolio+sip column is portfolio/{backtest,tearsheet,holdings} and sip/backtest (POST) and
 // portfolio/benchmarks and sip/frequencies (GET); sectorrotation is POST sectorrotation and GET
 // sectorrotation/options. `expiry` (POST) and `instruments` (GET) exist on every profile.

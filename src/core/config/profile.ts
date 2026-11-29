@@ -4,6 +4,14 @@ import type { KV } from './storage'
 
 const ScopesSchema = z.array(z.enum(DEVICE_SCOPES)).readonly()
 
+/** Discovery's `chart_sync` block once validated (contract `ChartSyncEndpoints`). */
+export const ChartSyncEndpointsSchema = z.object({
+  version: z.number().int().positive(),
+  state: z.string(),
+  modules: z.string(),
+  instrument: z.string(),
+})
+
 /** Discovery's URLs once validated against the profile's origin (contract `DeviceEndpoints`). */
 export const DeviceEndpointsSchema = z.object({
   origin: z.string(),
@@ -13,6 +21,11 @@ export const DeviceEndpointsSchema = z.object({
   verification: z.string(),
   scopes: ScopesSchema,
   websocket: z.object({ url: z.string().nullable(), reachableFromNetwork: z.boolean() }),
+  /**
+   * Chart sync (chart sync design 4.1): kept, or the next load would strip it. A block this build
+   * cannot read is none (null), never a reason to drop the sign-in record around it.
+   */
+  chartSync: ChartSyncEndpointsSchema.nullable().optional().catch(null),
 })
 
 /**

@@ -195,13 +195,17 @@ only through its `bindings.ts` (as `core/credentials` does), so its logic is tes
 | Event | Kind | Fetch | Apply |
 |---|---|---|---|
 | App group mounts (cold start, after onboarding, after a sign-in switch or server move) | `cold` | once unlocked and talking | yes (5.2) |
-| `active` after ≥ `LONG_BACKGROUND_MS` (120,000 ms) in `background` | `long` | yes | yes |
-| `active` after < 120,000 ms | `quick` | yes (conditional: usually a 304) | no (5.3) |
+| `active` after ≥ `LONG_BACKGROUND_MS` (120,000 ms) in `background` on either clock, or the wall clock went back | `long` | yes | yes |
+| `active` after < 120,000 ms on both clocks | `quick` | yes (conditional: usually a 304) | no (5.3) |
 | `inactive` (iOS), a lock without a background | — | no | no |
 
-The background time is measured from the `background` event to the next `active` on the lock's monotonic clock
-(`LockDeps.monotonicNow`), so a clock change cannot fake a long absence. At most one sync runs at a time: an open during a
-sync is merged into it (a `long` or `cold` merged into a running `quick` makes it apply when it ends).
+The background time is measured from the `background` event to the next `active` on both the wall clock and the lock's
+monotonic clock (`LockDeps.monotonicNow`), and the open is `long` when either reads 120,000 ms or more, or the wall clock
+went back, as the lock reads them (`src/core/credentials/lock.ts`, `handleAppState`). The monotonic clock alone is not
+enough: it may stand still while the phone sleeps, so a phone left with its screen off for many minutes would come back
+`quick` and keep its temporary changes. A wall clock set while away can then at worst make one `quick` return `long`: one
+extra reset to the web's setup, never a lost one. At most one sync runs at a time: an open during a sync is merged into it
+(a `long` or `cold` merged into a running `quick` makes it apply when it ends).
 
 ### 5.2 A `cold` or `long` open
 
@@ -290,8 +294,9 @@ Cache-Control: no-store
 | 401 otherwise | a failure; the session decides about sign-out on its own requests |
 | 403 `insufficient_scope` | `no_scope` with the server's `message`; no more chart sync requests this run |
 | 403 ban (either form) | `IpBanned` to the services guard (all traffic stops, P1 7.5) |
-| 404 / HTML | chart sync is gone on this server: `off` until the next discovery reading says otherwise |
+| 404, or a 200 HTML page | chart sync is gone on this server: `off` until the next discovery reading says otherwise |
 | 429, 5xx, 503 `check_unavailable` or `unavailable`, no reply, idle or total timeout | keep the copy; a failure (`asOf`), tried again at the next open |
+| An HTML page at any other status (nginx's 429, or its `limit_req` 503 on OpenAlgo's docker install; a proxy's 502 or 504) | keep the copy; a failure (`asOf`), never `off`: the status is read before the content type, as discovery does (`src/core/auth/discovery.ts`) |
 
 Module downloads use the same transport (`GET <chartSync.modules><sha256>`, Bearer, idle and total timeouts, at most
 `MODULE_MAX_BYTES` 262,144 bytes) and the same 401/403/ban rules; a 404 ("This indicator changed on OpenAlgo") skips that

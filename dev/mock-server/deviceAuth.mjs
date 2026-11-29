@@ -13,7 +13,14 @@
 // are verified by lookup.
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { isIP } from 'node:net'
-import { ControlError, DEVICE_SCOPES, RESERVED_SCOPES, USER_ID } from './state.mjs'
+import {
+  ALL_DEVICE_SCOPES,
+  CHART_SCOPE,
+  ControlError,
+  DEVICE_SCOPES,
+  RESERVED_SCOPES,
+  USER_ID,
+} from './state.mjs'
 
 export const DISCOVERY_PATH = '/.well-known/openalgo-device'
 export const DEVICE_PATHS = Object.freeze({
@@ -26,10 +33,14 @@ export const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'
 export const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 export const ISSUER = 'urn:openalgo:device-auth'
 export const AUDIENCE = 'urn:openalgo:api'
-/** The PRD's first-party clients: display name and default scopes. */
+/**
+ * The PRD's first-party clients: display name and default scopes. read:charts joins both while
+ * the `chartSync` control is on (the server's deferred task D2); until then it is not grantable,
+ * so the defaults are exactly what they were.
+ */
 export const CLIENTS = Object.freeze({
-  'openalgo-mobile': { name: 'OpenAlgo Mobile', defaults: DEVICE_SCOPES },
-  'openalgo-tv': { name: 'OpenAlgo TV', defaults: ['read:market', 'read:account'] },
+  'openalgo-mobile': { name: 'OpenAlgo Mobile', defaults: ALL_DEVICE_SCOPES },
+  'openalgo-tv': { name: 'OpenAlgo TV', defaults: ['read:market', 'read:account', CHART_SCOPE] },
 })
 
 const MAX_PENDING = 20
@@ -88,6 +99,10 @@ export const API_NEEDS = Object.freeze({
   'read:account':
     'This device was not allowed to see your account. Sign it out and sign it in again with ' +
     'Account ticked.',
+  // Chart sync's routes (server design "Errors in the API's shape").
+  'read:charts':
+    'This device was not allowed to read charts. Sign it out and sign it in again with Charts ' +
+    'ticked.',
 })
 /** The live feed's NOT_PERMITTED sentence, by the scope an action needs (PRD "Scope per action"). */
 export const WS_NEEDS = Object.freeze({
@@ -197,7 +212,7 @@ export const SCOPE_MAP = Object.freeze(
 
 const digest = (secret) => createHash('sha256').update(secret).digest('hex')
 const b64json = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
-const sortScopes = (names) => DEVICE_SCOPES.filter((s) => names.includes(s))
+const sortScopes = (names) => ALL_DEVICE_SCOPES.filter((s) => names.includes(s))
 
 /** `bdkf qrtw`, `BDKF-QRTW` and `bdkfqrtw` give BDKFQRTW; null unless 8 alphabet letters stay. */
 export function normalizeUserCode(raw) {
@@ -329,7 +344,13 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
       ? 'expired'
       : r.status
   const pending = () => requests.filter((r) => statusOf(r) === 'pending')
-  const grantable = (s) => s !== 'write:orders' || state.current.deviceWrite
+  // write:orders while deviceWrite is on; read:charts while chartSync is; write:charts never.
+  const grantable = (s) =>
+    s === 'write:orders'
+      ? state.current.deviceWrite
+      : s === CHART_SCOPE
+        ? state.current.chartSync
+        : DEVICE_SCOPES.includes(s)
   const grantLive = (g) =>
     !g.revoked && (g.absoluteExpiresAt === null || now() < g.absoluteExpiresAt)
 
@@ -387,10 +408,21 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
         grant_types_supported: [DEVICE_CODE_GRANT, 'refresh_token'],
         token_endpoint_auth_methods_supported: ['none'],
         clients_supported: Object.keys(CLIENTS),
-        scopes_supported: DEVICE_SCOPES.filter(grantable),
-        scopes_reserved: [...RESERVED_SCOPES],
+        scopes_supported: ALL_DEVICE_SCOPES.filter(grantable),
+        scopes_reserved: RESERVED_SCOPES.filter((sc) => !grantable(sc)),
         api_bearer: true,
         websocket,
+        // Chart sync's endpoints, built from the address the device used (server design D2).
+        ...(state.current.chartSync
+          ? {
+              chart_sync: {
+                version: 1,
+                state_endpoint: `${b.origin}/chart-sync/api/state`,
+                module_endpoint: `${b.origin}/chart-sync/api/modules/`,
+                instrument_endpoint: `${b.origin}/chart-sync/api/instrument`,
+              },
+            }
+          : {}),
       },
       vary,
     )
@@ -428,7 +460,7 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     const client = Object.hasOwn(CLIENTS, clientId) ? CLIENTS[clientId] : null
     if (!client) return oauthError(400, 'invalid_client', SAY.badClient)
     const named = (form.get('scope') ?? '').split(' ').filter(Boolean)
-    if (named.some((s) => !DEVICE_SCOPES.includes(s) || !grantable(s))) {
+    if (named.some((s) => !ALL_DEVICE_SCOPES.includes(s) || !grantable(s))) {
       return oauthError(400, 'invalid_scope', SAY.badScope)
     }
     const scopes = sortScopes(named.length ? named : client.defaults.filter(grantable))
@@ -672,6 +704,9 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     if (v === true || !v.scopes) return undefined
     const extra = v.scopes.filter((s) => !r.scopesRequested.includes(s))
     if (extra.length) throw new ControlError(`deviceApprove: ${extra.join(', ')} was not requested`)
+    if (v.scopes.includes(CHART_SCOPE) && !grantable(CHART_SCOPE)) {
+      throw new ControlError('deviceApprove: read:charts is not grantable (chartSync is false)')
+    }
     if (!v.scopes.every(grantable)) {
       throw new ControlError('deviceApprove: write:orders is not grantable (deviceWrite is false)')
     }
@@ -679,6 +714,11 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
   }
 
   state.onCheck((p) => {
+    // read:charts may be approved only while chart sync is on (after this patch).
+    const chartSync = p.chartSync ?? state.current.chartSync
+    if (p.deviceAutoApprove?.scopes?.includes(CHART_SCOPE) && !chartSync) {
+      throw new ControlError('deviceAutoApprove: read:charts is not grantable (chartSync is false)')
+    }
     if (p.deviceApprove !== undefined) approvedScopes(target(p.deviceApprove), p.deviceApprove)
     if (p.deviceDeny !== undefined) target(p.deviceDeny)
     const id = p.deviceRevoke?.device_id
@@ -742,6 +782,14 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
    * refresh limits the older tokens too).
    */
   function gate(authorization, route) {
+    return gateScope(
+      authorization,
+      Object.hasOwn(SCOPE_MAP, route) ? SCOPE_MAP[route] : 'not_for_devices',
+    )
+  }
+
+  /** The same steps for a route that needs `need` (chart sync's, through session_or_device). */
+  function gateScope(authorization, need) {
     const mode = state.current.deviceAuth
     if (mode !== 'on') {
       return apiError(401, 'invalid_token', mode === 'off' ? SAY.off : SAY.notReady)
@@ -755,7 +803,6 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     const verdict = check(tokenText)
     if (verdict.kind === 'unknown') return apiError(401, 'invalid_token', SAY.notValid)
     if (verdict.kind === 'expired') return apiError(401, 'invalid_token', SAY.expiredApi)
-    const need = Object.hasOwn(SCOPE_MAP, route) ? SCOPE_MAP[route] : 'not_for_devices'
     const { access } = verdict
     const refused = scopeRefusal(need, access.scopes)
     if (refused) return refused
@@ -770,6 +817,7 @@ export function createDeviceAuth({ state, wsPort = () => null, now = Date.now })
     now,
     check,
     gate,
+    gateScope,
     /** Whether `pathname` is discovery or one of the device endpoints. */
     isPath: (pathname) => ROUTES.has(pathname),
 

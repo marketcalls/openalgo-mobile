@@ -104,3 +104,52 @@ describe('the sign-in record (design 7.1)', () => {
     expect(loaded?.auth).toBeUndefined()
   })
 })
+
+describe("discovery's chart_sync block on the sign-in record (chart sync design 4.1)", () => {
+  const O = 'https://algo.example.com'
+  const chartSync = {
+    version: 1,
+    state: `${O}/chart-sync/api/state`,
+    modules: `${O}/chart-sync/api/modules/`,
+    instrument: `${O}/chart-sync/api/instrument`,
+  }
+  const endpoints = {
+    origin: O,
+    authorization: `${O}/oauth/device/code`,
+    token: `${O}/oauth/device/token`,
+    revocation: `${O}/oauth/device/revoke`,
+    verification: `${O}/device`,
+    scopes: ['read:market' as const, 'read:account' as const, 'read:charts' as const],
+    websocket: { url: null, reachableFromNetwork: true },
+  }
+  const auth = (e: unknown) => ({
+    method: 'device' as const,
+    deviceName: 'Pixel 8',
+    deviceId: 'grant-1',
+    scopes: ['read:market' as const, 'read:account' as const, 'read:charts' as const],
+    endpoints: e,
+    signedInAt: 5,
+  })
+
+  test('survives a save and a load, and so does a refused one (null)', async () => {
+    const repo = createProfileRepo(memoryKV())
+    await repo.save({ ...base, auth: auth({ ...endpoints, chartSync }) } as ServerProfile)
+    expect((await repo.load())?.auth?.endpoints.chartSync).toEqual(chartSync)
+    await repo.save({ ...base, auth: auth({ ...endpoints, chartSync: null }) } as ServerProfile)
+    expect((await repo.load())?.auth?.endpoints.chartSync).toBeNull()
+    await repo.save({ ...base, auth: auth(endpoints) } as ServerProfile)
+    expect((await repo.load())?.auth?.endpoints.chartSync).toBeUndefined()
+  })
+
+  test('a block this app cannot read is none, and the sign-in record stays', async () => {
+    const kv = memoryKV({
+      'oa.profiles.v1': JSON.stringify({
+        activeId: 'p1',
+        profiles: [{ ...base, auth: auth({ ...endpoints, chartSync: { version: 'two' } }) }],
+      }),
+    })
+    const loaded = await createProfileRepo(kv).load()
+    expect(loaded?.auth?.method).toBe('device')
+    expect(loaded?.auth?.endpoints.chartSync).toBeNull()
+  })
+})

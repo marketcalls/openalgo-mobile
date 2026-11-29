@@ -20,6 +20,8 @@ import { createTokenStore } from '~/core/auth/tokenStore'
 import { createDeviceWire } from '~/core/auth/wire'
 import { probeServer, readAppVersion } from '~/core/capabilities/probe'
 import { type CapabilityStore, createCapabilityStore } from '~/core/capabilities/store'
+import { type ChartSyncController, createChartSyncController } from '~/core/chartsync/controller'
+import type { ChartSyncFiles } from '~/core/chartsync/files'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { type KV, type ProfileStorage, profileStorage } from '~/core/config/storage'
 import { pollNetwork } from '~/core/config/urlRules'
@@ -35,6 +37,7 @@ import { type BrokerStatus, createBrokerStatus } from '~/core/credentials/status
 import { createKeyVault, type KeyVault } from '~/core/credentials/vault'
 import { createApi, type FieldGate, type KeyedApi } from '~/core/http/api'
 import { createHttpClient, type HttpClient } from '~/core/http/client'
+import type { XhrFactory } from '~/core/http/conditional'
 import { ApiError, SIGN_IN_COPY, userMessage } from '~/core/http/errors'
 import { createScheduler, type Scheduler } from '~/core/http/scheduler'
 import { createServerClock, type ServerClock } from '~/core/http/serverClock'
@@ -77,6 +80,12 @@ export type AppDeps = {
     /** The live-write prompt (ruling 5), titled with what it confirms. */
     confirm: (promptMessage: string) => Promise<PromptResult>
   }
+  /**
+   * Chart sync's platform (chart sync design 4.3, 7): the phone's files, its XMLHttpRequest and
+   * its OS (CUSTOM_JS_PLATFORMS). Absent, chart sync is off for every profile: nothing is fetched,
+   * stored or shown, and the chart page's storage is today's.
+   */
+  chartSync?: { files: ChartSyncFiles; xhr: XhrFactory; os: string }
 }
 
 /** The active profile in memory (ruling 26); `update` applies at once and stores after. */
@@ -133,6 +142,11 @@ export type Services = {
   lifecycle: Lifecycle
   /** The sign-in (contract AuthControl): the key or this device's tokens, never shown. */
   auth: AuthControl
+  /**
+   * Chart sync (chart sync design 4.3, 4.4): the contract's ChartSync, which the app group
+   * provides as ChartSyncContext, driven by the lifecycle here. Never sees the key.
+   */
+  chartSync: ChartSyncController
 }
 
 type SessionStatus = 'loading' | 'onboarding' | 'ready'
@@ -556,6 +570,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
   /** Ruling 5: the key is in memory again, so everything that needs it starts. */
   function onUnlocked() {
     syncPause()
+    // A token can be had now: the open's fetch may start (chart sync design 4.3).
+    chartSync.poke()
     if (!talking()) return
     void broker.check()
     realtime.start()
@@ -592,6 +608,30 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     restart: () => restartAppGroup(pid),
     quiet,
     resume,
+  })
+
+  // Chart sync (chart sync design 4.3): the device token for each read, a request only while
+  // unlocked and talking, a ban through the guard. An API key profile's sends nothing at all.
+  const chartSync = createChartSyncController({
+    profile: () => profile.get(),
+    availability: () => auth.control.getState().availability,
+    storage,
+    platform: deps.chartSync ?? null,
+    bearer: session
+      ? {
+          token: () => session.access('read'),
+          rejected: (token) => session.rejected(token),
+          accepted: (token) => session.accepted(token),
+        }
+      : null,
+    canSend: () => !disposed && !lock.isLocked() && talking(),
+    onBan: (e) => {
+      try {
+        guard(e)
+      } catch {}
+    },
+    now: deps.now,
+    monotonicNow: deps.lock.monotonicNow ?? deps.now,
   })
 
   conn.getState().set({
@@ -642,6 +682,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
         learnBroker()
       }
       syncRecheck()
+      // A ban lifted or a sign-in working again: a chart sync open waiting to talk may start.
+      chartSync.poke()
     }),
     onlineManager.subscribe((online) => {
       if (online) realtime.networkBack()
@@ -657,6 +699,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     () => {
       disposed = true
       syncRecheck()
+      chartSync.dispose()
     },
   ]
   syncPause()
@@ -665,6 +708,8 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
 
   const lifecycle: Lifecycle = {
     async coldStart() {
+      // Every group mount is an open (chart sync design 4.4): it fetches once unlocked and talking.
+      chartSync.open('cold')
       let version: string | null
       const origin = profile.get().restOrigin
       const cached = await availabilityCache.load(origin).catch(() => null)
@@ -688,6 +733,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
 
     async appState(next) {
       lock.handleAppState(next)
+      chartSync.appState(next)
       if (next !== 'active' && next !== 'background') return
       appActive = next === 'active'
       syncPause()
@@ -778,6 +824,7 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     orderEvents,
     lifecycle,
     auth: auth.control,
+    chartSync,
   }
   disposers.set(s, () => {
     disposed = true

@@ -9,6 +9,8 @@ import { checkWsUrl, normalizeServerUrl } from '~/core/config/urlRules'
 import type { HttpClient, RawResponse } from '~/core/http/client'
 import { ApiError, isRecord } from '~/core/http/errors'
 import {
+  CHART_SYNC_PATHS,
+  type ChartSyncEndpoints,
   DEVICE_AUTH_VERSION,
   DEVICE_CLIENT_ID,
   DEVICE_PATHS,
@@ -61,6 +63,28 @@ function scopesOf(v: unknown): DeviceScope[] {
 }
 
 /**
+ * Discovery's `chart_sync` block (chart sync design 4.1): each URL the origin plus exactly its
+ * CHART_SYNC_PATHS path, as the sign-in URLs are, and a positive integer `version`; anything else
+ * turns chart sync off for this server (null) and leaves device sign-in as it is. Undefined when
+ * the server sent no block, so a server without chart sync reads exactly as before.
+ */
+function chartSyncOf(v: unknown, base: string): ChartSyncEndpoints | null | undefined {
+  if (v === undefined) return undefined
+  if (!isRecord(v)) return null
+  const { version, state_endpoint: state, module_endpoint: modules } = v
+  const instrument = v.instrument_endpoint
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) return null
+  if (
+    !isOriginPath(state, base, CHART_SYNC_PATHS.state) ||
+    !isOriginPath(modules, base, CHART_SYNC_PATHS.modules) ||
+    !isOriginPath(instrument, base, CHART_SYNC_PATHS.instrument)
+  ) {
+    return null
+  }
+  return { version, state, modules, instrument }
+}
+
+/**
  * Every outcome of design table 4.2 from one discovery reply, checked against `origin` as 4.3
  * says. Pure: `readDiscovery` sends the request.
  */
@@ -107,6 +131,7 @@ export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): Devic
 
   const ws = isRecord(j.websocket) ? j.websocket : {}
   const wsCheck = typeof ws.url === 'string' ? checkWsUrl(ws.url, o) : null
+  const chartSync = chartSyncOf(j.chart_sync, base)
   const endpoints: DeviceEndpoints = {
     origin: base,
     // The server's own URLs, never rebuilt by the app (PRD item 2), now known to be safe.
@@ -119,6 +144,7 @@ export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): Devic
       url: wsCheck?.ok ? wsCheck.url : null,
       reachableFromNetwork: ws.reachable_from_network !== false,
     },
+    ...(chartSync === undefined ? {} : { chartSync }),
   }
   return { kind: 'on', endpoints }
 }

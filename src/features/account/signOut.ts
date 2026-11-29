@@ -30,6 +30,10 @@ export async function signOut(
 ): Promise<void> {
   const pid = s.profile.get().id
   await auth.wipe()
+  // Chart sync's copy and module cache (chart sync design 7.4): both folders and the record.
+  await s.chartSync.forget().catch((e: unknown) => {
+    log.warn('account', 'the chart sync files were not deleted', e)
+  })
   await s.storage.clearAll({ keepUserContent: !o.deleteUserContent })
   // The server's instrument lists: a database that fails here does not keep the user signed in.
   await trading.master.clear().catch((e: unknown) => {
