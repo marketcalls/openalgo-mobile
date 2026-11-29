@@ -100,7 +100,7 @@ test("daily option history includes today's row after 09:15 IST, and every row h
   assert.equal(new Set(after.map((r) => r.oi)).size, 5, 'a hash of symbol and date')
   // The option's close is its Black-76 premium on the walk, so it stays a positive tick.
   assert.ok(after.every((r) => r.close >= 0.05 && Number.isInteger(Math.round(r.close * 20))))
-  // Through the endpoint: 2.0.3.5 serves it and the mock's clock is the real one.
+  // Through the endpoint: the default profile serves it and the mock's clock is the real one.
   const m = await mock(t)
   const r = await post(m, 'history', { ...body, start_date: '2026-11-16', end_date: '2026-11-20' })
   assert.equal(r.status, 200, r.text)

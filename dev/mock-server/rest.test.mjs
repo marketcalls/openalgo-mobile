@@ -479,7 +479,7 @@ test('control appInfo: false makes app-info answer as a missing route', async (t
 test('control swagger: false makes swagger.json answer as a missing route', async (t) => {
   const m = await mock(t)
   await control(m, { swagger: false })
-  assertMissing(await call(m, 'GET', '/api/v1/swagger.json'), '2.0.3.5', '/api/v1/swagger.json')
+  assertMissing(await call(m, 'GET', '/api/v1/swagger.json'), '2.0.3.7', '/api/v1/swagger.json')
   await control(m, { profile: '2.0.2.0' })
   assertHtml(await call(m, 'GET', '/api/v1/swagger.json'), 200)
 })
@@ -565,7 +565,7 @@ test('control rejects an unknown field or a bad value with 400', async (t) => {
     assert.equal(r.status, 400, JSON.stringify(patch))
     assert.equal(typeof r.json.error, 'string')
   }
-  assert.equal((await call(m, 'GET', '/__mock/control')).json.profile, '2.0.3.5')
+  assert.equal((await call(m, 'GET', '/__mock/control')).json.profile, '2.0.3.7')
 })
 
 test('POST /__mock/reset restores the start state and clears the stats', async (t) => {
@@ -1007,7 +1007,7 @@ test('main.mjs reads the env and prints MOCK_READY with a loopback origin', asyn
   const off = await runMain(t, { PORT: '0', WS_PORT: 'off', HOST: '0.0.0.0' })
   const [, origin] = /^MOCK_READY rest=(http:\/\/127\.0\.0\.1:\d+) ws=off$/.exec(off) ?? []
   assert.ok(origin, off)
-  assert.equal((await (await fetch(`${origin}/auth/app-info`)).json()).version, '2.0.3.5')
+  assert.equal((await (await fetch(`${origin}/auth/app-info`)).json()).version, '2.0.3.7')
 
   const on = await runMain(t, {
     PORT: '0',

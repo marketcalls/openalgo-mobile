@@ -247,9 +247,9 @@ test('2.0.2.0: a refused write is tagged in ANALYZE as emit_analyzer_error does;
   assert.deepEqual(status.json, { status: 'error', message: { status: ['Unknown field.'] } })
 })
 
-// --- 2.0.3.5 ---------------------------------------------------------------------------------
+// --- From 2.0.3.5, on the default profile (2.0.3.7, which is 2.0.3.5 for GTT) ----------------
 
-test('2.0.3.5: an OCO lists as two-leg with ascending triggers and each leg at its own price', async (t) => {
+test('from 2.0.3.5: an OCO lists as two-leg with ascending triggers and each leg at its own price', async (t) => {
   const m = await mock(t)
   const id = await place(m, oco())
   const [row] = await rows(m)
@@ -285,7 +285,7 @@ test('(RF 6) a trigger on the firing side of the LTP is triggered at once, on pl
   assert.deepEqual(row.trigger_prices, [1900])
 })
 
-test('2.0.3.5: a modify replaces the GTT; a modify or cancel of a row that is not active is the 404', async (t) => {
+test('from 2.0.3.5: a modify replaces the GTT; a modify or cancel of a row that is not active is the 404', async (t) => {
   const m = await mock(t)
   const id = await place(m)
   const r = await post(m, 'modifygttorder', modify(id, { triggerprice_sl: 1510, quantity: 2 }))
@@ -306,7 +306,7 @@ test('2.0.3.5: a modify replaces the GTT; a modify or cancel of a row that is no
   }
 })
 
-test('2.0.3.5: the G2 refusals, and place and modify drop an unknown field', async (t) => {
+test('from 2.0.3.5: the G2 refusals, and place and modify drop an unknown field', async (t) => {
   const m = await mock(t)
   const repr = (field, text) => ({ status: 'error', message: `{'${field}': ['${text}']}` })
   const cases = [
@@ -358,7 +358,7 @@ test('2.0.3.5: the G2 refusals, and place and modify drop an unknown field', asy
   })
 })
 
-test('2.0.3.5: the default book lists active rows; all lists every row, active first', async (t) => {
+test('from 2.0.3.5: the default book lists active rows; all lists every row, active first', async (t) => {
   const m = await mock(t)
   const first = await place(m)
   const second = await place(m, oco())
@@ -384,7 +384,7 @@ test('2.0.3.5: the default book lists active rows; all lists every row, active f
   )
 })
 
-test('2.0.3.5 LIVE: all adds the history for zerodha, pocketful and rupeezy only; the sandbox for any broker', async (t) => {
+test('from 2.0.3.5 LIVE: all adds the history for zerodha, pocketful and rupeezy only; the sandbox for any broker', async (t) => {
   // c8b2896 get_gtt_book: the Dhan, Angel, Fyers and Upstox mappers accept include_history and
   // still list active rows only, so a cancelled or triggered row is simply gone there.
   for (const [broker, history] of [
@@ -414,7 +414,7 @@ test('2.0.3.5 LIVE: all adds the history for zerodha, pocketful and rupeezy only
   }
 })
 
-test('2.0.3.5: place declares expires_at, a string or null; modify drops it as an unknown field', async (t) => {
+test('from 2.0.3.5: place declares expires_at, a string or null; modify drops it as an unknown field', async (t) => {
   const m = await mock(t)
   for (const expires_at of [20270101, true, ['2027-01-01']]) {
     const r = await post(m, 'placegttorder', single({ expires_at }))
@@ -431,7 +431,7 @@ test('2.0.3.5: place declares expires_at, a string or null; modify drops it as a
   assert.equal(modified.status, 200, modified.text)
 })
 
-test('2.0.3.5: place and modify read an empty trigger as 0 and an empty leg limit as None (pre_load)', async (t) => {
+test('from 2.0.3.5: place and modify read an empty trigger as 0 and an empty leg limit as None (pre_load)', async (t) => {
   const m = await mock(t)
   const repr = (field, text) => ({ status: 'error', message: `{'${field}': ['${text}']}` })
   const refused = async (endpoint, body, expected) => {
@@ -501,7 +501,7 @@ test('control fireGtts triggers every active GTT and is not stored', async (t) =
   assert.equal(typeof bad.json.error, 'string')
 })
 
-test('2.0.3.5 LIVE: angel is accepted; a broker outside G5 still gets the 501', async (t) => {
+test('from 2.0.3.5 LIVE: angel is accepted; a broker outside G5 still gets the 501', async (t) => {
   const m = await mock(t, { broker: 'angel' })
   const r = await post(m, 'placegttorder', single())
   assert.equal(r.status, 200)

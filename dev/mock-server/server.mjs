@@ -50,8 +50,9 @@ async function readJson(req) {
 }
 
 /**
- * Starts the mock. `wsPort: 'off'` runs no WS proxy (wsUrl is null), and port 0 picks a
- * free port. A wildcard host is reported as 127.0.0.1, which the app accepts in __DEV__.
+ * Starts the mock, on `profile` 2.0.3.7 unless told (DEFAULT_PROFILE: the app signs in with a
+ * device only, so every flow and suite runs there). `wsPort: 'off'` runs no WS proxy (wsUrl is
+ * null), and port 0 picks a free port. A wildcard host is reported as 127.0.0.1, which the app accepts in __DEV__.
  * `broker` is the start value of the broker control, which /__mock/reset restores. `now` is the
  * clock of device sign-in's lifetimes (codes, tokens, the retry grace, the feed's sweep), and
  * `sweepMs` how often the feed's sweep runs (1000), both for tests; main.mjs sets neither.

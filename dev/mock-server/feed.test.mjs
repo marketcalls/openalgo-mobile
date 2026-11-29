@@ -495,7 +495,7 @@ test('GET /__mock/control returns the state plus request and WS stats', async (t
     await fetch(m.origin + path, { method: path.startsWith('/api') ? 'POST' : 'GET' })
   }
   const state = await (await fetch(`${m.origin}/__mock/control`)).json()
-  assert.equal(state.profile, '2.0.3.5')
+  assert.equal(state.profile, '2.0.3.7')
   assert.equal(state.maxDepth, 5)
   assert.equal(state.banned, false)
   assert.deepEqual(state.stats, {
@@ -512,6 +512,17 @@ test('GET /__mock/control returns the state plus request and WS stats', async (t
       grants: [],
       lastAuth: { funds: 'none' },
       mcpHits: {},
+    },
+    // the default profile, 2.0.3.7, is the one with chart sync's counters
+    chartSync: {
+      stateReads: 0,
+      notModified: 0,
+      moduleReads: {},
+      instrumentReads: 0,
+      lastQuery: null,
+      lastIfNoneMatch: null,
+      lastAuth: {},
+      gzipReplies: 0,
     },
     orders: {},
   })
