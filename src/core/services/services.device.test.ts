@@ -10,10 +10,11 @@ import { FundsSchema } from '~/core/http/schemas'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
 import { fakeDeviceAuth } from '../../../test/helpers/fakeDeviceAuth'
-import { AUTH_OK, fakeSockets } from '../../../test/helpers/fakeSocket'
+import { AUTH_OK, fakeSockets, wsError } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import {
   type AppDeps,
+  BROKER_RECHECK_MS,
   bootSession,
   createServices,
   disposeServices,
@@ -413,6 +414,102 @@ describe('refresh and sign-out through the services', () => {
       expect(e).toMatchObject({ kind: 'NotPermitted' })
     }
     expect(h.fake.fetch.calls.length).toBe(before)
+  })
+})
+
+// Owner 2026-11-28's minute check (a broker logged in again while the app stays open) behaves on a
+// device exactly as with a key (device sign-in design 15): one funds call a minute while the
+// broker is logged out, over Bearer with no search, through the token's renewals, and never a
+// sign-out; a sign-in status that stops traffic stops it too, and its return starts it again.
+describe('owner 2026-11-28: the minute broker check on a device', () => {
+  const funds = (h: ReturnType<typeof setup>) =>
+    h.fake.fetch.calls.filter((c) => c.url.endsWith('/api/v1/funds'))
+
+  test('03:00 to 8 a.m.: a funds check a minute over Bearer, through the renewals; the login brings the feed back and ends the checks', async () => {
+    let brokerIn = true
+    const h = setup({ routes: { 'POST /api/v1/funds': () => (brokerIn ? FUNDS_OK : LOGGED_OUT) } })
+    await h.s.lock.unlock()
+    await flush()
+    const sock = h.ws.last()
+    sock.serverOpen()
+    sock.serverSend({ ...AUTH_OK, auth_method: 'device' })
+    await flush()
+    expect(useConnection.getState()).toMatchObject({ feed: 'live', brokerSession: 'active' })
+
+    // 03:00 IST: the feed says the broker is gone, and funds agrees
+    brokerIn = false
+    sock.serverSend(wsError('BROKER_ERROR', 'No broker configuration found for user'))
+    await flush()
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+    const n = funds(h).length
+    const refreshes = h.fake.stats.refreshes
+    // 20 minutes logged out: one check each minute, the 15-minute access token renewed on the way
+    for (let m = 1; m <= 20; m++) {
+      await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+      expect(funds(h)).toHaveLength(n + m)
+      expect(useConnection.getState().brokerSession).toBe('logged_out')
+    }
+    expect(h.fake.stats.refreshes).toBeGreaterThan(refreshes)
+    for (const c of funds(h).slice(n)) {
+      expect(c.headers.authorization).toMatch(/^Bearer /)
+      expect(c.body).toEqual({})
+    }
+    expect(h.fake.sentAnywhere(KEY)).toBe(false)
+    expect(h.fake.fetch.calls.some((c) => c.url.endsWith('/search'))).toBe(false)
+    expect(useConnection.getState()).toMatchObject({ signIn: 'ok', keyState: 'ok' })
+    expect(useSession.getState().status).toBe('ready')
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
+
+    // 8 a.m.: the trader logs in to the broker on the web; the next minute's check sees it
+    const sockets = h.ws.sockets.length
+    brokerIn = true
+    await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+    expect(useConnection.getState().brokerSession).toBe('active')
+    expect(h.ws.sockets.length).toBeGreaterThan(sockets)
+    const again = h.ws.last()
+    again.serverOpen()
+    expect(again.frames()[0]).toMatchObject({ action: 'authenticate' })
+    expect(again.sent.join('')).not.toMatch(/api_key/)
+    again.serverSend({ ...AUTH_OK, auth_method: 'device' })
+    await flush()
+    expect(useConnection.getState().feed).toBe('live')
+    const done = funds(h).length
+    await jest.advanceTimersByTimeAsync(3 * BROKER_RECHECK_MS)
+    expect(funds(h)).toHaveLength(done)
+  })
+
+  test('a sign-in status stops the minute check; back on, the broker is checked and the minute check runs again', async () => {
+    const h = setup({ routes: { 'POST /api/v1/funds': LOGGED_OUT } })
+    await h.s.lock.unlock()
+    await flush()
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+    const check = jest.spyOn(h.s.broker, 'check')
+    await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+    expect(check).toHaveBeenCalledTimes(1)
+
+    // device sign-in turned off on the server: the next minute's check learns it
+    h.fake.control.deviceAuth = 'off'
+    h.fake.expireAccess()
+    await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(useConnection.getState().signIn).toBe('turned_off')
+    expect(h.banner('banner-device-off')).toBeDefined()
+    // nothing more: no check, no request, however long
+    const sent = h.fake.fetch.calls.length
+    await jest.advanceTimersByTimeAsync(5 * BROKER_RECHECK_MS)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(h.fake.fetch.calls.length).toBe(sent)
+    expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
+
+    // back on: Try again; the broker is checked at once, then once a minute again
+    h.fake.control.deviceAuth = 'on'
+    await h.s.lifecycle.retrySignIn()
+    await flush()
+    expect(useConnection.getState().signIn).toBe('ok')
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(useConnection.getState().brokerSession).toBe('logged_out')
+    await jest.advanceTimersByTimeAsync(BROKER_RECHECK_MS)
+    expect(check).toHaveBeenCalledTimes(4)
   })
 })
 
