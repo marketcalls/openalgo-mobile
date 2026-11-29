@@ -439,6 +439,35 @@ describe('the restore and the settings (design 11.4 steps 4 and 5)', () => {
     )
   })
 
+  // The marker is a chartPrefs key (USER_CONTENT): sign-out that keeps content, Clear data that
+  // keeps it and a server move keep the marker but delete the profile's chartSync record (design
+  // 7.2, 7.4), so its epochs restart at 1. A marker above the epoch is from that older record.
+  test('a marker above the epoch (the record went, its epochs restarted) applies the settings again', async () => {
+    const store = new Map([[SETTINGS_EPOCH_KEY, '7']])
+    const { storage } = nativeStore(store)
+    const taken = await takeState(storage)
+    const w = open(taken.storage)
+    await w.ready
+    const setup = { ...fixtureSetup({ epoch: 1 }), settings: { 'canvas.grid.vertLines': false } }
+    expect(await readSettingsEpoch(storage)).toBe(7)
+    restoreWithRetry(
+      w,
+      filterState(fixtureState(), setup, NOTHING_REGISTERED).state as Record<string, unknown>,
+      () => false,
+    )
+    w.chart.setGridOptions({ vertLines: true })
+    expect(applySettingsOnce(w, setup, 7, storage, taken.written)).toBe(true)
+    expect(w.chart.gridOptions().vertLines).toBe(false)
+    const deadline = Date.now() + 3000
+    while (store.get(SETTINGS_EPOCH_KEY) !== '1' && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20))
+    // the marker now names the restarted epoch, so within it the trader's changes stay
+    expect(store.get(SETTINGS_EPOCH_KEY)).toBe('1')
+    w.chart.setGridOptions({ vertLines: true })
+    expect(applySettingsOnce(w, setup, 1, storage, taken.written)).toBe(false)
+    expect(w.chart.gridOptions().vertLines).toBe(true)
+  })
+
   test('startSetup registers first, then takes and filters the state; finish restores and reports', async () => {
     const order: string[] = []
     const store = new Map([[STATE_KEY, JSON.stringify(fixtureState())]])

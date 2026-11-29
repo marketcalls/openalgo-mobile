@@ -437,7 +437,9 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 - **Reconciled** (the PRD kept "settings applied this epoch" in the page's `localStorage`, which Android does not keep): the
   page records the epoch whose settings it applied in the bridged native storage, key `oac-widget:oa-mobile:settings-epoch`
   (outside the widget's `chart` namespace, so the widget never reads it; filed by `chartStoreName` as a preference). The reset
-  leaves it. Settings are applied when `setup.settings` is not null and the marker is below `setup.epoch`.
+  leaves it. Settings are applied when `setup.settings` is not null and the marker is another epoch than `setup.epoch`. A
+  marker above it counts: the marker is a `chartPrefs` key (USER_CONTENT), so sign-out and "Clear data" that keep content, and
+  a server move, keep it while they delete the record and its epochs restart at 1, as for the journal above.
 
 ## 11. The chart page (`src/dom/chart/`, track B)
 
@@ -502,7 +504,8 @@ stops saving over it. So, when `setup` is present:
    the widget opened on and `interval` kept. It returns `{applied, reason}` instead of toasting. On a refusal, restore again
    without the study the report names (or, when it names none, without each remaining custom or OpenScript study in turn), at
    most once per study (`settings_mismatch`); the widget then saves what it applied as usual.
-5. **Settings:** when `setup.settings` is not null and the marker (10.3) is below `setup.epoch`, `applyChartSettings(settings)`
+5. **Settings:** when `setup.settings` is not null and the marker (10.3) is another epoch than `setup.epoch` (a higher one is
+   an older record's), `applyChartSettings(settings)`
    (it writes only keys it knows, `src/model/chart-settings.ts:869-874`), then the marker. So a pane the web built from stored
    preferences (`chart` holds only `version`, `grid`, `indicators`) still opens with the web's chart settings, and within an
    epoch the trader's temporary changes stay.
@@ -732,7 +735,8 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
 - **Chart page:** an unregistered study is removed before the restore and reported; a study whose id is in `customIds` is
   removed unless its module loaded, so a custom `ema` with no module never runs as the built-in; an unknown chart type becomes
   candlestick; a study the descriptor refuses is dropped and the restore retried without it, with no widget toast; the settings
-  are applied once per epoch with `applyChartSettings` and an unknown key is ignored; the widget then restores the remaining
+  are applied once per epoch with `applyChartSettings` and an unknown key is ignored (a marker above the epoch, after the
+  record restarted, applies them again); the widget then restores the remaining
   studies and the drawings of `NSE:INFY` (extending the persistence round-trip at `chart.test.ts:879-941`, which still fails on
   any unexpected key); a newer epoch removes `oac-widget-journal:chart` before the storage is built and a journaled drawing from
   before the reset does not reappear (a lower epoch, after the record restarted, the same); the same epoch keeps the journal;

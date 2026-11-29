@@ -280,9 +280,12 @@ export async function readSettingsEpoch(bridged: AsyncStorageLike): Promise<numb
 
 /**
  * Step 5, right after the restore: the setup pane's flat settings, when there are any and this
- * epoch's are not applied yet (`marker`). `applyChartSettings` writes only the keys it knows, and
- * the save the restore scheduled carries them. The marker goes to native once that state write has
- * landed, so a page that dies first applies them again next time rather than never.
+ * epoch's are not applied yet (`marker` is another epoch). A marker above the epoch counts: it is a
+ * chartPrefs key (USER_CONTENT), which sign-out and Clear data that keep content, and a server
+ * move, keep while they delete the profile's chartSync record, so its epochs restart at 1.
+ * `applyChartSettings` writes only the keys it knows, and the save the restore scheduled carries
+ * them. The marker goes to native once that state write has landed, so a page that dies first
+ * applies them again next time rather than never.
  */
 export function applySettingsOnce(
   w: Widget,
@@ -291,7 +294,7 @@ export function applySettingsOnce(
   bridged: AsyncStorageLike,
   written: () => Promise<void>,
 ): boolean {
-  if (setup.settings === null || marker >= setup.epoch || w.isDestroyed) return false
+  if (setup.settings === null || marker === setup.epoch || w.isDestroyed) return false
   // a settings value is a string, a number or a boolean; keys it does not know it leaves alone
   const patch = Object.fromEntries(
     Object.entries(setup.settings).filter(([, v]) =>

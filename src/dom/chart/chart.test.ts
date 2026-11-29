@@ -1211,6 +1211,23 @@ describe('ChartDom', () => {
       await page.unmount()
     })
 
+    // The settings marker is a chartPrefs key (USER_CONTENT), so sign-out or Clear data that keeps
+    // content, and a server move, keep it while the record's epochs restart at 1.
+    test("epochs that restart apply the web's settings again: a marker above the epoch is an older record's", async () => {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const store = fixtureStore()
+      store.set(SETTINGS_EPOCH_KEY, '7')
+      const page = await mountChart({ answer: nativeWith(store) })
+      page.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 1 })) as never)
+      await waitFor(page.ready, 8000)
+      await waitFor(() => store.get(SETTINGS_EPOCH_KEY) === '1')
+      const w = built.mock.calls[0]?.[0] as Widget
+      // the setup pane's flat settings (the web's grid)
+      expect(w.chart.gridOptions().vertLines).toBe(false)
+      expect(toasts()).toBe(0)
+      await page.unmount()
+    })
+
     test("with custom JavaScript on, the fixture's vwap_bands runs in its worker; ema and oi_feed are not run", async () => {
       const built = jest.spyOn(glue, 'attachTrading')
       fakeWorkers.reset()
