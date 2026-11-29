@@ -12,7 +12,9 @@ stack of each failed flow.
 
 Writing a flow:
 - Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`, or
-  `onboarding-device.yaml` for the device sign-in flows): it launches with `clearState` itself, and the job clears the app before each flow. A second
+  `onboarding-device.yaml` for the device sign-in flows): it launches with `clearState` itself, and the job clears the app before each flow.
+  A flow that carries its own onboarding steps (`chart-sync-device.yaml`) launches once, with
+  `clearState`, as its first launch. A second
   `clearState` launch kills the app the first one showed, and Android kills that task's processes
   again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
   among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
@@ -58,13 +60,16 @@ Writing a flow:
 | `device-signedout.yaml` | the same | after `onboarding-device.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
 | `trading-device.yaml` | the same, control `analyzer` (set before onboarding) | over device sign-in, a LIMIT buy from RELIANCE's instrument sheet reviewed as ANALYZE and placed, then cancelled from the Orders tab: every request with the device's Bearer token |
 | `device-account.yaml` | the same | Account shows `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading"; `link-use-key`, the key, `key-save`, the `toast` "This phone now uses your API key…"; after the restart Account's `account-signin-method` reads "API key" and `link-device-signin` shows |
+| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before the launch) | chart sync (its design 14.6): launches with `clearState` after the control, then `onboarding-device.yaml`'s steps with `deviceApprove` adding Charts (`read:charts`; that flow approves without it, and an approval that lists no `read:charts` is a grant without it); RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
 The job runs the flows for `PROFILE` 2.0.3.5: the app needs OpenAlgo 2.0.3.0 or later (owner,
 2026-11-28), so an older profile stops at "Update OpenAlgo" (`gtt-analyzer.yaml` still runs only
 for 2.0.3.5). It also runs them for 2.0.3.7, the mock's device sign-in profile, which runs only
-`onboarding-device`, `device-signedout`, `trading-device` and `device-account`, each from a reset
-mock, and `onboarding-device` again in the phone pass (`device-code-360-dark-1.3x.png`: the code
-on one line, the QR and "Open approval page" in view with no scroll). The trading flows start with the mock
+`onboarding-device`, `device-signedout`, `trading-device`, `device-account` and
+`chart-sync-device`, each from a reset mock, and `onboarding-device` and `chart-sync-device` again
+in the phone pass (`device-code-360-dark-1.3x.png`: the code on one line, the QR and "Open
+approval page" in view with no scroll; `chart-setup-note-360-dark-1.3x.png` and
+`chart-setup-sheet-360-dark-1.3x.png`: chart sync's line and its sheet). The trading flows start with the mock
 restarted on `PORT=5000 WS_PORT=8765` and reset (`POST /__mock/reset`) before each flow;
 `depth-levels.yaml` needs the mock started with `BROKER=dhan` as well. A flow sets the mock's
 controls with `scripts/mock.js` (env `CONTROL`, a JSON patch for `POST /__mock/control`). Run the mock yourself with
@@ -260,6 +265,16 @@ Chart
   `chart-price-buy-limit`, `chart-price-sell-limit`, `chart-price-buy-stop`,
   `chart-price-sell-stop`, `chart-price-cancel` (the long press's price menu; the widget's own
   buttons are DOM, with no ids: the flow taps `Chart buy` by its accessibility label)
+- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
+  under the header: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
+  the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
+  the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
+  Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a
+  change made here "Changes made here last until the app is opened again"; on an API-key profile
+  "Sign in with a code to use your chart setup from OpenAlgo web", a tap opening device sign-in),
+  `chart-setup-offer-dismiss` ("Not now"), `chart-setup-sheet` * (the line's sheet: the
+  explanation), `chart-setup-sheet-close` *, `chart-setup-dropped` (one per study this phone left
+  out, with why), `chart-setup-left` ("Drawings on {n} instruments stayed on OpenAlgo web.")
 
 Tools
 - the tab: `tools-grid`, `tool-tile-{ID}` * (the tool's web id in upper case, such as `MAXPAIN` or
@@ -407,7 +422,10 @@ Account
   `signout-revoke-failed` (OpenAlgo could not be reached to sign it out there) and
   `signout-anyway` ("Sign out on this phone", in place of `sign-out-confirm`)
 - `backup-screen`, `backup-create`, `backup-found`, `backup-summary`, `backup-note`,
-  `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`
+  `backup-error`, `backup-dropped`, `backup-restore`, `restore-chart`, `restore-strategies`, `restore-merge`, `restore-replace`,
+  `backup-sync-note` (on a device whose chart follows OpenAlgo web: "Chart drawings restored here
+  are replaced by OpenAlgo web's at the next open."), `backup-before-sync` ("Chart setup from
+  before OpenAlgo web sync": the chart records from before the first sync, shared as a backup file)
 
 Help (Setup help, from onboarding's feed step and the polling banner)
 - `help-disclosure` (About: the disclosure's three lines, always shown)

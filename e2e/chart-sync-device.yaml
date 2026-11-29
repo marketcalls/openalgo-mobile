@@ -1,0 +1,91 @@
+# Chart sync on a device signed in with Charts (CI job e2e-android, PROFILE 2.0.3.7 only; chart
+# sync design 14.6): the mock's chart sync with the shared example setup is on before onboarding,
+# the trader approves the code on the web with Charts ticked, and the chart opened from the
+# watchlist says "Chart setup comes from OpenAlgo web"; its tap shows the sheet. The onboarding
+# steps are onboarding-device.yaml's, which approves without Charts: the mock gives an approval
+# that lists no read:charts a grant without it, so this flow approves with its own list. It
+# launches once, with clearState, after the mock control (rulings 15). The watchlist and the chart
+# tick: each tap after onboarding settles within 500 ms.
+appId: in.openalgo.mobile
+env:
+  SERVER_URL: http://10.0.2.2:5000
+---
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"chartSync":true,"chartSyncDoc":"fixture"}'
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: disclosure
+- tapOn:
+    id: disclosure-ack
+- tapOn:
+    id: server-url
+- inputText: ${SERVER_URL}
+- hideKeyboard
+- tapOn:
+    id: server-continue
+- tapOn:
+    id: http-ack
+- extendedWaitUntil:
+    visible:
+      id: device-code
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
+    timeout: 20000
+# the approval the trader gives on the web, with Trading and Charts ticked
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceApprove":{"scopes":["read:market","read:account","write:orders","read:charts"]}}'
+- extendedWaitUntil:
+    visible:
+      id: feed-test
+    timeout: 30000
+- tapOn:
+    id: feed-test
+- extendedWaitUntil:
+    visible:
+      id: feed-live
+    timeout: 20000
+- tapOn:
+    id: onboarding-save
+- extendedWaitUntil:
+    visible:
+      id: watch-ltp-NSE-RELIANCE
+      text: '[0-9][0-9,]*\.[0-9]{2}'
+    timeout: 10000
+
+# the app group's first open fetched the web's setup: RELIANCE's chart opens with it
+- tapOn:
+    id: watch-row-NSE-RELIANCE
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: inst-chart
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-ready
+    timeout: 20000
+# the line under the header (it may read the four-second "changes made here" hint first)
+- extendedWaitUntil:
+    visible:
+      id: chart-setup-note
+      text: "Chart setup comes from OpenAlgo web"
+    timeout: 10000
+- takeScreenshot: chart-setup-note
+- tapOn:
+    id: chart-setup-note
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-setup-sheet
+- assertVisible: "Studies, drawings and chart settings come from OpenAlgo web each time the app opens.*"
+- takeScreenshot: chart-setup-sheet
+- tapOn:
+    id: chart-setup-sheet-close
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    id: chart-setup-sheet
+- tapOn:
+    id: chart-back
+    waitToSettleTimeoutMs: 500

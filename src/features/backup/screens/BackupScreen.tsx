@@ -1,8 +1,14 @@
 // Back up and restore the watchlists, chart content and strategies (design 7.7). A restore
 // shows what the file holds first and changes nothing until Replace is confirmed or Merge is tapped.
+// Chart sync (its design 7.4, 12.5): the chart records the phone had before its first apply are
+// offered as a file of their own, in the backup's format (so Restore reads it back), and on a
+// profile whose chart follows OpenAlgo web the screen says a restored drawing lasts until the next
+// open. The backup itself is unchanged.
+import Constants from 'expo-constants'
 import { Stack } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
+import { type ChartRecordsCopy, useChartSync, useChartSyncState } from '~/core/chartsync/contract'
 import { log } from '~/core/log/logger'
 import { notifySuccess, notifyWarning } from '~/core/platform/haptics'
 import { defaultDeps } from '~/core/services/deps'
@@ -16,9 +22,16 @@ import { confirm } from '~/ui/confirm'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
-import { applyRestore, type ChartRecords, droppedNotice, parseBackup } from '../format'
+import {
+  applyRestore,
+  backupFileName,
+  type ChartRecords,
+  droppedNotice,
+  fitBackup,
+  parseBackup,
+} from '../format'
 import { backupNow } from '../index'
-import { pickBackup } from '../io'
+import { pickBackup, shareBackup } from '../io'
 
 export const BACKUP_COPY = {
   intro:
@@ -47,7 +60,27 @@ export const BACKUP_COPY = {
     `${lists} ${lists === 1 ? 'list' : 'lists'}, ${symbols} ${symbols === 1 ? 'symbol' : 'symbols'}`,
   replaceTitle: (k: number) => `Replace your ${k} ${k === 1 ? 'watchlist' : 'watchlists'}?`,
   replaceBody: 'The lists on this phone are removed and the lists from the file take their place.',
+  beforeSync: 'Chart setup from before OpenAlgo web sync',
+  syncNote: "Chart drawings restored here are replaced by OpenAlgo web's at the next open.",
 } as const
+
+/** No lists: a file of chart records alone restores those (parseBackup leaves an empty list out). */
+const NO_LISTS: Watchlists = { version: 2, lists: [] }
+
+/** The before-sync copy as a backup file, named apart from the backups themselves. */
+async function shareBeforeSync(copy: ChartRecordsCopy, now: number) {
+  const { text, dropped } = fitBackup({
+    watchlists: NO_LISTS,
+    chart: copy,
+    now,
+    appVersion: Constants.expoConfig?.version ?? 'unknown',
+  })
+  await shareBackup(
+    text,
+    backupFileName(now).replace('openalgo-backup-', 'openalgo-chart-before-sync-'),
+  )
+  return dropped
+}
 
 type Pending = {
   watchlists: Watchlists | null
@@ -66,6 +99,9 @@ export function BackupScreen() {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [dropped, setDropped] = useState<string | null>(null)
+  const sync = useChartSync()
+  const syncStatus = useChartSyncState()?.status.kind
+  const [beforeSync, setBeforeSync] = useState<ChartRecordsCopy | null>(null)
 
   useEffect(() => {
     store
@@ -73,6 +109,20 @@ export function BackupScreen() {
       .load()
       .catch((e) => log.warn('backup', 'could not load the watchlists', e))
   }, [store])
+
+  useEffect(() => {
+    if (!sync) return
+    let live = true
+    sync
+      .beforeSync()
+      .then((copy) => {
+        if (live) setBeforeSync(copy)
+      })
+      .catch((e) => log.warn('backup', 'could not read the chart setup from before sync', e))
+    return () => {
+      live = false
+    }
+  }, [sync])
 
   const fail = (text: string, e?: unknown) => {
     if (e !== undefined) log.warn('backup', text, e)
@@ -87,6 +137,19 @@ export function BackupScreen() {
     try {
       const r = await backupNow(store, storage, defaultDeps.now(), trading.strategies)
       setDropped(droppedNotice(r.dropped))
+    } catch (e) {
+      fail(BACKUP_COPY.createFailed, e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const shareCopy = async (copy: ChartRecordsCopy) => {
+    setBusy(true)
+    setError(null)
+    setDropped(null)
+    try {
+      setDropped(droppedNotice(await shareBeforeSync(copy, defaultDeps.now())))
     } catch (e) {
       fail(BACKUP_COPY.createFailed, e)
     } finally {
@@ -223,6 +286,20 @@ export function BackupScreen() {
         loading={busy}
         onPress={() => void choose()}
       />
+      {syncStatus === 'synced' || syncStatus === 'changed' ? (
+        <Text testID="backup-sync-note" variant="caption" tone="muted">
+          {BACKUP_COPY.syncNote}
+        </Text>
+      ) : null}
+      {beforeSync ? (
+        <Button
+          testID="backup-before-sync"
+          title={BACKUP_COPY.beforeSync}
+          variant="secondary"
+          loading={busy}
+          onPress={() => void shareCopy(beforeSync)}
+        />
+      ) : null}
       {error ? (
         <Text testID="backup-error" style={{ color: c.destructive }}>
           {error}

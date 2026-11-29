@@ -248,6 +248,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
+
       - name: Build APK
         uses: ./.github/actions/android-build
         env:
@@ -297,6 +303,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
+
       - name: Build simulator app
         uses: ./.github/actions/ios-build
         with:
@@ -341,6 +353,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
+
       - name: Build unsigned IPA
         uses: ./.github/actions/ios-build
         with:
@@ -361,7 +379,8 @@ jobs:
       matrix:
         # The app needs OpenAlgo 2.0.3.0 or later (owner, 2026-11-28): the 2.0.0.0 profile would
         # stop at "Update OpenAlgo". The compat suite still reads the older mock profiles.
-        # 2.0.3.7: the mock's device sign-in profile, which runs only the device sign-in flows
+        # 2.0.3.7: the mock's device sign-in profile, which runs only the device sign-in flows and
+        # chart sync's (chart-sync-device)
         PROFILE: ["2.0.3.5", "2.0.3.7"]
     env:
       PROFILE: ${{ matrix.PROFILE }}
@@ -400,6 +419,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: exact-text edits to the pinned @expo/dom-webview's Android and
+        # iOS sources, so a DOM page can only ever be its own bundle; it refuses another version
+        # or changed text, and runs here, on this job's own install, before the native build
+        run: node scripts/patch-dom-webview.mjs node_modules/@expo/dom-webview
 
       - name: Build APK (x86_64)
         # A test APK for a fresh emulator: the debug key installs fine, so the release keystore
@@ -573,6 +598,10 @@ jobs:
             reset_mock
             run_flow "$flow"
           done
+          # chart sync (its design 14.6): signed in with Charts, the chart says where its setup
+          # comes from, and its sheet opens
+          reset_mock
+          run_flow chart-sync-device
           stop_mock
           trap phone_reset EXIT
           adb shell wm density 480
@@ -583,6 +612,10 @@ jobs:
           start_mock 8765
           reset_mock
           run_flow onboarding-device
+          # the chart sync line and its sheet at 360 dp and font 1.3 (chart-setup-note-360-dark-1.3x.png,
+          # chart-setup-sheet-360-dark-1.3x.png)
+          reset_mock
+          run_flow chart-sync-device
           stop_mock
           phone_reset
           trap - EXIT

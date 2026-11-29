@@ -118,6 +118,7 @@ function setup(
     isOpen?: EmulationDeps['isOpen']
     maxSymbols?: number
     onCapped?: EmulationDeps['onCapped']
+    orderFilter?: EmulationDeps['orderFilter']
   } = {},
 ) {
   let pending: (() => void) | null = null
@@ -142,6 +143,7 @@ function setup(
     ...(o.isOpen ? { isOpen: o.isOpen } : {}),
     ...(o.maxSymbols ? { maxSymbols: o.maxSymbols } : {}),
     ...(o.onCapped ? { onCapped: o.onCapped } : {}),
+    ...(o.orderFilter ? { orderFilter: o.orderFilter } : {}),
   })
 
   const open = (sid: number, url = DOM_WS_URL) =>
@@ -1060,6 +1062,69 @@ test('subscribe_orders forwards order updates', () => {
   expect(t.bus.listeners()).toBe(0)
   t.bus.emit(update)
   expect(t.replies(1)).toEqual([])
+})
+
+/** An order update for `symbol` on `exchange`, as the app's feed parses one. */
+const orderUpdate = (symbol: string, exchange = 'NSE'): OrderUpdate => ({
+  t: 'order_update',
+  user_id: 'trader1',
+  mode: 'analyze',
+  broker: 'zerodha',
+  orderid: `${exchange}-${symbol}`,
+  symbol,
+  exchange,
+  action: 'BUY',
+  quantity: 1,
+  price: 0,
+  pricetype: 'MARKET',
+  product: 'MIS',
+  order_status: 'open',
+  filled_quantity: 0,
+  pending_quantity: 1,
+  average_price: 0,
+})
+const orderIds = (replies: Reply[]) =>
+  replies.filter((r) => r.type === 'order_update').map((r) => r.orderid)
+
+test("the chart's order filter: an update reaches the page only for the instrument of its history, which may change", () => {
+  // chart sync design 12.3 (task M7b): the chart host passes the instrument of its current
+  // history request, so the page sees its own instrument's orders and never the day's flow
+  let onScreen: { exchange: string; symbol: string } | null = { exchange: 'NSE', symbol: 'INFY' }
+  const t = setup({ orderFilter: () => onScreen })
+  t.authed(1)
+  t.send(1, { action: 'subscribe_orders' })
+  t.replies(1)
+  t.bus.emit(orderUpdate('INFY'))
+  t.bus.emit(orderUpdate('SBIN'))
+  // the same symbol on another exchange is another instrument
+  t.bus.emit(orderUpdate('INFY', 'BSE'))
+  expect(orderIds(t.replies(1))).toEqual(['NSE-INFY'])
+
+  // the chart moved to SBIN: the reverse
+  onScreen = { exchange: 'NSE', symbol: 'SBIN' }
+  t.bus.emit(orderUpdate('INFY'))
+  t.bus.emit(orderUpdate('SBIN'))
+  expect(orderIds(t.replies(1))).toEqual(['NSE-SBIN'])
+
+  // before the chart's first history request there is no instrument on screen: nothing goes
+  onScreen = null
+  t.bus.emit(orderUpdate('SBIN'))
+  expect(t.replies(1)).toEqual([])
+  // the subscription itself is unchanged: one listener, released by unsubscribe_orders
+  expect(t.bus.listeners()).toBe(1)
+  t.send(1, { action: 'unsubscribe_orders' })
+  expect(t.bus.listeners()).toBe(0)
+})
+
+test('without an order filter (every host but the chart) every order update goes, as before', () => {
+  const t = setup()
+  t.authed(1)
+  t.send(1, { action: 'subscribe_orders' })
+  t.replies(1)
+  t.bus.emit(orderUpdate('INFY'))
+  t.bus.emit(orderUpdate('SBIN'))
+  t.bus.emit(orderUpdate('NIFTY', 'NFO'))
+  expect(orderIds(t.replies(1))).toEqual(['NSE-INFY', 'NSE-SBIN', 'NFO-NIFTY'])
 })
 
 test("'fail': polling closes at once, and a live feed that drops to polling closes the socket", () => {

@@ -9,11 +9,26 @@
 // - `reset` lets go of everything a page holds: the WebView died, or the screen reloads it or
 //   goes. A page that loads again on the same host restarts its socket ids at 1, so its holds go
 //   then too.
+// - Chart sync (its design 10.2, 12.2, 12.3), with a provider only: the page's storage is the
+//   sync's handler for the epoch the page was posted under, so a page an apply replaced stores
+//   nothing; a page posted a setup also gets the native routes for its modules, scripts and facts
+//   (a module request marks it); and the setup's own keys written back are told to the screen
+//   (its "changes made here" hint). Without a provider all of this is today's code.
+// - Order frames reach the page only for the instrument of its current history request (task
+//   M7b): the page draws its own instrument's orders and never sees the rest of the day's.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useChartSync } from '~/core/chartsync/contract'
 import { useServices } from '~/core/services/services'
 import type { DomHandlers } from '~/dom/bridge/DomHost'
 import type { Outbox } from '~/dom/bridge/outbox'
-import type { DomEvent, DomIntentMsg } from '~/dom/bridge/protocol'
+import type {
+  ChartSetupInit,
+  DomEvent,
+  DomIntentMsg,
+  DomReply,
+  DomStorageMsg,
+  Inst,
+} from '~/dom/bridge/protocol'
 import { createChartRoutes } from '~/dom/gateway/chartRoutes'
 import { createChartStorageHandler } from '~/dom/gateway/chartStorage'
 import { createRequestRouter } from '~/dom/gateway/requests'
@@ -21,15 +36,33 @@ import { createWsEmulation } from '~/dom/gateway/wsEmulation'
 import { calendarExchange, DEFAULT_CALENDARS, inSession } from '~/market/chart/calendar'
 import { useSessionCalendars } from '~/market/chart/queries'
 
+/**
+ * The current page's chart sync part, as the screen keeps it (one object per page, never replaced
+ * for that page): the epoch it was posted under, the setup it was posted (null: none, or not yet)
+ * and its "custom code" mark, which only native sets.
+ */
+export type ChartPageSync = {
+  epoch: number
+  setup: ChartSetupInit | null
+  customCode: boolean
+}
+
+/** The widget's own keys of the web's setup: its state and an instrument's drawings. */
+const SETUP_KEY = /^oac-widget:chart:(?:state$|drawings:)/
+
 type Options = {
   /** The current page's outbox; a new page (a new host) comes with a new one. */
   outbox: Outbox
+  /** The current page's chart sync part; it changes with the outbox. */
+  page: ChartPageSync
   /** The app is polling for prices. */
   polling: boolean
   /** The screen is in front and the app in the foreground. */
   active: boolean
   onIntent: (m: DomIntentMsg) => void
   onEvent: (e: DomEvent) => void
+  /** A write of the page's state or drawings went through (chart sync only). */
+  onSetupWrite?: () => void
 }
 
 /** Resolves the requests that wait for the screen to be shown again. */
@@ -45,6 +78,7 @@ function waiting(): Waiting {
 
 export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): void } {
   const s = useServices()
+  const sync = useChartSync()
   const latest = useRef(o)
   latest.current = o
   const calendars = useSessionCalendars()
@@ -64,6 +98,9 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
     g.waiting = null
   }, [o.active])
 
+  /** The instrument of the page's current history request: the order frames' filter. */
+  const onScreen = useRef<Inst | null>(null)
+
   const [emulation] = useState(() =>
     createWsEmulation({
       realtime: s.realtime,
@@ -80,18 +117,32 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
         const spec = sessions.current[calendarExchange(exchange)]
         return spec ? inSession(spec, now) : null
       },
+      orderFilter: () => onScreen.current,
     }),
   )
 
   const reset = useCallback(() => {
     emulation.closeAll()
     latest.current.outbox.clear()
+    onScreen.current = null
   }, [emulation])
   // the screen goes: nothing it held stays
   useEffect(() => reset, [reset])
 
-  // The page's storage keeps one write queue per stored name, in the handler: one per profile.
-  const storage = useMemo(() => createChartStorageHandler(s.storage), [s.storage])
+  // The page's storage keeps one write queue per stored name, in the handler: one per profile
+  // (chart sync's handler wraps that same one, gated by the page's epoch).
+  const pageEpoch = o.page.epoch
+  const storage = useMemo(() => {
+    if (!sync) return createChartStorageHandler(s.storage)
+    const gated = sync.storageHandler(pageEpoch)
+    return async (m: DomStorageMsg): Promise<DomReply> => {
+      const r = await gated(m)
+      if ((m.op === 'set' || m.op === 'remove') && r.status < 300 && SETUP_KEY.test(m.key)) {
+        latest.current.onSetupWrite?.()
+      }
+      return r
+    }
+  }, [sync, pageEpoch, s.storage])
 
   const whenActive = useCallback((): Promise<void> => {
     const g = shown.current
@@ -104,8 +155,19 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new outbox is a new page, which gets its own set
   const handlers = useMemo<DomHandlers>(() => {
     let loaded = false
+    const page = latest.current.page
+    const routes = createChartRoutes(s.api, {
+      sync,
+      hasSetup: () => page.setup !== null,
+      markCustomCode: () => {
+        page.customCode = true
+      },
+      onHistory: (inst) => {
+        onScreen.current = inst
+      },
+    })
     return {
-      request: createRequestRouter(createChartRoutes(s.api), { whenActive }),
+      request: createRequestRouter(routes, { whenActive }),
       socket: (m) => emulation.handle(m),
       storage,
       intent: (m) => latest.current.onIntent(m),
@@ -118,7 +180,7 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
         latest.current.onEvent(e)
       },
     }
-  }, [o.outbox, s.api, whenActive, emulation, storage, reset])
+  }, [o.outbox, s.api, sync, whenActive, emulation, storage, reset])
 
   return { handlers, reset }
 }

@@ -76,6 +76,11 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: npm ci
 
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: the device test's release builds carry the lock the app ships
+        # (openalgo-mobile/scripts/patch-dom-webview.mjs, on this job's own install)
+        run: node openalgo-mobile/scripts/patch-dom-webview.mjs "$APP_DIR/node_modules/@expo/dom-webview"
+
       - name: Typecheck
         working-directory: ${{ env.APP_DIR }}
         run: npx tsc --noEmit
@@ -158,6 +163,11 @@ jobs:
       - name: Install dependencies
         working-directory: ${{ env.APP_DIR }}
         run: npm ci
+
+      - name: Navigation lock for the DOM WebView
+        # chart sync design 12.6: the device test's release builds carry the lock the app ships
+        # (openalgo-mobile/scripts/patch-dom-webview.mjs, on this job's own install)
+        run: node openalgo-mobile/scripts/patch-dom-webview.mjs "$APP_DIR/node_modules/@expo/dom-webview"
 
       - name: Show Xcode version
         run: xcodebuild -version

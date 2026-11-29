@@ -507,3 +507,68 @@ test('CI runs the device flows for PROFILE 2.0.3.7 only, each from a reset mock,
   // phone_reset is defined before either block uses it
   assert.ok(at('phone_reset() {') < others)
 })
+
+// Chart sync (its design 14.6): the flow sets the mock's chart sync before its only launch, signs
+// in with a code as onboarding-device does but with Charts approved (that flow's approval lists no
+// read:charts, which the mock grants without it), then checks the line and its sheet on a chart.
+test('chart-sync-device: chart sync on before its one clearState launch, Charts approved, the line and its sheet', () => {
+  const steps = allStepsOf('chart-sync-device')
+  assert.match(steps[0], /^- runScript:\n\s+file: scripts\/mock\.js/)
+  assert.match(steps[0], /CONTROL: '\{"chartSync":true,"chartSyncDoc":"fixture"\}'/)
+  assert.match(steps[1], /^- launchApp:\n\s+clearState: true$/)
+  assert.equal(steps.filter((s) => /^- launchApp\b/.test(s)).length, 1)
+  assert.ok(!steps.some((s) => /runFlow: onboarding-/.test(s)), 'its own onboarding steps')
+  // onboarding-device's steps, the approval with Charts
+  const code = stepAt(steps, ['- extendedWaitUntil:', 'id: device-code'])
+  const approve = stepAt(
+    steps,
+    [
+      'CONTROL: \'{"deviceApprove":{"scopes":["read:market","read:account","write:orders","read:charts"]}}\'',
+    ],
+    code,
+  )
+  const save = stepAt(
+    steps,
+    ['- tapOn:', 'id: onboarding-save'],
+    stepAt(steps, ['id: feed-live'], approve),
+  )
+  const price = stepAt(steps, ['id: watch-ltp-NSE-RELIANCE'], save)
+  // the watchlist and the chart tick: every tap after onboarding settles within 500 ms
+  for (const s of steps.slice(price)) {
+    if (/^- (?:tapOn|scrollUntilVisible|swipe)\b/.test(s)) {
+      assert.match(s, /waitToSettleTimeoutMs: 500/, `settles in 500 ms: ${s.split('\n')[0]}`)
+    }
+  }
+  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], price)
+  const line = stepAt(
+    steps,
+    ['- extendedWaitUntil:', 'id: chart-setup-note', 'text: "Chart setup comes from OpenAlgo web"'],
+    ready,
+  )
+  const shot = stepAt(steps, ['- takeScreenshot: chart-setup-note'], line)
+  const tap = stepAt(steps, ['- tapOn:', 'id: chart-setup-note'], shot)
+  const sheet = stepAt(steps, ['- assertVisible:', 'id: chart-setup-sheet'], tap)
+  stepAt(steps, ['- takeScreenshot: chart-setup-sheet'], sheet)
+  stepAt(steps, ['- tapOn:', 'id: chart-setup-sheet-close'], sheet)
+})
+
+test('CI runs chart-sync-device for PROFILE 2.0.3.7 from a reset mock, and again in its phone pass', () => {
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+  const script = ci.slice(
+    ci.indexOf('cat > "$RUNNER_TEMP/e2e.sh" <<\'SCRIPT\''),
+    ci.indexOf('          SCRIPT\n'),
+  )
+  const device = script.indexOf('if [ "$PROFILE" = "2.0.3.7" ]; then')
+  assert.ok(device > 0)
+  const block = script.slice(device)
+  const run = 'reset_mock\n          run_flow chart-sync-device'
+  const first = block.indexOf(run)
+  const pass = block.indexOf('PASS=360-dark-1.3x')
+  assert.ok(first > block.indexOf('run_flow "$flow"') && first < pass, 'the default run has it')
+  assert.ok(block.lastIndexOf('start_mock 8765', first) > block.lastIndexOf('stop_mock', first))
+  const phone = block.indexOf(run, pass)
+  assert.ok(phone > block.indexOf('run_flow onboarding-device', pass), 'the phone pass has it')
+  assert.ok(phone < block.indexOf('phone_reset\n          trap - EXIT', pass))
+  // never on the API key profile's run
+  assert.ok(!script.slice(0, device).includes('chart-sync-device'))
+})

@@ -8,13 +8,25 @@
 // - The widget's own symbol box changes the instrument here at once, without a new page; the
 //   intents then act only on the new one (RF 1).
 // - A page that does not get ready in 20 s, fails its first load, or whose WebView the OS killed
-//   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page. A
-//   first load that failed while the chart was hidden (its requests wait for the chart) loads
-//   again once the chart is back in front. Any other page error is only logged.
+//   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page, sent
+//   nothing before its own 'loaded' (the last load's wait and setup are not its). A first load
+//   that failed while the chart was hidden (its requests wait for the chart) loads again once
+//   the chart is back in front. Any other page error is only logged.
+// - Chart sync (its design 5.4, 12), with a provider only: the web's setup for the page
+//   (prepareChart) is one more source of chart.init, and one the init always waits for, as the
+//   page would otherwise build the web's stored studies without the checks the setup asks for;
+//   prepareChart bounds its own wait, and the ready timeout stands behind it. The screen holds
+//   chartMounted while its page is mounted, and the page is keyed by the chart-storage epoch it
+//   was posted under, so the one apply that may land while a chart is on screen starts a new page.
+//   A page is marked "custom code" before its init when the setup lists an indicator module, and
+//   by the module route; while marked, BUY and SELL open the ticket and links are refused. The
+//   line under the header says where the setup comes from. Without a provider, all of this is
+//   today's code path.
 import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useChartSync, useChartSyncState } from '~/core/chartsync/contract'
 import { type OneTapDefaults, usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { quoteKey } from '~/core/realtime/protocol'
@@ -28,6 +40,7 @@ import {
   type ChartDomProps,
   type ChartInit,
   type ChartMeta,
+  type ChartSetupInit,
   type DomEvent,
   type DomIntentMsg,
   type Inst,
@@ -56,15 +69,20 @@ import { StatusBadges } from '~/ui/StatusBadges'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { ChartHeader } from '../components/ChartHeader'
+import { ChartSetupNote } from '../components/ChartSetupNote'
+import { ChartSetupSheet } from '../components/ChartSetupSheet'
 import { ChartDom } from '../entry'
 import { useChartBooks } from '../hooks/useChartBooks'
-import { useChartGateway } from '../hooks/useChartGateway'
+import { type ChartPageSync, useChartGateway } from '../hooks/useChartGateway'
 import { useChartIntents } from '../hooks/useChartIntents'
+import { NO_PAGE_REPORT, type PageReport, useChartSetupNote } from '../hooks/useChartSetupNote'
 
 export const CHART_READY_TIMEOUT_MS = 20_000
 export const POLLING_NOTE = 'Polling: the last candle updates every few seconds.'
 export const GONE_COPY = 'The chart was closed to free memory.'
 export const TIMEOUT_COPY = "The chart didn't load."
+/** A link from a page that holds the trader's own code (chart sync design 12.3). */
+export const LINKS_OFF_COPY = 'Links are off while your own indicators are on this chart.'
 
 /** How long a loaded page waits for a source before it opens with that source's fallback. */
 const SOURCE_WAIT_MS = 3_000
@@ -98,9 +116,22 @@ function chartMetaOf(m: InstrumentMeta | undefined, oneTap: OneTapDefaults): Cha
   }
 }
 
-/** One page: a host's key, its outbox, and when it started (the open time is logged). */
-type Page = { n: number; outbox: Outbox; at: number }
-const newPage = (n: number): Page => ({ n, outbox: createOutbox(), at: Date.now() })
+/**
+ * One page: a host's key, its outbox, and when it started (the open time is logged); and chart
+ * sync's part (ChartPageSync): the epoch it was posted under, its setup, its custom code mark.
+ */
+type Page = { n: number; outbox: Outbox; at: number } & ChartPageSync
+const newPage = (n: number, epoch: number): Page => ({
+  n,
+  outbox: createOutbox(),
+  at: Date.now(),
+  epoch,
+  setup: null,
+  customCode: false,
+})
+
+/** prepareChart's answer for one load of the page. */
+type Prepared = { load: number; setup: ChartSetupInit | null }
 
 type Phase =
   | { kind: 'loading' }
@@ -160,6 +191,12 @@ function Frame({ children }: { children: ReactNode }) {
 
 function Chart({ opening }: { opening: Inst }) {
   const s = useServices()
+  const sync = useChartSync()
+  const syncState = useChartSyncState()
+  /** The chart-storage epoch now: 0 without chart sync, so the key is today's. */
+  const epoch = syncState?.epoch ?? 0
+  const epochRef = useRef(epoch)
+  epochRef.current = epoch
   const router = useRouter()
   const openOrBack = useOpenOrBack()
   const { scheme, c } = useTheme()
@@ -183,9 +220,15 @@ function Chart({ opening }: { opening: Inst }) {
   const calendars = useSessionCalendars()
   const books = useChartBooks(inst)
 
-  const [page, setPage] = useState(() => newPage(0))
+  const [page, setPage] = useState(() => newPage(0, epoch))
   const pageRef = useRef(page)
   pageRef.current = page
+  /** The setup prepareChart answered for the page's latest load (chart sync only). */
+  const [prepared, setPrepared] = useState<Prepared | null>(null)
+  /** What the page said at ready of the web's setup: the sheet's list. */
+  const [report, setReport] = useState<PageReport>(NO_PAGE_REPORT)
+  const [setupSheet, setSetupSheet] = useState(false)
+  const note = useChartSetupNote(report)
   const [phase, setPhase] = useState<Phase>(LOADING)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
@@ -193,6 +236,11 @@ function Chart({ opening }: { opening: Inst }) {
   const [loads, setLoads] = useState(0)
   /** The load whose 3 s wait for its sources is over. */
   const [waited, setWaited] = useState(0)
+  /**
+   * The page on screen has sent 'loaded'. A new page has not: until it does, `loads`, `waited`
+   * and `prepared` are the last page's, and nothing of them may reach the new page's outbox.
+   */
+  const pageLoaded = useRef(false)
   const sent = useRef<Sent>({})
   const lastErrorLog = useRef(Number.NEGATIVE_INFINITY)
   const activeRef = useRef(active)
@@ -233,7 +281,11 @@ function Chart({ opening }: { opening: Inst }) {
       return s.store.get(quoteKey(exchange, symbol))?.ltp ?? null
     },
     redraw,
+    customCode: () => pageRef.current.customCode,
   })
+
+  /** Refused while the page holds the trader's own code; otherwise a link opens as before. */
+  const linkPolicy = useCallback(() => (pageRef.current.customCode ? LINKS_OFF_COPY : null), [])
 
   /** The widget's symbol box chose another instrument: the screen follows it, on the same page. */
   const switchTo = (next: Inst) => {
@@ -262,15 +314,20 @@ function Chart({ opening }: { opening: Inst }) {
       case 'loaded':
         // a page that loads again on its host is a new widget: init again, and ready again
         sent.current = {}
+        pageLoaded.current = true
         setLoads((n) => n + 1)
         setPhase(LOADING)
         return
       case 'ready': {
         if (phaseRef.current.kind !== 'loading') return
         const ms = Date.now() - pageRef.current.at
-        const { bars, csp } = e.info
-        log.info('chart', `open ${ms} ms, bars ${bars}, csp ${csp ? 'on' : 'off'}`)
+        const { bars, csp, customJs, dropped } = e.info
+        const probe = customJs === undefined ? '' : `, customjs ${customJs}`
+        log.info('chart', `open ${ms} ms, bars ${bars}, csp ${csp ? 'on' : 'off'}${probe}`)
         setPhase({ kind: 'ready', bars })
+        // the sheet's list, for the trader only: nothing native decides rests on it
+        const customIds = pageRef.current.setup?.customIds ?? {}
+        setReport(dropped?.length ? { dropped, customIds } : NO_PAGE_REPORT)
         return
       }
       case 'error': {
@@ -295,19 +352,64 @@ function Chart({ opening }: { opening: Inst }) {
     }
   }
 
-  const gateway = useChartGateway({ outbox: page.outbox, polling, active, onIntent, onEvent })
+  /** A change made here after the page was ready: the line's "temporary" hint. */
+  const onSetupWrite = () => {
+    if (phaseRef.current.kind === 'ready') note.changed()
+  }
+  const gateway = useChartGateway({
+    outbox: page.outbox,
+    page,
+    polling,
+    active,
+    onIntent,
+    onEvent,
+    onSetupWrite,
+  })
   const { reset } = gateway
   fail.current = (copy: string) => {
     reset()
     setPhase({ kind: 'failed', copy })
   }
   const onGone = useCallback(() => fail.current(GONE_COPY), [])
+  /** A new page, posted under the epoch now. */
   const reload = () => {
     reset()
     sent.current = {}
-    setPage((p) => newPage(p.n + 1))
+    // the new page gets its init from its own load: the last load's wait and setup are not its
+    pageLoaded.current = false
+    setPrepared(null)
+    setPage((p) => newPage(p.n + 1, epochRef.current))
+    setReport(NO_PAGE_REPORT)
     setPhase(LOADING)
   }
+
+  // Chart sync: the chart is on screen while its page is mounted (prepareChart then applies a
+  // stored revision only when no other chart is).
+  const failed = phase.kind === 'failed'
+  useEffect(() => (sync && !failed ? sync.chartMounted() : undefined), [sync, failed])
+
+  // The one remount (design 5.4): an apply bumped the epoch while this page was mounted, so its
+  // storage is refused from now on and a new page takes the reset storage. A failed page waits
+  // for Reload, which posts under the epoch then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only an epoch change starts a page
+  useEffect(() => {
+    if (pageRef.current.epoch === epoch || phaseRef.current.kind === 'failed') return
+    reload()
+  }, [epoch])
+
+  // Chart sync: each load of the page asks for its setup, for the instrument on screen then. An
+  // answer for an earlier load, or for a page since replaced, is dropped.
+  useEffect(() => {
+    if (loads === 0 || !sync) return
+    const p = pageRef.current
+    let live = true
+    void sync.prepareChart({ ...current.current }).then((setup) => {
+      if (live && pageRef.current === p) setPrepared({ load: loads, setup })
+    })
+    return () => {
+      live = false
+    }
+  }, [loads, sync])
 
   useEffect(() => {
     if (!active || !reloadInFront.current) return
@@ -315,12 +417,14 @@ function Chart({ opening }: { opening: Inst }) {
     reload()
   })
 
-  // The timeout counts while the chart is in front: a hidden page's requests wait for it.
+  // The timeout counts while the chart is in front: a hidden page's requests wait for it. Each
+  // page gets its own 20 s: a remount while the last page was still loading starts them again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new page restarts the timeout
   useEffect(() => {
     if (phase.kind !== 'loading' || !active) return
     const t = setTimeout(() => fail.current(TIMEOUT_COPY), CHART_READY_TIMEOUT_MS)
     return () => clearTimeout(t)
-  }, [phase.kind, active])
+  }, [phase.kind, active, page.n])
 
   useEffect(() => {
     if (loads === 0) return
@@ -328,13 +432,16 @@ function Chart({ opening }: { opening: Inst }) {
     return () => clearTimeout(t)
   }, [loads])
 
-  // chart.init once every source is in, or the wait is over; then what changes after it.
+  // chart.init once every source is in, or the wait is over; then what changes after it. Only to a
+  // page that has loaded: a reload's new page waits for its own 'loaded'.
   useEffect(() => {
-    if (loads === 0) return
+    if (!pageLoaded.current) return
     const k = sent.current
     if (!k.init) {
       const pending = intervals === undefined || calendars === undefined || metaPending
       if (pending && waited !== loads) return
+      // the setup has no fallback: a page that holds the web's records builds them only with it
+      if (sync && prepared?.load !== loads) return
       const { exchange, symbol } = current.current
       const init: ChartInit = {
         inst: { exchange, symbol },
@@ -343,6 +450,14 @@ function Chart({ opening }: { opening: Inst }) {
         meta,
         ltp: s.store.get(quoteKey(exchange, symbol))?.ltp ?? null,
         polling,
+      }
+      if (sync) {
+        const setup = prepared?.setup ?? null
+        const p = pageRef.current
+        p.setup = setup
+        // native decides from what it serves: a listed module is custom code before it loads
+        if (setup && setup.modules.indicators.length > 0) p.customCode = true
+        init.setup = setup
       }
       post(CHART_TOPICS.init, init)
       sent.current = {
@@ -366,6 +481,8 @@ function Chart({ opening }: { opening: Inst }) {
     books.positions,
     polling,
     s,
+    sync,
+    prepared,
     post,
     offer,
   ])
@@ -389,6 +506,12 @@ function Chart({ opening }: { opening: Inst }) {
         oneTap={oneTap ? oneTapDefaultsFor(inst.exchange, oneTapDefaults).product : null}
         onBack={() => router.back()}
         onDepth={() => openOrBack('depth/[key]', inst, depthHref(inst.exchange, inst.symbol))}
+      />
+      <ChartSetupNote
+        line={note.line}
+        onSheet={() => setSetupSheet(true)}
+        onSignIn={() => router.push('/account/device-sign-in' as Href)}
+        onDismissOffer={note.dismissOffer}
       />
       <View style={styles.badges}>
         {/* the header shows the mode: one LIVE or ANALYZE badge on the screen */}
@@ -432,7 +555,7 @@ function Chart({ opening }: { opening: Inst }) {
         ) : (
           <>
             <DomHost
-              key={page.n}
+              key={`${page.n}:${page.epoch}`}
               Dom={ChartDom}
               props={props}
               handlers={gateway.handlers}
@@ -440,6 +563,7 @@ function Chart({ opening }: { opening: Inst }) {
               webview={WEBVIEW}
               testID="chart-dom"
               onGone={onGone}
+              linkPolicy={linkPolicy}
             />
             {phase.kind === 'ready' ? (
               // Maestro waits on it: a hidden, zero-size or off-screen view would never be seen.
@@ -459,6 +583,9 @@ function Chart({ opening }: { opening: Inst }) {
         )}
       </View>
       {intents.sheet}
+      {setupSheet && note.line ? (
+        <ChartSetupSheet rows={note.rows} left={note.left} onClose={() => setSetupSheet(false)} />
+      ) : null}
     </Frame>
   )
 }

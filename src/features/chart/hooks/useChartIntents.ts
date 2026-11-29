@@ -11,6 +11,10 @@
 //   again (preflight conflict 26).
 // - One screen opens at a time: a push (a ticket, modify, depth) that has not yet taken the focus
 //   drops the next, so a double tap on a slow phone never stacks two tickets.
+// - While the page holds the trader's own code (chart sync design 12.3: native marks it from what
+//   it serves, and nothing the page sends clears it), BUY and SELL open the ticket even with
+//   one-tap on, so no order goes without the trader seeing its quantity; cancel and close are
+//   unchanged.
 import { type Href, useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { createElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { usePrefs } from '~/core/config/prefs'
@@ -48,14 +52,16 @@ type Menu = { n: number; title: string; actions: PriceAction[] }
 /**
  * `current` is the instrument on screen now (a symbol intent changes it at once, T14), `meta` its
  * metadata as pushed to the page (null until it loads), `ltp` its last price, and `redraw` pushes
- * the lines again. The notices are the last writer's, of the order writes (cancel), the position
- * writes (close) and one-tap; `sheet` is the long-press menu, to render on the screen.
+ * the lines again. `customCode` reads the page's mark at each tap (absent: never marked). The
+ * notices are the last writer's, of the order writes (cancel), the position writes (close) and
+ * one-tap; `sheet` is the long-press menu, to render on the screen.
  */
 export function useChartIntents(o: {
   current: () => Inst
   meta: ChartMeta | null
   ltp: () => number | null
   redraw: () => void
+  customCode?: () => boolean
 }): {
   onIntent: (m: DomIntentMsg) => void
   sheet: ReactNode
@@ -142,10 +148,11 @@ export function useChartIntents(o: {
 
   /**
    * BUY or SELL: the ticket, with no type (LIMIT at the LTP, MARKET one tap away; controller
-   * ruling 2026-11-28), or with one-tap on, the order itself (MARKET, opt-in).
+   * ruling 2026-11-28), or with one-tap on, the order itself (MARKET, opt-in), unless the page
+   * holds the trader's own code.
    */
   const trade = (inst: Inst, meta: ChartMeta, side: Side, lots: number) => {
-    if (usePrefs.getState().chartOneTap) {
+    if (usePrefs.getState().chartOneTap && o.customCode?.() !== true) {
       setLast('oneTap')
       oneTap.place(inst, meta, side, lots)
       return
