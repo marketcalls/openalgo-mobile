@@ -23,7 +23,7 @@ export type XhrLike = {
   readonly readyState: number
   readonly status: number
   readonly responseText: string
-  responseType: '' | 'text'
+  responseType: XMLHttpRequestResponseType
   withCredentials: boolean
   timeout: number
   onreadystatechange: (() => void) | null

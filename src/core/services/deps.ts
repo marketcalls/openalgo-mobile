@@ -1,9 +1,11 @@
 // The app's native bindings. Only the app shell imports this file, so the services container
 // stays free of native modules (ruling 3): the compat suite passes Node's own instead.
 import * as Crypto from 'expo-crypto'
+import { Platform } from 'react-native'
 import { deviceModelName, openInBrowserTab, openInSystemBrowser } from '~/core/auth/bindings'
 import type { DeviceKit } from '~/core/auth/contract'
 import { createDeviceKit } from '~/core/auth/kit'
+import { expoChartSyncFiles } from '~/core/chartsync/bindings'
 import { asyncStorageKV } from '~/core/config/bindings'
 import { usePrefs } from '~/core/config/prefs'
 import {
@@ -12,6 +14,7 @@ import {
   expoConfirm,
   expoSecureKV,
 } from '~/core/credentials/bindings'
+import type { XhrLike } from '~/core/http/conditional'
 import type { AppDeps } from './services'
 
 export const defaultDeps: AppDeps = {
@@ -34,6 +37,14 @@ export const defaultDeps: AppDeps = {
     confirm: expoConfirm,
     // Not moved by a date change, so a clock set back cannot skip the lock.
     monotonicNow: () => performance.now(),
+  },
+  // Chart sync (chart sync design 6, 7): React Native's XMLHttpRequest, whose progress events
+  // the idle timeout needs, and the phone's files.
+  chartSync: {
+    files: expoChartSyncFiles,
+    // The standard object; its handlers are typed with the event they ignore here.
+    xhr: () => new XMLHttpRequest() as unknown as XhrLike,
+    os: Platform.OS,
   },
 }
 

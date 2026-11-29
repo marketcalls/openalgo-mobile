@@ -561,7 +561,7 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     await loaded
     if (mode() !== 'sync' || !store) return
     await untilCanSend()
-    if (disposed || forgotten) return
+    if (disposed || forgotten || mode() !== 'sync') return
     const fetching = fetchState()
     const inTime = await within(fetching, OPEN_WAIT_MS)
     let applied = false

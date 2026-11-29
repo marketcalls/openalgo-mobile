@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
 import { AuthControlContext } from '~/core/auth/contract'
 import { createTokenStore } from '~/core/auth/tokenStore'
+import { ChartSyncContext } from '~/core/chartsync/contract'
 import { createProfileRepo } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
 import { wireQueryManagers } from '~/core/query/wiring'
@@ -153,131 +154,134 @@ function AppShell({ s }: { s: Services }) {
     <ServicesProvider value={s}>
       {/* Account and the in-app switch reach the sign-in here (useAuthControl, useAuthState). */}
       <AuthControlContext.Provider value={s.auth}>
-        <TradingProvider now={defaultDeps.now} masterDb={masterDb}>
-          <QueryClientProvider client={s.queryClient}>
-            <TickStoreContext.Provider value={s.store}>
-              <LiveContext.Provider value={live}>
-                <Lifecycle s={s} />
-                <ModeReader />
-                {/* TalkBack would read through the overlay without this (iOS uses its modal flag). */}
-                <View
-                  style={styles.fill}
-                  importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
-                >
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                      contentStyle: { backgroundColor: c.background },
-                    }}
+        {/* The chart screen reaches chart sync here (useChartSync, useChartSyncState). */}
+        <ChartSyncContext.Provider value={s.chartSync}>
+          <TradingProvider now={defaultDeps.now} masterDb={masterDb}>
+            <QueryClientProvider client={s.queryClient}>
+              <TickStoreContext.Provider value={s.store}>
+                <LiveContext.Provider value={live}>
+                  <Lifecycle s={s} />
+                  <ModeReader />
+                  {/* TalkBack would read through the overlay without this (iOS uses its modal flag). */}
+                  <View
+                    style={styles.fill}
+                    importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
                   >
-                    {/* Each task that adds a route declares its options here (search first). */}
-                    <Stack.Screen
-                      name="search"
-                      options={{
-                        presentation: 'modal',
-                        headerShown: true,
-                        title: 'Search',
-                        headerStyle: { backgroundColor: c.background },
-                        headerTintColor: c.foreground,
-                        headerShadowVisible: false,
-                      }}
-                    />
-                    {/* The instrument sheet draws its own sheet and backdrop (BottomSheet). */}
-                    <Stack.Screen
-                      name="instrument/[key]"
-                      options={{
-                        presentation: 'transparentModal',
-                        animation: 'fade',
-                        contentStyle: { backgroundColor: 'transparent' },
-                      }}
-                    />
-                    <Stack.Screen
-                      name="order/new"
-                      options={{
-                        presentation: 'formSheet',
-                        sheetAllowedDetents: [1],
-                        sheetGrabberVisible: true,
-                      }}
-                    />
-                    <Stack.Screen
-                      name="order/[id]/modify"
-                      options={{
-                        presentation: 'formSheet',
-                        sheetAllowedDetents: [1],
-                        sheetGrabberVisible: true,
-                      }}
-                    />
-                    <Stack.Screen
-                      name="gtt/new"
-                      options={{
-                        presentation: 'formSheet',
-                        sheetAllowedDetents: [1],
-                        sheetGrabberVisible: true,
-                      }}
-                    />
-                    <Stack.Screen
-                      name="gtt/[id]/modify"
-                      options={{
-                        presentation: 'formSheet',
-                        sheetAllowedDetents: [1],
-                        sheetGrabberVisible: true,
-                      }}
-                    />
-                    <Stack.Screen
-                      name="depth/[key]"
-                      options={{
-                        headerShown: true,
-                        title: 'Market depth',
-                        headerStyle: { backgroundColor: c.background },
-                        headerTintColor: c.foreground,
-                        headerShadowVisible: false,
-                      }}
-                    />
-                    {/* The chart draws its own header, and owns every pan: no edge swipe back. */}
-                    <Stack.Screen
-                      name="chart/[key]"
-                      options={{
+                    <Stack
+                      screenOptions={{
                         headerShown: false,
-                        gestureEnabled: false,
-                        fullScreenGestureEnabled: false,
-                        animation: 'slide_from_right',
+                        contentStyle: { backgroundColor: c.background },
                       }}
-                    />
-                    {/* A tool draws its own header; its swipe back follows the page's view. */}
-                    <Stack.Screen name="tools/[toolId]" options={{ headerShown: false }} />
-                    {/* The chain draws its own header: only its ladder scrolls. */}
-                    <Stack.Screen name="optionchain/[key]" options={{ headerShown: false }} />
-                    {/* The order book over a screen kept alive under it (a tool): its back button
+                    >
+                      {/* Each task that adds a route declares its options here (search first). */}
+                      <Stack.Screen
+                        name="search"
+                        options={{
+                          presentation: 'modal',
+                          headerShown: true,
+                          title: 'Search',
+                          headerStyle: { backgroundColor: c.background },
+                          headerTintColor: c.foreground,
+                          headerShadowVisible: false,
+                        }}
+                      />
+                      {/* The instrument sheet draws its own sheet and backdrop (BottomSheet). */}
+                      <Stack.Screen
+                        name="instrument/[key]"
+                        options={{
+                          presentation: 'transparentModal',
+                          animation: 'fade',
+                          contentStyle: { backgroundColor: 'transparent' },
+                        }}
+                      />
+                      <Stack.Screen
+                        name="order/new"
+                        options={{
+                          presentation: 'formSheet',
+                          sheetAllowedDetents: [1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="order/[id]/modify"
+                        options={{
+                          presentation: 'formSheet',
+                          sheetAllowedDetents: [1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="gtt/new"
+                        options={{
+                          presentation: 'formSheet',
+                          sheetAllowedDetents: [1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="gtt/[id]/modify"
+                        options={{
+                          presentation: 'formSheet',
+                          sheetAllowedDetents: [1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="depth/[key]"
+                        options={{
+                          headerShown: true,
+                          title: 'Market depth',
+                          headerStyle: { backgroundColor: c.background },
+                          headerTintColor: c.foreground,
+                          headerShadowVisible: false,
+                        }}
+                      />
+                      {/* The chart draws its own header, and owns every pan: no edge swipe back. */}
+                      <Stack.Screen
+                        name="chart/[key]"
+                        options={{
+                          headerShown: false,
+                          gestureEnabled: false,
+                          fullScreenGestureEnabled: false,
+                          animation: 'slide_from_right',
+                        }}
+                      />
+                      {/* A tool draws its own header; its swipe back follows the page's view. */}
+                      <Stack.Screen name="tools/[toolId]" options={{ headerShown: false }} />
+                      {/* The chain draws its own header: only its ladder scrolls. */}
+                      <Stack.Screen name="optionchain/[key]" options={{ headerShown: false }} />
+                      {/* The order book over a screen kept alive under it (a tool): its back button
                       returns there. Only the chevron: the screen under it has no title to show. */}
-                    <Stack.Screen
-                      name="orderbook"
-                      options={{
-                        headerShown: true,
-                        title: 'Orders',
-                        headerBackButtonDisplayMode: 'minimal',
-                        headerStyle: { backgroundColor: c.background },
-                        headerTintColor: c.foreground,
-                        headerShadowVisible: false,
-                      }}
-                    />
-                  </Stack>
-                  <ToastHost hold={locked} />
-                </View>
-                {/* The one-time notice before the first LIVE order, over every screen. */}
-                <LiveRiskNoticeHost locked={locked} />
-                {locked ? (
-                  <LockLayer>
-                    <LockOverlay
-                      controller={s.lock}
-                      onForgetKey={() => void s.lifecycle.forgetKey()}
-                      forgetLabel={forgetLabel(s.auth.getState().method === 'device')}
-                    />
-                  </LockLayer>
-                ) : null}
-              </LiveContext.Provider>
-            </TickStoreContext.Provider>
-          </QueryClientProvider>
-        </TradingProvider>
+                      <Stack.Screen
+                        name="orderbook"
+                        options={{
+                          headerShown: true,
+                          title: 'Orders',
+                          headerBackButtonDisplayMode: 'minimal',
+                          headerStyle: { backgroundColor: c.background },
+                          headerTintColor: c.foreground,
+                          headerShadowVisible: false,
+                        }}
+                      />
+                    </Stack>
+                    <ToastHost hold={locked} />
+                  </View>
+                  {/* The one-time notice before the first LIVE order, over every screen. */}
+                  <LiveRiskNoticeHost locked={locked} />
+                  {locked ? (
+                    <LockLayer>
+                      <LockOverlay
+                        controller={s.lock}
+                        onForgetKey={() => void s.lifecycle.forgetKey()}
+                        forgetLabel={forgetLabel(s.auth.getState().method === 'device')}
+                      />
+                    </LockLayer>
+                  ) : null}
+                </LiveContext.Provider>
+              </TickStoreContext.Provider>
+            </QueryClientProvider>
+          </TradingProvider>
+        </ChartSyncContext.Provider>
       </AuthControlContext.Provider>
     </ServicesProvider>
   )
