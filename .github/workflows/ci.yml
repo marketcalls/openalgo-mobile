@@ -375,7 +375,8 @@ jobs:
       matrix:
         # The app needs OpenAlgo 2.0.3.0 or later (owner, 2026-11-28): the 2.0.0.0 profile would
         # stop at "Update OpenAlgo". The compat suite still reads the older mock profiles.
-        # 2.0.3.7: the mock's device sign-in profile, which runs only the device sign-in flows
+        # 2.0.3.7: the mock's device sign-in profile, which runs only the device sign-in flows and
+        # chart sync's (chart-sync-device)
         PROFILE: ["2.0.3.5", "2.0.3.7"]
     env:
       PROFILE: ${{ matrix.PROFILE }}
@@ -593,6 +594,10 @@ jobs:
             reset_mock
             run_flow "$flow"
           done
+          # chart sync (its design 14.6): signed in with Charts, the chart says where its setup
+          # comes from, and its sheet opens
+          reset_mock
+          run_flow chart-sync-device
           stop_mock
           trap phone_reset EXIT
           adb shell wm density 480
@@ -603,6 +608,10 @@ jobs:
           start_mock 8765
           reset_mock
           run_flow onboarding-device
+          # the chart sync line and its sheet at 360 dp and font 1.3 (chart-setup-note-360-dark-1.3x.png,
+          # chart-setup-sheet-360-dark-1.3x.png)
+          reset_mock
+          run_flow chart-sync-device
           stop_mock
           phone_reset
           trap - EXIT
