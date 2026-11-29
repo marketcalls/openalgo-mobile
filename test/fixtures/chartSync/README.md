@@ -22,3 +22,6 @@ that finds one the library refuses fixes the fixture in its own commit and says 
   keeps such a drawing as data and never draws it, and its rail drops such a favourite. Fixed in the
   final review's fix wave; the chart page's test checks that every restored drawing's tool is one
   the widget has (`hasDrawingTool`).
+- The manifest is the server's listing, with the custom indicator `vwap_bands.js` in `indicators`.
+  OpenAlgo 2.0.3.7 sends a device none: its `device_manifest` moves each indicator to `skipped` as
+  `{file, reason: "not_on_devices"}`, and the mock does the same on its device routes.

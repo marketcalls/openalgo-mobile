@@ -50,6 +50,19 @@ const HELD = {
   customJs: false,
 }
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+/**
+ * The fixture's manifest as OpenAlgo 2.0.3.7 sends it to a device (chart_sync_service
+ * `device_manifest`): no custom JavaScript indicator, each moved to `skipped` as not_on_devices,
+ * sorted by file.
+ */
+const DEVICE_MODULES = {
+  indicators: [],
+  openscript: clone(fixture.data.modules.openscript),
+  skipped: [
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'not_on_devices' },
+  ],
+}
 const msg = (m: Record<string, unknown>) => ({ v: 1, kind: 'storage', ...m }) as DomStorageMsg
 
 type Reply = { status: number; body?: string; headers?: Record<string, string> } | 'hang' | 'error'
@@ -336,9 +349,42 @@ describe('when it syncs (design 5)', () => {
         `${DRAWINGS_PREFIX}NSE:M%26M`,
       ].sort(),
     )
-    // the modules, fetched once by hash and kept under the cache root
-    expect(s.files.data.get(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(VWAP)
+    // the OpenScript module, fetched once by hash and kept under the cache root; custom JavaScript
+    // is off on this phone, so an indicator a server lists is never fetched nor kept
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules)).map((r) => r.url)).toEqual(
+      [CS.modules + RSI_SHA],
+    )
     expect(s.files.data.get(`cache/chart-sync/${PID}/modules/${RSI_SHA}`)).toBe(RSI)
+    expect(s.files.data.has(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(false)
+  })
+
+  test('the manifest OpenAlgo 2.0.3.7 sends a device: no indicator, vwap_bands skipped, chart sync on', async () => {
+    const s = setup()
+    s.server.doc.modules = DEVICE_MODULES
+    // an indicator kept by an older build is deleted with the rest the manifest does not list
+    s.files.data.set(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`, VWAP)
+    await cold(s)
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules)).map((r) => r.url)).toEqual(
+      [CS.modules + RSI_SHA],
+    )
+    expect(s.files.data.has(`cache/chart-sync/${PID}/modules/${VWAP_SHA}`)).toBe(false)
+    // not_on_devices is a reason this build reads as 'other': the sheet then words the page's own
+    // reason, custom_js_off, "not supported on this phone yet"
+    expect(s.c.getState()).toMatchObject({
+      status: { kind: 'synced', asOf: null },
+      epoch: 1,
+      report: {
+        skippedModules: [
+          { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+          { file: 'vwap_bands.js', reason: 'other' },
+        ],
+      },
+    })
+    expect((await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' }))?.modules).toEqual({
+      indicators: [],
+      openscript: [{ sha256: RSI_SHA, file: 'rsi_div.oscript', id: 'openscript:rsi_div' }],
+    })
+    expect(await s.c.readModule('indicator', VWAP_SHA)).toBeNull()
   })
 
   test('back after 119 s: one conditional read (a 304), nothing applied; after 120 s: applied', async () => {
@@ -921,7 +967,8 @@ describe('the answers (design 6)', () => {
     const s = setup()
     await cold(s)
     await s.c.instrumentFacts({ symbol: 'M&M', exchange: 'NSE' }, new AbortController().signal)
-    expect(s.server.requests.length).toBeGreaterThanOrEqual(4)
+    // the state, the OpenScript module and the facts
+    expect(s.server.requests.length).toBeGreaterThanOrEqual(3)
     for (const r of s.server.requests) {
       expect(r.url).not.toMatch(/apikey|tok-1/i)
       expect(Object.keys(r.headers).map((h) => h.toLowerCase())).not.toContain('accept-encoding')
@@ -1176,7 +1223,7 @@ describe('what the page is told', () => {
     expect(await s.c.readModule('openscript', 'f'.repeat(64))).toBeNull()
     s.files.data.set(`cache/chart-sync/${PID}/modules/${RSI_SHA}`, 'tampered')
     expect(await s.c.readModule('openscript', RSI_SHA)).toBeNull()
-    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules))).toHaveLength(2)
+    expect(s.server.requests.filter((r) => r.url.startsWith(CS.modules))).toHaveLength(1)
   })
 
   test('the opened instrument is written when the budget left it out', async () => {

@@ -155,12 +155,18 @@ test('the first open fetches the web setup with the token and writes its project
   })
   // the transport asked for gzip and the reply came compressed
   expect(stats?.gzipReplies).toBe(1)
-  // the modules, fetched once by hash and kept as served
-  expect(stats?.moduleReads).toEqual({ [VWAP_SHA]: 1, [RSI_SHA]: 1 })
+  // the OpenScript module, fetched once by hash and kept as served; a device is sent no custom
+  // JavaScript indicator (the server's device manifest), and this phone never asks for one
+  expect(stats?.moduleReads).toEqual({ [RSI_SHA]: 1 })
   const cached = (sha: string) =>
     app.files.data.get(`cache/chart-sync/${app.profile.id}/modules/${sha}`)
-  expect(cached(VWAP_SHA)).toBe(readFileSync(path.join(MODULES, 'vwap_bands.js'), 'utf8'))
+  expect(cached(VWAP_SHA)).toBeUndefined()
   expect(cached(RSI_SHA)).toBe(readFileSync(path.join(MODULES, 'rsi_div.oscript'), 'utf8'))
+  // the server's not_on_devices is read as 'other' (the sheet words the page's custom_js_off)
+  expect(app.s.chartSync.getState().report.skippedModules).toEqual([
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'other' },
+  ])
   // the page is told the setup: OpenScript verified, no custom JS on this phone yet
   const setup = await app.s.chartSync.prepareChart({ exchange: 'NSE', symbol: 'INFY' })
   expect(setup).toMatchObject({
@@ -186,7 +192,7 @@ test('a quick return sends one conditional read (a 304) and applies nothing', as
   const stats = (await mock.stats()).chartSync
   expect(stats).toMatchObject({ stateReads: 2, notModified: 1 })
   expect(stats?.lastIfNoneMatch).toMatch(/^"cs1-[0-9a-f]{32}"$/)
-  expect(stats?.moduleReads).toEqual({ [VWAP_SHA]: 1, [RSI_SHA]: 1 })
+  expect(stats?.moduleReads).toEqual({ [RSI_SHA]: 1 })
   expect(app.s.chartSync.getState().epoch).toBe(1)
   expect(await app.keys()).toContain(PHONE_DRAWING)
 })

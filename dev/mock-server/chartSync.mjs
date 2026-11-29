@@ -2,9 +2,12 @@
 // design openalgo docs/prd/chart-sync.md at 6a531eda9, "Device read API" and "Modules for
 // devices"; the reply logic as built on the server-store and server-modules branches,
 // services/chart_sync_service.py `state_reply`, `_choose`, `_etag`, `_assemble` and
-// services/chart_sync_modules.py `manifest`, `module_reply`). Behind the `chartSync` control, so
-// every other flow is as before: with it off the routes are missing, read:charts stays reserved
-// and discovery has no chart_sync block.
+// services/chart_sync_modules.py `manifest`, `module_reply`; for a device, as built on
+// feat/chart-sync, services/chart_sync_service.py `device_manifest` and blueprints/chart_sync.py
+// `_device_module`: no custom JavaScript indicator reaches a device). Behind the `chartSync`
+// control, so every other flow is as before: with it off the routes are missing, read:charts
+// stays reserved and discovery has no chart_sync block. This mock has no web session, so every
+// reply is a device's.
 //
 // The store is the server's in miniature: a head (the workspace, the preferences, custom_ids,
 // a revision of one store_id) and one row per drawings document keyed by context, pane and
@@ -39,7 +42,11 @@ export const CHART_SAY = Object.freeze({
   notOnOpenAlgo: 'This indicator is not on OpenAlgo.',
   method: 'This chart setup request is not one OpenAlgo answers.',
   instrument: 'Name a symbol and an exchange.',
+  notOnDevices:
+    'Custom JavaScript indicators are not sent to devices yet. They run on the OpenAlgo web.',
 })
+/** The skip reason of an indicator a device is not sent (chart_sync_service.NOT_ON_DEVICES). */
+const NOT_ON_DEVICES = 'not_on_devices'
 
 const HEADERS = Object.freeze({
   'Cache-Control': 'private, no-cache',
@@ -138,10 +145,11 @@ const refusal = (status, message, extra = {}) =>
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref())
 
 /**
- * The manifest from the `chartSyncModules` control (services/chart_sync_modules.py `_build`):
+ * The listing from the `chartSyncModules` control (services/chart_sync_modules.py `_build`):
  * name order per kind, indicators first; a file over 256 KiB too_large, past 64 a kind or 4 MiB
  * in all too_many; then the `chartSyncSkipped` entries as they are (the server's credential
- * check and links, which the mock does not model). `withheld` are hashes not served.
+ * check and links, which the mock does not model). `withheld` are hashes not served. A device
+ * reads it through `deviceManifest`.
  */
 function manifestOf(modules, extraSkipped) {
   const listed = { indicator: [], openscript: [] }
@@ -177,23 +185,28 @@ function manifestOf(modules, extraSkipped) {
   for (const s of extraSkipped) {
     skipped.push({ kind: s.file.endsWith('.oscript') ? 'openscript' : 'indicator', ...s })
   }
-  const rows = [
-    ...['indicator', 'openscript'].flatMap((kind) =>
-      listed[kind].map((e) => [kind, e.file, e.sha256]),
-    ),
-    ...skipped.map((s) => [
-      s.kind,
-      s.file,
-      `skipped:${s.reason}${s.credential ? `:${s.credential}` : ''}`,
-    ]),
-  ]
-  const digest = sha256hex(text([...rows].sort(compareRows)))
   const json = {
     indicators: listed.indicator,
     openscript: listed.openscript,
     skipped: skipped.map(({ kind: _, ...rest }) => rest),
   }
-  return { json, digest, served, withheld }
+  return { json, served, withheld }
+}
+
+/**
+ * The manifest a device gets, and its digest (`device_manifest`): no custom JavaScript indicator
+ * in this release, so `indicators` is empty and each listed one moves to `skipped` as
+ * `{file, reason: "not_on_devices"}`, beside the listing's own skips, sorted by file (a stable
+ * sort, as Python's); OpenScript as listed. The digest is over this view, so editing an indicator
+ * leaves a device's ETag as it was.
+ */
+function deviceManifest(listing) {
+  const skipped = [
+    ...listing.skipped.map((s) => ({ ...s })),
+    ...listing.indicators.map((e) => ({ file: e.file, reason: NOT_ON_DEVICES })),
+  ].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+  const view = { indicators: [], openscript: listing.openscript.map((e) => ({ ...e })), skipped }
+  return { json: view, digest: sha256hex(canonical(view)) }
 }
 
 /** The facts an OpenScript study reads (services/openscript_instrument_service.py, in part). */
@@ -446,7 +459,9 @@ export function createChartSync({ state, device, now = Date.now }) {
       }
       budget = Number(rawBudget)
     }
-    const m = manifestOf(state.current.chartSyncModules, state.current.chartSyncSkipped)
+    const m = deviceManifest(
+      manifestOf(state.current.chartSyncModules, state.current.chartSyncSkipped).json,
+    )
     const v = view(budget)
     const etag = etagOf(version, v.chosen, budget, m.digest)
     c.stateReads++
@@ -473,11 +488,14 @@ export function createChartSync({ state, device, now = Date.now }) {
     const found = m.served.get(sha)
     if (!found)
       return refusal(404, m.withheld.has(sha) ? CHART_SAY.notOnOpenAlgo : CHART_SAY.changed)
-    const type =
-      found.kind === 'indicator' ? 'text/javascript; charset=utf-8' : 'text/plain; charset=utf-8'
+    // A device is served OpenScript sources only: an indicator's hash is the JSON 404 that says
+    // why, never its bytes (`_device_module`, `_not_on_devices`).
+    if (found.kind === 'indicator') {
+      return refusal(404, CHART_SAY.notOnDevices, { reason: NOT_ON_DEVICES })
+    }
     return {
       status: 200,
-      contentType: type,
+      contentType: 'text/plain; charset=utf-8',
       headers: {
         'Cache-Control': 'private, max-age=31536000, immutable',
         ETag: `"${sha}"`,

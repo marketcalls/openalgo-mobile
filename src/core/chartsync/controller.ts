@@ -117,6 +117,11 @@ type Mode = 'apikey' | 'off' | 'no_scope' | 'sync'
 type Run = { kind: OpenKind; apply: boolean; ready: Promise<void>; markReady: () => void }
 
 const OFF: ChartSyncStatus = { kind: 'off' }
+/**
+ * The manifest's skip reasons the sheet words itself. Any other is `other`, on purpose for the
+ * server's `not_on_devices` (OpenAlgo 2.0.3.7 sends a device no custom JavaScript indicator):
+ * the sheet then words the page's own reason, `custom_js_off`, "not supported on this phone yet".
+ */
 const SKIP_REASONS = ['too_large', 'too_many', 'outside_folder', 'contains_credential']
 const NOT_FOR_A_PAGE = ['off', 'offer', 'no_scope', 'waiting', 'update_app']
 
@@ -367,13 +372,21 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
     })
   }
 
-  /** The latest manifest's modules, keeping the hashes the applied setup still lists. */
+  /**
+   * The latest manifest's modules, keeping the hashes the applied setup still lists. Custom
+   * JavaScript indicators only where the switch is on: elsewhere the phone never fetches nor
+   * keeps their bytes, whatever a server lists (OpenAlgo 2.0.3.7 lists none to a device).
+   */
   function syncModules(): Promise<void> {
     if (!cache || !copy) return Promise.resolve()
     const m = record.applied?.setup.modules
-    const keep = new Set([...(m?.indicators ?? []), ...(m?.openscript ?? [])].map((x) => x.sha256))
+    const indicators = <T>(list: readonly T[] | undefined): readonly T[] =>
+      customJs ? (list ?? []) : []
+    const keep = new Set(
+      [...indicators(m?.indicators), ...(m?.openscript ?? [])].map((x) => x.sha256),
+    )
     const listed = [
-      ...copy.modules.indicators.map((x) => ({ ...x, kind: 'indicator' as const })),
+      ...indicators(copy.modules.indicators).map((x) => ({ ...x, kind: 'indicator' as const })),
       ...copy.modules.openscript.map((x) => ({ ...x, kind: 'openscript' as const })),
     ]
     return cache.sync(listed, keep).then((skipped) => {

@@ -109,6 +109,16 @@ The server guarantees what the app does not re-check: no credential and no priva
 module (server PRD "Secrets never reach the store", "A module never carries a credential"); a module whose bytes hold one
 is listed in `skipped` and never served.
 
+**What a device gets, as built on `feat/chart-sync` (2.0.3.7; found by the final review):** no custom JavaScript indicator.
+`chart_sync_service.device_manifest` sends a device `indicators: []` and moves each listed indicator to `skipped` as
+`{file, reason: "not_on_devices"}`, beside the listing's own skips, sorted by file, with the ETag's module digest taken over
+that view; the module route answers an indicator's hash with a JSON 404 `{status: "error", message, reason:
+"not_on_devices"}` (`blueprints/chart_sync.py` `_device_module`). The app reads `not_on_devices` as `other` **on purpose**:
+the sheet then words the page's own reason, `custom_js_off`, "not supported on this phone yet". A module's 404 never turns
+chart sync off (only the state route's does). With `CUSTOM_JS_PLATFORMS` off the app never fetches nor keeps an indicator's
+bytes, whatever a server lists. The mock (13.1) applies the same transform on its device routes; the shared example keeps
+the listing, with `vwap_bands.js` in `indicators`.
+
 ## 4. Reconciled with the device sign-in code on the base
 
 The mobile PRD depends on "the app's device sign-in client (token store, Bearer, single-flight refresh, discovery)". That
@@ -699,7 +709,8 @@ On profile **2.0.3.7** only, behind a control so every existing flow and test is
 The routes follow 3.1: the guard order of the server (Bearer required on the device path, a token of a revoked grant 401
 `invalid_token`, no `read:charts` 403 `insufficient_scope` with `WWW-Authenticate`), `v` negotiation, the budget order of the
 server PRD (`GET state` "The view"), the content-addressed ETag `"cs1-<32 hex>"`, weak `If-None-Match` with `*`, gzip at ≥ 1 KiB
-when asked, `Cache-Control`/`Vary` headers, revision 0 with `store_id: null`; modules by exact hash with 404 JSON otherwise;
+when asked, `Cache-Control`/`Vary` headers, revision 0 with `store_id: null`; the device manifest of 3.3 (every indicator `not_on_devices`, the digest over that view)
+and modules by exact hash, OpenScript only, an indicator's hash the JSON 404 `not_on_devices`, 404 JSON otherwise;
 instrument facts from the mock's instruments. With `chartSync` on, `deviceApprove`'s and `deviceAutoApprove`'s `scopes` accept `read:charts` (and a list without it gives the no-Charts grant). `failNext`/`delayNext` work on these paths. **Stats** `stats.chartSync = {stateReads,
 notModified, moduleReads: {<sha>: n}, instrumentReads, lastQuery: {v, budget}, lastIfNoneMatch, lastAuth: {state, modules,
 instrument}, gzipReplies}`; never a token.

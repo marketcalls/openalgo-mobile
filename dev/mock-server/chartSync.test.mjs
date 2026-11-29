@@ -20,6 +20,25 @@ const moduleText = (name) =>
   readFileSync(new URL(`../../test/fixtures/chartSync/modules/${name}`, import.meta.url), 'utf8')
 const VWAP_SHA = FIXTURE.modules.indicators[0].sha256
 const RSI_SHA = FIXTURE.modules.openscript[0].sha256
+/**
+ * The fixture's manifest as OpenAlgo 2.0.3.7 sends it to a device (services/chart_sync_service.py
+ * `device_manifest`): no custom JavaScript indicator, each moved to `skipped` as not_on_devices
+ * beside the listing's own skips, sorted by file; OpenScript as listed.
+ */
+const DEVICE_MODULES = {
+  indicators: [],
+  openscript: FIXTURE.modules.openscript,
+  skipped: [
+    { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    { file: 'vwap_bands.js', reason: 'not_on_devices' },
+  ],
+}
+const NOT_ON_DEVICES = {
+  status: 'error',
+  message:
+    'Custom JavaScript indicators are not sent to devices yet. They run on the OpenAlgo web.',
+  reason: 'not_on_devices',
+}
 const STATE = '/chart-sync/api/state'
 const NO_CHARTS =
   'This device was not allowed to read charts. Sign it out and sign it in again with Charts ticked.'
@@ -193,11 +212,11 @@ test('the fixture, as the device reads it: the shared example with the mock stor
   assert.match(d.store_id, /^[0-9a-f]{16}$/)
   assert.equal(d.revision, 1)
   assert.equal(d.saved_at, '2026-11-29T04:00:00Z')
-  const { store_id: _s, revision: _r, saved_at: _a, ...rest } = d
-  const { store_id: _fs, revision: _fr, saved_at: _fa, ...expected } = FIXTURE
+  const { store_id: _s, revision: _r, saved_at: _a, modules, ...rest } = d
+  const { store_id: _fs, revision: _fr, saved_at: _fa, modules: _m, ...expected } = FIXTURE
   assert.deepEqual(rest, expected)
-  // the fixture's modules, with their real hashes
-  assert.deepEqual(d.modules, FIXTURE.modules)
+  // the fixture's modules with their real hashes, as a device gets them: no custom JavaScript
+  assert.deepEqual(modules, DEVICE_MODULES)
 })
 
 test('revision 0: nothing saved, store_id null, and the manifest still there', async (t) => {
@@ -218,7 +237,7 @@ test('revision 0: nothing saved, store_id null, and the manifest still there', a
     drawings_omitted: 0,
     preferences: {},
     custom_ids: {},
-    modules: FIXTURE.modules,
+    modules: DEVICE_MODULES,
   })
 })
 
@@ -367,17 +386,22 @@ test('gzip when asked and at 1 KiB or more, never otherwise', async (t) => {
 
 test('modules by exact hash: the bytes, their type, immutable; a JSON 404 otherwise', async (t) => {
   const { m, get } = await synced(t)
-  const js = await get(`/chart-sync/api/modules/${VWAP_SHA}`)
-  assert.equal(js.status, 200)
-  assert.equal(js.text, moduleText('vwap_bands.js'))
-  assert.equal(createHash('sha256').update(js.body).digest('hex'), VWAP_SHA)
-  assert.equal(js.headers['content-type'], 'text/javascript; charset=utf-8')
-  assert.equal(js.headers['cache-control'], 'private, max-age=31536000, immutable')
-  assert.equal(js.headers.etag, `"${VWAP_SHA}"`)
-  assert.equal(js.headers['x-content-type-options'], 'nosniff')
   const os = await get(`/chart-sync/api/modules/${RSI_SHA}`)
+  assert.equal(os.status, 200)
   assert.equal(os.text, moduleText('rsi_div.oscript'))
+  assert.equal(createHash('sha256').update(os.body).digest('hex'), RSI_SHA)
   assert.equal(os.headers['content-type'], 'text/plain; charset=utf-8')
+  assert.equal(os.headers['cache-control'], 'private, max-age=31536000, immutable')
+  assert.equal(os.headers.etag, `"${RSI_SHA}"`)
+  assert.equal(os.headers['x-content-type-options'], 'nosniff')
+  // a custom JavaScript indicator's hash: the device's JSON 404 that says why, never the bytes
+  // (blueprints/chart_sync.py `_device_module`, `_not_on_devices`)
+  const js = await get(`/chart-sync/api/modules/${VWAP_SHA}`)
+  assert.deepEqual([js.status, js.json], [404, NOT_ON_DEVICES])
+  assert.equal(js.headers['content-type'], 'application/json')
+  assert.equal(js.headers['cache-control'], 'no-store')
+  assert.equal(js.headers['x-content-type-options'], 'nosniff')
+  assert.equal(js.text.includes('vwap'), false)
   const notHex = await get('/chart-sync/api/modules/ABC')
   assert.deepEqual(
     [notHex.status, notHex.json],
@@ -397,10 +421,56 @@ test('modules by exact hash: the bytes, their type, immutable; a JSON 404 otherw
     { file: 'big.js', reason: 'too_large' },
     { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
   ])
-  assert.equal((await get(`/chart-sync/api/modules/${VWAP_SHA}`)).status, 404)
+  const gone = await get(`/chart-sync/api/modules/${VWAP_SHA}`)
+  assert.deepEqual([gone.status, gone.json.reason], [404, undefined])
   const s = (await snapshot(m)).stats.chartSync
   assert.equal(s.moduleReads[VWAP_SHA], 2)
   assert.equal(s.lastAuth.modules, 'bearer')
+})
+
+test("a device's manifest: every listed indicator not_on_devices, by file among the skips, the digest its own", async (t) => {
+  const { m, get } = await synced(t)
+  const js = (file) => ({ kind: 'indicator', file, text: `export default ${JSON.stringify(file)}` })
+  await control(m, {
+    chartSyncModules: [
+      js('zeta.js'),
+      js('alpha.js'),
+      { kind: 'openscript', file: 'rsi_div.oscript', text: moduleText('rsi_div.oscript') },
+    ],
+    chartSyncSkipped: [
+      { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+    ],
+  })
+  const first = await get(STATE)
+  assert.deepEqual(first.json.data.modules, {
+    indicators: [],
+    openscript: FIXTURE.modules.openscript,
+    skipped: [
+      { file: 'alpha.js', reason: 'not_on_devices' },
+      { file: 'oi_feed.js', reason: 'contains_credential', credential: 'api_key' },
+      { file: 'zeta.js', reason: 'not_on_devices' },
+    ],
+  })
+  // an indicator edited on OpenAlgo changes nothing a device reads: the same ETag, a 304
+  await control(m, {
+    chartSyncModules: [
+      js('zeta.js'),
+      { ...js('alpha.js'), text: 'export default 2' },
+      { kind: 'openscript', file: 'rsi_div.oscript', text: moduleText('rsi_div.oscript') },
+    ],
+  })
+  const again = await get(STATE, { 'If-None-Match': first.headers.etag })
+  assert.equal(again.status, 304)
+  // one more indicator does
+  await control(m, {
+    chartSyncModules: [
+      js('zeta.js'),
+      js('alpha.js'),
+      js('beta.js'),
+      { kind: 'openscript', file: 'rsi_div.oscript', text: moduleText('rsi_div.oscript') },
+    ],
+  })
+  assert.notEqual((await get(STATE)).headers.etag, first.headers.etag)
 })
 
 test('instrument facts, device only, from the mock instruments', async (t) => {
@@ -435,7 +505,7 @@ test('chartSyncStall stops mid-body; chartSyncTrickle sends it a chunk at a time
   const stalled = await get(STATE)
   assert.equal(stalled.json.status, 'success')
   assert.ok(stalled.arrivals.at(-1) - stalled.arrivals[0] >= 250, String(stalled.arrivals))
-  await control(m, { chartSyncStall: null, chartSyncTrickle: { bytesPerChunk: 2000, everyMs: 30 } })
+  await control(m, { chartSyncStall: null, chartSyncTrickle: { bytesPerChunk: 1000, everyMs: 30 } })
   const trickled = await get(STATE)
   assert.equal(trickled.json.status, 'success')
   assert.ok(trickled.arrivals.length >= 3, String(trickled.arrivals))
