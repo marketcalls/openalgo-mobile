@@ -1,4 +1,4 @@
-// The chart's native side against the stock-server mock, on the oldest and the newest profile:
+// The chart's native side against the stock-server mock on 2.0.3.7, signed in with a device:
 // its calendar and interval reads, the two-route gateway, and the socket emulation over the
 // app's own feed, joined to the DOM runtime (T4 client, bridged fetch and socket, openalgo-charts'
 // live feed) by an in-memory loop in place of the WebView.
@@ -23,7 +23,15 @@ import { inSession } from '~/market/chart/calendar'
 import { chartIntervals } from '~/market/chart/intervals'
 import { chartIntervalsQuery, sessionCalendarsQuery } from '~/market/chart/queries'
 import { TimingsSchema } from '~/market/chart/schemas'
-import { type App, type AppOptions, apiCalls, makeApp, sleep, until } from '../helpers/compatApp'
+import {
+  type App,
+  type AppOptions,
+  apiCalls,
+  makeApp,
+  PROFILE,
+  sleep,
+  until,
+} from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 const ACCEPTED: DomReply = { status: 202, body: null }
@@ -51,8 +59,8 @@ const marketClock = () => {
   return () => T0 + (Date.now() - start)
 }
 
-async function start(profile: string, env: Record<string, string> = {}, o: AppOptions = {}) {
-  mock = await startMockServerProcess({ PROFILE: profile, ...env })
+async function start(env: Record<string, string> = {}, o: AppOptions = {}) {
+  mock = await startMockServerProcess({ PROFILE, ...env })
   app = await makeApp(mock, o)
   return { mock, app }
 }
@@ -89,9 +97,9 @@ function page(a: App, o: Partial<EmulationDeps> = {}) {
   return { client, emulation, feeds }
 }
 
-describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
+describe(`chart on ${PROFILE}`, () => {
   test('opening costs at most 4 native calls, and none the second time that day', async () => {
-    const { mock, app } = await start(profile)
+    const { mock, app } = await start()
     const pid = app.profile.get().id
     const opening = async () => {
       await app.queryClient.fetchQuery(chartIntervalsQuery(app.api, pid))
@@ -124,11 +132,13 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
     expect(await chartCalls()).toEqual(before)
   })
 
-  test('60m: advertised only before 2.0.2.2, dropped from the picker, refused by history', async () => {
-    const { mock, app } = await start(profile)
+  // Before 2.0.2.2 `intervals` listed the broker map's 60m alias, which the picker drops: from
+  // 2.0.2.2 it is not listed, and history still refuses it.
+  test('60m: not advertised, not offered, refused by history', async () => {
+    const { mock, app } = await start()
     const { feeds } = page(app)
     const raw = await app.queryClient.fetchQuery(chartIntervalsQuery(app.api, app.profile.get().id))
-    expect(raw.minutes?.includes('60m')).toBe(profile === '2.0.0.0')
+    expect(raw.minutes?.includes('60m')).toBe(false)
     const offered = chartIntervals(raw, false)
     expect(offered).not.toContain('60m')
     expect(offered).toEqual(expect.arrayContaining(['5m', 'D']))
@@ -141,7 +151,7 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
   })
 
   test('history through the gateway returns the mock bars; a placeorder path never reaches the server', async () => {
-    const { mock, app } = await start(profile)
+    const { mock, app } = await start()
     const { client, feeds } = page(app)
     const to = Math.floor(Date.now() / 1000)
     const bars = await feeds.live.getBars({ ...BARS, from: to - 5 * 86_400, to })
@@ -161,7 +171,7 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
   })
 
   test('the emulated socket gets Depth ticks over the real feed', async () => {
-    const { app } = await start(profile)
+    const { app } = await start()
     const { feeds } = page(app)
     const depths: unknown[] = []
     const stop = feeds.live.subscribeDepth(BARS, (d) => depths.push(d), { depthLevel: 5 })
@@ -172,7 +182,7 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
   })
 
   test('ticks carry the trade time: frames hold ltt, and a bar lands on its minute', async () => {
-    const { app } = await start(profile)
+    const { app } = await start()
     const { client } = page(app)
     const socket = createBridgedSocketFactory(client)(DOM_WS_URL)
     const ltts: number[] = []
@@ -200,7 +210,6 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
 
   test('polling relay: with WS off, frames come from multiquotes', async () => {
     const { mock, app } = await start(
-      profile,
       { WS_PORT: 'off' },
       {
         wsUrl: null,
@@ -219,7 +228,7 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
   })
 
   test("a UTC server's timings are corrected to 09:15–15:30 IST", async () => {
-    const { mock, app } = await start(profile)
+    const { mock, app } = await start()
     await mock.control({ timingsSkewMs: IST })
     // the skew is on the wire: the raw row opens 5.5 h late, so the correction has work to do
     const raw = await app.api.call('market/timings', { date: DAY }, TimingsSchema)
@@ -239,8 +248,8 @@ describe.each(['2.0.0.0', '2.0.3.5'])('chart on %s', (profile) => {
   })
 })
 
-test('2.0.3.5: a 1012 close is handled natively and the DOM socket keeps getting ticks', async () => {
-  const { mock, app } = await start('2.0.3.5')
+test('a 1012 close is handled natively and the DOM socket keeps getting ticks', async () => {
+  const { mock, app } = await start()
   const { client } = page(app)
   const socket = createBridgedSocketFactory(client)(DOM_WS_URL)
   let frames = 0

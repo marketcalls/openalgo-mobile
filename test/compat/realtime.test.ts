@@ -1,15 +1,8 @@
-// The live feed (wsClient) against the stock-server mock over a real socket.
+// The live feed (wsClient) against the stock-server mock over a real socket, on 2.0.3.7 with a
+// device's access token (device-only design 8.2).
 import { WebSocket } from 'ws'
 import type { FeedStatus } from '~/core/realtime/wsClient'
-import {
-  KEY,
-  makeFeed,
-  type NodeWebSocket,
-  PROFILE_IDS,
-  sleep,
-  until,
-  WRONG_KEY,
-} from '../helpers/compatApp'
+import { makeFeed, type NodeWebSocket, PROFILE, sleep, until } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 const RELIANCE = 'NSE:RELIANCE'
@@ -32,8 +25,8 @@ async function start(env: Record<string, string>, o: Parameters<typeof makeFeed>
 }
 
 describe('ticks', () => {
-  test.each(PROFILE_IDS)('%s: a Quote tick arrives within 2 s', async (p) => {
-    const { feed } = await start({ PROFILE: p })
+  test('a Quote tick arrives within 2 s', async () => {
+    const { feed } = await start({ PROFILE })
     feed.realtime.start()
     feed.realtime.acquire({ ...R, mode: 2 })
     await until(() => feed.store.get(RELIANCE)?.ltp !== undefined, 2000, 'a Quote tick')
@@ -41,8 +34,8 @@ describe('ticks', () => {
     expect(feed.realtime.isLive('NSE', 'RELIANCE')).toBe(true)
   })
 
-  test.each(PROFILE_IDS)('%s: Depth 20 with maxDepth 20 confirms 20 levels', async (p) => {
-    const { mock, feed } = await start({ PROFILE: p })
+  test('Depth 20 with maxDepth 20 confirms 20 levels', async () => {
+    const { mock, feed } = await start({ PROFILE })
     await mock.control({ maxDepth: 20 })
     feed.realtime.start()
     feed.realtime.acquire({ ...R, mode: 3, depth: 20 })
@@ -51,25 +44,18 @@ describe('ticks', () => {
     expect(feed.store.get(RELIANCE)?.depth?.levels).toBe(20)
   })
 
-  test.each(PROFILE_IDS)(
-    '%s: an ack that echoes 20 on a 5-level feed still confirms 5',
-    async (p) => {
-      const { mock, feed } = await start({ PROFILE: p })
-      await mock.control({ maxDepth: 5, ackEchoesDepth: true })
-      feed.realtime.start()
-      feed.realtime.acquire({ ...R, mode: 3, depth: 20 })
-      await until(
-        () => feed.realtime.confirmedDepth('NSE', 'RELIANCE') !== undefined,
-        3000,
-        'depth',
-      )
-      expect(feed.realtime.confirmedDepth('NSE', 'RELIANCE')).toBe(5)
-      expect(feed.store.get(RELIANCE)?.depth?.levels).toBe(5)
-    },
-  )
+  test('an ack that echoes 20 on a 5-level feed still confirms 5', async () => {
+    const { mock, feed } = await start({ PROFILE })
+    await mock.control({ maxDepth: 5, ackEchoesDepth: true })
+    feed.realtime.start()
+    feed.realtime.acquire({ ...R, mode: 3, depth: 20 })
+    await until(() => feed.realtime.confirmedDepth('NSE', 'RELIANCE') !== undefined, 3000, 'depth')
+    expect(feed.realtime.confirmedDepth('NSE', 'RELIANCE')).toBe(5)
+    expect(feed.store.get(RELIANCE)?.depth?.levels).toBe(5)
+  })
 
-  test('2.0.2.0: a tick with close 0 keeps the seeded close', async () => {
-    const { mock, feed } = await start({ PROFILE: '2.0.2.0' })
+  test('a tick without a close (omitted, as from 2.0.3.5) keeps the seeded close', async () => {
+    const { mock, feed } = await start({ PROFILE })
     await mock.control({ absentFields: ['close'] })
     feed.store.seed(RELIANCE, { close: 1400.5, ltp: 1401 }, Date.now() - 5000)
     feed.realtime.start()
@@ -80,7 +66,9 @@ describe('ticks', () => {
 })
 
 describe('the auth deadline', () => {
-  test('2.0.1.6: a late authenticate is closed 4401 and the client reconnects after 1 s', async () => {
+  // A device socket reads 4401 as its token lapsing (device sign-in design 9): it reconnects at
+  // once with a token, where a key's socket backed off for 1 s.
+  test('a late authenticate is closed 4401 and the device socket reconnects at once with a token', async () => {
     let sockets = 0
     // The first socket holds its authenticate back past the server's 500 ms grace.
     class SlowAuth extends WebSocket {
@@ -93,7 +81,7 @@ describe('the auth deadline', () => {
       }
     }
     const { feed } = await start(
-      { PROFILE: '2.0.1.6', AUTH_GRACE_MS: '500' },
+      { PROFILE, AUTH_GRACE_MS: '500' },
       { WebSocketImpl: SlowAuth as unknown as typeof NodeWebSocket },
     )
     const seen: { at: number; s: FeedStatus }[] = []
@@ -101,33 +89,36 @@ describe('the auth deadline', () => {
     feed.realtime.start()
 
     await until(() => feed.realtime.status().state === 'live', 6000, 'live after the reconnect')
-    const failed = seen.find((x) => x.s.state === 'reconnecting')
-    expect(failed?.s).toMatchObject({ failures: 1, lastCloseCode: 4401 })
-    const retried = seen.find((x) => x.s.state === 'connecting' && failed && x.at > failed.at)
-    expect((retried?.at ?? 0) - (failed?.at ?? 0)).toBeGreaterThanOrEqual(900)
+    const closed = seen.find((x) => x.s.lastCloseCode === 4401)
+    expect(closed).toBeDefined()
+    const retried = seen.find((x) => x.s.state === 'connecting' && closed && x.at >= closed.at)
+    expect((retried?.at ?? Number.POSITIVE_INFINITY) - (closed?.at ?? 0)).toBeLessThan(900)
+    expect(seen.map((x) => x.s.state)).not.toContain('polling')
     expect(feed.realtime.status().failures).toBe(0)
+    // a token for each socket, and the same grant: nothing signed out
+    expect(feed.auth.token).toHaveBeenCalledTimes(2)
+    expect(feed.auth.confirmRevocation).not.toHaveBeenCalled()
     expect((await mock?.stats())?.wsConnections).toBe(2)
   })
 })
 
 describe('order updates', () => {
-  test.each(PROFILE_IDS)('%s: subscribe_orders behaves as the version defines', async (p) => {
-    const { mock, feed } = await start({ PROFILE: p })
+  test('subscribe_orders is answered, and an order_update reaches the callback once', async () => {
+    const { mock, feed } = await start({ PROFILE })
     feed.realtime.start()
     await until(() => feed.caps.ws().orderStream !== null, 5000, 'orderStream known')
-    const has = p !== '2.0.0.0'
-    expect(feed.caps.ws().orderStream).toBe(has)
+    expect(feed.caps.ws().orderStream).toBe(true)
     expect(feed.realtime.status().state).toBe('live')
     await mock.control({ emitOrderUpdate: true })
-    await sleep(has ? 0 : 300)
-    if (has) await until(() => feed.onOrderUpdate.mock.calls.length > 0, 2000, 'order_update')
-    expect(feed.onOrderUpdate).toHaveBeenCalledTimes(has ? 1 : 0)
+    await until(() => feed.onOrderUpdate.mock.calls.length > 0, 2000, 'order_update')
+    await sleep(300)
+    expect(feed.onOrderUpdate).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('broker session changes', () => {
-  test('2.0.3.5: a broker logout closes 1012, then on1012 and a reconnect', async () => {
-    const { mock, feed } = await start({ PROFILE: '2.0.3.5' })
+  test('a broker logout closes 1012, then on1012 and a reconnect', async () => {
+    const { mock, feed } = await start({ PROFILE })
     feed.realtime.start()
     await until(() => feed.realtime.status().state === 'live', 3000, 'live')
     expect((await mock.stats()).wsConnections).toBe(1)
@@ -141,32 +132,22 @@ describe('broker session changes', () => {
     expect((await mock.stats()).wsConnections).toBeGreaterThanOrEqual(2)
   })
 
-  test('2.0.2.0: a silent feed during market hours reconnects once, then onSilence', async () => {
+  // B9's silence watchdog is for servers before 2.0.3.5, which go silent on a broker re-login: from
+  // 2.0.3.5 the 1012 close says it, so a quiet feed is left alone.
+  test('a silent feed during market hours is not reconnected and asks for no broker check', async () => {
     const { mock, feed } = await start(
-      { PROFILE: '2.0.2.0' },
+      { PROFILE },
       { config: { silenceMs: 1000, watchdogEveryMs: 250 } },
     )
     feed.realtime.start()
     feed.realtime.acquire({ ...R, mode: 2 })
     await until(() => feed.store.get(RELIANCE)?.source === 'ws', 3000, 'a first tick')
-    expect((await mock.stats()).wsConnections).toBe(1)
+    expect(feed.caps.ws().close1012).toBe(true)
 
     await mock.control({ silenceFeed: true })
-    await until(() => feed.onSilence.mock.calls.length > 0, 8000, 'onSilence')
-    // the first silence reconnected once; the second asked for the broker check
-    expect((await mock.stats()).wsConnections).toBe(2)
-    expect(feed.onSilence).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('a wrong key', () => {
-  test('is key_invalid on the feed and stops it', async () => {
-    const { mock, feed } = await start({ PROFILE: '2.0.3.5' }, { key: WRONG_KEY })
-    expect(WRONG_KEY).not.toBe(KEY)
-    feed.realtime.start()
-    await until(() => feed.realtime.status().state === 'key_invalid', 3000, 'key_invalid')
-    expect(feed.onKeyInvalid).toHaveBeenCalledTimes(1)
-    await sleep(1500)
-    expect((await mock.stats()).wsAuthAttempts).toBe(1)
+    await sleep(3000)
+    expect((await mock.stats()).wsConnections).toBe(1)
+    expect(feed.onSilence).not.toHaveBeenCalled()
+    expect(feed.realtime.status().state).toBe('live')
   })
 })

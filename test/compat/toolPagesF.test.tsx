@@ -10,7 +10,7 @@
 // (ux-bar T15F-01, G19).
 import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
-import { DISCOVERY_PATH } from '~/core/auth/contract'
+import { DEVICE_PATHS, DISCOVERY_PATH } from '~/core/auth/contract'
 import { useConnection } from '~/core/services/connection'
 import {
   type DomReply,
@@ -27,7 +27,7 @@ import { createWsEmulation, MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { brokerCaps } from '~/market/brokers/seed'
 import { BasketReplySchema, basketBody, parseHeldBasket } from '~/market/orders/basket'
 import { PortfolioSavePayloadSchema } from '~/market/strategies/schemas'
-import { type App, apiCalls, makeApp, sleep, until } from '../helpers/compatApp'
+import { type App, apiCalls, makeApp, PROFILE, sleep, until } from '../helpers/compatApp'
 import { cssText, type EntryName, matches, rulesFor } from '../helpers/cssContract'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type ToolGateway, toolGateway } from '../helpers/toolGateway'
@@ -158,7 +158,7 @@ afterEach(async () => {
 /** The mock and the app on it, once per test; a test may mount several pages on them in turn. */
 async function startApp() {
   if (mock !== null && app !== null) return { mock, app }
-  mock = await startMockServerProcess({ PROFILE: '2.0.3.5' })
+  mock = await startMockServerProcess({ PROFILE })
   app = await makeApp(mock)
   await until(() => useConnection.getState().brokerSession === 'active', 3000, 'broker checked')
   await sleep(300)
@@ -294,11 +294,15 @@ const click = (el: Element | null | undefined) =>
   })
 const button = (label: string) => qa('button').find((b) => b.textContent?.trim() === label) ?? null
 
+/** The app's own keyless sign-in (device sign-in design 4.1, 5): discovery, the code and the poll. */
+const SIGN_IN_PATHS: readonly string[] = [DISCOVERY_PATH, ...Object.values(DEVICE_PATHS)]
 /** Everything the mock saw that is not an /api/v1 endpoint: the app's own server probe only. */
 const notApi = async (m: MockServerProcess) => {
   const { requests } = await m.stats()
-  // The app's own keyless device sign-in discovery (device sign-in design 4.1) is not a page's.
-  return Object.keys(requests).filter((k) => !(k in apiCalls(requests)) && k !== DISCOVERY_PATH)
+  // the app's sign-in is not a page's request
+  return Object.keys(requests).filter(
+    (k) => !(k in apiCalls(requests)) && !SIGN_IN_PATHS.includes(k),
+  )
 }
 
 test('Strike Profile renders its call and put walls from the on-device route', async () => {

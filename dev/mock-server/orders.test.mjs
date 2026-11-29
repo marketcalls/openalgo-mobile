@@ -706,7 +706,7 @@ test('validation: a missing field, an unknown field and the margin string fields
   })
 })
 
-test('quantity 1.5: 2.0.0.0 truncates it to 1 and refuses "1.5"; 2.0.3.5 refuses it', async (t) => {
+test('quantity 1.5: 2.0.0.0 truncates it to 1 and refuses "1.5"; the default 2.0.3.7 refuses it', async (t) => {
   const old = await mock(t, { profile: '2.0.0.0' })
   const id = await place(old, { quantity: 1.5 })
   assert.equal((await orderById(old, id)).quantity, '1')

@@ -1,14 +1,12 @@
-# Account on a device sign-in, then the switch to the API key (CI job e2e-android, PROFILE
-# 2.0.3.7; device sign-in design 17). onboarding-device.yaml launches the app with clearState,
-# signs this phone in through the mock's approval with Market data, Account and Trading, and
-# saves the profile on the watchlist.
+# Account on a device sign-in, then Sign out of this device (CI job e2e-android; device sign-in
+# design 12.1 and 12.4, device-only design 8.4). onboarding-live.yaml launches the app with
+# clearState and signs this phone in through the mock's approval with Market data, Account and
+# Trading. Account shows "This device" and its permissions, and no way to an API key; the sign-out
+# revokes the grant on the mock and ends on the server step, with no signed-out screen. The
+# watchlist ticks: each tap and scroll after onboarding settles within 500 ms.
 appId: in.openalgo.mobile
-env:
-  # The mock's default key: 64 characters.
-  API_KEY: abababababababababababababababababababababababababababababababab
 ---
-- runFlow: onboarding-device.yaml
-# the watchlist ticks: the tab tap waits at most 500 ms for it to settle
+- runFlow: onboarding-live.yaml
 - tapOn:
     text: "Account"
     waitToSettleTimeoutMs: 500
@@ -22,48 +20,30 @@ env:
 - assertVisible:
     id: account-device-scopes
     text: "Permissions: Market data · Account · Trading"
-# Trading was ticked
+# Trading was approved
 - assertNotVisible:
     id: account-device-viewonly
+# the phone signs in with a device only: nothing on Account offers a key
+- assertNotVisible:
+    text: ".*API key.*"
 - scrollUntilVisible:
     element:
-      id: link-use-key
+      id: device-sign-out
     direction: DOWN
-- tapOn:
-    id: link-use-key
-- tapOn:
-    id: key-input
-- inputText: ${API_KEY}
-- hideKeyboard
-- tapOn:
-    id: key-save
-# the key is checked, the device is signed out on the mock, and the toast outlives the restart
-- extendedWaitUntil:
-    visible:
-      id: toast
-      text: "This phone now uses your API key.*"
-    timeout: 20000
-# the app group restarted on the API key
-- extendedWaitUntil:
-    visible:
-      text: "Account"
-    timeout: 10000
-- tapOn:
-    text: "Account"
     waitToSettleTimeoutMs: 500
+- tapOn:
+    id: device-sign-out
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: sign-out-confirm
+    waitToSettleTimeoutMs: 500
+# signed out at the server and here: the server step at the saved address, and the revocation's
+# own 4403 shows no signed-out screen
 - extendedWaitUntil:
     visible:
-      id: account-signin-method
-      text: "API key"
-    timeout: 10000
-- assertNotVisible:
-    id: account-device-name
-# a phone that chose the key is not offered device sign-in again; the way back stays
-- assertNotVisible:
-    id: account-device-offer
-- scrollUntilVisible:
-    element:
-      id: link-device-signin
-    direction: DOWN
+      id: server-url
+    timeout: 20000
 - assertVisible:
-    id: link-device-signin
+    id: server-continue
+- assertNotVisible:
+    id: signedout-screen

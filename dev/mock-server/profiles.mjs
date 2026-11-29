@@ -1,4 +1,8 @@
-// Stock-server behaviour per OpenAlgo version (plan contract S6 and S10-S12).
+// Stock-server behaviour per OpenAlgo version (plan contract S6 and S10-S12). The app needs
+// 2.0.3.7 and signs in with device sign-in only (device-only design, 2026-11-29), so 2.0.3.7 is the
+// default (state.mjs) and the profile every flow and compat suite runs; the older rows stay for
+// the floor-refusal tests (the app's "Update OpenAlgo to 2.0.3.7 or later") and for the mock's
+// own per-version tests.
 //
 // | id       | app-info | missing  | 4401 | orderStream | 1012 | omitAbsent | with_greeks | portfolio+sip | sectorrotation | device |
 // | 1.0.0.41 | 404 html | 404 html |  -   |      -      |  -   |     -      |      -      |       -       |       -        |   -    |

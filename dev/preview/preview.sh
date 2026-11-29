@@ -8,11 +8,15 @@
 #   REF=phase1/v0.2.0 npm run preview:web
 #   SKIP_BUILD=1 npm run preview:web          # serve the last build again
 #   OUT=<scratch dir> npm run preview:web     # build somewhere else
+#   PROFILE=2.0.3.5 npm run preview:web       # the mock on an older OpenAlgo (the update screen)
 #
-# Then open http://127.0.0.1:5097 and onboard once: server http://oa-preview.local:5097 (then
-# "I understand"), key `ab` x32, feed ws://oa-preview.local:8799. The mock runs on 5099/8799 and
-# never on the real server's ports (5000, 8765). Native chrome under react-native-web is only
-# approximate: judge it for content and colour; the DOM pages are the shipped ones.
+# Then open http://127.0.0.1:5097 and onboard once with device sign-in (device-only design 5.6):
+# server http://oa-preview.local:5097 (then "I understand"), "Sign in with this device" (the mock
+# approves each code on its first poll, as the trader would on the OpenAlgo web), feed
+# ws://oa-preview.local:8799. The mock runs its default profile (2.0.3.7, the app's floor) unless
+# PROFILE names another, on 5099/8799, never on the real server's ports (5000, 8765). Native
+# chrome under react-native-web is only approximate: judge it for content and colour; the DOM
+# pages are the shipped ones.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -72,9 +76,20 @@ pids=()
 cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
-(cd "$OUT/src" && PORT=$REST_PORT WS_PORT=$WS_PORT HOST=127.0.0.1 node dev/mock-server/main.mjs) &
+(cd "$OUT/src" && env PORT=$REST_PORT WS_PORT=$WS_PORT HOST=127.0.0.1 ${PROFILE:+"PROFILE=$PROFILE"} \
+  node dev/mock-server/main.mjs) &
 pids+=($!)
-ROOT="$OUT/web" PORT=$PREVIEW_PORT UPSTREAM="http://127.0.0.1:$REST_PORT" node "$HERE/serve.mjs" &
+MOCK="http://127.0.0.1:$REST_PORT"
+for _ in $(seq 1 50); do
+  curl -sf "$MOCK/__mock/control" >/dev/null 2>&1 && break
+  sleep 0.2
+done
+# The trader's approval on the OpenAlgo web, played by the mock: each code on its first poll, with
+# the permissions the app asked for. A POST /__mock/reset clears it; post it again after one.
+curl -sSf -X POST -H 'Content-Type: application/json' \
+  -d '{"deviceAutoApprove":{"afterPolls":1}}' "$MOCK/__mock/control" >/dev/null
+ROOT="$OUT/web" PORT=$PREVIEW_PORT UPSTREAM="$MOCK" node "$HERE/serve.mjs" &
 pids+=($!)
-echo "== onboarding: server http://oa-preview.local:$PREVIEW_PORT, key ab x32, feed ws://oa-preview.local:$WS_PORT"
+echo "== onboarding: open http://127.0.0.1:$PREVIEW_PORT; server http://oa-preview.local:$PREVIEW_PORT,"
+echo "   then Sign in with this device (approved by the mock), feed ws://oa-preview.local:$WS_PORT"
 wait

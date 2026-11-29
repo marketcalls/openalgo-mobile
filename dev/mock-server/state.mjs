@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { PROFILES } from './profiles.mjs'
 
-export const DEFAULT_PROFILE = '2.0.3.5'
+/** OpenAlgo 2.0.3.7, the app's floor: the one profile with device sign-in (profiles.mjs). */
+export const DEFAULT_PROFILE = '2.0.3.7'
 export const DEFAULT_API_KEY = 'ab'.repeat(32)
 export const DEFAULT_BROKER = 'zerodha'
 export const USER_ID = 'mock'

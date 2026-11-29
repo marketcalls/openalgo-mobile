@@ -98,8 +98,8 @@ test('off by default: the routes are missing, read:charts is reserved, discovery
   assert.deepEqual((await signIn(m)).scope, 'read:market read:account write:orders')
 })
 
-test('only on 2.0.3.7', async (t) => {
-  const m = await startMockServer({ wsPort: 'off' })
+test('only on 2.0.3.7: an older profile refuses the control', async (t) => {
+  const m = await startMockServer({ profile: '2.0.3.5', wsPort: 'off' })
   t.after(() => m.close())
   const r = await fetch(`${m.origin}/__mock/control`, {
     method: 'POST',

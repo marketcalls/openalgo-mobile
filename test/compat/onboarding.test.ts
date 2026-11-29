@@ -1,24 +1,20 @@
-// Onboarding's steps (flow.ts) against the stock-server mock, with Node fetch and ws.
-import { WebSocket } from 'ws'
+// Onboarding's steps (flow.ts) against the stock-server mock, with Node fetch and ws (device-only
+// design 3, 8.2): device sign-in end to end on 2.0.3.7, the floor's refusal below it, and a 2.0.3.7
+// server whose device sign-in is switched off or not ready. No step holds an API key.
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { atLeast } from '~/core/config/version'
-import { feedStep, keyStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
-import { LEGACY_FLOOR } from '../helpers/compatApp'
-import { memoryKV } from '../helpers/memoryKV'
+import { deviceFeedStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
+import { compatKit, FLOOR_PROFILES, PROFILE, signInDevice } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
-const KEY = 'ab'.repeat(32)
 const UUID = '0123abcd-4567-4890-a123-456789abcdef'
-const T0 = Date.UTC(2026, 10, 24, 4, 0)
-const PROFILES = ['2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0.3.5']
-/** The profiles below the app's minimum, which the app sends to "Update OpenAlgo". */
-const OLDER = PROFILES.filter((p) => !atLeast(p, MIN_SERVER_VERSION))
-/** The app's own floor for a supported profile; the compat floor for an older one. */
-const floorFor = (p: string) => (OLDER.includes(p) ? LEGACY_FLOOR : undefined)
+const DISCOVERY = '/.well-known/openalgo-device'
 const wsUrlOf = (m: MockServerProcess) => {
   if (!m.wsUrl) throw new Error('the mock runs no WS proxy')
   return m.wsUrl
 }
+const step = (m: MockServerProcess) =>
+  serverStep(m.origin, { fetch, allowDevHosts: true, now: Date.now, kit: compatKit() })
 
 let mock: MockServerProcess | null = null
 afterEach(async () => {
@@ -26,52 +22,104 @@ afterEach(async () => {
   mock = null
 })
 
-describe('onboarding reaches live', () => {
-  test.each(PROFILES)('%s: server, key and feed steps end live', async (p) => {
-    mock = await startMockServerProcess({ PROFILE: p })
-    const now = () => T0
+describe('device onboarding reaches live', () => {
+  test(`${PROFILE}: the server step finds device sign-in; code, approval, check and feed test end live; the save holds the sign-in only`, async () => {
+    mock = await startMockServerProcess({ PROFILE })
+    const run = await signInDevice(mock)
+    expect(run.server.caps.version).toBe(PROFILE)
+    expect(run.server.device?.kind).toBe('on')
+    expect(run.authorization.userCode).toMatch(
+      /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/,
+    )
+    expect(run.poll).toMatchObject({ kind: 'approved' })
+    expect(run.check).toEqual({ kind: 'ok', brokerSession: 'active', broker: 'zerodha' })
 
-    const minVersion = floorFor(p)
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now, minVersion })
-    if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
-    expect(server.caps.version).toBe(p)
-
-    const key = await keyStep(server.url, KEY, { fetch })
-    expect(key).toMatchObject({ kind: 'ok', key: KEY, brokerSession: 'active', broker: 'zerodha' })
-
-    const feed = await feedStep(wsUrlOf(mock), KEY, { WebSocketImpl: WebSocket })
+    const wsUrl = wsUrlOf(mock)
+    const feed = await deviceFeedStep(wsUrl, run.tokens.accessToken, run.kit)
     expect(feed).toEqual({ mode: 'live', broker: 'zerodha' })
     expect((await mock.stats()).wsAuthAttempts).toBe(1)
+
+    const profile = await saveOnboarding(
+      {
+        url: run.server.url,
+        caps: run.server.caps,
+        broker: run.check.broker,
+        wsUrl,
+        feedMode: feed.mode,
+        httpWarningAcked: true,
+        signIn: { tokens: run.tokens, endpoints: run.endpoints, deviceName: run.deviceName },
+      },
+      { kv: run.kv, secureKV: run.secureKV, uuid: () => UUID, now: run.now, kit: run.kit },
+    )
+    expect(profile).toMatchObject({ restOrigin: mock.origin, wsUrl, feedMode: 'live' })
+    // the secure store holds the device's tokens and nothing else; no key anywhere
+    expect([...run.secureKV.data.keys()]).toEqual([`oa.${profile.id}.device`])
+    expect(run.kv.data.get(`oa.${profile.id}.hasDevice`)).toBe('1')
+    const stored = [...run.kv.data, ...run.secureKV.data].flat().join('\n')
+    expect(stored).not.toMatch(/apikey|api_key/i)
+    // the check went over Bearer, and nothing reached the mock with a key
+    const auth = (await mock.stats()).device.lastAuth
+    expect(auth).toMatchObject({ funds: 'bearer', ping: 'bearer' })
+    expect(Object.values(auth)).not.toContain('apikey')
   })
 })
 
-describe('a server below the minimum', () => {
-  test('owner 2026-11-28: the older profiles are below it, 2.0.3.5 is not', () => {
-    expect(MIN_SERVER_VERSION).toBe('2.0.3.0')
-    expect(OLDER).toEqual(['2.0.0.0', '2.0.1.6', '2.0.2.0'])
-  })
+describe(`the floor: OpenAlgo ${MIN_SERVER_VERSION}`, () => {
+  // 1.0.0.41 has no app-info, so it names no version; every other profile names its own.
+  test.each([...FLOOR_PROFILES, PROFILE])(
+    '%s: ok at or above the floor, too_old below',
+    async (p) => {
+      mock = await startMockServerProcess({ PROFILE: p })
+      const server = await step(mock)
+      expect(server.kind).toBe(atLeast(p, MIN_SERVER_VERSION) ? 'ok' : 'too_old')
+      const stats = await mock.stats()
+      if (server.kind === 'too_old') {
+        expect(server.version).toBe(p === '1.0.0.41' ? null : p)
+        // refused before discovery: nothing about device sign-in is asked
+        expect(stats.requests[DISCOVERY]).toBeUndefined()
+      }
+      expect(stats.device.codeRequests).toBe(0)
+      expect(Object.values(stats.device.lastAuth)).not.toContain('bearer')
+    },
+  )
 
-  test.each(OLDER)('owner 2026-11-28: %s is too_old, with its version', async (p) => {
-    mock = await startMockServerProcess({ PROFILE: p })
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now: () => T0 })
-    expect(server).toEqual({ kind: 'too_old', version: p })
+  test('2.0.2.0 without app-info or swagger.json is too_old, version unknown', async () => {
+    mock = await startMockServerProcess({ PROFILE: '2.0.2.0' })
+    await mock.control({ appInfo: false, swagger: false })
+    expect(await step(mock)).toEqual({ kind: 'too_old', version: null })
   })
+})
 
-  test('1.0.0.41 is too_old', async () => {
-    mock = await startMockServerProcess({ PROFILE: '1.0.0.41' })
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now: () => T0 })
-    expect(server.kind).toBe('too_old')
-  })
+describe(`${PROFILE} with device sign-in unavailable`, () => {
+  test.each([
+    ['off', 'turned_off'],
+    ['not_ready', 'server_not_ready'],
+  ] as const)(
+    "deviceAuth '%s': the server step is ok, discovery says off (%s), and no code is asked",
+    async (control, reason) => {
+      mock = await startMockServerProcess({ PROFILE })
+      await mock.control({ deviceAuth: control })
+      const server = await step(mock)
+      if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
+      expect(server.caps.version).toBe(PROFILE)
+      expect(server.device).toEqual({ kind: 'off', reason })
+      const stats = await mock.stats()
+      expect(stats.requests[DISCOVERY]).toBe(1)
+      expect(stats.device.codeRequests).toBe(0)
+    },
+  )
 })
 
 describe('no live feed', () => {
-  test.each(PROFILES)('%s: WS_PORT=off falls back to polling after 3 handshakes', async (p) => {
-    mock = await startMockServerProcess({ PROFILE: p, WS_PORT: 'off' })
+  test(`${PROFILE}: WS_PORT=off falls back to polling after 3 handshakes with the token`, async () => {
+    mock = await startMockServerProcess({ PROFILE, WS_PORT: 'off' })
     expect(mock.wsUrl).toBeNull()
+    const run = await signInDevice(mock)
+    // discovery names no feed when the WS proxy is off
+    expect(run.endpoints.websocket.url).toBeNull()
     // The REST port answers a WebSocket upgrade with a 404, as a proxy with no /ws route does.
     const wsUrl = `${mock.origin.replace('http:', 'ws:')}/ws`
-
-    const feed = await feedStep(wsUrl, KEY, { WebSocketImpl: WebSocket })
+    const feed = await deviceFeedStep(wsUrl, run.tokens.accessToken, run.kit)
     expect(feed.mode).toBe('polling')
     expect((await mock.stats()).requests['/ws']).toBe(3)
   })
@@ -80,41 +128,33 @@ describe('no live feed', () => {
 describe('the broker logged out', () => {
   // A BROKER_ERROR on authenticate proves the socket reaches OpenAlgo: the feed is saved live,
   // and goes live once the user logs in to the broker (Task 19 follow-up ruling).
-  test.each(PROFILES)('%s: the feed test is live with broker_logged_out, saved live', async (p) => {
-    mock = await startMockServerProcess({ PROFILE: p })
+  test(`${PROFILE}: the check says logged_out, the feed test is live with broker_logged_out, saved live`, async () => {
+    mock = await startMockServerProcess({ PROFILE })
     await mock.control({ brokerLoggedOut: true })
-    const wsUrl = mock.wsUrl
-    if (!wsUrl) throw new Error('the mock runs no WS proxy')
-    const now = () => T0
+    const run = await signInDevice(mock)
+    expect(run.check).toEqual({ kind: 'ok', brokerSession: 'logged_out', broker: null })
 
-    const minVersion = floorFor(p)
-    const server = await serverStep(mock.origin, { fetch, allowDevHosts: true, now, minVersion })
-    if (server.kind !== 'ok') throw new Error(`serverStep gave ${server.kind}`)
-    const key = await keyStep(server.url, KEY, { fetch })
-    expect(key).toEqual({ kind: 'ok', key: KEY, brokerSession: 'logged_out', broker: null })
-
-    const feed = await feedStep(wsUrl, KEY, { WebSocketImpl: WebSocket })
+    const wsUrl = wsUrlOf(mock)
+    const feed = await deviceFeedStep(wsUrl, run.tokens.accessToken, run.kit)
     expect(feed).toEqual({ mode: 'live', broker: null, reason: 'broker_logged_out' })
     // One handshake: a broker error is not retried.
     expect((await mock.stats()).wsAuthAttempts).toBe(1)
 
-    const kv = memoryKV()
-    const secureKV = memoryKV()
     const profile = await saveOnboarding(
       {
-        url: server.url,
-        caps: server.caps,
-        key: KEY,
+        url: run.server.url,
+        caps: run.server.caps,
         broker: null,
         wsUrl,
         feedMode: feed.mode,
         httpWarningAcked: false,
+        signIn: { tokens: run.tokens, endpoints: run.endpoints, deviceName: run.deviceName },
       },
-      { kv, secureKV, uuid: () => UUID, now },
+      { kv: run.kv, secureKV: run.secureKV, uuid: () => UUID, now: run.now, kit: run.kit },
     )
     expect(profile).toMatchObject({ restOrigin: mock.origin, wsUrl, feedMode: 'live' })
-    const { profiles } = JSON.parse(kv.data.get('oa.profiles.v1') ?? '{}')
+    const { profiles } = JSON.parse(run.kv.data.get('oa.profiles.v1') ?? '{}')
     expect(profiles[0]).toMatchObject({ feedMode: 'live', lastFeedRetryAt: null })
-    expect(secureKV.data.get(`oa.${profile.id}.apikey`)).toBe(KEY)
+    expect(run.secureKV.data.has(`oa.${profile.id}.device`)).toBe(true)
   })
 })

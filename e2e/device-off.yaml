@@ -1,0 +1,57 @@
+# A 2.0.3.7 server whose device sign-in is switched off (CI job e2e-android; device-only design
+# 4.1, 8.4): discovery says turned_off, so the server step opens "Device sign-in is turned off on
+# this server" with the .env line to change, and never a key field. Check again, once the server
+# has it on, goes to the device screen. The mock control is the only step before the flow's one
+# launch, with clearState (rulings 15); the turned-off screen does not tick.
+appId: in.openalgo.mobile
+env:
+  SERVER_URL: http://10.0.2.2:5000
+---
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceAuth":"off"}'
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: disclosure
+- tapOn:
+    id: disclosure-ack
+- tapOn:
+    id: server-url
+- inputText: ${SERVER_URL}
+- hideKeyboard
+- tapOn:
+    id: server-continue
+- tapOn:
+    id: http-ack
+- extendedWaitUntil:
+    visible:
+      id: device-off-screen
+    timeout: 20000
+# the reason, the line to set and the primary action, in view with no scroll (at 360 dp and font
+# 1.3 in the phone pass: device-off-360-dark-1.3x.png)
+- assertVisible:
+    id: device-off-reason
+    text: "Device sign-in is turned off on this server"
+- assertVisible:
+    id: device-off-env
+    text: "DEVICE_AUTH_ENABLED = 'True'"
+- assertVisible:
+    id: device-off-check
+- takeScreenshot: device-off
+# no way in with a key
+- assertNotVisible:
+    text: ".*API key.*"
+# the owner turns it on and restarts OpenAlgo; Check again runs the server step at the address
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceAuth":"on"}'
+- tapOn:
+    id: device-off-check
+- extendedWaitUntil:
+    visible:
+      id: device-code
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
+    timeout: 20000

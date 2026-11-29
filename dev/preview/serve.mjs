@@ -1,6 +1,7 @@
 // Dev-only preview server for the web export (dev/preview/preview.sh): static files from ROOT (SPA fallback to index.html)
-// and a same-origin proxy for /api/* and /__mock/* to the mock server, so the browser needs no
-// CORS. Never point UPSTREAM at the owner's real server (5000/8765).
+// and a same-origin proxy to the mock server for what the app reaches there (/api/*, app-info,
+// device sign-in's discovery and /oauth/device/*, /__mock/*), so the browser needs no CORS. Never
+// point UPSTREAM at the owner's real server (5000/8765). PORT=0 listens on a free port.
 //   ROOT=<export dir> PORT=5097 UPSTREAM=http://127.0.0.1:5099 node serve.mjs
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import http from 'node:http'
@@ -38,9 +39,9 @@ window.__oaPreviewSecure={
 })();</script>`
 
 // expo-secure-store has no web implementation (its web module is {}), so the onboarding cannot
-// save the key. Preview only: the bundle's calls into that module fall through to
-// window.__oaPreviewSecure (sessionStorage, the mock's fake key). Applied as the file is served;
-// the export on disk stays as Metro wrote it.
+// save the device's sign-in. Preview only: the bundle's calls into that module fall through to
+// window.__oaPreviewSecure (sessionStorage, which the tab forgets: the tokens are the mock's, never
+// a real server's). Applied as the file is served; the export on disk stays as Metro wrote it.
 const SECURE_CALL = /\b(\w+)\.default\.(\w*ValueWithKey\w*)\b/g
 const patchJs = (js) => js.replace(SECURE_CALL, '(window.__oaPreviewSecure||$1.default).$2')
 
@@ -57,6 +58,17 @@ const TYPES = {
   '.map': 'application/json',
 }
 
+/** What the mock serves the app: the API, its version, device sign-in, and the mock's controls. */
+const PROXIED = ['/api/', '/__mock/', '/oauth/device/', '/.well-known/openalgo-device']
+const proxied = (path) => path === '/auth/app-info' || PROXIED.some((p) => path.startsWith(p))
+
+/**
+ * The host the app addressed: the shim sent the alias to 127.0.0.1, so that Host is the alias
+ * again (with the port). The mock builds discovery's links from it (device sign-in design 4.3), and
+ * the app accepts them only on the address it was given. Any other Host goes through as it came.
+ */
+const addressed = (host) => (host ?? '').replace(/^127\.0\.0\.1(?=:|$)/, ALIAS)
+
 function proxy(req, res) {
   const up = http.request(
     {
@@ -64,7 +76,7 @@ function proxy(req, res) {
       port: UPSTREAM.port,
       method: req.method,
       path: req.url,
-      headers: { ...req.headers, host: UPSTREAM.host },
+      headers: { ...req.headers, host: addressed(req.headers.host) },
     },
     (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers)
@@ -78,12 +90,10 @@ function proxy(req, res) {
   req.pipe(up)
 }
 
-http
+const server = http
   .createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
-    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__mock/')) {
-      return proxy(req, res)
-    }
+    if (proxied(url.pathname)) return proxy(req, res)
     let file = normalize(join(ROOT, decodeURIComponent(url.pathname)))
     if (!file.startsWith(normalize(ROOT))) {
       res.writeHead(403)
@@ -103,4 +113,6 @@ http
     }
     createReadStream(file).pipe(res)
   })
-  .listen(PORT, '127.0.0.1', () => console.log(`PREVIEW_READY http://127.0.0.1:${PORT}`))
+  .listen(PORT, '127.0.0.1', () => {
+    console.log(`PREVIEW_READY http://127.0.0.1:${server.address().port}`)
+  })
