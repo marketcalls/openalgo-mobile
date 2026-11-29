@@ -584,7 +584,8 @@ when the state's epoch changes while mounted (the one remount of 5.4). The stora
 ### 12.2 Bridge routes (task M7; `src/dom/gateway/chartRoutes.ts`)
 
 Three `GET` routes beside history and search (`:48-60`), on the chart's request router (its cap of 8 in flight,
-`src/dom/gateway/requests.ts`), matched by anchored `match` patterns, none forwarded as the page sent it:
+`src/dom/gateway/requests.ts`; the page asks for at most 4 of its files at once, scripts and modules together,
+`FILES_AT_ONCE` in `src/dom/chart/nativeFile.ts`), matched by anchored `match` patterns, none forwarded as the page sent it:
 
 | Path (`CHART_NATIVE_PATHS`) | Answer |
 |---|---|

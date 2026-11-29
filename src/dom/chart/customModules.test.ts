@@ -10,14 +10,18 @@ import {
   CHART_NATIVE_PATHS,
   type ChartInit,
   type ChartModuleRef,
+  type ChartScriptRef,
   type ChartSetupInit,
   type DomReply,
   type DomToNative,
 } from '~/dom/bridge/protocol'
 import { createDomClient } from '~/dom/web/client'
 import { CALC_MS, declared, loadCustomModules, START_MS, valuesError } from './customModules'
+import { FILES_AT_ONCE } from './nativeFile'
+import { createFacts, registerScripts } from './openscript'
 import { stubCanvas } from './testCanvas'
 import {
+  byHash,
   type FakeWorker,
   fakeWorkers,
   filesAnswer,
@@ -364,6 +368,50 @@ test.each([
   expect(await Promise.race([waiting, stuck])).toBe('settled')
   // an abort is no failure
   expect(js.failures()).toEqual([])
+  js.dispose()
+})
+
+// The page asks native for every listed file while it registers the trader's code, scripts and
+// modules at once (ChartDom.tsx registerCode), and the chart's request router answers one request
+// beyond its 8 in flight with 429 at once (dom/gateway/requests.ts MAX_DOM_INFLIGHT): with more
+// than 8 files, the later ones must still arrive.
+test('more files than the chart router takes in flight all arrive, scripts and modules together', async () => {
+  const modules = Array.from({ length: 9 }, (_, i) =>
+    mod(`many${i}.js`, indicator(`many${i}`, 'return { v: bars.map((b) => b.close) }')),
+  )
+  const { setup } = world(modules)
+  const script = SYNC.modules.openscript[0] as ChartScriptRef
+  const scripts = Array.from({ length: 9 }, (_, i) => ({
+    ...script,
+    id: `openscript:many${i}`,
+    file: `many${i}.oscript`,
+  }))
+  const files = { ...Object.fromEntries(modules.map((m) => [m.ref.sha256, m.text])), ...byHash() }
+  let inFlight = 0
+  let most = 0
+  const client = createDomClient(async (m) => {
+    const msg = m as DomToNative
+    if (msg.kind !== 'request') return { status: 404, body: null }
+    // the router's cap: one more is 429 at once and sends nothing
+    if (inFlight >= 8) return { status: 429, body: { status: 'error', code: 'TOO_MANY' } }
+    inFlight++
+    most = Math.max(most, inFlight)
+    try {
+      await new Promise((r) => setTimeout(r, 5))
+      return filesAnswer(msg, files) ?? { status: 404, body: { status: 'error' } }
+    } finally {
+      inFlight--
+    }
+  })
+  const [registered, js] = await Promise.all([
+    registerScripts(client, scripts, createFacts(client)),
+    loadCustomModules(client, setup, workerDeps()),
+  ])
+  expect([...registered.values()]).toEqual(scripts.map((s) => ({ ok: true, ids: new Set([s.id]) })))
+  expect([...js.modules.values()]).toEqual(
+    modules.map((_, i) => ({ ok: true, ids: new Set([`many${i}`]) })),
+  )
+  expect(most).toBeLessThanOrEqual(FILES_AT_ONCE)
   js.dispose()
 })
 
