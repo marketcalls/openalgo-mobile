@@ -6,10 +6,12 @@ import {
   chartRecordStorable,
   chartStoreName,
   createChartStorageHandler,
+  createGatedChartStorage,
   readChartRecords,
+  resetChartStorage,
   writeChartRecords,
 } from './chartStorage'
-import { MAX_DOM_VALUE } from './domStorage'
+import { MAX_DOM_VALUE, removeDomRecords } from './domStorage'
 
 const DRAW = 'oac-widget:chart:drawings:NSE:INFY'
 type StorageOp = DomStorageMsg extends infer M
@@ -196,4 +198,125 @@ test('entries reads the records in one getMany when the store has it, else one b
     [DRAW, 'a'],
     ['oac-widget:chart:drawings:NSE:TCS', 'b'],
   ])
+})
+
+describe('chart sync: the epoch gate (design 10.2)', () => {
+  test('every message of a page posted under an older epoch is refused, and nothing is stored', async () => {
+    const kv = memoryKV()
+    let epoch = 3
+    const gate = createGatedChartStorage(profileStorage(kv, 'p1'), () => epoch)
+    const page = gate.handler(3)
+    expect((await page(msg({ op: 'set', key: DRAW, value: 'mine' }))).status).toBe(204)
+    epoch = 4
+    // the write-behind of the page being replaced, flushed on pagehide
+    expect(await page(msg({ op: 'set', key: DRAW, value: 'stale' }))).toEqual({
+      status: 403,
+      body: null,
+    })
+    expect(await page(msg({ op: 'remove', key: DRAW }))).toEqual({ status: 403, body: null })
+    expect((await page(msg({ op: 'entries', prefix: 'oac-widget:' }))).status).toBe(403)
+    expect((await page(msg({ op: 'get', key: DRAW }))).status).toBe(403)
+    expect(JSON.parse(kv.data.get('oa.p1.chartDrawings:NSE:INFY') ?? '{}').v).toBe('mine')
+    // the page posted under the new epoch is today's handler
+    const next = gate.handler(4)
+    expect(await next(msg({ op: 'get', key: DRAW }))).toEqual({ status: 200, body: 'mine' })
+  })
+
+  test('settled() waits for what was admitted before a bump, so a reset is not raced', async () => {
+    const kv = memoryKV()
+    let release = () => {}
+    const slow = {
+      ...kv,
+      async set(key: string, value: string) {
+        await new Promise<void>((r) => {
+          release = r
+        })
+        await kv.set(key, value)
+      },
+    }
+    let epoch = 1
+    const gate = createGatedChartStorage(profileStorage(slow, 'p1'), () => epoch)
+    const write = gate.handler(1)(msg({ op: 'set', key: DRAW, value: 'in flight' }))
+    await new Promise((r) => setTimeout(r, 0))
+    epoch = 2
+    let settled = false
+    const done = gate.settled().then(() => {
+      settled = true
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(false)
+    release()
+    await write
+    await done
+    expect(settled).toBe(true)
+    await expect(gate.settled()).resolves.toBeUndefined()
+  })
+})
+
+describe('chart sync: the reset (design 10.1)', () => {
+  const KEYMAP = 'oac-widget:chart:keymap'
+  const RAIL = 'oac-widget:chart:rail'
+  const TEMPLATES = 'oac-widget:chart:drawing-templates'
+  const MARKER = 'oac-widget:oa-mobile:settings-epoch'
+
+  test('drawings, state and timeframes go; keymap, rail, templates and the settings marker stay', async () => {
+    const kv = memoryKV()
+    const s = profileStorage(kv, 'p1')
+    const h = createChartStorageHandler(s)
+    for (const [key, value] of [
+      [DRAW, 'phone drawing'],
+      ['oac-widget:chart:drawings:NSE:TCS', 'another'],
+      [WIDGET_KEYS.state, 'phone state'],
+      [WIDGET_KEYS.timeframes, 'phone favourites'],
+      [KEYMAP, 'k'],
+      [RAIL, 'r'],
+      [TEMPLATES, 't'],
+      [MARKER, '3'],
+    ] as const) {
+      expect((await h(msg({ op: 'set', key, value }))).status).toBe(204)
+    }
+    const n = await resetChartStorage(s, {
+      drawings: [{ k: 'oac-widget:chart:drawings:NSE_INDEX:NIFTY', v: 'web drawing' }],
+      prefs: [
+        { k: WIDGET_KEYS.state, v: 'web state' },
+        { k: WIDGET_KEYS.timeframes, v: 'web favourites' },
+      ],
+    })
+    expect(n).toBe(3)
+    const r = await readChartRecords(s)
+    expect(r.drawings).toEqual([
+      { k: 'oac-widget:chart:drawings:NSE_INDEX:NIFTY', v: 'web drawing' },
+    ])
+    expect(Object.fromEntries(r.prefs.map((x) => [x.k, x.v]))).toEqual({
+      [WIDGET_KEYS.state]: 'web state',
+      [WIDGET_KEYS.timeframes]: 'web favourites',
+      [KEYMAP]: 'k',
+      [RAIL]: 'r',
+      [TEMPLATES]: 't',
+      [MARKER]: '3',
+    })
+  })
+
+  test('a projection without state or favourites leaves the widget its defaults', async () => {
+    const s = profileStorage(memoryKV(), 'p1')
+    const h = createChartStorageHandler(s)
+    await h(msg({ op: 'set', key: WIDGET_KEYS.state, value: 'phone state' }))
+    await h(msg({ op: 'set', key: WIDGET_KEYS.timeframes, value: 'phone favourites' }))
+    await resetChartStorage(s, { drawings: [], prefs: [] })
+    expect(await readChartRecords(s)).toEqual({ drawings: [], prefs: [] })
+  })
+
+  test('removeDomRecords deletes one area only', async () => {
+    const kv = memoryKV()
+    const s = profileStorage(kv, 'p1')
+    const h = createChartStorageHandler(s)
+    await h(msg({ op: 'set', key: DRAW, value: 'a' }))
+    await h(msg({ op: 'set', key: WIDGET_KEYS.state, value: 'b' }))
+    await kv.set('oa.p2.chartDrawings:NSE:INFY', JSON.stringify({ k: DRAW, v: 'other profile' }))
+    expect(await removeDomRecords(s, 'chartDrawings:')).toBe(1)
+    expect([...kv.data.keys()].sort()).toEqual([
+      'oa.p1.chartPrefs:oac-widget:chart:state',
+      'oa.p2.chartDrawings:NSE:INFY',
+    ])
+  })
 })

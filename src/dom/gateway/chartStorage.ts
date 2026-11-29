@@ -7,6 +7,7 @@ import {
   createDomStorageHandler,
   type DomStoreRecord,
   readDomRecords,
+  removeDomRecords,
   writeDomRecords,
 } from './domStorage'
 
@@ -60,4 +61,60 @@ export async function writeChartRecords(
     (await writeDomRecords(storage, r.drawings, into(DRAWINGS))) +
     (await writeDomRecords(storage, r.prefs, into(PREFS)))
   )
+}
+
+/** The widget preferences a chart sync reset replaces (design 10.1): its state and favourites. */
+const RESET_PREFS = ['oac-widget:chart:state', 'oac-widget:chart:timeframes'] as const
+const STALE: DomReply = { status: 403, body: null }
+
+export type GatedChartStorage = {
+  /**
+   * The storage handler of a page posted under `pageEpoch` (chart sync design 10.2): every
+   * message is refused (403, nothing read or stored) once the epoch has moved past it.
+   */
+  handler(pageEpoch: number): (m: DomStorageMsg) => Promise<DomReply>
+  /** Resolves when every message admitted so far has been carried out. */
+  settled(): Promise<void>
+}
+
+/**
+ * Today's handler (one per profile, so its per-name write queues stay shared), behind the chart
+ * sync epoch: a reset bumps `epoch()` first, waits for `settled()`, and only then changes the
+ * records, so the write-behind of a page being replaced can never land on the new setup.
+ */
+export function createGatedChartStorage(
+  storage: ProfileStorage,
+  epoch: () => number,
+): GatedChartStorage {
+  const base = createChartStorageHandler(storage)
+  let inFlight = 0
+  const idle: (() => void)[] = []
+  return {
+    handler: (pageEpoch) => async (m) => {
+      if (pageEpoch !== epoch()) return STALE
+      inFlight++
+      try {
+        return await base(m)
+      } finally {
+        inFlight--
+        if (inFlight === 0) for (const fn of idle.splice(0)) fn()
+      }
+    },
+    settled: () =>
+      inFlight === 0 ? Promise.resolve() : new Promise<void>((resolve) => idle.push(resolve)),
+  }
+}
+
+/**
+ * Chart sync's reset (design 10.1, steps 1 and 2): every drawings record and the state and
+ * timeframes preferences go, then the projected records are written. The phone's own keymap,
+ * rail, templates and the page's settings marker stay. The count written.
+ */
+export async function resetChartStorage(
+  storage: ProfileStorage,
+  projected: { drawings: DomStoreRecord[]; prefs: DomStoreRecord[] },
+): Promise<number> {
+  await removeDomRecords(storage, DRAWINGS)
+  for (const key of RESET_PREFS) await storage.del(PREFS + key)
+  return writeChartRecords(storage, projected)
 }

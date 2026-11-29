@@ -144,6 +144,13 @@ export function createDomStorageHandler(o: {
   }
 }
 
+/** Deletes every record stored under the names that start with `area`; the count deleted. */
+export async function removeDomRecords(storage: ProfileStorage, area: string): Promise<number> {
+  const names = await storage.names(area)
+  for (const name of names) await storage.del(name)
+  return names.length
+}
+
 /** Stores `records` under the names `nameOf` gives, replacing those with the same key; the count stored. */
 export async function writeDomRecords(
   storage: ProfileStorage,
