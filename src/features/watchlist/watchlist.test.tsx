@@ -159,7 +159,7 @@ const later = (ms: number) =>
   })
 
 const lists = (...ls: { id: string; name: string; items: Sym[] }[]): Record<string, string> => ({
-  'oa.p1.watchlists': JSON.stringify({ version: 1, activeId: ls[0]?.id, lists: ls }),
+  'oa.p1.watchlists': JSON.stringify({ version: 2, activeId: ls[0]?.id, lists: ls }),
 })
 
 /** The default list's symbols, as added. */

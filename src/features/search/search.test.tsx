@@ -209,7 +209,7 @@ describe('SearchScreen', () => {
     h.kv.data.set(
       'oa.p1.watchlists',
       JSON.stringify({
-        version: 1,
+        version: 2,
         activeId: 'default',
         lists: [{ id: 'default', name: 'Swing picks', items: [] }],
       }),
@@ -230,7 +230,7 @@ describe('SearchScreen', () => {
     h.kv.data.set(
       'oa.p1.watchlists',
       JSON.stringify({
-        version: 1,
+        version: 2,
         activeId: 'default',
         lists: [{ id: 'default', name: 'Full', items }],
       }),
