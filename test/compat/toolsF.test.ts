@@ -1,5 +1,5 @@
-// Plan F's tools against the stock-server mock on every profile (design 12): the request budget
-// table of the new pages, Greeks before and after 2.0.2.0 (RF 4), a Strategy Builder basket
+// Plan F's tools against the stock-server mock on 2.0.3.7, signed in with a device (design 12):
+// the request budget table of the new pages, the server's Greeks (RF 4), a Strategy Builder basket
 // through the order path, the Arbitrage universe from the instruments CSV, the phone's Strategy
 // Portfolio, and the allowlist of each new page. The gateway is built from useToolGateway's pieces
 // (test/helpers/toolGateway.ts); no screen is rendered.
@@ -18,7 +18,7 @@ import {
 } from '~/market/orders/basket'
 import { reconcileBasket } from '~/market/orders/reconcile'
 import { FUTURES_UNIVERSE } from '../../dev/mock-server/toolsF.mjs'
-import { type App, apiCalls, makeApp, PROFILE_IDS, sleep, until } from '../helpers/compatApp'
+import { type App, apiCalls, makeApp, PROFILE, sleep, until } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type ToolGateway, toolGateway } from '../helpers/toolGateway'
 
@@ -39,8 +39,8 @@ afterEach(async () => {
   await Promise.all(mocks.splice(0).map((m) => m.stop()))
 })
 
-async function start(profile: string, page: ToolPageId) {
-  const mock = await startMockServerProcess({ PROFILE: profile })
+async function start(page: ToolPageId) {
+  const mock = await startMockServerProcess({ PROFILE })
   mocks.push(mock)
   const app = await makeApp(mock)
   apps.push(app)
@@ -87,13 +87,13 @@ async function pickers(gw: ToolGateway) {
   return expiries.map((e) => e.replaceAll('-', ''))
 }
 
-describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
+describe(`part F tools on ${PROFILE}`, () => {
   test('first loads cost the budget table: Strike Profile 1 + 7 chains, Vol Surface 5, Option Greeks 6', async () => {
     const run = async (
       page: ToolPageId,
       call: (gw: ToolGateway, expiries: string[]) => Promise<Record<string, unknown>>,
     ) => {
-      const { mock, gw } = await start(profile, page)
+      const { mock, gw } = await start(page)
       const expiries = await pickers(gw)
       const before = await counts(mock)
       const reply = await call(gw, expiries)
@@ -137,10 +137,9 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
     expect(greeks).toEqual({ intervals: 1, optionchain: 1, history: 3 })
   }, 60_000)
 
-  test('Strike Profile and Strategy Builder show Greeks; with_greeks is sent only from 2.0.2.0 (RF 4)', async () => {
-    const onServer = profile === '2.0.2.0' || profile === '2.0.3.5'
-    const { mock, app, gw } = await start(profile, 'strikeprofile')
-    expect(gate(app.caps.get() ?? ({} as never), 'optionchainGreeks').on).toBe(onServer)
+  test('Strike Profile and Strategy Builder show Greeks, priced by the server (RF 4: from 2.0.2.0)', async () => {
+    const { mock, app, gw } = await start('strikeprofile')
+    expect(gate(app.caps.get() ?? ({} as never), 'optionchainGreeks').on).toBe(true)
     const expiries = await pickers(gw)
 
     // Strike Profile: the walls come from the Greeks, priced by the server or on the phone
@@ -158,9 +157,9 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
     expect(typeof profileReply.call_wall).toBe('number')
     expect(typeof profileReply.put_wall).toBe('number')
     expect(profileReply.net_gex).not.toBe(0)
-    // the page's chain read carries with_greeks only to a server that prices it
+    // the page's chain read carries with_greeks: the server prices it
     const sent = (await mock.stats()).lastBody.optionchain ?? {}
-    expect('with_greeks' in sent).toBe(onServer)
+    expect('with_greeks' in sent).toBe(true)
 
     // Strategy Builder: its chain through the adapter, every priced leg with its IV and Greeks
     const builder = toolGateway(app, 'strategybuilder')
@@ -184,11 +183,11 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
       legs.some((l) => typeof l.delta === 'number' && typeof l.implied_volatility === 'number'),
     ).toBe(true)
     const sentByBuilder = (await mock.stats()).lastBody.optionchain ?? {}
-    expect('with_greeks' in sentByBuilder).toBe(onServer)
+    expect('with_greeks' in sentByBuilder).toBe(true)
   })
 
   test("a Strategy Builder basket is held, goes to the mock once on the review's confirm, and the page gets the reply", async () => {
-    const { mock, app, gw } = await start(profile, 'strategybuilder')
+    const { mock, app, gw } = await start('strategybuilder')
     const expiries = await builderExpiries(gw)
     const chain = body(
       await gw.send('POST', '/api/v1/optionchain', {
@@ -257,7 +256,7 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
   })
 
   test('Arbitrage pairs every FUTURES_UNIVERSE name from the instruments CSV', async () => {
-    const { mock, gw } = await start(profile, 'strategybuilder')
+    const { mock, gw } = await start('strategybuilder')
     const before = await counts(mock)
     const read = await readUniverse(gw.trading.master)
     expect(read.kind).toBe('ready')
@@ -275,7 +274,7 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
   })
 
   test('the builder saves and Strategy Portfolio lists and deletes, with no server call', async () => {
-    const { mock, app, gw } = await start(profile, 'strategybuilder-portfolio')
+    const { mock, app, gw } = await start('strategybuilder-portfolio')
     // the builder's page saves into the one list the portfolio reads
     const builder = toolGateway(app, 'strategybuilder', { portfolio: gw.portfolio })
     const before = await counts(mock)
@@ -318,7 +317,7 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
   })
 
   test("Strategy Builder's first-load burst is within the tool cap: no refusal", async () => {
-    const { gw } = await start(profile, 'strategybuilder')
+    const { gw } = await start('strategybuilder')
     const expiries = await builderExpiries(gw)
     const q = { underlying: 'NIFTY', exchange: 'NFO' }
     const sends = [
@@ -351,7 +350,7 @@ describe.each(PROFILE_IDS)('part F tools on %s', (profile) => {
   })
 
   test("every request outside a new page's allowlist gets 403 and never reaches the mock", async () => {
-    const { mock, app } = await start(profile, 'strikeprofile')
+    const { mock, app } = await start('strikeprofile')
     const everyone = [
       ...new Set(
         Object.values(TOOL_ALLOWLIST)

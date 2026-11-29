@@ -1,18 +1,11 @@
-// Request budgets and error handling: what the app sends, and what it stops sending.
+// Request budgets and error handling: what the app sends, and what it stops sending, on 2.0.3.7
+// with a device signed in (device-only design 8.2).
 
 import { ApiError } from '~/core/http/errors'
 import { FundsSchema, MultiQuotesSchema, QuotesSchema } from '~/core/http/schemas'
 import { shouldRetryQuery } from '~/core/query/queryClient'
 import { useConnection } from '~/core/services/connection'
-import {
-  type App,
-  apiCalls,
-  makeApp,
-  PROFILE_IDS,
-  sleep,
-  until,
-  WRONG_KEY,
-} from '../helpers/compatApp'
+import { type App, apiCalls, makeApp, PROFILE, sleep, until } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 // A Tuesday 09:30 IST, so the market is open however late the suite runs. The clock moves on.
@@ -64,33 +57,20 @@ const kindOf = async (p: Promise<unknown>) => {
 }
 
 describe('errors', () => {
-  test.each(PROFILE_IDS)('%s: a wrong key is KeyInvalid after one search', async (p) => {
-    const m = await startMock({ PROFILE: p })
-    const app = await startApp(m, { key: WRONG_KEY })
-    // the unlock's broker check, the feed's auth error and this call all meet one search
-    expect(await kindOf(app.api.call('funds', {}, FundsSchema))).toBe('KeyInvalid')
-    await until(() => useConnection.getState().keyState === 'invalid', 3000, 'key invalid')
-    await sleep(1000)
-    expect((await m.stats()).requests.search).toBe(1)
-  })
-
-  test.each(PROFILE_IDS)('%s: a logged-out broker is BrokerLoggedOut', async (p) => {
-    const m = await startMock({ PROFILE: p })
+  test('a logged-out broker is BrokerLoggedOut, and the sign-in stays', async () => {
+    const m = await startMock({ PROFILE })
     await m.control({ brokerLoggedOut: true })
     const app = await startApp(m)
     expect(await kindOf(app.api.call('funds', {}, FundsSchema))).toBe('BrokerLoggedOut')
-    expect(useConnection.getState()).toMatchObject({
-      keyState: 'ok',
-      brokerSession: 'logged_out',
-    })
+    expect(useConnection.getState()).toMatchObject({ brokerSession: 'logged_out', signIn: 'ok' })
   })
 
-  test.each(PROFILE_IDS)('%s: both ban forms are IpBanned, then silence for 10 s', async (p) => {
+  test('both ban forms are IpBanned, then silence for 10 s', async () => {
     const forms = ['text', 'json'] as const
     // Both forms run side by side, so the 10 s window is paid once.
     await Promise.all(
       forms.map(async (form) => {
-        const m = await startMock({ PROFILE: p })
+        const m = await startMock({ PROFILE })
         const app = await startApp(m)
         await until(() => app.realtime.status().state === 'live', 3000, 'live')
         await m.control({ banned: form })
@@ -113,8 +93,8 @@ describe('errors', () => {
     )
   })
 
-  test.each(PROFILE_IDS)('%s: each 429 shape is RateLimited behind a 2 s gate', async (p) => {
-    const m = await startMock({ PROFILE: p })
+  test('each 429 shape is RateLimited behind a 2 s gate', async () => {
+    const m = await startMock({ PROFILE })
     for (const shape of ['restx', 'busy', 'nginx'] as const) {
       await m.control({ rateLimited: false })
       const app = await startApp(m)
@@ -138,8 +118,8 @@ describe('errors', () => {
 })
 
 describe('budgets', () => {
-  test.each(PROFILE_IDS)('%s: a live watchlist makes one multiquotes call in 10 s', async (p) => {
-    const m = await startMock({ PROFILE: p })
+  test('a live watchlist makes one multiquotes call in 10 s', async () => {
+    const m = await startMock({ PROFILE })
     const app = await startApp(m)
     await until(() => app.realtime.status().state === 'live', 3000, 'live')
     await settled()
@@ -158,42 +138,39 @@ describe('budgets', () => {
     expect(app.store.get(keys[0] as string)?.source).toBe('ws')
   })
 
-  test.each(PROFILE_IDS)(
-    '%s: home-rate polling makes at most 6 multiquotes calls in 10 s',
-    async (p) => {
-      const m = await startMock({ PROFILE: p, WS_PORT: 'off' })
-      const app = await startApp(m, { wsUrl: null, now: marketClock() })
-      await until(() => app.realtime.status().state === 'polling', 3000, 'polling')
-      await settled()
-      const before = (await m.stats()).requests
+  test('home-rate polling makes at most 6 multiquotes calls in 10 s', async () => {
+    const m = await startMock({ PROFILE, WS_PORT: 'off' })
+    const app = await startApp(m, { wsUrl: null, now: marketClock() })
+    await until(() => app.realtime.status().state === 'polling', 3000, 'polling')
+    await settled()
+    const before = (await m.stats()).requests
 
-      const keys = WATCHLIST.map((w) => `${w.exchange}:${w.symbol}`)
-      app.polling.register({ kind: 'quotes', keys: () => keys }, true)
-      // what the rows show, sampled each second: polling must keep them moving
-      const seen = new Map(keys.map((k) => [k, new Set<number>()]))
-      for (let i = 0; i < 10; i++) {
-        await sleep(1000)
-        for (const k of keys) {
-          const ltp = app.store.get(k)?.ltp
-          if (ltp !== undefined) seen.get(k)?.add(ltp)
-        }
+    const keys = WATCHLIST.map((w) => `${w.exchange}:${w.symbol}`)
+    app.polling.register({ kind: 'quotes', keys: () => keys }, true)
+    // what the rows show, sampled each second: polling must keep them moving
+    const seen = new Map(keys.map((k) => [k, new Set<number>()]))
+    for (let i = 0; i < 10; i++) {
+      await sleep(1000)
+      for (const k of keys) {
+        const ltp = app.store.get(k)?.ltp
+        if (ltp !== undefined) seen.get(k)?.add(ltp)
       }
+    }
 
-      const sent = diff(before, (await m.stats()).requests)
-      expect(Object.keys(sent)).toEqual(['multiquotes'])
-      expect(sent.multiquotes).toBeGreaterThanOrEqual(3)
-      expect(sent.multiquotes).toBeLessThanOrEqual(6)
-      expect(app.store.get(keys[0] as string)?.source).toBe('poll')
-      expect([...seen.values()].some((prices) => prices.size > 1)).toBe(true)
-    },
-  )
+    const sent = diff(before, (await m.stats()).requests)
+    expect(Object.keys(sent)).toEqual(['multiquotes'])
+    expect(sent.multiquotes).toBeGreaterThanOrEqual(3)
+    expect(sent.multiquotes).toBeLessThanOrEqual(6)
+    expect(app.store.get(keys[0] as string)?.source).toBe('poll')
+    expect([...seen.values()].some((prices) => prices.size > 1)).toBe(true)
+  })
 
   test.each([
     ['403 from a proxy', { status: 403, body: '<html>Forbidden</html>', contentType: 'text/html' }],
     ['404 from a proxy', { status: 404, body: '<html>Not Found</html>', contentType: 'text/html' }],
     ['404 JSON', { status: 404, body: { status: 'error', message: 'Not found' } }],
   ])('no request repeats after a %s', async (_name, failure) => {
-    const m = await startMock({ PROFILE: '2.0.3.5' })
+    const m = await startMock({ PROFILE })
     const app = await startApp(m)
     await sleep(300)
     const before = (await m.stats()).requests

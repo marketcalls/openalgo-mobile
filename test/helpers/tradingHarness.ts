@@ -1,5 +1,6 @@
-// The trading layer over the mock: `makeApp` (real services, Node fetch and `ws`) plus the
-// trading pieces the order paths use, with the timings the compat suite needs.
+// The trading layer over the mock: `makeApp` (real services signed in with a device code, Node
+// fetch and `ws`) plus the trading pieces the order paths use, with the timings the compat suite
+// needs.
 import { createEventWatch } from '~/market/books/eventWatch'
 import { createGttApi, type GttSeen } from '~/market/gtt/api'
 import { createInstrumentCache } from '~/market/instruments/cache'

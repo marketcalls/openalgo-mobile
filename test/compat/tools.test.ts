@@ -1,4 +1,4 @@
-// The tools' native side against the stock-server mock on every profile: the request budget table
+// The tools' native side against the stock-server mock on 2.0.3.7, signed in with a device: the request budget table
 // (design 12), the Option Chain's two reads, the symbol master's one download a day, and the
 // gateway's allowlists, from the page's request down to what the mock saw. The gateway is built
 // from useToolGateway's pieces (test/helpers/toolGateway.ts); no screen is rendered.
@@ -9,7 +9,7 @@ import { REFUSED_COPY } from '~/dom/gateway/requests'
 import { TOOL_ALLOWLIST } from '~/dom/gateway/toolAllowlist'
 import { optionChainQuery } from '~/features/optionchain/model'
 import { tileState } from '~/features/tools/model'
-import { type App, apiCalls, makeApp, PROFILE_IDS, sleep, until } from '../helpers/compatApp'
+import { type App, apiCalls, makeApp, PROFILE, sleep, until } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type ToolGateway, toolGateway } from '../helpers/toolGateway'
 
@@ -20,8 +20,8 @@ afterEach(async () => {
   await Promise.all(mocks.splice(0).map((m) => m.stop()))
 })
 
-async function start(profile: string, page: ToolPageId = 'maxpain') {
-  const mock = await startMockServerProcess({ PROFILE: profile })
+async function start(page: ToolPageId = 'maxpain') {
+  const mock = await startMockServerProcess({ PROFILE })
   mocks.push(mock)
   const app = await makeApp(mock)
   apps.push(app)
@@ -71,7 +71,7 @@ async function firstLoad(gw: ToolGateway, mock: MockServerProcess, path: string)
   }
 }
 
-describe.each(PROFILE_IDS)('tools on %s', (profile) => {
+describe(`tools on ${PROFILE}`, () => {
   test.each([
     [
       'maxpain',
@@ -99,7 +99,7 @@ describe.each(PROFILE_IDS)('tools on %s', (profile) => {
       { optionchain: 1 },
     ],
   ] as const)('first loads cost the budget table: %s', async (page, path, first, refresh) => {
-    const { mock, gw } = await start(profile, page)
+    const { mock, gw } = await start(page)
     const load = await firstLoad(gw, mock, path)
     expect(load.calls).toEqual(first)
     // Max Pain, OI Tracker and GEX: 4 (expiry, chain, futures expiry, quote); IV Smile and Gamma Density: 2
@@ -111,15 +111,15 @@ describe.each(PROFILE_IDS)('tools on %s', (profile) => {
     expect(diff(before, await counts(mock))).toEqual(refresh)
   })
 
-  test('Option Chain opens with expiry + optionchain; with_greeks is sent only from 2.0.2.0', async () => {
-    const { mock, app, gw } = await start(profile)
+  test('Option Chain opens with expiry + optionchain, with_greeks sent (the server prices it from 2.0.2.0)', async () => {
+    const { mock, app, gw } = await start()
     await gw.trading.master.ensure('NFO')
     const before = await counts(mock)
     const { options } = gw.trading
     const list = await app.queryClient.fetchQuery(options.expiriesQuery('NFO', 'NIFTY', 'options'))
     const caps = app.caps.get()
     const withGreeks = caps !== null && gate(caps, 'optionchainGreeks').on
-    expect(withGreeks).toBe(profile === '2.0.2.0' || profile === '2.0.3.5')
+    expect(withGreeks).toBe(true)
     const chain = await app.queryClient.fetchQuery(
       optionChainQuery(options, app.profile.get().id, {
         target: { optionsExchange: 'NFO', underlying: 'NIFTY' },
@@ -135,7 +135,7 @@ describe.each(PROFILE_IDS)('tools on %s', (profile) => {
   })
 
   test('the instruments CSV is fetched once per day for NFO and underlyings list NIFTY', async () => {
-    const { mock, gw } = await start(profile)
+    const { mock, gw } = await start()
     const { master } = gw.trading
     const before = await counts(mock)
     expect(await master.ensure('NFO')).toBe('today')
@@ -147,7 +147,7 @@ describe.each(PROFILE_IDS)('tools on %s', (profile) => {
   })
 
   test('every DOM request of each page outside its allowlist gets 403 and never reaches the mock', async () => {
-    const { mock, app } = await start(profile)
+    const { mock, app } = await start()
     const everyone = [
       ...new Set(
         Object.values(TOOL_ALLOWLIST)
@@ -204,14 +204,9 @@ describe.each(PROFILE_IDS)('tools on %s', (profile) => {
   })
 })
 
-test('2.0.0.0: Portfolio Backtester is gated off; 2.0.3.5: benchmarks, backtest and tearsheet pass through', async () => {
-  const old = await start('2.0.0.0', 'portfolio-backtester')
-  const oldState = tileState('portfolio-backtester', old.app.caps.get())
-  expect(oldState.kind).toBe('needs')
-  expect(tileState('sip-backtester', old.app.caps.get()).kind).toBe('needs')
-  expect(tileState('maxpain', old.app.caps.get()).kind).toBe('open')
-
-  const { mock, app, gw } = await start('2.0.3.5', 'portfolio-backtester')
+test('Portfolio Backtester is open: benchmarks, backtest and tearsheet pass through over the sign-in', async () => {
+  const { mock, app, gw } = await start('portfolio-backtester')
+  expect(tileState('sip-backtester', app.caps.get()).kind).toBe('open')
   expect(tileState('portfolio-backtester', app.caps.get()).kind).toBe('open')
   const before = await counts(mock)
   const bench = body(
@@ -238,8 +233,14 @@ test('2.0.0.0: Portfolio Backtester is gated off; 2.0.3.5: benchmarks, backtest 
     'portfolio/backtest': 1,
     'portfolio/tearsheet': 1,
   })
-  // the page's placeholder never reached the wire as the key, and the key never reached the page
-  const last = (await mock.stats()).lastBody['portfolio/backtest'] ?? {}
-  expect('apikey' in last).toBe(false)
+  // the page's placeholder never reached the wire as a key: the device's token went in its place,
+  // and the account's key never reached the page
+  const stats = await mock.stats()
+  expect(stats.device.lastAuth).toMatchObject({
+    'portfolio/benchmarks': 'bearer',
+    'portfolio/backtest': 'bearer',
+    'portfolio/tearsheet': 'bearer',
+  })
+  expect('apikey' in (stats.lastBody['portfolio/backtest'] ?? {})).toBe(false)
   expect(JSON.stringify(bt)).not.toContain('ab'.repeat(32))
 })

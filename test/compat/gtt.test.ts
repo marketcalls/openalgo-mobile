@@ -1,11 +1,10 @@
-// The GTT paths of the app against the stock-server mock, over a real socket and Node's fetch,
-// on each version profile: support by version and mode, place, modify and cancel, the trigger
-// direction (RF 6), an unknown outcome, a mode flip and Semi-Auto.
-import { atLeast } from '~/core/config/version'
+// The GTT paths of the app against the stock-server mock on 2.0.3.7, over a real socket and
+// Node's fetch, signed in with a device: support in both modes, place, modify and cancel, the
+// trigger direction (RF 6), an unknown outcome, a mode flip and Semi-Auto. Support by version is
+// the unit tests' (src/market/gtt/support.test.ts).
 import { reconcileGttCancel, reconcileGttPlacement } from '~/market/gtt/reconcile'
 import type { GttSpec } from '~/market/gtt/schemas'
-import { GTT_GATES, gttSupport } from '~/market/gtt/support'
-import { probeCaps } from '../helpers/compatApp'
+import { PROFILE } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type TradingHarness, tradingHarness } from '../helpers/tradingHarness'
 
@@ -58,34 +57,10 @@ function triggerIdOf(o: Awaited<ReturnType<TradingHarness['submit']>>): string {
   return r.triggerId
 }
 
-describe('2.0.0.0', () => {
-  test('the GTT endpoints are not listed: support is no, needing 2.0.0.8', async () => {
-    const t = await start({ PROFILE: '2.0.0.0' })
-    const caps = await probeCaps(mock as MockServerProcess)
-    const s = gttSupport(caps, { mode: 'live', broker: 'zerodha' })
-    expect(s).toMatchObject({ state: 'no', needs: GTT_GATES.endpoints, detect: false })
-    expect((await t.stats()).requests.placegttorder).toBeUndefined()
-  })
-
-  test('without swagger the probe reads gttorderbook once and finds it missing', async () => {
-    const t = await start({ PROFILE: '2.0.0.0' })
-    await t.control({ swagger: false })
-    const caps = await probeCaps(mock as MockServerProcess)
-    expect(caps.probed.gttorderbook).toBe(false)
-    expect(gttSupport(caps, { mode: 'live', broker: 'zerodha' })).toMatchObject({
-      state: 'no',
-      needs: GTT_GATES.endpoints,
-    })
-    const stats = await t.stats()
-    expect(stats.requests.gttorderbook).toBe(1)
-    expect(stats.requests.placegttorder).toBeUndefined()
-  })
-})
-
-describe.each(['2.0.1.6', '2.0.2.0', '2.0.3.5'])('%s', (profile) => {
+describe(PROFILE, () => {
   describe('LIVE', () => {
     test('place, modify and cancel a SINGLE; the book follows', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       const placed = await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'live')
       expect(placed).toMatchObject({ kind: 'done', reply: { kind: 'ok', analyze: false } })
       const id = triggerIdOf(placed)
@@ -107,58 +82,39 @@ describe.each(['2.0.1.6', '2.0.2.0', '2.0.3.5'])('%s', (profile) => {
         sleep: t.sleep,
         delaysMs: t.delaysMs,
       })
-      // Before 2.0.2.4 the book lists active rows only, so a cancelled one is gone from it; from
-      // 2.0.3.5 the book keeps it.
-      expect(r).toEqual({ found: profile === '2.0.3.5' ? 'cancelled' : 'gone', checked: true })
+      // From 2.0.2.4 the book keeps a cancelled row (before, it listed active rows only).
+      expect(r).toEqual({ found: 'cancelled', checked: true })
     })
 
     test('an OCO is placed with both legs', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       const id = triggerIdOf(await t.submit('gttPlace', () => t.gtt.place(OCO), 'live'))
       const row = (await t.gtt.book({ fresh: true })).rows.find((r) => r.triggerId === id)
       expect(row).toMatchObject({ type: 'OCO', status: 'active', triggers: [1700, 1900] })
       expect(row?.legs.map((l) => l.price)).toEqual([1699, 1901])
     })
 
-    test('the book read records GTT as served in LIVE', async () => {
-      const t = await start({ PROFILE: profile })
+    test('the book read records GTT as served in LIVE, in one read', async () => {
+      const t = await start({ PROFILE })
       await t.gtt.book({ fresh: true })
       expect(t.gttSeen.calls).toContainEqual([true, 'live'])
+      // the status field is known from 2.0.2.4: nothing refused, nothing healed
+      expect((await t.stats()).requests.gttorderbook).toBe(1)
     })
   })
 
-  if (!atLeast(profile, GTT_GATES.status)) {
-    test('the status field is refused once, the book heals, and the field is remembered as absent', async () => {
-      const t = await start({ PROFILE: profile })
-      const book = await t.gtt.book({ fresh: true })
-      expect(book.rows).toEqual([])
-      expect(t.app.caps.get()?.fields['gttorderbook.status']).toBe(false)
-      expect((await t.stats()).requests.gttorderbook).toBe(2)
-    })
-  }
-
   describe('ANALYZE', () => {
-    if (!atLeast(profile, GTT_GATES.sandbox)) {
-      test('the place is refused with 501, and only a no is recorded for the analyzer', async () => {
-        const t = await start({ PROFILE: profile })
-        await t.control({ analyzer: true })
-        const out = await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'analyze')
-        expect(out).toMatchObject({ kind: 'error', error: { kind: 'Unsupported', status: 501 } })
-        expect(t.gttSeen.calls).toEqual([[false, 'analyze']])
-      })
-    } else {
-      test('the place is done with analyze', async () => {
-        const t = await start({ PROFILE: profile })
-        await t.control({ analyzer: true })
-        const out = await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'analyze')
-        expect(out).toMatchObject({ kind: 'done', reply: { kind: 'ok', analyze: true } })
-        expect(t.gttSeen.calls).toEqual([[true, 'analyze']])
-      })
-    }
+    test('the place is done with analyze', async () => {
+      const t = await start({ PROFILE })
+      await t.control({ analyzer: true })
+      const out = await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'analyze')
+      expect(out).toMatchObject({ kind: 'done', reply: { kind: 'ok', analyze: true } })
+      expect(t.gttSeen.calls).toEqual([[true, 'analyze']])
+    })
   })
 
   test('RF 6: a SELL with its trigger above the LTP, sent as a rise, is still active', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     const spec: GttSpec = { ...SINGLE, trigger: 1980, price: 1980, above: true }
     const id = triggerIdOf(await t.submit('gttPlace', () => t.gtt.place(spec), 'live'))
     await t.sleep(300)
@@ -167,7 +123,7 @@ describe.each(['2.0.1.6', '2.0.2.0', '2.0.3.5'])('%s', (profile) => {
   })
 
   test('no reply after the GTT was taken is maybe; reconcile finds it, with one place', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     await t.control({ failNext: { path: 'placegttorder', status: 502, afterApply: true } })
     const out = await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'live')
     expect(out).toEqual({ kind: 'maybe' })
@@ -184,7 +140,7 @@ describe.each(['2.0.1.6', '2.0.2.0', '2.0.3.5'])('%s', (profile) => {
   })
 
   test('a mode flip between the review read and the send is mode_changed, with no request', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     const shown = await t.gate.read()
     expect(shown).toBe('live')
     await t.control({ analyzer: true })
@@ -194,7 +150,7 @@ describe.each(['2.0.1.6', '2.0.2.0', '2.0.3.5'])('%s', (profile) => {
   })
 
   test('Semi-Auto in LIVE: the place is queued and records nothing; modify and cancel are blocked', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     const id = triggerIdOf(await t.submit('gttPlace', () => t.gtt.place(SINGLE), 'live'))
     t.gttSeen.calls.length = 0
     await t.control({ semiAuto: true })

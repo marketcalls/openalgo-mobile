@@ -1,5 +1,6 @@
 // Runs dev/mock-server as a child process for the compat suite: `npm run mock` with
-// PORT=0 WS_PORT=0 on 127.0.0.1, ready once it prints MOCK_READY.
+// PORT=0 WS_PORT=0 on 127.0.0.1, ready once it prints MOCK_READY. It runs 2.0.3.7 unless told,
+// and its stop() is the suite's shared check that nothing reached it with an API key.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { XhrFactory, XhrLike } from '~/core/http/conditional'
@@ -9,6 +10,8 @@ const READY = /^MOCK_READY rest=(\S+) ws=(\S+)$/m
 // Taken at load: a tool page's runtime replaces the global fetch (see compatApp.ts).
 const nodeFetch = globalThis.fetch
 const START_TIMEOUT_MS = 10_000
+/** OpenAlgo 2.0.3.7, the app's floor (compatApp's PROFILE); a suite names an older one to see it refused. */
+const START_PROFILE = '2.0.3.7'
 
 /**
  * Device sign-in's stats (design section 16; dev/mock-server/deviceAuth.mjs). Never a token or a
@@ -75,15 +78,39 @@ export type MockServerProcess = {
   /** POST /__mock/control: merges the patch and returns the state. */
   control(patch: Record<string, unknown>): Promise<Record<string, unknown>>
   stats(): Promise<MockStats>
+  /**
+   * Stops the mock, then fails when any route it served last saw an API key (the gate's
+   * `lastAuth`): the app signs in with a device only (device-only design 8.2), so every suite's
+   * afterEach checks it.
+   */
   stop(): Promise<void>
 }
 
-/** Starts the mock with `env` over PORT=0 WS_PORT=0 HOST=127.0.0.1. */
+/** The routes whose last request carried an API key: device sign-in's and chart sync's. */
+export function keyedRoutes(stats: MockStats): string[] {
+  const last = { ...stats.device.lastAuth, ...prefixed('chart-sync ', stats.chartSync?.lastAuth) }
+  return Object.entries(last)
+    .filter(([, how]) => how === 'apikey')
+    .map(([route]) => route)
+    .sort()
+}
+
+const prefixed = (p: string, o: Record<string, string> | undefined) =>
+  Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [`${p}${k}`, v]))
+
+/** Starts the mock with `env` over PORT=0 WS_PORT=0 HOST=127.0.0.1, on 2.0.3.7 unless `env` says. */
 export function startMockServerProcess(
   env: Record<string, string> = {},
 ): Promise<MockServerProcess> {
   const child = spawn(process.execPath, [MAIN], {
-    env: { ...process.env, PORT: '0', WS_PORT: '0', HOST: '127.0.0.1', ...env },
+    env: {
+      ...process.env,
+      PORT: '0',
+      WS_PORT: '0',
+      HOST: '127.0.0.1',
+      PROFILE: START_PROFILE,
+      ...env,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let exited = false
@@ -134,12 +161,21 @@ export function startMockServerProcess(
         if (!res.ok) throw new Error(`mock control ${res.status}: ${await res.text()}`)
         return (await res.json()) as Record<string, unknown> & { stats: MockStats }
       }
+      const stats = async () => (await call('GET')).stats
       resolve({
         origin,
         wsUrl: m[2] === 'off' ? null : m[2],
         control: (patch) => call('POST', patch),
-        stats: async () => (await call('GET')).stats,
-        stop,
+        stats,
+        async stop() {
+          const keyed = exited ? [] : await stats().then(keyedRoutes, () => [])
+          await stop()
+          if (keyed.length) {
+            throw new Error(
+              `an API key reached the mock (device sign-in only): ${keyed.join(', ')}`,
+            )
+          }
+        },
       })
     })
   })
