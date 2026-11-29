@@ -583,6 +583,28 @@ describe('/device-off (device-only design 4.1)', () => {
     )
   })
 
+  test('back during "Check again": the answer that comes after changes nothing and goes nowhere', async () => {
+    const kit = discovering({ kind: 'off', reason: 'turned_off' })
+    await toDeviceOff(kit)
+    let late: () => void = () => {}
+    kit.readDiscovery.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = () => resolve({ kind: 'on', endpoints: endpointsAt(ORIGIN) })
+        }),
+    )
+    await userEvent.press(screen.getByTestId('device-off-check'))
+    await waitFor(() => expect(kit.readDiscovery).toHaveBeenCalledTimes(2))
+    // the header's back (Android's back pops the same way)
+    await act(() => router.back())
+    await screen.findByTestId('server-url')
+    await act(async () => late())
+    await act(() => jest.advanceTimersByTimeAsync(1000))
+    expect(screen).toHavePathname('/server')
+    expect(screen.queryByTestId('device-screen')).toBeNull()
+    expect(kit.start).not.toHaveBeenCalled()
+  })
+
   test('"Change address" goes back to the server step, its address kept', async () => {
     await toDeviceOff(discovering({ kind: 'off', reason: 'turned_off' }))
     await userEvent.press(screen.getByTestId('device-off-back'))
@@ -892,6 +914,54 @@ describe('device sign-in', () => {
       expect(kit.readDiscovery.mock.calls).toEqual([[LAN], [LAN]])
       expect(fetch.calls.filter((c) => c.url === `${LAN}/auth/app-info`)).toHaveLength(2)
       expect(screen.queryByTestId('key-input')).toBeNull()
+    })
+
+    // A server mid-restart answers the re-check late, after the trader has moved on to another
+    // address: that answer must neither change the draft nor send the new server's token to it.
+    test('Cancel during the re-check, then another address, then a late "on": the sign-in stays at the new server', async () => {
+      const kit = on()
+      const atOrigin = endpointsAt(ORIGIN)
+      kit.start.mockImplementation(async (e) =>
+        e === LAN_ENDPOINTS ? { kind: 'gone' } : { kind: 'ok', authorization: authorization() },
+      )
+      let late: () => void = () => {}
+      kit.readDiscovery
+        .mockImplementationOnce(async () => ({ kind: 'on', endpoints: LAN_ENDPOINTS }))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              late = () => resolve({ kind: 'on', endpoints: LAN_ENDPOINTS })
+            }),
+        )
+      const { kv, fetch } = await toDevice(kit)
+      expect(await screen.findByTestId('device-status')).toHaveTextContent(DEVICE_COPY.recheck)
+      await userEvent.press(screen.getByTestId('device-cancel'))
+      await screen.findByTestId('server-url')
+      await submitServer(ORIGIN)
+      expect(await screen.findByTestId('device-code')).toBeOnTheScreen()
+      expect(kit.start.mock.calls.map((c) => c[0])).toEqual([LAN_ENDPOINTS, atOrigin])
+      // the LAN server answers the abandoned re-check only now
+      await act(async () => late())
+      await act(() => jest.advanceTimersByTimeAsync(1000))
+      expect(screen).toHavePathname('/device')
+      // the new server approves: its token is checked there, and only there
+      kit.poll.mockImplementation(async () => ({ kind: 'approved', tokens: tokens() }))
+      await act(() => jest.advanceTimersByTimeAsync(5000))
+      const feed = await screen.findByTestId('feed-url')
+      expect(kit.check.mock.calls).toEqual([
+        [ORIGIN, expect.objectContaining({ accessToken: ACCESS })],
+      ])
+      expect(feed.props.value).toBe('wss://algo.example.com/ws')
+      await userEvent.press(screen.getByTestId('feed-test'))
+      expect(kit.testFeed.mock.calls.map((c) => c[0])).toEqual(['wss://algo.example.com/ws'])
+      await userEvent.press(await screen.findByTestId('onboarding-save'))
+      await waitFor(() => expect(useSession.getState().status).toBe('ready'))
+      const { profiles } = JSON.parse(kv.data.get('oa.profiles.v1') ?? '{}')
+      expect(profiles[0]).toMatchObject({ restOrigin: ORIGIN, wsUrl: 'wss://algo.example.com/ws' })
+      expect(kit.save.mock.calls.map((c) => c[1].endpoints)).toEqual([atOrigin])
+      expect(kit.revoke).not.toHaveBeenCalled()
+      expect(kit.readDiscovery.mock.calls).toEqual([[LAN], [LAN], [ORIGIN]])
+      expectNoCredential(fetch)
     })
 
     test('gone while discovery still says on: said here, never a loop; Try again asks for a code', async () => {

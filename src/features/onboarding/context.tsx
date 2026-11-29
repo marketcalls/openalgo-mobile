@@ -3,7 +3,15 @@
 // live here, in React state only, until they are saved; they are never put in a store, a URL, a
 // route param or a log. A sign-in the draft drops before the save (another server, a new code) is
 // revoked, best effort, so no unused grant stays on the web.
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import type {
   DeviceAvailability,
   DeviceKit,
@@ -55,6 +63,9 @@ export function OnboardingProvider({
   children: ReactNode
 }) {
   const [draft, setDraft] = useState<Draft | null>(null)
+  // The draft as it is now: `update` reads it, never a render's copy, so a step that answers
+  // late still sees (and revokes) the sign-in the draft holds by then.
+  const current = useRef<Draft | null>(null)
 
   useEffect(() => {
     let live = true
@@ -70,7 +81,8 @@ export function OnboardingProvider({
     })
     void Promise.all([profile, notice]).then(([existing, signedOut]) => {
       if (live) {
-        setDraft({ existing, signedOut, httpAcked: existing?.httpWarningAcked ?? false })
+        current.current = { existing, signedOut, httpAcked: existing?.httpWarningAcked ?? false }
+        setDraft(current.current)
       }
     })
     return () => {
@@ -78,17 +90,24 @@ export function OnboardingProvider({
     }
   }, [deps.kv, kit])
 
+  const update = useCallback(
+    (patch: Partial<Draft>) => {
+      const d = current.current
+      if (!d) return
+      const dropped = d.signIn
+      if (dropped && 'signIn' in patch && patch.signIn?.signIn !== dropped.signIn) {
+        const { endpoints, tokens } = dropped.signIn
+        kit.revoke(endpoints, tokens.refreshToken).catch(() => {
+          log.warn('onboarding', 'could not revoke an unused sign-in')
+        })
+      }
+      current.current = { ...d, ...patch }
+      setDraft(current.current)
+    },
+    [kit],
+  )
+
   if (!draft) return null
-  const update = (patch: Partial<Draft>) => {
-    const dropped = draft.signIn
-    if (dropped && 'signIn' in patch && patch.signIn?.signIn !== dropped.signIn) {
-      const { endpoints, tokens } = dropped.signIn
-      kit.revoke(endpoints, tokens.refreshToken).catch(() => {
-        log.warn('onboarding', 'could not revoke an unused sign-in')
-      })
-    }
-    setDraft((d) => (d ? { ...d, ...patch } : d))
-  }
   return (
     <OnboardingContext.Provider value={{ deps, draft, update }}>
       {children}

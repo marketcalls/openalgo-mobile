@@ -4,8 +4,13 @@
 // answer from discovery stays where it is with a line to try again (a ban with the ban copy). The
 // server screen, the signed-out screen's "Sign in again", the turned-off screen's "Check again"
 // and the device screen (when the code endpoint has gone) share it.
+//
+// An answer counts only while the screen that asked is still there and asked nothing since: one
+// that comes after its screen has gone (Cancel, the header's or Android's back, a server slow to
+// answer) changes nothing and goes nowhere. The router is global, and a late draft update could
+// otherwise put that server under a device screen showing another server's code.
 import { type Href, useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 import { useDeviceKit } from '~/core/auth/contract'
 import { userMessage } from '~/core/http/errors'
@@ -27,13 +32,26 @@ export function useServerSubmit() {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
+  // Each step takes the next number; leaving the screen takes one too, so no step's is current.
+  const step = useRef(0)
+  useEffect(
+    () => () => {
+      step.current += 1
+    },
+    [],
+  )
 
-  /** Runs the step and routes by its result, which it returns (null when the step threw). */
+  /**
+   * Runs the step and routes by its result, which it returns: null when the step threw, or when
+   * its answer came after the screen had gone (or after a newer step) and was dropped.
+   */
   const submit = async (
     input: string,
     at: { host: string; home: boolean },
     o: SubmitOptions = {},
   ): Promise<ServerStepResult | null> => {
+    const mine = ++step.current
+    const current = () => step.current === mine
     const go = (to: Href) => {
       if (to === o.here) return
       if (o.nav === 'replace') router.replace(to)
@@ -43,6 +61,7 @@ export function useServerSubmit() {
     setBusy(true)
     try {
       const r = await serverStep(input, { ...deps, kit })
+      if (!current()) return null
       if (r.kind === 'ok') {
         const device = r.device
         if (device.kind === 'unknown') {
@@ -66,10 +85,10 @@ export function useServerSubmit() {
       return r
     } catch (e) {
       log.warn('onboarding', 'server step failed', e)
-      setErrors([COPY.failed])
+      if (current()) setErrors([COPY.failed])
       return null
     } finally {
-      setBusy(false)
+      if (current()) setBusy(false)
     }
   }
 
