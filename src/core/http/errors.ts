@@ -1,7 +1,7 @@
 // The error model (design 7.5) for the stock server's replies (contract S3-S7).
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 
 export type ApiErrorKind =
-  | 'KeyInvalid'
   | 'BrokerLoggedOut'
   | 'IpBanned'
   | 'Unsupported'
@@ -16,7 +16,7 @@ export type ApiErrorKind =
   | 'SignedOut'
   /** Device sign-in is turned off, no longer offered, or refusing this phone (`signIn` says which). */
   | 'SignInUnavailable'
-  /** The device may not do this: a 403 `insufficient_scope`, or refused unsent (view only, the toggle). */
+  /** The device may not do this: a 403 `insufficient_scope`, or refused unsent (view only). */
   | 'NotPermitted'
   /** An order the gate refused with 401 `invalid_token`: nothing reached the broker; review and send again. */
   | 'AuthRetry'
@@ -146,7 +146,6 @@ const FIXED: Record<ApiErrorKind, string> = {
   MaybePlaced: 'Status unknown: checking order book',
   IpBanned:
     "This server has banned your IP address. Unban it in OpenAlgo's Security page from another network, then try again.",
-  KeyInvalid: 'Your API key no longer works on this server. Enter it again.',
   BrokerLoggedOut: 'Your broker session has ended. Log in to your broker on the OpenAlgo web.',
   Unsupported: "This server's version of OpenAlgo does not support this.",
   RateLimited: 'The server is busy. Wait a few seconds and try again.',
@@ -165,14 +164,10 @@ const FIXED: Record<ApiErrorKind, string> = {
 /** The banner sentence for each sign-in status that keeps the tokens (design 6, 10.2). */
 export const SIGN_IN_COPY: Record<SignInProblem, string> = {
   turned_off:
-    'Device sign-in is turned off on this server. Turn it on in OpenAlgo, or use your API key.',
-  not_offered: 'This server no longer offers device sign-in. Use your API key.',
+    "Device sign-in is turned off on this server. Set DEVICE_AUTH_ENABLED = 'True' in OpenAlgo's .env and restart OpenAlgo.",
+  not_offered: `This server no longer offers device sign-in. Update OpenAlgo to ${MIN_SERVER_VERSION} or later.`,
   refused: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
 }
-
-/** NotPermitted for the mode switch, which the PRD files "not for devices" (design 8.5). */
-export const TOGGLE_NOT_FOR_DEVICES =
-  'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.'
 
 /**
  * The text to show for `e`. SemiAutoBlocked, Validation, NotPermitted and SignInUnavailable show
@@ -188,7 +183,6 @@ export function userMessage(e: ApiError): string {
   ) {
     return e.serverMessage
   }
-  if (e.kind === 'NotPermitted' && e.endpoint === 'analyzer/toggle') return TOGGLE_NOT_FOR_DEVICES
   if (e.kind === 'SignInUnavailable') return SIGN_IN_COPY[e.signIn ?? 'refused']
   if (e.kind === 'RateLimited' && e.retryInSec !== undefined) {
     return `The server is busy. Try again in ${e.retryInSec} s.`

@@ -1,12 +1,12 @@
 // A tool page's routes, built from its allowlist (design 7.7): the session routes ported to the
 // phone, the phone's own Strategy Portfolio list, and the /api/v1 calls the page makes itself.
-// Those go through the Api with the page's key placeholder dropped (the HTTP client adds the real
-// key), the capability gate adapting the body, and the page's signal; the page gets the server's
+// Those go through the Api with the page's key placeholder dropped (the HTTP client adds the
+// sign-in), the capability gate adapting the body, and the page's signal; the page gets the server's
 // body as it came. The tearsheet is saved by native, since the WebView cannot save a file. A
 // failed call is the router's fromApiError reply, never a 401.
 import { z } from 'zod'
 import type { KeyedApi } from '~/core/http/api'
-import { ENDPOINTS, type EndpointId, KEYED_GETS } from '~/core/http/endpoints'
+import { AUTHED_GETS, ENDPOINTS, type EndpointId } from '~/core/http/endpoints'
 import { type JSONValue, OPENED_IN_APP, type ToolPageId } from '~/dom/bridge/protocol'
 import { createDeviceRoutes, type RouteDeps } from '~/dom/routes'
 import type { StrategyStore } from '~/market/strategies/store'
@@ -76,10 +76,10 @@ function lookupRoute(api: ToolApi, id: EndpointId): Route {
     method: 'GET',
     path: ENDPOINTS[id].path,
     async handle(r, signal) {
-      // `?apikey=__native__` is the page's; a keyed GET gets the real key from the client
+      // `?apikey=__native__` is the page's; an authed GET gets the sign-in from the client
       const { apikey: _placeholder, ...query } = r.query ?? {}
-      const withKey = KEYED_GETS.has(id)
-      return body200(await api.get(id, query, PassThroughSchema, { signal, withKey }))
+      const authed = AUTHED_GETS.has(id)
+      return body200(await api.get(id, query, PassThroughSchema, { signal, authed }))
     },
   }
 }

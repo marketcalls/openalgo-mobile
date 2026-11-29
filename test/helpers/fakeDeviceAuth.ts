@@ -5,6 +5,8 @@
 // no literal token is committed (design 14).
 import { randomBytes } from 'node:crypto'
 import type { DeviceScope } from '~/core/auth/contract'
+import type { RequestAuth } from '~/core/http/client'
+import type { SocketAuth } from '~/core/realtime/wsClient'
 import { type Route, type ScriptedRequest, scriptedFetch } from './fakeFetch'
 
 const urlSafe = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -23,6 +25,35 @@ export function fakeAccessToken(claims: Record<string, unknown> = {}): string {
 export const fakeRefreshToken = (): string => `oadr_${urlSafe(32)}`
 /** 43 url-safe characters (256 bits). */
 export const fakeDeviceCode = (): string => urlSafe(32)
+
+/**
+ * A request auth source that always sends one token, for a test that builds a client directly
+ * (device-only design 8.1). `bearer` is what every request must carry as `Authorization: Bearer`.
+ */
+export function fixedTokenAuth(
+  token: string = fakeAccessToken(),
+): RequestAuth & { bearer: string } {
+  return {
+    bearer: token,
+    credential: async () => ({ kind: 'bearer', token }),
+    rejected: async () => ({ kind: 'bearer', token }),
+  }
+}
+
+/**
+ * A socket credential that always answers one token, for a test that builds a feed directly:
+ * `bearer` is what every authenticate frame must carry as `access_token`.
+ */
+export function fixedSocketAuth(
+  token: string = fakeAccessToken(),
+  reauthInMs = 3_600_000,
+): SocketAuth & { bearer: string } {
+  return {
+    bearer: token,
+    token: async () => ({ token, reauthInMs }),
+    confirmRevocation: async () => 'ok',
+  }
+}
 
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'
 const userCode = () => {

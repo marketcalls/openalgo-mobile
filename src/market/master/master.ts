@@ -60,7 +60,7 @@ export type SymbolMaster = {
 }
 
 const TAG = 'master'
-/** A keyed GET's CSV body: the client hands the text over unparsed. */
+/** The instruments GET's CSV body: the client hands the text over unparsed. */
 const CsvText = z.string()
 
 const isMasterExchange = (ex: string) => (MASTER_EXCHANGES as readonly string[]).includes(ex)
@@ -105,7 +105,7 @@ export function createSymbolMaster(d: {
     aborts.add(ctrl)
     try {
       const text = await api.get('instruments', { exchange, format: 'csv' }, CsvText, {
-        withKey: true,
+        authed: true,
         signal: ctrl.signal,
       })
       await store.write(pid, exchange, day, async (add) => {
