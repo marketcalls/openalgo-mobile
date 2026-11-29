@@ -24,19 +24,15 @@ export type ProbeOptions = {
   /** Recorded as `Capabilities.probedAt`, in ms. */
   now: number
   maxProbes?: number
-  /**
-   * The oldest version app-info may report, MIN_SERVER_VERSION unless given. Only the compat
-   * suite passes a lower one, to keep the gates of its older mock profiles under test.
-   */
-  minVersion?: string
 }
 
 const TAG = 'caps'
 const APP_INFO = '/auth/app-info'
 const SWAGGER = '/api/v1/swagger.json'
 /**
- * With no readable app-info, the endpoint that shows the server is at least 2.0.3.0, the oldest
- * the app supports (owner, 2026-11-28): Sector Rotation's, added two days before that release.
+ * With no readable app-info, the endpoint that shows the server is a recent OpenAlgo (Sector
+ * Rotation's, added before 2.0.3.0). It proves OpenAlgo, not the floor: the server step reads
+ * discovery next, whose presence proves 2.0.3.7 (device-only design 3).
  */
 const MARKER = 'sectorrotation'
 /** Probed when swagger.json is missing: the endpoints the tool gates and GTT support read. */
@@ -75,7 +71,6 @@ export async function probeServer({
   host,
   now,
   maxProbes = 10,
-  minVersion = MIN_SERVER_VERSION,
 }: ProbeOptions): Promise<ProbeOutcome> {
   let used = 0
   const probed: Record<string, boolean> = {}
@@ -101,7 +96,7 @@ export async function probeServer({
 
     let versionSource: Capabilities['versionSource'] = 'app-info'
     if (version !== null) {
-      if (!atLeast(version, minVersion)) return { kind: 'too_old', version }
+      if (!atLeast(version, MIN_SERVER_VERSION)) return { kind: 'too_old', version }
     } else if (endpoints) {
       if (!endpoints.includes(MARKER)) return { kind: 'too_old', version: null }
       versionSource = 'marker'

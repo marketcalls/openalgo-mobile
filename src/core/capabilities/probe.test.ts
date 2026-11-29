@@ -1,4 +1,5 @@
-import { createHttpClient } from '~/core/http/client'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
+import { keylessClient } from '~/core/http/clients'
 import { ENDPOINTS } from '~/core/http/endpoints'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { type FeatureId, gate, VERSION_GATES } from './gates'
@@ -6,15 +7,12 @@ import { type ProbeOutcome, probeServer, readAppVersion } from './probe'
 
 const ORIGIN = 'https://algo.example.com'
 const NOW = Date.UTC(2026, 10, 24, 4, 0)
-/** The compat suite's floor, under which the legacy gates of older servers are still read. */
-const LEGACY_FLOOR = '2.0.0.0'
 
 const BASE = [
   'ping',
   'search',
   'funds',
   'analyzer',
-  'analyzer/toggle',
   'quotes',
   'multiquotes',
   'depth',
@@ -23,7 +21,7 @@ const BASE = [
   'multioptiongreeks',
 ]
 const TOOLS = ['portfolio/backtest', 'sip/backtest']
-const ALL_2_0_3_5 = [...BASE, ...TOOLS, 'sectorrotation']
+const ALL_2_0_3_7 = [...BASE, ...TOOLS, 'sectorrotation']
 
 const SPA = '<!doctype html><html><body><div id="root"></div></body></html>'
 const html = (status = 200, body = SPA): ScriptedReply => ({
@@ -44,7 +42,8 @@ const swagger = (ids: readonly string[]): ScriptedReply => ({
     paths: Object.fromEntries(ids.map((id, i) => [i % 2 ? `/${id}` : `/${id}/`, { post: {} }])),
   },
 })
-// POST {} to an existing endpoint: 400 JSON, before any key lookup (S7).
+// POST {} to an existing endpoint: 400 JSON, before any credential is looked at (S7): the
+// server's own field error, which names its API key field.
 const MISSING_KEY: ScriptedReply = {
   status: 400,
   body: { status: 'error', message: { apikey: ['Missing data for required field.'] } },
@@ -88,16 +87,7 @@ function stock(s: {
 
 function setup(routes: Record<string, Route>) {
   const fetch = scriptedFetch(routes)
-  const http = createHttpClient({
-    origin: ORIGIN,
-    getKey: () => {
-      throw new Error('the probe never sends the key')
-    },
-    fetch,
-    resolveAuth403: async () => {
-      throw new Error('the probe never splits a 403')
-    },
-  })
+  const http = keylessClient(ORIGIN, fetch)
   const posts = () => fetch.calls.filter((c) => c.method === 'POST')
   const posted = () => posts().map((c) => c.url.replace(`${ORIGIN}/api/v1/`, ''))
   return { http, fetch, posts, posted }
@@ -121,16 +111,16 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 describe('a stock server with app-info', () => {
-  test('2.0.3.5: every gate on, zero POST probes', async () => {
+  test('2.0.3.7: every gate on, zero POST probes', async () => {
     const { http, fetch, posts } = setup(
-      stock({ version: '2.0.3.5', endpoints: ALL_2_0_3_5, json404: true }),
+      stock({ version: '2.0.3.7', endpoints: ALL_2_0_3_7, json404: true }),
     )
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps).toEqual({
       host: ORIGIN,
-      version: '2.0.3.5',
+      version: '2.0.3.7',
       versionSource: 'app-info',
-      endpoints: ALL_2_0_3_5,
+      endpoints: ALL_2_0_3_7,
       probed: {},
       fields: {},
       features: {},
@@ -145,58 +135,41 @@ describe('a stock server with app-info', () => {
     ])
   })
 
-  test('owner 2026-11-28: below 2.0.3.0 is too_old with its version; 2.0.3.0 itself is ok', async () => {
-    const old = setup(stock({ version: '2.0.2.9', endpoints: ALL_2_0_3_5, json404: true }))
-    expect(await probeServer({ http: old.http, host: ORIGIN, now: NOW })).toEqual({
-      kind: 'too_old',
-      version: '2.0.2.9',
-    })
-    expect(old.posts()).toEqual([])
-    const min = setup(stock({ version: '2.0.3.0', endpoints: ALL_2_0_3_5, json404: true }))
+  test('owner 2026-11-29: below 2.0.3.7 is too_old with its version; 2.0.3.7 itself is ok', async () => {
+    expect(MIN_SERVER_VERSION).toBe('2.0.3.7')
+    for (const version of ['2.0.3.6', '2.0.3.5', '2.0.3.0', '2.0.1.6', '1.9.9.9']) {
+      const old = setup(stock({ version, endpoints: ALL_2_0_3_7, json404: true }))
+      expect(await probeServer({ http: old.http, host: ORIGIN, now: NOW })).toEqual({
+        kind: 'too_old',
+        version,
+      })
+      expect(old.posts()).toEqual([])
+    }
+    const min = setup(stock({ version: '2.0.3.7', endpoints: ALL_2_0_3_7, json404: true }))
     expect(okCaps(await probeServer({ http: min.http, host: ORIGIN, now: NOW })).version).toBe(
-      '2.0.3.0',
+      '2.0.3.7',
     )
   })
 
-  test('the compat floor: 2.0.1.6 reads orderStream on, optionchainGreeks off needing 2.0.2.0, portfolioTools off', async () => {
-    const { http, posts } = setup(stock({ version: '2.0.1.6', endpoints: BASE }))
-    const caps = okCaps(
-      await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR }),
-    )
-    expect(caps.ws).toEqual({ orderStream: null, ping: null, close1012: false, authDeadline: true })
-    expect(gate(caps, 'orderStream').on).toBe(true)
-    expect(gate(caps, 'optionchainGreeks')).toMatchObject({ on: false, needs: '2.0.2.0' })
-    expect(gate(caps, 'portfolioTools')).toMatchObject({ on: false, needs: '2.0.1.8' })
-    expect(posts()).toEqual([])
-  })
-
-  test("app-info's 2.0.1.17 reads as 2.0.1.7", async () => {
+  test("app-info's 2.0.1.17 reads as 2.0.1.7, below the floor", async () => {
     const { http } = setup(stock({ version: '2.0.1.17', endpoints: BASE }))
-    const out = await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR })
-    expect(okCaps(out).version).toBe('2.0.1.7')
-  })
-
-  test('app-info below the compat floor is too_old there too', async () => {
-    const { http } = setup(stock({ version: '1.9.9.9', endpoints: BASE }))
-    expect(await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR })).toEqual({
+    expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({
       kind: 'too_old',
-      version: '1.9.9.9',
+      version: '2.0.1.7',
     })
   })
 
   test('without swagger, the tool and GTT endpoints are probed, and the evidence gates them', async () => {
     const { http, posted } = setup(
       stock({
-        version: '2.0.2.0',
+        version: '2.0.3.7',
         endpoints: [...BASE, ...TOOLS, 'gttorderbook'],
         swagger: false,
       }),
     )
-    const caps = okCaps(
-      await probeServer({ http, host: ORIGIN, now: NOW, minVersion: LEGACY_FLOOR }),
-    )
+    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps).toMatchObject({
-      version: '2.0.2.0',
+      version: '2.0.3.7',
       versionSource: 'app-info',
       endpoints: null,
       probed: {
@@ -218,7 +191,7 @@ describe('a stock server with app-info', () => {
   })
 
   test('a network error on swagger counts as no swagger', async () => {
-    const routes = stock({ version: '2.0.3.5', endpoints: ALL_2_0_3_5, json404: true })
+    const routes = stock({ version: '2.0.3.7', endpoints: ALL_2_0_3_7, json404: true })
     routes[SWAGGER] = 'throw'
     const { http, posted } = setup(routes)
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
@@ -232,9 +205,9 @@ describe('a stock server with app-info', () => {
   })
 })
 
-describe('no app-info: the 2.0.3.0 marker, sectorrotation', () => {
+describe('no app-info: the OpenAlgo marker, sectorrotation', () => {
   test('the marker in swagger → ok, version null, versionSource marker, no probes', async () => {
-    const { http, posts } = setup(stock({ endpoints: ALL_2_0_3_5 }))
+    const { http, posts } = setup(stock({ endpoints: ALL_2_0_3_7 }))
     const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
     expect(caps).toMatchObject({ version: null, versionSource: 'marker', probed: {} })
     expect(caps.ws).toEqual({
@@ -367,7 +340,7 @@ describe('bans and network errors', () => {
   })
 
   test('a network error on app-info → unreachable, and nothing else is sent', async () => {
-    const routes = stock({ version: '2.0.3.5', endpoints: ALL_2_0_3_5 })
+    const routes = stock({ version: '2.0.3.7', endpoints: ALL_2_0_3_7 })
     routes[APP_INFO] = 'throw'
     const { http, fetch } = setup(routes)
     expect(await probeServer({ http, host: ORIGIN, now: NOW })).toEqual({ kind: 'unreachable' })
