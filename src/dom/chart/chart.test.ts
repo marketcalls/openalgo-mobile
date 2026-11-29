@@ -1167,6 +1167,50 @@ describe('ChartDom', () => {
       )
     })
 
+    // The epoch lives in the profile's chartSync record, which sign-out, Clear data and a server
+    // move delete (design 7.2, 7.4), so epochs restart at 1, and `oa-chart:epoch` is one key of the
+    // WebView's storage for every profile: a lower epoch is a reset too.
+    test('epochs that restart drop the journal too: a refused write never lands over the web', async () => {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const at = Math.floor(Date.now() / 300_000) * 300 - 600
+      // the page last saw epoch 7; a stale page's drawing that the epoch gate refused stayed in
+      // the journal, for an instrument the web has none for (it was not there before)
+      localStorage.setItem('oa-chart:epoch', '7')
+      const phone = {
+        version: 2,
+        drawings: [
+          {
+            id: 'phone-1',
+            tool: 'horizontal-line',
+            points: [{ time: at, price: 99 }],
+            style: { color: '#000000' },
+            paneIndex: 0,
+          },
+        ],
+      }
+      localStorage.setItem(
+        WIDGET_KEYS.journal,
+        JSON.stringify({
+          version: 1,
+          entries: { [WIDGET_KEYS.drawings]: JSON.stringify(phone) },
+          was: { [WIDGET_KEYS.drawings]: [null] },
+        }),
+      )
+      const reset = fixtureStore()
+      reset.delete(WIDGET_KEYS.drawings)
+      const page = await mountChart({ answer: nativeWith(reset) })
+      page.push(CHART_TOPICS.init, withSetup(fixtureSetup({ epoch: 1 })) as never)
+      await waitFor(page.ready, 8000)
+      await waitFor(() => reset.get(SETTINGS_EPOCH_KEY) === '1')
+      const w = built.mock.calls[0]?.[0] as Widget
+      expect(w.draw.drawings()).toEqual([])
+      expect(reset.has(WIDGET_KEYS.drawings)).toBe(false)
+      expect(localStorage.getItem(WIDGET_KEYS.journal)).toBeNull()
+      expect(localStorage.getItem('oa-chart:epoch')).toBe('1')
+      expect(toasts()).toBe(0)
+      await page.unmount()
+    })
+
     test("with custom JavaScript on, the fixture's vwap_bands runs in its worker; ema and oi_feed are not run", async () => {
       const built = jest.spyOn(glue, 'attachTrading')
       fakeWorkers.reset()

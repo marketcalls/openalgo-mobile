@@ -429,9 +429,10 @@ dropped. On a profile without chart sync it is today's handler and ignores the e
 ### 10.3 The page's journal and its settings marker
 
 - `chart.init.setup.epoch` carries the epoch. Before it builds its storage, the page compares it with the epoch it last saw,
-  kept beside the journal in its own `localStorage` as `oa-chart:epoch`; on a newer one it removes `oac-widget-journal:chart`
+  kept beside the journal in its own `localStorage` as `oa-chart:epoch`; on any other one it removes `oac-widget-journal:chart`
   and records the new epoch, so a phone drawing still journaled from before the reset is never merged back over the web's
-  setup. Within one epoch the journal works as today. (Where the page has no real `localStorage`, Android's in-memory
+  setup. A lower epoch counts: sign-out, "Clear data" and a server move delete the record (7.2, 7.4), so epochs restart at 1,
+  and `oa-chart:epoch` is the WebView's, shared by every profile. Within one epoch the journal works as today. (Where the page has no real `localStorage`, Android's in-memory
   stand-in, `safeLocalStorage()` returns null and there is no journal to clear, `src/dom/web/storage.ts:57-67`.)
 - **Reconciled** (the PRD kept "settings applied this epoch" in the page's `localStorage`, which Android does not keep): the
   page records the epoch whose settings it applied in the bridged native storage, key `oac-widget:oa-mobile:settings-epoch`
@@ -734,7 +735,8 @@ Jest 30; the `dom` project in jsdom for the chart page, as `src/dom/chart/chart.
   are applied once per epoch with `applyChartSettings` and an unknown key is ignored; the widget then restores the remaining
   studies and the drawings of `NSE:INFY` (extending the persistence round-trip at `chart.test.ts:879-941`, which still fails on
   any unexpected key); a newer epoch removes `oac-widget-journal:chart` before the storage is built and a journaled drawing from
-  before the reset does not reappear; the same epoch keeps the journal; without a setup the page is today's.
+  before the reset does not reappear (a lower epoch, after the record restarted, the same); the same epoch keeps the journal;
+  without a setup the page is today's.
 - **OpenScript:** the fixture's `rsi_div.oscript` compiles and registers `openscript:rsi_div`; a compile error is reported; facts
   are asked once per instrument.
 - **Worker loader** (jsdom has no Worker: a fake worker that runs the loop in a separate `vm` context with no `document`): a module

@@ -210,7 +210,7 @@ function openPage(
     // a setup the page cannot read is none: the chart builds as without chart sync
     const setup = isSetup(init.setup) ? init.setup : null
     const journal = safeLocalStorage()
-    // chart sync step 1, before the storage is built: a newer epoch drops the journal (10.3)
+    // chart sync step 1, before the storage is built: another epoch drops the journal (10.3)
     if (setup !== null) checkJournal(journal, setup.epoch)
     const bridged = createBridgedStorage(client, journal)
     run =

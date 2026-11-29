@@ -4,8 +4,8 @@
 // whose inputs its descriptor refuses, then toasts and stops saving over it
 // (openalgo-charts widget-persist.ts applySavedLayout). So, when `chart.init` carries a setup:
 //
-// 1. the journal: a newer epoch than the page last saw removes the widget's write journal, so a
-//    phone change journaled before native's reset never lands over the web's setup;
+// 1. the journal: an epoch other than the one the page last saw removes the widget's write journal,
+//    so a phone change journaled before native's reset never lands over the web's setup;
 // 2. the trader's code registers (dom/chart/openscript.ts, dom/chart/customModules.ts);
 // 3. the state is taken out of the widget's storage and filtered: custom studies this page did
 //    not load, then studies not registered, an unknown chart type made candlestick;
@@ -80,9 +80,12 @@ export function dropped(
 }
 
 /**
- * Step 1 (design 10.3): on an epoch newer than the one this page's storage last saw, remove the
- * widget's journal and record the epoch. Within one epoch the journal works as without a setup.
- * A page without a real localStorage (Android's in-memory stand-in) has no journal to clear.
+ * Step 1 (design 10.3): on an epoch other than the one this page's storage last saw, remove the
+ * widget's journal and record the epoch. A lower one is a reset too: the epoch lives in the
+ * profile's chartSync record, which sign-out, Clear data and a server move delete, so it restarts
+ * at 1, and this key is the WebView's, shared by every profile. Within one epoch the journal works
+ * as without a setup. A page without a real localStorage (Android's in-memory stand-in) has no
+ * journal to clear.
  */
 export function checkJournal(
   journal: StorageLike | null,
@@ -91,7 +94,7 @@ export function checkJournal(
   if (journal === null) return 'none'
   try {
     const seen = Number(journal.getItem(EPOCH_KEY) ?? 0)
-    if (Number.isFinite(seen) && epoch <= seen) return 'kept'
+    if (epoch === seen) return 'kept'
     journal.removeItem(JOURNAL_KEY)
     journal.setItem(EPOCH_KEY, String(epoch))
     return 'cleared'

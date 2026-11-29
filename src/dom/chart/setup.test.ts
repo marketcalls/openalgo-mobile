@@ -76,7 +76,7 @@ test("the keys are the widget's own and the design's", () => {
 })
 
 describe('the journal (design 10.3)', () => {
-  test('a newer epoch removes the journal and records the epoch; the same epoch keeps it', () => {
+  test('another epoch removes the journal and records the epoch; the same epoch keeps it', () => {
     const ls = memory({ [JOURNAL_KEY]: '{"version":1,"entries":{}}', other: 'x' })
     expect(checkJournal(ls, 3)).toBe('cleared')
     expect(ls.data.has(JOURNAL_KEY)).toBe(false)
@@ -85,9 +85,16 @@ describe('the journal (design 10.3)', () => {
     ls.setItem(JOURNAL_KEY, '{"version":1,"entries":{"k":"v"}}')
     expect(checkJournal(ls, 3)).toBe('kept')
     expect(ls.data.get(JOURNAL_KEY)).toBe('{"version":1,"entries":{"k":"v"}}')
-    // an older epoch (a page posted before a reset that another page saw) clears nothing
-    expect(checkJournal(ls, 2)).toBe('kept')
-    expect(ls.data.has(JOURNAL_KEY)).toBe(true)
+    // a lower epoch is a reset too: the profile's record went (sign-out, Clear data, a server
+    // move), so its epochs restarted, and this key is the WebView's, shared by every profile
+    expect(checkJournal(ls, 1)).toBe('cleared')
+    expect(ls.data.has(JOURNAL_KEY)).toBe(false)
+    expect(ls.data.get(EPOCH_KEY)).toBe('1')
+    // an epoch the page cannot read is none it saw
+    ls.setItem(EPOCH_KEY, 'x')
+    ls.setItem(JOURNAL_KEY, 'j')
+    expect(checkJournal(ls, 1)).toBe('cleared')
+    expect(ls.data.get(EPOCH_KEY)).toBe('1')
   })
 
   test("epoch 0 (nothing applied yet) keeps the journal of the phone's own chart", () => {
