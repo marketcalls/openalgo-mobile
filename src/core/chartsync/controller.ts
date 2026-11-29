@@ -382,7 +382,9 @@ export function createChartSyncController(d: ChartSyncDeps): ChartSyncController
         },
       )
       const refused = scopeRefusal(r)
-      const html = r.kind !== 'not_modified' && r.contentType.toLowerCase().includes('text/html')
+      // A page means chart sync is gone only at 200: at any other status (nginx's 429 or 503, a
+      // proxy's 502) it is a failure, as discovery reads one, the status first.
+      const html = r.kind === 'ok' && r.contentType.toLowerCase().includes('text/html')
       const data = r.kind === 'ok' && !html ? StateReplySchema.safeParse(parseJson(r.text)) : null
       const doc = data?.success && isRecord(data.data.data) ? data.data.data : null
       const next = doc && check(doc)

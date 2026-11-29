@@ -41,6 +41,13 @@ const msg = (m: Record<string, unknown>) => ({ v: 1, kind: 'storage', ...m }) as
 
 type Reply = { status: number; body?: string; headers?: Record<string, string> } | 'hang' | 'error'
 
+/** A page as nginx or a proxy writes one (dev/mock-server/rest.mjs RATE_LIMITED.nginx). */
+const htmlPage = (status: number, title: string): Reply => ({
+  status,
+  body: `<html>\r\n<head><title>${title}</title></head>\r\n<body>\r\n<center><h1>${title}</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n`,
+  headers: { 'content-type': 'text/html' },
+})
+
 class Xhr implements XhrLike {
   readyState = 0
   status = 0
@@ -675,6 +682,12 @@ describe('the answers (design 6)', () => {
     ['no reply', 'error' as const],
     ['a body that is not the document', { status: 200, body: '{"status":"success","data":{}}' }],
     ['a body that is not JSON', { status: 200, body: '{"status":' }],
+    // Pages, not chart sync gone: the status is read before the content type, as discovery does.
+    ["the nginx 429 page of OpenAlgo's docker install", htmlPage(429, '429 Too Many Requests')],
+    ["nginx's limit_req 503 page (its default status)", htmlPage(503, '503 Service Unavailable')],
+    ['a proxy 502 page', htmlPage(502, '502 Bad Gateway')],
+    ['a proxy 504 page', htmlPage(504, '504 Gateway Time-out')],
+    ['a 403 page that is no ban and no scope refusal', htmlPage(403, '403 Forbidden')],
   ])('%s keeps the copy and resets to it: synced as of the last fetch', async (_name, reply) => {
     const s = setup()
     await cold(s)
@@ -694,13 +707,13 @@ describe('the answers (design 6)', () => {
     expect(await s.c.prepareChart({ exchange: 'NSE', symbol: 'INFY' })).toBeNull()
   })
 
-  test('a 404 (chart sync gone from the server) is off; nothing more is asked', async () => {
+  test.each([
+    ['a 404 page', htmlPage(404, '404 Not Found')],
+    ['a JSON 404', { status: 404, body: '{"status":"error","message":"Not found"}' }],
+    ["a 200 page (an older server's web app, or its login page)", htmlPage(200, 'OpenAlgo')],
+  ])('%s: chart sync is gone from the server, off; nothing more is asked', async (_n, reply) => {
     const s = setup()
-    s.server.next.push({
-      status: 404,
-      body: '<html></html>',
-      headers: { 'content-type': 'text/html' },
-    })
+    s.server.next.push(reply)
     await cold(s)
     expect(s.c.getState().status).toEqual({ kind: 'off' })
     await s.away(LONG_BACKGROUND_MS)
