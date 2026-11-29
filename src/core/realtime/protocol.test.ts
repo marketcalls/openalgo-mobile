@@ -1,5 +1,4 @@
 import {
-  authMsg,
   depthRestToPatch,
   multiquoteToPatch,
   parseInbound,
@@ -8,6 +7,7 @@ import {
   subscribeMsg,
   subscribeOrdersMsg,
   tickToPatch,
+  tokenAuthMsg,
   unsubscribeMsg,
 } from './protocol'
 
@@ -124,7 +124,7 @@ describe('parseInbound', () => {
 describe('builders', () => {
   const pairs = [{ symbol: 'RELIANCE', exchange: 'NSE' }]
   test('auth, ping, orders', () => {
-    expect(authMsg('k')).toBe('{"action":"authenticate","api_key":"k"}')
+    expect(tokenAuthMsg('t')).toBe('{"action":"authenticate","access_token":"t"}')
     expect(pingMsg()).toBe('{"action":"ping"}')
     expect(subscribeOrdersMsg()).toBe('{"action":"subscribe_orders"}')
   })

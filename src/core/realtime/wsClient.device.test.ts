@@ -1,4 +1,5 @@
-// The live feed of a device profile (device sign-in design 9).
+// The live feed's sign-in (device sign-in design 9): the token before the socket, its renewal on
+// the open socket, the refusals, 4401 and 4403. No frame ever carries a key.
 import type { WsCaps } from '~/core/capabilities/gates'
 import { ApiError } from '~/core/http/errors'
 import { clearLogs, getLogLines } from '~/core/log/logger'
@@ -11,7 +12,7 @@ import {
   wsError,
 } from '../../../test/helpers/fakeSocket'
 import { testLiveFeed } from './handshake'
-import { authMsg, parseInbound, tokenAuthMsg } from './protocol'
+import { parseInbound, tokenAuthMsg } from './protocol'
 import { createTickStore } from './tickStore'
 import { createRealtime, type SocketAuth } from './wsClient'
 
@@ -38,7 +39,12 @@ beforeEach(() => {
     jest.spyOn(console, m).mockImplementation(() => {})
   }
 })
+/** Every socket the tests made: none may ever send a key (device-only design 5.1). */
+const feeds: ReturnType<typeof fakeSockets>[] = []
 afterEach(() => {
+  for (const f of feeds.splice(0)) {
+    for (const s of f.sockets) expect(s.sent.join('\n')).not.toMatch(/api_?key/i)
+  }
   jest.useRealTimers()
   jest.restoreAllMocks()
 })
@@ -67,6 +73,7 @@ function tokens(o: { reauthInMs?: number } = {}) {
 
 function setup(t = tokens()) {
   const f = fakeSockets()
+  feeds.push(f)
   // No pings: these sockets answer none, and the renewal timing is what is tested.
   let ws: WsCaps = { orderStream: null, ping: false, close1012: true, authDeadline: true }
   const profile = { feedMode: 'live' as 'live' | 'polling', lastFeedRetryAt: null as number | null }
@@ -85,7 +92,6 @@ function setup(t = tokens()) {
     },
     isExchangeOpen: () => true,
     onBrokerError: jest.fn(async () => 'active' as const),
-    onKeyInvalid: jest.fn(),
     on1012: jest.fn(),
     onSilence: jest.fn(),
     onOrderUpdate: jest.fn(),
@@ -244,7 +250,7 @@ test('a spurious 4403 reconnects once; a second within 60 s hands the feed to po
   expect(h.f.sockets).toHaveLength(2)
 })
 
-test('1012 reconnects with a fresh token, as for the key', async () => {
+test('1012 reconnects with a fresh token', async () => {
   const h = setup()
   h.rt.start()
   const s = await opened(h.f, 1)
@@ -293,9 +299,8 @@ test('stop while the token is on its way opens nothing', async () => {
 })
 
 describe('the frames', () => {
-  test('tokenAuthMsg, and the key frame unchanged', () => {
+  test('tokenAuthMsg is the only authenticate frame', () => {
     expect(tokenAuthMsg('t')).toBe('{"action":"authenticate","access_token":"t"}')
-    expect(authMsg('k')).toBe('{"action":"authenticate","api_key":"k"}')
   })
 
   test('a re-authentication success is reauth_ok, a first success auth_ok', () => {
@@ -303,8 +308,9 @@ describe('the frames', () => {
     expect(parseInbound(JSON.stringify(DEVICE_OK))).toEqual({ t: 'auth_ok', broker: 'zerodha' })
   })
 
-  test('testLiveFeed takes a WireAuth or, as today, a key string', async () => {
+  test('testLiveFeed authenticates with the token', async () => {
     const f = fakeSockets()
+    feeds.push(f)
     const token = fakeAccessToken()
     const r = testLiveFeed(URL, { kind: 'bearer', token }, { WebSocketImpl: f.WebSocketImpl })
     f.last().serverOpen()
@@ -312,12 +318,5 @@ describe('the frames', () => {
     f.last().serverSend(DEVICE_OK)
     f.last().serverSend(PONG)
     await expect(r).resolves.toEqual({ ok: true, broker: 'zerodha', ping: true })
-    const key = 'ab'.repeat(32)
-    void testLiveFeed(URL, { kind: 'apikey', key }, { WebSocketImpl: f.WebSocketImpl })
-    f.last().serverOpen()
-    expect(f.last().sent).toEqual([authMsg(key)])
-    void testLiveFeed(URL, key, { WebSocketImpl: f.WebSocketImpl })
-    f.last().serverOpen()
-    expect(f.last().sent).toEqual([authMsg(key)])
   })
 })

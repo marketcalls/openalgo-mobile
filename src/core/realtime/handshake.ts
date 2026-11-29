@@ -2,7 +2,7 @@
 // it three times before choosing polling; the realtime client runs it once to leave polling.
 import type { SetTimer } from '~/core/http/scheduler'
 import { log } from '~/core/log/logger'
-import { authMsg, parseInbound, pingMsg, tokenAuthMsg } from './protocol'
+import { parseInbound, pingMsg, tokenAuthMsg } from './protocol'
 
 // Handlers take their event bivariantly, so React Native's, the DOM's and `ws`'s sockets all fit.
 type Handler<E> = { bivarianceHack(ev: E): void }['bivarianceHack']
@@ -59,24 +59,18 @@ export function detach(s: SocketLike, close: boolean) {
  * How a socket authenticates: contract's `WireAuth`, restated so this file needs nothing from
  * core/auth (which imports HandshakeResult from here).
  */
-export type FeedAuth = { kind: 'apikey'; key: string } | { kind: 'bearer'; token: string }
+export type FeedAuth = { kind: 'bearer'; token: string }
 
-/** The authenticate frame for a key (as today) or a device's access token. */
-export const authFrame = (auth: FeedAuth | string): string =>
-  typeof auth === 'string'
-    ? authMsg(auth)
-    : auth.kind === 'apikey'
-      ? authMsg(auth.key)
-      : tokenAuthMsg(auth.token)
+/** The authenticate frame: the device's access token. */
+export const authFrame = (auth: FeedAuth): string => tokenAuthMsg(auth.token)
 
 /**
  * Tries the live feed up to `attempts` times, waiting 1 s, then 2 s (doubling) between them.
- * A key or broker error ends it at once: trying again cannot help. `auth` is a key string (as
- * today) or a WireAuth: a device profile's access token.
+ * A sign-in or broker error ends it at once: trying again cannot help.
  */
 export async function testLiveFeed(
   url: string,
-  auth: FeedAuth | string,
+  auth: FeedAuth,
   {
     WebSocketImpl,
     attempts = 3,

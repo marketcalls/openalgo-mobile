@@ -1,6 +1,6 @@
-// The live feed (design 7.6): one socket per server, authenticated with the api key or a device's
-// access token (device sign-in design 9), kept alive with application pings, reconnected with
-// backoff, and handed to polling when it cannot be had.
+// The live feed (design 7.6): one socket per server, authenticated with the device's access token
+// (device sign-in design 9), kept alive with application pings, reconnected with backoff, and
+// handed to polling when it cannot be had.
 
 import type { CapabilityStore } from '~/core/capabilities/store'
 import { ApiError } from '~/core/http/errors'
@@ -10,14 +10,12 @@ import type { BrokerSession } from '~/core/services/connection'
 import {
   defaultTimer,
   detach,
-  type FeedAuth,
   type HandshakeResult,
   type SocketLike,
   testLiveFeed,
   type WebSocketCtor,
 } from './handshake'
 import {
-  authMsg,
   type Inbound,
   type OrderUpdate,
   parseInbound,
@@ -51,8 +49,8 @@ export type FeedStatus = {
 }
 
 /**
- * A device profile's socket credential (device sign-in design 9). Every method rejects with an
- * ApiError when no token can be had.
+ * The socket's credential, the device's sign-in (device sign-in design 9). Every method rejects
+ * with an ApiError when no token can be had.
  */
 export type SocketAuth = {
   /**
@@ -92,10 +90,8 @@ export type RealtimeDeps = {
   /** The profile's live-feed URL; none means polling. */
   url: () => string | null | undefined
   feedMode: () => 'live' | 'polling'
-  /** Throws while the vault is locked. Exactly one of `getKey` and `auth`. */
-  getKey?: () => string
-  /** A device profile's token source instead of the key. */
-  auth?: SocketAuth
+  /** The device's token source; it rejects while the app is locked. */
+  auth: SocketAuth
   WebSocketImpl: WebSocketCtor
   /** The profile's last live-feed retry (ms), which seeds the 10-minute window. */
   lastFeedRetryAt: () => number | null
@@ -104,8 +100,6 @@ export type RealtimeDeps = {
   isExchangeOpen: (exchange: string, now: number) => boolean
   /** S11: a BROKER_* code is not proof of logout, so the session is checked. */
   onBrokerError: (code: string) => Promise<BrokerSession>
-  /** The API key path's AUTHENTICATION_ERROR. Optional: a device profile's socket never calls it. */
-  onKeyInvalid?: () => void
   on1012: () => void
   onSilence: () => void
   onOrderUpdate: (u: OrderUpdate) => void
@@ -180,7 +174,6 @@ const REPEAT_CLOSE_MS = 60_000
 const kindOf = (e: unknown) => (e instanceof ApiError ? e.kind : null)
 
 export function createRealtime(d: RealtimeDeps): Realtime {
-  if (!d.getKey === !d.auth) throw new Error('createRealtime takes exactly one of getKey and auth')
   const cfg: RealtimeConfig = { ...REALTIME_DEFAULTS, ...d.config }
   const now = d.now ?? Date.now
   const setTimer = d.setTimer ?? defaultTimer
@@ -211,7 +204,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   let lastRetryAt: number | null = null
   let liveAt = 0
   let silenceFires = 0
-  /** A device socket's token and when it came, for this connection's re-auth. */
+  /** This connection's token and when it came, for its re-auth. */
   let credential: { token: string; reauthInMs: number; at: number } | null = null
   /** AUTHENTICATION_ERRORs since the last auth_ok (design 9: twice hands off to polling). */
   let authRefusals = 0
@@ -275,16 +268,12 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       update({ state: 'polling' })
       return
     }
-    if (d.auth) {
-      openWithToken(d.auth, url)
-      return
-    }
-    connect(url)
+    openWithToken(d.auth, url)
   }
 
   /**
-   * A device socket gets its credential before it exists, so the server's 15 s authenticate
-   * deadline never includes a refresh.
+   * A socket gets its credential before it exists, so the server's 15 s authenticate deadline
+   * never includes a refresh.
    */
   function openWithToken(auth: SocketAuth, url: string) {
     update({ state: 'connecting' })
@@ -383,26 +372,12 @@ export function createRealtime(d: RealtimeDeps): Realtime {
 
   function onOpen() {
     update({ state: 'authenticating' })
-    if (d.auth) {
-      if (!credential) {
-        release(true)
-        fail()
-        return
-      }
-      send(tokenAuthMsg(credential.token))
-      log.debug(TAG, '→ authenticate')
-      return
-    }
-    let key: string
-    try {
-      key = (d.getKey as () => string)()
-    } catch {
-      log.warn(TAG, 'the key is locked away; the feed stops')
+    if (!credential) {
       release(true)
-      update({ state: 'stopped' })
+      fail()
       return
     }
-    send(authMsg(key))
+    send(tokenAuthMsg(credential.token))
     log.debug(TAG, '→ authenticate')
   }
 
@@ -460,10 +435,9 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   }
 
   function reauth() {
-    const auth = d.auth
-    if (!auth || status.state !== 'live') return
+    if (status.state !== 'live') return
     const at = epoch
-    auth.token().then(
+    d.auth.token().then(
       ({ token, reauthInMs }) => {
         if (at !== epoch || status.state !== 'live') return
         credential = { token, reauthInMs, at: now() }
@@ -497,7 +471,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
     if (credential) scheduleReauth(credential)
   }
 
-  /** The reconnects ran out, or a device's fresh token was refused twice: polling (B7). */
+  /** The reconnects ran out, or a fresh token was refused twice: polling (B7). */
   function handOff(why: string) {
     handedOff = true
     lastRetryAt = now()
@@ -508,7 +482,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   }
 
   function onError(code: string, message: string) {
-    if (code === 'AUTHENTICATION_ERROR' && d.auth) {
+    if (code === 'AUTHENTICATION_ERROR') {
       // REST decides about sign-out, never the socket alone: one refresh, one reconnect, then
       // polling (design 9).
       const token = credential?.token
@@ -521,10 +495,6 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       }
       refusedToken = token
       open()
-    } else if (code === 'AUTHENTICATION_ERROR') {
-      release(true)
-      update({ state: 'key_invalid' })
-      d.onKeyInvalid?.()
     } else if (code.startsWith('BROKER_')) {
       void onBrokerError(code)
     } else if (code === 'NOT_AUTHENTICATED') {
@@ -583,7 +553,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
   function onClose(code: number) {
     release(false)
     log.info(TAG, `closed ${code}`)
-    if (d.auth && code === 4401) {
+    if (code === 4401) {
       // The token lapsed: reconnect at once with one good for 5 minutes; again soon, back off.
       const repeat = last4401At !== null && now() - last4401At < REPEAT_CLOSE_MS
       last4401At = now()
@@ -592,7 +562,7 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       else open()
       return
     }
-    if (d.auth && code === 4403) {
+    if (code === 4403) {
       onSignedOutClose()
       return
     }
@@ -608,12 +578,11 @@ export function createRealtime(d: RealtimeDeps): Realtime {
 
   /** 4403: the feed stops, and one refresh confirms it (design 9, 10.1). */
   function onSignedOutClose() {
-    const auth = d.auth as SocketAuth
     const repeat = last4403At !== null && now() - last4403At < REPEAT_CLOSE_MS
     last4403At = now()
     update({ state: 'reconnecting', lastCloseCode: 4403 })
     const at = epoch
-    void auth.confirmRevocation().then((r) => {
+    void d.auth.confirmRevocation().then((r) => {
       if (at !== epoch) return
       if (r === 'signed_out') update({ state: 'stopped' })
       else if (repeat) handOff('the live feed said signed out twice, the server did not')
@@ -707,35 +676,29 @@ export function createRealtime(d: RealtimeDeps): Realtime {
       armRetry()
       return
     }
-    let key = ''
-    if (!d.auth) {
-      try {
-        key = (d.getKey as () => string)()
-      } catch {
-        return
-      }
-    }
     retrying = true
     lastRetryAt = now()
     const at = epoch
     log.info(TAG, 'retrying the live feed')
-    const handshake = (a: string | FeedAuth) =>
-      testLiveFeed(url, a, {
-        WebSocketImpl: d.WebSocketImpl,
-        attempts: 1,
-        authTimeoutMs: cfg.authTimeoutMs,
-        pongTimeoutMs: cfg.pongTimeoutMs,
-        setTimer,
-      })
-    // A device's retry takes a fresh token first; the key's goes at once, as it always did.
-    const tried = d.auth
-      ? d.auth.token().then(({ token }) => handshake({ kind: 'bearer', token }))
-      : handshake(key)
+    // The retry takes a fresh token first; one that cannot be had counts as a failed retry.
+    const tried = d.auth.token().then(({ token }) =>
+      testLiveFeed(
+        url,
+        { kind: 'bearer', token },
+        {
+          WebSocketImpl: d.WebSocketImpl,
+          attempts: 1,
+          authTimeoutMs: cfg.authTimeoutMs,
+          pongTimeoutMs: cfg.pongTimeoutMs,
+          setTimer,
+        },
+      ),
+    )
     void tried
       .catch((): HandshakeResult => ({ ok: false, reason: 'auth_error' }))
       .then((r) => {
         retrying = false
-        // Ruling 188: a BROKER_* answer proves the socket reaches OpenAlgo and takes the key, so
+        // Ruling 188: a BROKER_* answer proves the socket reaches OpenAlgo and takes the token, so
         // the feed is live with the broker logged out; the broker login then starts it at once.
         const reached = r.ok || r.reason === 'broker_error'
         d.onPollingRetry(reached)

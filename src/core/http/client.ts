@@ -5,11 +5,11 @@ import type { z } from 'zod'
 import { NGROK_HEADER } from '~/core/config/constants'
 import { log } from '~/core/log/logger'
 import {
+  AUTHED_GETS,
   DEFAULT_TIMEOUT_MS,
   ENDPOINTS,
   type EndpointDef,
   type EndpointId,
-  AUTHED_GETS,
   type Lane,
 } from './endpoints'
 import {
