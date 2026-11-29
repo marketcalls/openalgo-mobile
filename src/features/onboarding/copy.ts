@@ -1,5 +1,6 @@
 // What onboarding says, by case (design 7.1). Account's server settings reuse it. Device sign-in's
-// sentences follow the device sign-in design (5.2, 6, 10.1, 12.2) word for word.
+// sentences follow the device sign-in design (5.2, 6, 10.1) and the device-only design (4) word
+// for word.
 import {
   type DeviceAvailability,
   type DeviceEndpoints,
@@ -7,15 +8,15 @@ import {
   SCOPE_LABELS,
   type StartResult,
 } from '~/core/auth/contract'
-import { DEVICE_SIGN_IN_VERSION } from '~/core/config/constants'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { ApiError, userMessage } from '~/core/http/errors'
-import type { KeyStepResult, ServerStepResult, UrlError } from './flow'
+import type { ServerStepResult, UrlError } from './flow'
 
 export const ENV_LINES = ["FLASK_HOST_IP='0.0.0.0'", "WEBSOCKET_HOST='0.0.0.0'"] as const
 
 export const COPY = {
   httpWarning:
-    'Not encrypted: anyone on the same Wi-Fi can capture what the app sends, your API key or sign-in included. Use this only on a network you trust.',
+    'Not encrypted: anyone on the same Wi-Fi can capture what the app sends, your sign-in included. Use this only on a network you trust.',
   httpAck: 'I understand',
   unreachable: "Can't reach this server. Check the address and that OpenAlgo is running.",
   homeUnreachable: `If OpenAlgo runs on this PC with a stock .env, it listens only on 127.0.0.1. In .env set ${ENV_LINES[0]} and ${ENV_LINES[1]}, then restart OpenAlgo.`,
@@ -23,11 +24,12 @@ export const COPY = {
     'Also allow Local Network for OpenAlgo in Settings > Privacy & Security > Local Network.',
   notOpenAlgo: "This doesn't look like an OpenAlgo server",
   tooOld: 'Update OpenAlgo',
+  /** The floor (device-only design 4.2): the update screen's `update-floor`, Server settings' line. */
+  updateFloor: `Update OpenAlgo to ${MIN_SERVER_VERSION} or later`,
   tooOldNative: 'Native install: run install/update.sh, then restart OpenAlgo.',
   tooOldDocker: 'Docker: docker pull marketcalls/openalgo:latest, then recreate the container.',
-  findKey: 'Where do I find this?',
-  scanHint: 'To scan the key with the camera, tap Show first.',
-  brokerLoggedOut: 'Your key works; log in to your broker on the OpenAlgo web to see live data.',
+  /** The server step's discovery got no answer (device-only design 3): `server-continue` again. */
+  deviceUnknown: "Couldn't check whether this server offers device sign-in. Try again.",
   feedLive: 'Live feed works.',
   feedFailed: 'Live feed unavailable: prices refresh every few seconds',
   setupHelp: 'Setup help',
@@ -60,20 +62,12 @@ const URL_ERRORS: Record<UrlError, string> = {
   wrong_scheme: 'A live feed address starts with wss:// or ws://.',
 }
 
-const KEY_ERRORS = {
-  format: 'An OpenAlgo API key is 64 characters, 0-9 and a-f.',
-  invalid: 'This server does not accept that key. Copy it again from its API key page.',
-} as const
-
 export const urlErrorText = (reason: UrlError): string => URL_ERRORS[reason]
 
 export const usingUrl = (url: string) => `Using ${url}`
 
+/** The confirm before the feed test carries this phone's access token to another host. */
 export const wsHostDiffers = (wsHost: string, restHost: string) =>
-  `The live feed is on ${wsHost}, not ${restHost}. Your API key will be sent there. Continue?`
-
-/** The same confirm when the feed test would carry a device's access token. */
-export const wsHostDiffersDevice = (wsHost: string, restHost: string) =>
   `The live feed is on ${wsHost}, not ${restHost}. Your sign-in will be sent there. Continue?`
 
 const errorText = (e: unknown) => (e instanceof ApiError ? userMessage(e) : COPY.failed)
@@ -96,10 +90,6 @@ export function serverErrorLines(
   }
 }
 
-export function keyErrorText(r: Exclude<KeyStepResult, { kind: 'ok' }>): string {
-  return r.kind === 'error' ? errorText(r.error) : KEY_ERRORS[r.kind]
-}
-
 /** "Sign in with this device" and its states (device sign-in design 5.2 and 6). */
 export const DEVICE_COPY = {
   intro:
@@ -116,11 +106,12 @@ export const DEVICE_COPY = {
   stillTrying: "Can't reach the server. Still trying…",
   gettingCode: 'Getting a code…',
   checking: 'Approved. Checking the sign-in…',
+  /** The code endpoint went away since discovery: the server step runs again. */
+  recheck: 'Checking the server again…',
+  gone: 'This server no longer offers device sign-in.',
   cancel: 'Cancel',
-  useKey: 'Use an API key instead',
   tooMany: 'Too many sign-in requests are waiting. Try again in a few minutes.',
   unreachable: "Can't reach the server. Check your connection and try again.",
-  gone: 'This server no longer offers device sign-in.',
   denied: 'Sign-in was denied on the OpenAlgo web.',
   expired: 'The code expired before it was approved.',
   restart: 'Get a new code',
@@ -134,7 +125,6 @@ export const DEVICE_COPY = {
     'View only: Trading was not ticked. To trade here, sign out of this device and sign in again with Trading ticked.',
   wsLoopback:
     "The server's live feed only listens on that computer. Set WEBSOCKET_HOST to 0.0.0.0 in .env and restart OpenAlgo.",
-  checkAgain: "Couldn't check for device sign-in. Try again",
 } as const
 
 /** "A, B and C": the approval page's labels, in DEVICE_SCOPES order. */
@@ -163,7 +153,10 @@ export function expiresInText(ms: number): string {
   return `Code expires in ${m}:${String(s).padStart(2, '0')}`
 }
 
-/** `device-error`: why no code came (design 6, "Device screen, start"). */
+/**
+ * `device-error`: why no code came (design 6, "Device screen, start"). A refusal other than 429
+ * is final: trying again cannot help (device-only design 4.2).
+ */
 export function startErrorText(r: Exclude<StartResult, { kind: 'ok' } | { kind: 'gone' }>): string {
   if (r.kind === 'failed') {
     const k = r.error.kind
@@ -171,7 +164,7 @@ export function startErrorText(r: Exclude<StartResult, { kind: 'ok' } | { kind: 
   }
   if (r.error === 'temporarily_unavailable') return DEVICE_COPY.tooMany
   if (r.error === 'invalid_request' && r.message) return r.message
-  return `This server's device sign-in did not accept this app (${r.error}). Use your API key.`
+  return `This server's device sign-in did not accept this app (${r.error}).`
 }
 
 /** A poll refused with an OAuth error the loop does not know (design 6, "Other OAuth error"). */
@@ -182,62 +175,114 @@ export const pollFailedText = (r: { error: string; message: string | null }) =>
 export const scopesMissingText = (missing: readonly DeviceScope[]) =>
   `This phone needs Market data and Account to work, and the approval left out ${labelsOf(missing)}.`
 
-/**
- * `key-device-note`: why the key screen shows instead of the device screen (table 4.2), or null
- * when there is nothing to say. An older server without device sign-in gets the release that
- * adds it (owner, 2026-11-29).
- */
-export function deviceNote(a: DeviceAvailability, at: { host: string }): string | null {
-  switch (a.kind) {
-    case 'off':
-      if (a.reason === 'server_not_ready') {
-        return 'Device sign-in is not ready on this server (its API_KEY_PEPPER is too short). Use your API key.'
-      }
-      return "Device sign-in is turned off on this server. Use your API key, or turn it on in OpenAlgo's .env (DEVICE_AUTH_ENABLED) and restart."
-    case 'unusable':
-      if (a.reason === 'version') {
-        return "This server's device sign-in is newer than this app. Update the app, or use your API key."
-      }
-      if (a.reason === 'scopes') {
-        return 'This server does not offer Market data and Account to devices. Use your API key.'
-      }
-      return `This server's sign-in links do not match the address you entered (${at.host}). Use the address you open OpenAlgo with, or your API key.`
-    case 'absent':
-      return `Update OpenAlgo to ${DEVICE_SIGN_IN_VERSION} or later to sign in with a code instead of the API key.`
-    case 'unknown':
-      return a.error.kind === 'IpBanned' ? userMessage(a.error) : null
-    default:
-      return null
-  }
-}
-
 /** The signed-out screen (device sign-in design 10.1). */
 export const SIGNED_OUT_COPY = {
   title: 'This device was signed out',
   kept: 'Your watchlists and chart drawings are still on this phone.',
   signIn: 'Sign in again',
-  useKey: 'Use an API key instead',
 } as const
 
 export const signedOutReason = (deviceName: string) =>
   `OpenAlgo no longer accepts this phone's sign-in ('${deviceName}'). It was signed out on the OpenAlgo web, the OpenAlgo password was changed, it went unused for 30 days, or its Trading approval reached its 90 days.`
 
-/** Account's switch from the API key to this device (device sign-in design 12.2). */
-export const SWITCH_COPY = {
-  title: 'Sign in with this device',
-  explain:
-    'This phone will stop holding your API key. TradingView, scripts and your other apps keep using the key.',
-  watchOnly:
-    "Trading is turned off for devices on this server: after switching, this phone can't place orders.",
-  start: 'Sign in with this device',
-  unavailable: 'This server does not offer device sign-in right now.',
-  already: 'This phone already signs in with this device.',
-  checkAgain: 'Check again',
-  saveFailed: 'Could not save the sign-in on this phone. Try again.',
-} as const
+/** The update screen (device-only design 4.2): `update-floor`, then `update-version`. */
+export const updateVersionText = (version: string | null) =>
+  version
+    ? `This server runs OpenAlgo ${version}.`
+    : 'This server does not say which OpenAlgo it runs.'
 
-export const switchedToast = (deviceName: string) =>
-  `This phone now signs in as '${deviceName}'. Its API key is gone from the phone.`
+/**
+ * Why a server that passed the probe cannot sign this phone in (device-only design 4.1): one per
+ * discovery answer that is not `on` (and not `unknown`, which stays on the server step).
+ */
+export type DeviceOffVariant =
+  | { kind: 'turned_off' | 'not_ready' | 'off_other' | 'version' | 'scopes' }
+  /** `host` is the address as entered, without its scheme. */
+  | { kind: 'address_mismatch'; host: string }
+  | { kind: 'missing'; version: string; host: string }
+
+/** The variant for discovery's answer at `url`, or null when it is `on` or `unknown`. */
+export function deviceOffVariant(
+  device: DeviceAvailability,
+  at: { url: string; version: string | null },
+): DeviceOffVariant | null {
+  const host = at.url.replace(/^https?:\/\//i, '')
+  switch (device.kind) {
+    case 'off':
+      if (device.reason === 'turned_off') return { kind: 'turned_off' }
+      return { kind: device.reason === 'server_not_ready' ? 'not_ready' : 'off_other' }
+    case 'unusable':
+      if (device.reason === 'address_mismatch') return { kind: 'address_mismatch', host }
+      return { kind: device.reason }
+    case 'absent':
+      // a server with no version and no discovery is too old, and never gets here (design 3)
+      return at.version === null ? null : { kind: 'missing', version: at.version, host }
+    default:
+      return null
+  }
+}
+
+/** The line to set in OpenAlgo's .env (`device-off-env`), where the variant has one. */
+export const DEVICE_AUTH_ENV_LINE = "DEVICE_AUTH_ENABLED = 'True'"
+
+/** `/device-off`: its heading, fix and .env line per variant, and its actions (4.1). */
+export function deviceOffText(v: DeviceOffVariant): {
+  reason: string
+  fix: string
+  env: string | null
+} {
+  switch (v.kind) {
+    case 'turned_off':
+      return {
+        reason: 'Device sign-in is turned off on this server',
+        fix: "OpenAlgo Mobile signs in only with a code you approve on the OpenAlgo web. To turn it on, set this line in OpenAlgo's .env and restart OpenAlgo (Docker: the .env the container uses, then restart the container):",
+        env: DEVICE_AUTH_ENV_LINE,
+      }
+    case 'not_ready':
+      return {
+        reason: 'Device sign-in is not ready on this server',
+        fix: "Its API_KEY_PEPPER is shorter than 32 characters. Change it only as OpenAlgo's upgrade/rotate_pepper.py describes, then restart OpenAlgo.",
+        env: null,
+      }
+    case 'off_other':
+      return {
+        reason: 'Device sign-in is off on this server',
+        fix: "Check DEVICE_AUTH_ENABLED in OpenAlgo's .env, then restart OpenAlgo.",
+        env: DEVICE_AUTH_ENV_LINE,
+      }
+    case 'missing':
+      return {
+        reason: 'This server did not answer the device sign-in check',
+        fix: `It runs OpenAlgo ${v.version}, but ${v.host}/.well-known/openalgo-device did not answer. If nginx, Cloudflare or another proxy sits in front of OpenAlgo, let that path through to it.`,
+        env: null,
+      }
+    case 'version':
+      return {
+        reason: "This server's device sign-in is newer than this app",
+        fix: 'Update OpenAlgo Mobile, then check again.',
+        env: null,
+      }
+    case 'address_mismatch':
+      return {
+        reason: "This server's sign-in links point to another address",
+        fix: `They do not match ${v.host}. Enter the address you open OpenAlgo with in a browser.`,
+        env: null,
+      }
+    case 'scopes':
+      return {
+        reason: 'This server does not offer what the app needs',
+        fix: 'Its device sign-in offers no Market data or Account permission, which the app needs to show prices and your books.',
+        env: null,
+      }
+  }
+}
+
+export const DEVICE_OFF_COPY = {
+  title: 'Device sign-in',
+  check: 'Check again',
+  back: 'Change address',
+  help: 'Setup help',
+} as const
 
 /** Setup help (design 7.1 deployment matrix), in the user's terms. */
 export const HELP = {
@@ -290,7 +335,9 @@ export const HELP = {
   device: {
     title: 'Device sign-in',
     lines: [
-      `OpenAlgo ${DEVICE_SIGN_IN_VERSION} and later can sign this phone in with a short code instead of the API key. The app offers it when the server does, and asks for the API key otherwise.`,
+      `OpenAlgo Mobile signs in with a short code you approve on your OpenAlgo web. It needs OpenAlgo ${MIN_SERVER_VERSION} or later and never holds your API key.`,
+      "Your OpenAlgo account needs an API key (the web's API Key page): signed-in devices use it on the server and never see it.",
+      "Device sign-in is on unless .env says DEVICE_AUTH_ENABLED = 'False'. If the app says it is turned off, set it to 'True' and restart OpenAlgo.",
       'The app opens the approval page at the address you entered. Sign in to OpenAlgo there, check the code, and tick Trading only if this phone should place orders.',
       "This phone then shows on the web's Connected devices page. Signing it out there stops it at once, live feed included; your API key and other apps keep working.",
     ],

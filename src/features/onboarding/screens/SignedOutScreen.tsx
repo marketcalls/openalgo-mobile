@@ -1,8 +1,8 @@
 // "This device was signed out" (device sign-in design 10.1): shown first when core left the
 // notice, after the server ended this device's sign-in (signed out on the web, a password change,
-// 30 days unused, the 90-day Trading limit, a reused token). Either way on clears the notice:
-// "Sign in again" runs the saved address's server step, then the device screen; "Use an API key
-// instead" goes to the key for the same address. Watchlists and drawings were kept.
+// 30 days unused, the 90-day Trading limit, a reused token). Its one action, "Sign in again",
+// clears the notice and runs the saved address's server step, routed as the server screen's
+// (device-only design 3). Watchlists and drawings were kept.
 import { Redirect, useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useDeviceKit } from '~/core/auth/contract'
@@ -26,7 +26,7 @@ export function SignedOutScreen() {
   if (!notice) return <Redirect href="/server" />
   const origin = draft.existing?.restOrigin ?? null
 
-  const leave = async (device: boolean) => {
+  const signInAgain = async () => {
     await kit.clearSignedOutNotice().catch(() => {
       log.warn('onboarding', 'could not clear the signed-out notice')
     })
@@ -35,7 +35,7 @@ export function SignedOutScreen() {
       router.replace('/server')
       return
     }
-    await submit(origin, { host: check.host, home: classifyHost(check.host) === 'home', device })
+    await submit(origin, { host: check.host, home: classifyHost(check.host) === 'home' })
   }
 
   return (
@@ -55,14 +55,7 @@ export function SignedOutScreen() {
           testID="signedout-signin"
           title={SIGNED_OUT_COPY.signIn}
           loading={busy}
-          onPress={() => void leave(true)}
-        />
-        <Button
-          testID="signedout-use-key"
-          title={SIGNED_OUT_COPY.useKey}
-          variant="secondary"
-          disabled={busy}
-          onPress={() => void leave(false)}
+          onPress={() => void signInAgain()}
         />
       </View>
     </ScrollView>

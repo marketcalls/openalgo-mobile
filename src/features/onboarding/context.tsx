@@ -1,9 +1,17 @@
 // What the onboarding screens share while the group is mounted: the deps, the saved profile (its
-// URL prefills the form), the signed-out notice, and each step's result. The key, and a device
-// sign-in's tokens, live here, in React state only, until they are saved; they are never put in a
-// store, a URL, a route param or a log. A device sign-in the draft drops before the save (another
-// server, the key chosen instead) is revoked, best effort, so no unused grant stays on the web.
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+// URL prefills the form), the signed-out notice, and each step's result. A device sign-in's tokens
+// live here, in React state only, until they are saved; they are never put in a store, a URL, a
+// route param or a log. A sign-in the draft drops before the save (another server, a new code) is
+// revoked, best effort, so no unused grant stays on the web.
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import type {
   DeviceAvailability,
   DeviceKit,
@@ -16,9 +24,10 @@ import { log } from '~/core/log/logger'
 import type { BrokerSession } from '~/core/services/connection'
 import type { AppDeps } from '~/core/services/services'
 
+/** The live-feed test and the token store are the device kit's: onboarding needs only these. */
 export type OnboardingDeps = Pick<
   AppDeps,
-  'fetch' | 'WebSocketImpl' | 'kv' | 'secureKV' | 'uuid' | 'now' | 'allowDevHosts'
+  'fetch' | 'kv' | 'secureKV' | 'uuid' | 'now' | 'allowDevHosts'
 >
 
 export type Draft = {
@@ -27,14 +36,10 @@ export type Draft = {
   httpAcked: boolean
   /** The notice core left when the server signed this device out: the signed-out screen. */
   signedOut: SignedOutNotice | null
-  /** From the server step; `device` is what discovery said. */
-  server?: { url: string; host: string; caps: Capabilities; device?: DeviceAvailability }
-  /** The device screen found device sign-in gone since discovery (the key screen says so). */
-  deviceGone?: boolean
+  /** From the server step; `device` is what discovery said there. */
+  server?: { url: string; host: string; caps: Capabilities; device: DeviceAvailability }
   /** The version a too-old server reported, if any. */
   tooOldVersion?: string | null
-  /** From the key step. */
-  key?: { key: string; broker: string | null; brokerSession: BrokerSession }
   /** From the device screen: an approved sign-in with both required permissions, checked. */
   signIn?: { signIn: DeviceSignIn; broker: string | null; brokerSession: BrokerSession }
 }
@@ -58,6 +63,9 @@ export function OnboardingProvider({
   children: ReactNode
 }) {
   const [draft, setDraft] = useState<Draft | null>(null)
+  // The draft as it is now: `update` reads it, never a render's copy, so a step that answers
+  // late still sees (and revokes) the sign-in the draft holds by then.
+  const current = useRef<Draft | null>(null)
 
   useEffect(() => {
     let live = true
@@ -73,7 +81,8 @@ export function OnboardingProvider({
     })
     void Promise.all([profile, notice]).then(([existing, signedOut]) => {
       if (live) {
-        setDraft({ existing, signedOut, httpAcked: existing?.httpWarningAcked ?? false })
+        current.current = { existing, signedOut, httpAcked: existing?.httpWarningAcked ?? false }
+        setDraft(current.current)
       }
     })
     return () => {
@@ -81,17 +90,24 @@ export function OnboardingProvider({
     }
   }, [deps.kv, kit])
 
+  const update = useCallback(
+    (patch: Partial<Draft>) => {
+      const d = current.current
+      if (!d) return
+      const dropped = d.signIn
+      if (dropped && 'signIn' in patch && patch.signIn?.signIn !== dropped.signIn) {
+        const { endpoints, tokens } = dropped.signIn
+        kit.revoke(endpoints, tokens.refreshToken).catch(() => {
+          log.warn('onboarding', 'could not revoke an unused sign-in')
+        })
+      }
+      current.current = { ...d, ...patch }
+      setDraft(current.current)
+    },
+    [kit],
+  )
+
   if (!draft) return null
-  const update = (patch: Partial<Draft>) => {
-    const dropped = draft.signIn
-    if (dropped && 'signIn' in patch && patch.signIn?.signIn !== dropped.signIn) {
-      const { endpoints, tokens } = dropped.signIn
-      kit.revoke(endpoints, tokens.refreshToken).catch(() => {
-        log.warn('onboarding', 'could not revoke an unused sign-in')
-      })
-    }
-    setDraft((d) => (d ? { ...d, ...patch } : d))
-  }
   return (
     <OnboardingContext.Provider value={{ deps, draft, update }}>
       {children}

@@ -2,6 +2,7 @@ import type { AuthDiagnostics } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { buildDiagnostics, capabilityReport, serializeDiagnostics } from './diagnostics'
 
+// a key-shaped value a server message or a log line may still carry (device-only design 7)
 const KEY = 'ab'.repeat(32)
 
 const caps = (version: string): Capabilities => ({
@@ -48,8 +49,9 @@ describe('GTT support', () => {
 
 describe('serializeDiagnostics', () => {
   test('holds no 64-hex string and no apikey value, even when a log line or a field has one', () => {
+    // defence only: the phone holds no key, but a server's message or a page body may name one
     const report = buildDiagnostics({
-      appVersion: '0.1.0',
+      appVersion: '0.2.0',
       server: {
         origin: 'https://algo.example.com',
         version: '2.0.1.6',
@@ -70,13 +72,13 @@ describe('serializeDiagnostics', () => {
         halted: false,
       },
       store: { ticksIn: 1, flushes: 1, keysPublished: 1, keys: 1 },
-      signIn: KEY_SIGN_IN,
+      signIn: DEVICE_SIGN_IN,
       logs: [`INFO [x] sent {"apikey":"${KEY}"} and ${KEY}`],
     })
     const text = serializeDiagnostics(report)
     expect(text).not.toMatch(/[0-9a-f]{64}/i)
     expect(text).not.toContain('apikey":"')
-    expect(JSON.parse(text).appVersion).toBe('0.1.0')
+    expect(JSON.parse(text).appVersion).toBe('0.2.0')
   })
 
   test('keeps the last 200 log lines', () => {
@@ -87,22 +89,15 @@ describe('serializeDiagnostics', () => {
   })
 })
 
-const KEY_SIGN_IN: AuthDiagnostics = {
-  method: 'apikey',
-  status: 'ok',
-  scopes: null,
-  accessValidForS: null,
-  lastRefreshAgoS: null,
-  refreshFailures: 0,
-}
-const DEVICE_SIGN_IN: AuthDiagnostics = {
-  method: 'device',
+/** What this phone's control reports; built without `method`, which the report never carries. */
+const REPORTED: Omit<AuthDiagnostics, 'method'> = {
   status: 'refused',
   scopes: ['read:market', 'read:account', 'write:orders'],
   accessValidForS: 742,
   lastRefreshAgoS: 158,
   refreshFailures: 2,
 }
+const DEVICE_SIGN_IN = REPORTED as AuthDiagnostics
 
 /** Token-shaped fakes, built at run time so no committed file holds one (design 14). */
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
@@ -111,20 +106,31 @@ const REFRESH = `oadr_${'Q7'.repeat(21)}x`
 const USER_CODE = 'BDKF-QRTW'
 
 describe('the sign-in section (device sign-in design 12.1)', () => {
-  test('carries the method, status, scopes, token age and failures', () => {
+  test('carries the status, scopes, token age and failures', () => {
     const r = buildDiagnostics({ ...base(), signIn: DEVICE_SIGN_IN })
-    expect(r.signIn).toEqual(DEVICE_SIGN_IN)
-    expect(JSON.parse(serializeDiagnostics(r)).signIn).toEqual(DEVICE_SIGN_IN)
-    expect(buildDiagnostics(base()).signIn).toEqual(KEY_SIGN_IN)
+    expect(r.signIn).toEqual(REPORTED)
+    expect(JSON.parse(serializeDiagnostics(r)).signIn).toEqual(REPORTED)
   })
 
-  test('copies only its own fields, so nothing else the control holds can ride along', () => {
-    const leaky = { ...DEVICE_SIGN_IN, deviceId: 'dev-0f3a9c', accessToken: JWT } as AuthDiagnostics
+  test('copies only its own fields: no method, no id and no token, whatever the control holds', () => {
+    const leaky = {
+      ...DEVICE_SIGN_IN,
+      method: 'device',
+      deviceId: 'dev-0f3a9c',
+      accessToken: JWT,
+    } as AuthDiagnostics
     const r = buildDiagnostics({ ...base(), signIn: leaky })
-    expect(Object.keys(r.signIn).sort()).toEqual(Object.keys(DEVICE_SIGN_IN).sort())
+    expect(Object.keys(r.signIn).sort()).toEqual([
+      'accessValidForS',
+      'lastRefreshAgoS',
+      'refreshFailures',
+      'scopes',
+      'status',
+    ])
     const text = serializeDiagnostics(r)
     expect(text).not.toContain('dev-0f3a9c')
     expect(text).not.toContain(JWT)
+    expect(JSON.parse(text).signIn).not.toHaveProperty('method')
   })
 })
 
@@ -162,8 +168,8 @@ describe('no token in the copied report (design 14)', () => {
 
 function base() {
   return {
-    signIn: KEY_SIGN_IN,
-    appVersion: '0.1.0',
+    signIn: DEVICE_SIGN_IN,
+    appVersion: '0.2.0',
     server: { origin: 'o', version: null, broker: null, feedMode: 'polling' as const, wsUrl: null },
     caps: null,
     feed: {

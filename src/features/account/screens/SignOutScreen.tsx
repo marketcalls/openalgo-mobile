@@ -1,6 +1,6 @@
-// Sign out (design 7.2): the key leaves this phone; the server address stays for the next sign-in.
-// A device is signed out on OpenAlgo first (device sign-in design 12.4); when the server cannot be
-// reached the screen asks before signing out on this phone only. The revoke quietens the sign-in
+// Sign out of this device (design 7.2, device sign-in design 12.4): the sign-in leaves this phone;
+// the server address stays for the next sign-in. The device is signed out on OpenAlgo first; when
+// the server cannot be reached the screen asks before signing out on this phone only. The revoke quietens the sign-in
 // until then (nothing the server says meanwhile signs the phone out under this screen), and a
 // screen left without signing out gives it back.
 import { useEffect, useRef, useState } from 'react'
@@ -20,7 +20,6 @@ import { signOut } from '../signOut'
 
 export const SIGN_OUT_COPY = {
   keeps: 'Your watchlists and chart drawings stay on this phone unless you delete them below.',
-  notRevoked: 'Only regenerating the key on the OpenAlgo web cuts this phone off for good.',
   deleteLabel: 'Also delete watchlists and saved data on this phone',
   backupFailed: 'Could not create the backup. Try again.',
   failed: 'Could not sign out. Try again.',
@@ -35,7 +34,6 @@ export function SignOutScreen() {
   const s = useServices()
   const auth = useAuthControl()
   const signIn = useAuthState()
-  const isDevice = signIn.method === 'device'
   const { c } = useTheme()
   const [deleteUserContent, setDelete] = useState(false)
   const trading = useTrading()
@@ -54,12 +52,12 @@ export function SignOutScreen() {
     [s],
   )
 
-  /** `revoke`: a device's grant is ended at the server first (5 s), as the confirm does. */
+  /** `revoke`: the device's grant is ended at the server first (5 s), as the confirm does. */
   const run = async (revoke: boolean) => {
     setBusy(true)
     setError(null)
     try {
-      if (isDevice && revoke) {
+      if (revoke) {
         quiet.current = true
         const r = await auth.revokeAtServer().catch((e: unknown) => {
           log.warn('account', 'the sign-out revoke failed', e)
@@ -97,9 +95,9 @@ export function SignOutScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.body}>
-      <ScreenHeader title={isDevice ? SIGN_IN_COPY.signOutDevice : 'Sign out'} />
+      <ScreenHeader title={SIGN_IN_COPY.signOutDevice} />
       <Text>{SIGN_OUT_COPY.keeps}</Text>
-      <Text>{isDevice ? SIGN_OUT_COPY.device : SIGN_OUT_COPY.notRevoked}</Text>
+      <Text>{SIGN_OUT_COPY.device}</Text>
       <View style={styles.rowBetween}>
         <Text style={styles.fill}>{SIGN_OUT_COPY.deleteLabel}</Text>
         <Switch

@@ -1,8 +1,7 @@
-// Onboarding steps 4 and 5 (design 7.1): the live-feed address, derived and editable, its test,
-// then the save. The key goes only to a host the user confirmed; a failed test saves polling,
-// and a logged-out broker saves live with the broker message. After a device sign-in (device
-// sign-in design 5.5) the address defaults to discovery's, the test authenticates with the access
-// token, and the save hands the sign-in to the device kit.
+// Onboarding steps 4 and 5 (design 7.1, device sign-in design 5.5): the live-feed address,
+// discovery's or derived, and editable; its test with the access token; then the save, which
+// hands the sign-in to the device kit. The token goes only to a host the user confirmed; a failed
+// test saves polling, and a logged-out broker saves live with the broker message.
 import { Redirect, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
@@ -16,8 +15,8 @@ import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { UrlField } from '../components/UrlField'
 import { useOnboarding } from '../context'
-import { COPY, DEVICE_COPY, urlErrorText, wsHostDiffers, wsHostDiffersDevice } from '../copy'
-import { deviceFeedStep, type FeedStepResult, feedStep, saveOnboarding } from '../flow'
+import { COPY, DEVICE_COPY, urlErrorText, wsHostDiffers } from '../copy'
+import { deviceFeedStep, type FeedStepResult, saveOnboarding } from '../flow'
 
 type Tested = { url: string; result: FeedStepResult }
 
@@ -28,7 +27,7 @@ export function FeedScreen() {
   const kit = useDeviceKit()
   const router = useRouter()
   const { c } = useTheme()
-  const { server, key, signIn, existing } = draft
+  const { server, signIn, existing } = draft
   const [input, setInput] = useState(() => {
     if (!server) return ''
     const kept = existing?.restOrigin === server.url ? existing.wsUrl : null
@@ -43,25 +42,19 @@ export function FeedScreen() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const device = signIn?.signIn
-  // the credential the test and the save use: the device sign-in, or the checked key
-  const credential = signIn
-    ? { kind: 'device' as const, broker: signIn.broker, signIn: signIn.signIn }
-    : key
-      ? { kind: 'key' as const, broker: key.broker, key: key.key }
-      : null
-  if (!server || !credential) return <Redirect href="/server" />
+  // a sign-in another server issued never goes on with this one (nor its token to its feed)
+  if (!server || !signIn || signIn.signIn.endpoints.origin !== server.url) {
+    return <Redirect href="/server" />
+  }
+  const device = signIn.signIn
   const outcome = tested ? outcomeOf(tested.result) : null
-  const viewOnly = device ? !device.tokens.scopes.includes('write:orders') : false
-  const loopback = device ? !device.endpoints.websocket.reachableFromNetwork : false
+  const viewOnly = !device.tokens.scopes.includes('write:orders')
+  const loopback = !device.endpoints.websocket.reachableFromNetwork
 
   const run = async (url: string) => {
     setTesting(true)
     try {
-      const result =
-        credential.kind === 'device'
-          ? await deviceFeedStep(url, credential.signIn.tokens.accessToken, kit)
-          : await feedStep(url, credential.key, { WebSocketImpl: deps.WebSocketImpl })
+      const result = await deviceFeedStep(url, device.tokens.accessToken, kit)
       setTested({ url, result })
     } catch {
       log.warn('onboarding', 'the live-feed test failed')
@@ -79,8 +72,7 @@ export function FeedScreen() {
       return
     }
     if (!sameHost(check.url, server.url) && confirmedUrl !== check.url) {
-      const differs = device ? wsHostDiffersDevice : wsHostDiffers
-      setConfirm({ url: check.url, text: differs(check.host, server.host) })
+      setConfirm({ url: check.url, text: wsHostDiffers(check.host, server.host) })
       return
     }
     void run(check.url)
@@ -93,13 +85,11 @@ export function FeedScreen() {
         {
           url: server.url,
           caps: server.caps,
-          broker: credential.broker ?? (t.result.mode === 'live' ? t.result.broker : null),
+          broker: signIn.broker ?? (t.result.mode === 'live' ? t.result.broker : null),
           wsUrl: t.url,
           feedMode: t.result.mode,
           httpWarningAcked: draft.httpAcked,
-          ...(credential.kind === 'device'
-            ? { signIn: credential.signIn }
-            : { key: credential.key }),
+          signIn: device,
         },
         { ...deps, kit },
       )
@@ -171,11 +161,7 @@ export function FeedScreen() {
       )}
       {outcome === 'live' ? <Text testID="feed-live">{COPY.feedLive}</Text> : null}
       {outcome === 'broker_logged_out' ? (
-        <Banner
-          testID="feed-broker"
-          tone="warning"
-          text={device ? DEVICE_COPY.brokerLoggedOut : COPY.brokerLoggedOut}
-        />
+        <Banner testID="feed-broker" tone="warning" text={DEVICE_COPY.brokerLoggedOut} />
       ) : null}
       {outcome === 'polling' ? (
         <>

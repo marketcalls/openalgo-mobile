@@ -10,7 +10,6 @@ import {
 import Constants from 'expo-constants'
 import { router, Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
-import { usePreventScreenCapture } from 'expo-screen-capture'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
 import { Alert, Dimensions, Keyboard, Linking, Platform, StyleSheet, Text } from 'react-native'
@@ -19,7 +18,6 @@ import TabsLayout from '~/app/(app)/(tabs)/_layout'
 import AccountTab from '~/app/(app)/(tabs)/account'
 import BackupRoute from '~/app/(app)/account/backup'
 import DiagnosticsRoute from '~/app/(app)/account/diagnostics'
-import KeyRoute from '~/app/(app)/account/key'
 import LostPhoneRoute from '~/app/(app)/account/lost-phone'
 import OneTapRoute from '~/app/(app)/account/one-tap'
 import ServerRoute from '~/app/(app)/account/server'
@@ -31,9 +29,11 @@ import {
   type AuthDiagnostics,
   type AuthState,
   type DeviceAvailability,
-  type DeviceEndpoints,
   type DeviceInfo,
+  type DeviceKit,
+  DeviceKitContext,
 } from '~/core/auth/contract'
+import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { ApiError } from '~/core/http/errors'
@@ -48,16 +48,20 @@ import {
   ServicesProvider,
   useSession,
 } from '~/core/services/services'
-import { COPY, DISCLOSURE_LINES, wsHostDiffers } from '~/features/onboarding'
+import { COPY, DISCLOSURE_LINES } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
-import * as Toast from '~/ui/Toast'
 import { ToastHost } from '~/ui/Toast'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { ANALYZER_COPY, useAnalyzer, useToggleAnalyzer } from './api'
-import { LOST_PHONE_STEPS } from './screens/LostPhoneScreen'
+import {
+  bearerOf,
+  deviceEndpointsFor,
+  type SignedIn,
+  signedIn,
+} from '../../../test/helpers/signedIn'
+import { useAnalyzer } from './api'
 import { ONE_TAP_COPY } from './screens/OneTapScreen'
 import { SIGN_OUT_COPY } from './screens/SignOutScreen'
 import { signOut } from './signOut'
@@ -108,17 +112,15 @@ jest.mock('expo-router/native-tabs', () => {
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
-const KEY2 = 'cd'.repeat(32)
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
-const PROFILE: ServerProfile = {
+const PROFILE: Omit<ServerProfile, 'auth'> = {
   id: PID,
   restOrigin: ORIGIN,
   wsUrl: 'wss://algo.example.com/ws',
   feedMode: 'live',
   httpWarningAcked: false,
-  serverVersion: '2.0.3.5',
+  serverVersion: '2.0.3.7',
   broker: 'zerodha',
   createdAt: 0,
   lastFeedRetryAt: null,
@@ -128,12 +130,10 @@ const analyzer = (mode: 'live' | 'analyze'): Route => ({
   status: 200,
   body: { status: 'success', data: { mode, analyze_mode: mode === 'analyze', total_logs: 0 } },
 })
-const BUSY = 'Another mode change is still in progress. Try again in a moment.'
 const OK_ROUTES: Record<string, Route> = {
   'POST /api/v1/analyzer': analyzer('live'),
-  'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.5' } },
+  'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
   'GET /api/v1/swagger.json': { status: 200, body: { paths: { '/multioptiongreeks/': {} } } },
-  'POST /api/v1/search': { status: 200, body: { status: 'success', data: [] } },
   'POST /api/v1/funds': { status: 200, body: { status: 'success', data: { availablecash: '1' } } },
   'POST /api/v1/ping': {
     status: 200,
@@ -141,24 +141,12 @@ const OK_ROUTES: Record<string, Route> = {
   },
 }
 
-/** The API key path's sign-in, as every 0.1.0 profile has it. */
-const KEY_STATE: AuthState = {
-  method: 'apikey',
-  device: null,
-  availability: null,
-  status: 'ok',
-  viewOnly: false,
-}
-const ENDPOINTS: DeviceEndpoints = {
-  origin: ORIGIN,
-  authorization: `${ORIGIN}/oauth/device/code`,
-  token: `${ORIGIN}/oauth/device/token`,
-  revocation: `${ORIGIN}/oauth/device/revoke`,
-  verification: `${ORIGIN}/device`,
-  scopes: ['read:market', 'read:account', 'write:orders'],
-  websocket: { url: 'wss://algo.example.com/ws', reachableFromNetwork: true },
-}
-const ON: DeviceAvailability = { kind: 'on', endpoints: ENDPOINTS }
+/** Discovery at `origin` offering device sign-in. */
+const onAt = (origin: string): DeviceAvailability => ({
+  kind: 'on',
+  endpoints: deviceEndpointsFor(origin, { wsUrl: `${origin.replace(/^http/, 'ws')}/ws` }),
+})
+const ON = onAt(ORIGIN)
 const PIXEL: DeviceInfo = {
   name: 'Pixel 8',
   // in the server's order, not the app's: Account sorts them
@@ -166,16 +154,10 @@ const PIXEL: DeviceInfo = {
   signedInAt: T0,
   deviceId: 'dev-0f3a9c',
 }
-const deviceState = (o: Partial<AuthState> = {}): AuthState => ({
-  method: 'device',
-  device: PIXEL,
-  availability: ON,
-  status: 'ok',
-  viewOnly: false,
-  ...o,
-})
-const DIAG: AuthDiagnostics = {
-  method: 'device',
+/** This phone's sign-in as the control reports it; built without the method 9.2 removes. */
+const deviceState = (o: Partial<AuthState> = {}): AuthState =>
+  ({ device: PIXEL, availability: ON, status: 'ok', viewOnly: false, ...o }) as AuthState
+const DIAG: Omit<AuthDiagnostics, 'method'> = {
   status: 'ok',
   scopes: ['read:market', 'read:account', 'write:orders'],
   accessValidForS: 742,
@@ -183,15 +165,28 @@ const DIAG: AuthDiagnostics = {
   refreshFailures: 0,
 }
 
-type Fn<K extends keyof AuthControl> = AuthControl[K]
-const mockOf = <K extends keyof AuthControl>(
-  impl: (...args: Parameters<Fn<K>>) => ReturnType<Fn<K>>,
-) => jest.fn<ReturnType<Fn<K>>, Parameters<Fn<K>>>(impl)
+/** The members of a running group's sign-in that Account uses (device-only design 9.2). */
+type Control = Pick<
+  AuthControl,
+  | 'getState'
+  | 'subscribe'
+  | 'refreshAvailability'
+  | 'revokeAtServer'
+  | 'wipe'
+  | 'testFeed'
+  | 'moveTo'
+  | 'diagnostics'
+>
+type Fn<K extends keyof Control> = Control[K]
+/** The fake as the context's value: the members 9.2 keeps are all Account may call. */
+const provided = (c: Control) => c as AuthControl
+const mockOf = <K extends keyof Control>(impl: (...args: Parameters<Fn<K>>) => ReturnType<Fn<K>>) =>
+  jest.fn<ReturnType<Fn<K>>, Parameters<Fn<K>>>(impl)
 
 /**
- * The running group's sign-in, as track A's AuthControl answers (design 19.3), with a state the
- * test sets. `order` records the calls that change something, in the order they were made. On the
- * API key path `wipe` does what `vault.wipe()` did, and the feed test uses the vault's key.
+ * The running group's sign-in, as track A's AuthControl answers, with a state the test sets.
+ * `order` records the calls that change something, in the order they were made. `wipe` ends the
+ * container's own sign-in, and the feed test authenticates with the seeded access token.
  */
 function fakeAuth(initial: AuthState) {
   let state = initial
@@ -211,39 +206,25 @@ function fakeAuth(initial: AuthState) {
     }),
     revokeAtServer: mockOf<'revokeAtServer'>(async () => {
       order.push('revokeAtServer')
-      return state.method === 'device' ? 'revoked' : 'not_needed'
+      return 'revoked'
     }),
     wipe: mockOf<'wipe'>(async () => {
       order.push('wipe')
-      await services?.vault.wipe()
-    }),
-    adoptDeviceSignIn: mockOf<'adoptDeviceSignIn'>(async () => {
-      throw new Error('not in these tests')
-    }),
-    adoptApiKey: mockOf<'adoptApiKey'>(async () => {
-      order.push('adoptApiKey')
-      return { revoked: 'revoked' }
+      await services?.auth.wipe()
     }),
     testFeed: mockOf<'testFeed'>((url) =>
-      testLiveFeed(url, services?.vault.get() ?? '', { WebSocketImpl: sockets.WebSocketImpl }),
+      testLiveFeed(
+        url,
+        { kind: 'bearer', token: seed.accessToken },
+        { WebSocketImpl: sockets.WebSocketImpl },
+      ),
     ),
     moveTo: mockOf<'moveTo'>(async () => {
       order.push('moveTo')
       return 'ok'
     }),
-    diagnostics: mockOf<'diagnostics'>(() =>
-      state.method === 'device'
-        ? DIAG
-        : {
-            method: 'apikey',
-            status: 'ok',
-            scopes: null,
-            accessValidForS: null,
-            lastRefreshAgoS: null,
-            refreshFailures: 0,
-          },
-    ),
-  } satisfies AuthControl
+    diagnostics: mockOf<'diagnostics'>(() => DIAG as AuthDiagnostics),
+  } satisfies Control
   return {
     control,
     order,
@@ -254,8 +235,30 @@ function fakeAuth(initial: AuthState) {
   }
 }
 
-let auth = fakeAuth(KEY_STATE)
+/** The root layout's device kit: Server settings reads discovery at a new address through it. */
+function fakeKit() {
+  const refuse = async () => {
+    throw new Error('not in these tests')
+  }
+  return {
+    readDiscovery: jest.fn<Promise<DeviceAvailability>, [string]>(async (origin) => onAt(origin)),
+    start: refuse,
+    poll: refuse,
+    check: refuse,
+    testFeed: refuse,
+    revoke: refuse,
+    save: refuse,
+    deviceName: () => 'Pixel 8',
+    openApproval: refuse,
+    takeSignedOutNotice: async () => null,
+    clearSignedOutNotice: async () => {},
+  } satisfies DeviceKit
+}
+
+let auth = fakeAuth(deviceState())
+let kit = fakeKit()
 let services: Services | null = null
+let seed: SignedIn = signedIn(PROFILE, { receivedAt: T0 })
 let kv = memoryKV()
 let secureKV = memoryKV()
 let sockets = fakeSockets()
@@ -266,21 +269,26 @@ const NO_INSETS: EdgeInsets = { top: 0, bottom: 0, left: 0, right: 0 }
 /** The safe-area insets the screens see; a test may set a phone's. */
 let insets = NO_INSETS
 
+/**
+ * A phone signed in to `profile`'s server with device sign-in (device-only design 9.1): its
+ * profile, marker and tokens seeded as onboarding saves them, and the container built on them.
+ */
 async function setup(
   routes: Record<string, Route> = {},
-  profile: ServerProfile = PROFILE,
+  profile: Omit<ServerProfile, 'auth'> = PROFILE,
   unlockApp = false,
-  state: AuthState = KEY_STATE,
+  state: AuthState = deviceState(),
 ) {
   auth = fakeAuth(state)
+  kit = fakeKit()
   liveRoutes = { ...OK_ROUTES, ...routes }
   fetchFake = scriptedFetch(liveRoutes)
   sockets = fakeSockets()
-  kv = memoryKV()
-  secureKV = memoryKV({ [`oa.${profile.id}.apikey`]: KEY })
-  await kv.set(`oa.${profile.id}.hasKey`, '1')
+  // the token arrived at the test's clock, so nothing refreshes
+  seed = signedIn(profile, { receivedAt: T0 })
+  kv = memoryKV(seed.kv)
+  secureKV = memoryKV(seed.secure)
   await kv.set(`oa.${profile.id}.watchlists`, '{"lists":[]}')
-  await createProfileRepo(kv).save(profile)
   Object.assign(mockDeps, {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
@@ -296,37 +304,38 @@ async function setup(
       confirm: jest.fn(async () => 'ok' as const),
     },
   })
-  services = createServices(profile, mockDeps)
-  // the lock controller opens the app (queries wait for it); the vault alone only holds the key
+  services = createServices(seed.profile, mockDeps)
+  // the lock controller opens the app and reads the tokens (queries wait for it)
   if (unlockApp) await services.lock.unlock()
-  else await services.vault.unlock()
   return services
 }
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   services ? (
     <ServicesProvider value={services}>
-      <AuthControlContext.Provider value={auth.control}>
+      <AuthControlContext.Provider value={provided(auth.control)}>
         <QueryClientProvider client={services.queryClient}>{children}</QueryClientProvider>
       </AuthControlContext.Provider>
     </ServicesProvider>
   ) : null
 
-/** The app group as AppShell builds it, with the sign-in the test sets (design 19.3). */
+/** The app group as AppShell builds it, under the root layout's kit, with the test's sign-in. */
 function Layout() {
   if (!services) return null
   return (
     <SafeAreaInsetsContext.Provider value={insets}>
-      <ServicesProvider value={services}>
-        <AuthControlContext.Provider value={auth.control}>
-          <TradingProvider now={() => T0}>
-            <QueryClientProvider client={services.queryClient}>
-              <Stack />
-              <ToastHost />
-            </QueryClientProvider>
-          </TradingProvider>
-        </AuthControlContext.Provider>
-      </ServicesProvider>
+      <DeviceKitContext.Provider value={kit}>
+        <ServicesProvider value={services}>
+          <AuthControlContext.Provider value={provided(auth.control)}>
+            <TradingProvider now={() => T0}>
+              <QueryClientProvider client={services.queryClient}>
+                <Stack />
+                <ToastHost />
+              </QueryClientProvider>
+            </TradingProvider>
+          </AuthControlContext.Provider>
+        </ServicesProvider>
+      </DeviceKitContext.Provider>
     </SafeAreaInsetsContext.Provider>
   )
 }
@@ -336,10 +345,7 @@ const ROUTES = {
   index: AccountTab,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/watch': () => <Text>watchlist</Text>,
-  // track B's screen; Account only links to it
-  'account/device-sign-in': () => <Text>device sign-in</Text>,
   'account/server': ServerRoute,
-  'account/key': KeyRoute,
   'account/diagnostics': DiagnosticsRoute,
   'account/lost-phone': LostPhoneRoute,
   'account/one-tap': OneTapRoute,
@@ -355,6 +361,17 @@ const calls = (path: string) =>
 const confirmAlert = async (spy: jest.SpyInstance) => {
   const buttons = spy.mock.calls.at(-1)?.[2] as { text: string; onPress: () => void }[]
   await act(async () => buttons[1]?.onPress())
+}
+
+/** What the server saw: every /api/v1 call carries the device's token and no key (design 8.1). */
+const expectBearerOnly = () => {
+  const api = fetchFake.calls.filter((c) => c.url.includes('/api/v1/') && c.method === 'POST')
+  expect(api.length).toBeGreaterThan(0)
+  for (const c of api) {
+    expect(bearerOf(c)).toBe(seed.accessToken)
+    expect(JSON.stringify(c.body ?? {})).not.toMatch(/api_?key/i)
+    expect(c.url).not.toMatch(/api_?key/i)
+  }
 }
 
 beforeEach(() => {
@@ -385,29 +402,8 @@ describe('useAnalyzer', () => {
     const { result } = await renderHook(() => useAnalyzer(), { wrapper })
     await waitFor(() => expect(result.current).toBe(mode))
     expect(useConnection.getState().analyzer).toBe(mode)
-  })
-
-  test('a replaced key refetches the mode, and the broker is checked again', async () => {
-    const BAD_KEY: Route = {
-      status: 403,
-      body: { status: 'error', message: 'Invalid openalgo apikey' },
-    }
-    // the key was regenerated on the web: every keyed call is refused, search included
-    await setup({ 'POST /api/v1/analyzer': BAD_KEY, 'POST /api/v1/search': BAD_KEY }, PROFILE, true)
-    const { result } = await renderHook(() => useAnalyzer(), { wrapper })
-    await waitFor(() => expect(useConnection.getState().keyState).toBe('invalid'))
-    await waitFor(() => expect(services?.queryClient.isFetching()).toBe(0))
-    expect(result.current).toBe('unknown')
-    const funds = calls('/funds').length
-
-    // the user saves the new key on /account/key
-    liveRoutes['POST /api/v1/analyzer'] = analyzer('live')
-    liveRoutes['POST /api/v1/search'] = OK_ROUTES['POST /api/v1/search'] as Route
-    await act(async () => services?.vault.replace(KEY2))
-    await waitFor(() => expect(result.current).toBe('live'))
-    expect(calls('/analyzer').at(-1)?.body).toMatchObject({ apikey: KEY2 })
-    await waitFor(() => expect(calls('/funds').length).toBe(funds + 1))
-    expect(useConnection.getState()).toMatchObject({ keyState: 'ok', brokerSession: 'active' })
+    // read with this device's sign-in, never a key
+    expectBearerOnly()
   })
 
   test('an error is unknown', async () => {
@@ -423,82 +419,6 @@ describe('useAnalyzer', () => {
     await waitFor(() => expect(services?.queryClient.isFetching()).toBe(0))
     expect(result.current).toBe('unknown')
     expect(useConnection.getState().analyzer).toBe('unknown')
-  })
-})
-
-describe('useToggleAnalyzer', () => {
-  test('going LIVE confirms, then sends {mode:false} once and asks the mode again', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    await setup({ 'POST /api/v1/analyzer/toggle': analyzer('live') }, PROFILE, true)
-    const { result } = await renderHook(
-      () => {
-        useAnalyzer()
-        return useToggleAnalyzer()
-      },
-      { wrapper },
-    )
-    await waitFor(() => expect(calls('/analyzer')).toHaveLength(1))
-    let done: Promise<void> = Promise.resolve()
-    await act(async () => {
-      done = result.current.toggle('live')
-    })
-    expect(alert).toHaveBeenCalledWith(
-      ANALYZER_COPY.live.title,
-      ANALYZER_COPY.live.message,
-      expect.any(Array),
-      expect.anything(),
-    )
-    expect(ANALYZER_COPY.live.title).toBe('Switch to LIVE?')
-    expect(calls('/analyzer/toggle')).toHaveLength(0)
-    await confirmAlert(alert)
-    await act(async () => done)
-    expect(calls('/analyzer/toggle')).toHaveLength(1)
-    expect(calls('/analyzer/toggle')[0]?.body).toMatchObject({ mode: false })
-    await waitFor(() => expect(calls('/analyzer')).toHaveLength(2))
-  })
-
-  test('a cancelled confirm sends nothing', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    await setup()
-    const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
-    await act(async () => {
-      void result.current.toggle('analyze')
-    })
-    const buttons = alert.mock.calls[0]?.[2] as { onPress: () => void }[]
-    await act(async () => buttons[0]?.onPress())
-    expect(calls('/analyzer/toggle')).toHaveLength(0)
-  })
-
-  test('owner 2026-11-28: the switch to LIVE asks no biometrics, even with a passcode and enrolled biometrics', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    await setup({ 'POST /api/v1/analyzer/toggle': analyzer('live') })
-    mockDeps.lock.available = async () => true
-    mockDeps.lock.confirm = jest.fn(async () => 'failed' as const)
-    const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
-    let done: Promise<void> = Promise.resolve()
-    await act(async () => {
-      done = result.current.toggle('live')
-    })
-    await confirmAlert(alert)
-    await act(async () => done)
-    expect(mockDeps.lock.confirm).not.toHaveBeenCalled()
-    expect(mockDeps.lock.authenticate).not.toHaveBeenCalled()
-    expect(calls('/analyzer/toggle')).toHaveLength(1)
-    expect(result.current.error).toBeNull()
-  })
-
-  test("a 409 shows the server's message", async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    await setup({
-      'POST /api/v1/analyzer/toggle': { status: 409, body: { status: 'error', message: BUSY } },
-    })
-    const { result } = await renderHook(() => useToggleAnalyzer(), { wrapper })
-    await act(async () => {
-      void result.current.toggle('analyze')
-    })
-    await confirmAlert(alert)
-    await waitFor(() => expect(result.current.error).toBe(BUSY))
-    expect(calls('/analyzer/toggle')).toHaveLength(1)
   })
 })
 
@@ -565,30 +485,53 @@ describe('useUpdateNotice', () => {
 })
 
 describe('account screen', () => {
-  test('shows the URL, and "unknown, 2.0.3.0 or later" when the version is not known', async () => {
+  test('shows the URL, and "unknown, {floor} or later" when the version is not known', async () => {
     await setup({}, { ...PROFILE, serverVersion: null })
     await renderRouter(ROUTES, { initialUrl: '/' })
     expect(await screen.findByText(ORIGIN)).toBeOnTheScreen()
-    expect(screen.getByText('OpenAlgo unknown, 2.0.3.0 or later')).toBeOnTheScreen()
+    expect(screen.getByTestId('account-version')).toHaveTextContent(
+      `OpenAlgo unknown, ${MIN_SERVER_VERSION} or later`,
+    )
   })
 
-  test('the toggle is replaced by a note once Semi-Auto has been seen', async () => {
+  test('no key row, no LIVE/ANALYZE switch and no API key text anywhere on it (device-only 5.4)', async () => {
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const page = await screen.findByTestId('account-screen')
+    await waitFor(() => expect(calls('/analyzer')).toHaveLength(1))
+    for (const id of [
+      'link-key',
+      'link-use-key',
+      'link-device-signin',
+      'account-device-offer',
+      'account-device-check',
+      'analyzer-toggle',
+      'analyzer-error',
+      'sign-out',
+    ]) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    expect(page).not.toHaveTextContent(/api key/i)
+    // the mode is still read and shown, with where to switch it
+    expect(screen.getByText('LIVE')).toBeOnTheScreen()
+    expect(screen.getByTestId('analyzer-device')).toBeOnTheScreen()
+  })
+
+  test('the device line gives way to the Semi-Auto note once Semi-Auto has been seen', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/' })
-    expect(await screen.findByTestId('analyzer-toggle')).toBeOnTheScreen()
+    expect(await screen.findByTestId('analyzer-device')).toBeOnTheScreen()
     await act(async () => useConnection.getState().set({ semiAutoSeen: true }))
-    expect(screen.queryByTestId('analyzer-toggle')).toBeNull()
-    expect(
-      screen.getByText(
-        'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
-      ),
-    ).toBeOnTheScreen()
+    expect(screen.queryByTestId('analyzer-device')).toBeNull()
+    expect(screen.getByTestId('analyzer-semi-auto')).toHaveTextContent(
+      'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
+    )
   })
 
   test('a logged-out broker offers a login that opens {origin}/login', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/' })
-    await screen.findByTestId('analyzer-toggle')
+    await screen.findByTestId('analyzer-device')
     expect(screen.queryByTestId('broker-login')).toBeNull()
     await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
     await userEvent.press(screen.getByText('Log in to your broker'))
@@ -881,8 +824,11 @@ describe('account screen', () => {
   test('links to the other screens', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/' })
-    await userEvent.press(await screen.findByTestId('link-key'))
-    expect(screen).toHavePathname('/account/key')
+    await userEvent.press(await screen.findByTestId('link-server'))
+    expect(screen).toHavePathname('/account/server')
+    await act(async () => router.back())
+    await userEvent.press(await screen.findByTestId('link-lost-phone'))
+    expect(screen).toHavePathname('/account/lost-phone')
   })
 })
 
@@ -891,11 +837,13 @@ const tradingOf = (s: Services, db = createMemoryMasterDb()) =>
   createTrading(s, { now: () => T0, masterDb: Promise.resolve(db) })
 
 describe('sign out', () => {
-  test('keeps watchlists unless asked; deletes the key and marker; keeps the profile id', async () => {
+  test('keeps watchlists unless asked; deletes the tokens and the marker; keeps the profile id', async () => {
     const s = await setup()
+    expect(secureKV.data.has(`oa.${PID}.device`)).toBe(true)
+    // no control given: the container's own sign-in ends
     await signOut(s, tradingOf(s), { deleteUserContent: false })
-    expect(secureKV.data.has(`oa.${PID}.apikey`)).toBe(false)
-    expect(kv.data.has(`oa.${PID}.hasKey`)).toBe(false)
+    expect(secureKV.data.has(`oa.${PID}.device`)).toBe(false)
+    expect(kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
     expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(true)
     expect((await createProfileRepo(kv).load())?.id).toBe(PID)
     expect(useSession.getState().status).toBe('onboarding')
@@ -936,7 +884,7 @@ describe('sign out', () => {
   test('the screen says what stays and signs out with the switch off by default', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
-    expect(await screen.findByText(SIGN_OUT_COPY.notRevoked)).toBeOnTheScreen()
+    expect(await screen.findByText(SIGN_OUT_COPY.keeps)).toBeOnTheScreen()
     expect(screen.getByTestId('sign-out-delete').props.value).toBe(false)
     await userEvent.press(screen.getByTestId('sign-out-confirm'))
     await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
@@ -983,20 +931,6 @@ describe('sign out backup', () => {
     await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
     await userEvent.press(await screen.findByTestId('signout-backup'))
     expect(await screen.findByText(SIGN_OUT_COPY.backupFailed)).toBeOnTheScreen()
-  })
-})
-
-describe('lost phone', () => {
-  test('shows the two steps in order', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
-    expect(await screen.findByTestId('lost-step-1')).toHaveTextContent(
-      new RegExp(LOST_PHONE_STEPS[0].title),
-    )
-    expect(screen.getByTestId('lost-step-2')).toHaveTextContent(
-      new RegExp(LOST_PHONE_STEPS[1].title),
-    )
-    expect(screen.getByText(/breaks other API clients/)).toBeOnTheScreen()
   })
 })
 
@@ -1048,36 +982,12 @@ describe('diagnostics screen', () => {
   })
 })
 
-describe('change key', () => {
-  test('blocks screenshots, and a valid key goes to vault.replace', async () => {
-    const s = await setup()
-    const replace = jest.spyOn(s.vault, 'replace')
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await screen.findByTestId('key-input')
-    expect(usePreventScreenCapture).toHaveBeenCalled()
-    await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(KEY2))
-    expect(secureKV.data.get(`oa.${PID}.apikey`)).toBe(KEY2)
-  })
-
-  test('a malformed key sends nothing and is not saved', async () => {
-    const s = await setup()
-    const replace = jest.spyOn(s.vault, 'replace')
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), 'nope')
-    await userEvent.press(screen.getByTestId('key-save'))
-    expect(await screen.findByTestId('key-error')).toBeOnTheScreen()
-    expect(replace).not.toHaveBeenCalled()
-    expect(fetchFake.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
-  })
-})
-
 describe('server settings', () => {
-  test('a new URL keeps the id, watchlist and key, and stores the probe it ran', async () => {
+  test('a new URL keeps the id, watchlist and sign-in, and stores the probe it ran', async () => {
     // the old server was a tunnel: polling, with a live-feed retry a moment ago
     await setup({}, { ...PROFILE, feedMode: 'polling', lastFeedRetryAt: T0 })
     const NEW = 'https://algo2.example.com'
+    const tokens = secureKV.data.get(`oa.${PID}.device`)
     await services?.storage.setJSON('caps', { stale: true })
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     await fireEvent.changeText(await screen.findByTestId('server-url'), NEW)
@@ -1086,18 +996,18 @@ describe('server settings', () => {
     const saved = await createProfileRepo(kv).load()
     expect(saved?.id).toBe(PID)
     expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(true)
-    expect(secureKV.data.get(`oa.${PID}.apikey`)).toBe(KEY)
-    expect(kv.data.has(`oa.${PID}.hasKey`)).toBe(true)
+    expect(secureKV.data.get(`oa.${PID}.device`)).toBe(tokens)
+    expect(kv.data.has(`oa.${PID}.hasDevice`)).toBe(true)
     // the new server's feed is tried afresh: live, with no retry clock from the old one
     expect(saved).toMatchObject({
       wsUrl: 'wss://algo2.example.com/ws',
       feedMode: 'live',
       lastFeedRetryAt: null,
-      serverVersion: '2.0.3.5',
+      serverVersion: '2.0.3.7',
     })
     // the probe just run is kept, so the next start does not probe the new server again
     const caps = JSON.parse(kv.data.get(`oa.${PID}.caps`) ?? '{}')
-    expect(caps).toMatchObject({ host: NEW, version: '2.0.3.5' })
+    expect(caps).toMatchObject({ host: NEW, version: '2.0.3.7' })
     await waitFor(() => expect(useSession.getState().status).toBe('ready'))
     const probes = () => fetchFake.calls.filter((c) => c.url.endsWith('/swagger.json')).length
     const before = probes()
@@ -1110,7 +1020,7 @@ describe('server settings', () => {
     }
   })
 
-  test('owner 2026-11-28: a server below 2.0.3.0 says "Update OpenAlgo" and changes nothing', async () => {
+  test('a server below the floor: "Update OpenAlgo to {floor} or later" with its version, then the steps; nothing changes', async () => {
     await setup({
       'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.2.9' } },
     })
@@ -1118,7 +1028,29 @@ describe('server settings', () => {
     await fireEvent.changeText(await screen.findByTestId('server-url'), 'https://algo2.example.com')
     await userEvent.press(screen.getByTestId('server-save'))
     expect(
-      await screen.findByText(`${COPY.tooOld}: ${COPY.tooOldNative} ${COPY.tooOldDocker}`),
+      await screen.findByText(
+        `Update OpenAlgo to ${MIN_SERVER_VERSION} or later. This address runs OpenAlgo 2.0.2.9.`,
+      ),
+    ).toBeOnTheScreen()
+    expect(screen.getByText(COPY.tooOldNative)).toBeOnTheScreen()
+    expect(screen.getByText(COPY.tooOldDocker)).toBeOnTheScreen()
+    expect(kit.readDiscovery).not.toHaveBeenCalled()
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+  })
+
+  test('a server that names no version and shows no 2.0.3.0 marker is too old too', async () => {
+    await setup({
+      'GET /auth/app-info': { status: 404, contentType: 'text/html', body: '<html></html>' },
+      'GET /api/v1/swagger.json': { status: 200, body: { paths: { '/funds/': {} } } },
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('server-url'), 'https://algo2.example.com')
+    await userEvent.press(screen.getByTestId('server-save'))
+    expect(
+      await screen.findByText(
+        `Update OpenAlgo to ${MIN_SERVER_VERSION} or later. This address does not say which OpenAlgo it runs.`,
+      ),
     ).toBeOnTheScreen()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
@@ -1136,13 +1068,15 @@ describe('server settings', () => {
     expect(sockets.sockets).toHaveLength(0)
   })
 
-  test('a different feed host needs the confirm, then the test saves the result', async () => {
+  test('a different feed host needs the confirm, then the test authenticates with the token and saves', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://feed.example.net/ws')
     await userEvent.press(screen.getByTestId('feed-test'))
     expect(
-      screen.getByText(wsHostDiffers('feed.example.net', 'algo.example.com')),
+      screen.getByText(
+        'The live feed is on feed.example.net, not algo.example.com. Your sign-in will be sent there. Continue?',
+      ),
     ).toBeOnTheScreen()
     expect(sockets.sockets).toHaveLength(0)
     await userEvent.press(screen.getByTestId('feed-host-continue'))
@@ -1156,13 +1090,16 @@ describe('server settings', () => {
     })
     expect(await screen.findByText(COPY.feedLive)).toBeOnTheScreen()
     expect((await createProfileRepo(kv).load())?.wsUrl).toBe('wss://feed.example.net/ws')
+    // the frame carried the access token and no key
+    expect(ws.frames()[0]).toEqual({ action: 'authenticate', access_token: seed.accessToken })
+    for (const s of sockets.sockets) expect(s.sent.join('\n')).not.toMatch(/api_?key/i)
   })
 })
 
 describe('view only (design 8.5)', () => {
   test('the tabs header shows badge-view-only while the sign-in is view only, before the mode', async () => {
     usePrefs.setState({ updateCheck: false })
-    await setup({}, PROFILE, true, deviceState())
+    await setup({}, PROFILE, true)
     await renderRouter(ROUTES, { initialUrl: '/watch' })
     expect(await screen.findByText('watchlist')).toBeOnTheScreen()
     await waitFor(() => expect(screen.getByTestId('mode-badge')).toHaveTextContent('LIVE'))
@@ -1177,7 +1114,7 @@ describe('view only (design 8.5)', () => {
     // one LIVE badge on the screen (ux-bar G16)
     expect(screen.getAllByText('LIVE')).toHaveLength(1)
 
-    await act(async () => auth.set(KEY_STATE))
+    await act(async () => auth.set(deviceState()))
     expect(screen.queryByTestId('badge-view-only')).toBeNull()
   })
 })
@@ -1186,84 +1123,73 @@ const UNKNOWN: DeviceAvailability = {
   kind: 'unknown',
   error: new ApiError({ kind: 'Network', status: 0, endpoint: 'probe' }),
 }
-const NOT_ON: DeviceAvailability[] = [
-  { kind: 'absent' },
-  { kind: 'off', reason: 'turned_off' },
-  { kind: 'unusable', reason: 'address_mismatch' },
-  UNKNOWN,
-]
 const textOf = (id: string) => {
   const n = screen.getByTestId(id)
   return (n.props.children ?? '').toString()
 }
 
 describe('sign-in group (design 12.1)', () => {
-  test('an API key profile reads "API key" with Change API key, and no device rows', async () => {
+  test('This device, its name, its permissions in the app order and the date', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/' })
     const group = await screen.findByTestId('account-signin')
     expect(group).toHaveTextContent(/^Sign-in/)
     // its rows sit apart from its lines as every Account group's do: the screen's own 20 px gap
     expect(StyleSheet.flatten(group.props.style)).toMatchObject({ gap: 20 })
-    expect(screen.getByTestId('account-signin-method')).toHaveTextContent('API key')
-    expect(screen.getByTestId('link-key')).toHaveTextContent('Change API key')
-    for (const id of [
-      'link-device-signin',
-      'account-device-name',
-      'account-device-scopes',
-      'account-device-since',
-      'account-device-viewonly',
-      'device-sign-out',
-      'link-use-key',
-      'account-device-offer',
-      'account-device-check',
-    ]) {
-      expect(screen.queryByTestId(id)).toBeNull()
-    }
-    // sign-out stays where it was
-    expect(screen.getByTestId('sign-out')).toBeOnTheScreen()
-  })
-
-  test.each(NOT_ON.filter((a) => a.kind !== 'unknown'))(
-    'no device link while discovery reads %o',
-    async (availability) => {
-      await setup({}, PROFILE, false, { ...KEY_STATE, availability })
-      await renderRouter(ROUTES, { initialUrl: '/' })
-      await screen.findByTestId('account-signin')
-      expect(screen.queryByTestId('link-device-signin')).toBeNull()
-      expect(screen.queryByTestId('account-device-offer')).toBeNull()
-      expect(screen.queryByTestId('account-device-check')).toBeNull()
-    },
-  )
-
-  test('once discovery is on, link-device-signin opens the in-app switch', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    await screen.findByTestId('account-signin')
-    expect(screen.queryByTestId('link-device-signin')).toBeNull()
-    await act(async () => auth.set({ ...KEY_STATE, availability: ON }))
-    const link = screen.getByTestId('link-device-signin')
-    expect(link).toHaveTextContent('Sign in with this device instead')
-    await userEvent.press(link)
-    expect(screen).toHavePathname('/account/device-sign-in')
-  })
-
-  test('a device profile: This device, its name, its permissions in the app order and the date', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    await screen.findByTestId('account-signin')
     expect(textOf('account-signin-method')).toBe('This device')
     expect(textOf('account-device-name')).toBe("'Pixel 8'")
     expect(textOf('account-device-scopes')).toBe('Permissions: Market data · Account · Trading')
     // T0 is 09:30 IST on 24 Nov
     expect(textOf('account-device-since')).toBe('Signed in 24 Nov 2026')
     expect(screen.queryByTestId('account-device-viewonly')).toBeNull()
-    // a key action has no place here, and the device id is never shown (design 12.1)
-    expect(screen.queryByTestId('link-key')).toBeNull()
-    expect(screen.queryByTestId('link-device-signin')).toBeNull()
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
+    // the device id is never shown (design 12.1)
     expect(screen.queryByText(/dev-0f3a9c/)).toBeNull()
     expect(screen.getByTestId('account-screen')).not.toHaveTextContent(/dev-0f3a9c/)
+  })
+
+  test('its one action is "Sign out of this device": no key row, no offer, no check', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const out = await screen.findByTestId('device-sign-out')
+    expect(out).toHaveTextContent('Sign out of this device')
+    for (const id of [
+      'link-key',
+      'link-use-key',
+      'link-device-signin',
+      'account-device-offer',
+      'account-device-check',
+      'sign-out',
+    ]) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    expect(screen.getByTestId('account-signin')).not.toHaveTextContent(/api key/i)
+    await userEvent.press(out)
+    expect(screen).toHavePathname('/account/sign-out')
+  })
+
+  // design 6: no 0.1.0 profile exists, so nothing is offered whatever discovery last said
+  test.each([ON, UNKNOWN, { kind: 'absent' } as DeviceAvailability])(
+    'no migration card and no "Check again" while discovery reads %o',
+    async (availability) => {
+      await setup({}, PROFILE, false, deviceState({ availability }))
+      await renderRouter(ROUTES, { initialUrl: '/' })
+      await screen.findByTestId('account-signin')
+      await act(async () => {})
+      expect(screen.queryByTestId('account-device-offer')).toBeNull()
+      expect(screen.queryByTestId('account-device-check')).toBeNull()
+      expect(auth.control.refreshAvailability).not.toHaveBeenCalled()
+      // nor is a stored "Not now" ever read
+      expect(kv.data.has(`oa.${PID}.deviceOfferDismissed`)).toBe(false)
+    },
+  )
+
+  test('before the sign-in record is read: This device and the sign-out row only', async () => {
+    await setup({}, PROFILE, false, deviceState({ device: null }))
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('account-signin')
+    expect(textOf('account-signin-method')).toBe('This device')
+    expect(screen.queryByTestId('account-device-name')).toBeNull()
+    expect(screen.getByTestId('device-sign-out')).toBeOnTheScreen()
   })
 
   test('the sign-in date is the IST calendar day', async () => {
@@ -1274,22 +1200,6 @@ describe('sign-in group (design 12.1)', () => {
     expect(await screen.findByTestId('account-device-since')).toHaveTextContent(
       'Signed in 28 Nov 2026',
     )
-  })
-
-  test('a device profile signs out of this device or switches to the API key', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    const out = await screen.findByTestId('device-sign-out')
-    expect(out).toHaveTextContent('Sign out of this device')
-    // one way out on this profile: the row in the sign-in group
-    expect(screen.queryByTestId('sign-out')).toBeNull()
-    await userEvent.press(out)
-    expect(screen).toHavePathname('/account/sign-out')
-    await act(async () => router.back())
-    const useKey = await screen.findByTestId('link-use-key')
-    expect(useKey).toHaveTextContent('Use an API key instead')
-    await userEvent.press(useKey)
-    expect(screen).toHavePathname('/account/key')
   })
 
   test('a view-only device says why and what to do, and lists only what it was given', async () => {
@@ -1324,305 +1234,20 @@ describe('sign-in group (design 12.1)', () => {
   })
 })
 
-describe('trading mode on a device (design 8.5)', () => {
-  test('the switch gives way to a note; the mode line stays', async () => {
-    await setup({}, PROFILE, true, deviceState())
+describe('trading mode (design 8.5)', () => {
+  test('no switch: the device line says where to switch it, and the mode line stays', async () => {
+    await setup({}, PROFILE, true)
     await renderRouter(ROUTES, { initialUrl: '/' })
     expect(await screen.findByTestId('analyzer-device')).toHaveTextContent(
       'On a signed-in device, switch LIVE and ANALYZE on the OpenAlgo web.',
     )
     expect(screen.queryByTestId('analyzer-toggle')).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Analyzer (sandbox) mode' })).toBeNull()
     // the server's mode is still read and shown
     await waitFor(() => expect(calls('/analyzer')).toHaveLength(1))
     expect(screen.getByText('LIVE')).toBeOnTheScreen()
-  })
-
-  test('an API key profile keeps the switch', async () => {
-    await setup({}, PROFILE, true)
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    expect(await screen.findByTestId('analyzer-toggle')).toBeOnTheScreen()
-    expect(screen.queryByTestId('analyzer-device')).toBeNull()
-  })
-})
-
-describe('the 0.1.0 migration offer (design 13)', () => {
-  test('on an API key profile whose server offers device sign-in: one card, both actions', async () => {
-    await setup({}, PROFILE, false, { ...KEY_STATE, availability: ON })
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    const card = await screen.findByTestId('account-device-offer')
-    expect(card).toHaveTextContent(/^Sign in without the API key/)
-    expect(card).toHaveTextContent(
-      'This server can approve this phone with a code instead. The phone then stops holding your API key, and you can sign it out from the OpenAlgo web at any time.',
-      { exact: false },
-    )
-    expect(screen.getByTestId('account-device-offer-dismiss')).toHaveTextContent('Not now')
-    const go = screen.getByTestId('account-device-offer-go')
-    expect(go).toHaveTextContent('Sign in with this device')
-    await userEvent.press(go)
-    expect(screen).toHavePathname('/account/device-sign-in')
-  })
-
-  test('"Not now" keeps it away for this profile, after a reload too; the link stays', async () => {
-    await setup({}, PROFILE, false, { ...KEY_STATE, availability: ON })
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    await userEvent.press(await screen.findByTestId('account-device-offer-dismiss'))
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
-    await waitFor(() => expect(kv.data.get(`oa.${PID}.deviceOfferDismissed`)).toBe('true'))
-    expect(screen.getByTestId('link-device-signin')).toBeOnTheScreen()
-
-    // the app restarts on the same profile
-    await cleanup()
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    expect(await screen.findByTestId('link-device-signin')).toBeOnTheScreen()
-    await act(async () => {})
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
-  })
-
-  test('a device profile is never offered it', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    await screen.findByTestId('account-signin')
-    await act(async () => {})
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
-  })
-
-  test('when the last reading is unknown, "Check again" reads discovery once', async () => {
-    await setup({}, PROFILE, false, { ...KEY_STATE, availability: UNKNOWN })
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    const check = await screen.findByTestId('account-device-check')
-    expect(check).toHaveTextContent('Check again')
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
-    auth.control.refreshAvailability.mockImplementationOnce(async () => {
-      auth.set({ ...KEY_STATE, availability: ON })
-      return ON
-    })
-    await userEvent.press(check)
-    expect(auth.control.refreshAvailability).toHaveBeenCalledTimes(1)
-    expect(await screen.findByTestId('account-device-offer')).toBeOnTheScreen()
-    expect(screen.queryByTestId('account-device-check')).toBeNull()
-  })
-
-  test('a device profile with an unknown reading is not asked to check', async () => {
-    await setup({}, PROFILE, false, deviceState({ availability: UNKNOWN }))
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    await screen.findByTestId('account-signin')
-    expect(screen.queryByTestId('account-device-check')).toBeNull()
-  })
-})
-
-describe('use an API key on a device (design 12.3)', () => {
-  const clipboard: { getStringAsync: jest.Mock; setStringAsync: jest.Mock } =
-    jest.requireMock('expo-clipboard')
-
-  /** A promise the test settles, for a step that must not be seen before it resolves. */
-  function deferred<T>() {
-    let resolve: (v: T) => void = () => {}
-    const promise = new Promise<T>((r) => {
-      resolve = r
-    })
-    return { promise, resolve }
-  }
-
-  test('the screen says what switching does, and blocks screenshots', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    expect(
-      await screen.findByText(
-        "This phone will use your API key instead of its device sign-in, and 'Pixel 8' will be signed out on OpenAlgo.",
-      ),
-    ).toBeOnTheScreen()
-    expect(screen.queryByText(`The new API key from ${ORIGIN}.`)).toBeNull()
-    expect(usePreventScreenCapture).toHaveBeenCalled()
-  })
-
-  test.each([
-    ['revoked', "This phone now uses your API key. 'Pixel 8' was signed out on OpenAlgo."],
-    [
-      'unreachable',
-      "This phone now uses your API key, but could not reach OpenAlgo to sign 'Pixel 8' out: remove it on the web's Connected devices page.",
-    ],
-  ] as const)(
-    'a checked key is adopted; %s is told as a toast once it resolves',
-    async (revoked, text) => {
-      const s = await setup({}, PROFILE, false, deviceState())
-      const replace = jest.spyOn(s.vault, 'replace')
-      // the toast store outlives a test, so the calls tell when it was shown
-      const told = jest.spyOn(Toast, 'toast')
-      const adopted = deferred<{ revoked: 'revoked' | 'unreachable' }>()
-      auth.control.adoptApiKey.mockImplementationOnce(async (key) => {
-        auth.order.push(`adoptApiKey ${key === KEY2 ? 'KEY2' : 'other'}`)
-        return adopted.promise
-      })
-      await renderRouter(ROUTES, { initialUrl: '/account/key' })
-      await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-      await userEvent.press(screen.getByTestId('key-save'))
-      // keyStep ran first, unchanged: the key alone, then the broker and its name
-      await waitFor(() => expect(auth.order).toEqual(['adoptApiKey KEY2']))
-      expect(calls('/search').at(-1)?.body).toMatchObject({ apikey: KEY2 })
-      expect(calls('/funds')).toHaveLength(1)
-      expect(calls('/ping')).toHaveLength(1)
-      expect(told).not.toHaveBeenCalled()
-
-      await act(async () => adopted.resolve({ revoked }))
-      expect(told.mock.calls).toEqual([[text]])
-      expect(await screen.findByTestId('toast')).toHaveTextContent(text)
-      // the switch is the control's: the vault is not touched, and the screen stays put for the
-      // app group's restart (design 19.3)
-      expect(replace).not.toHaveBeenCalled()
-      expect(screen).toHavePathname('/account/key')
-      expect(screen.getByTestId('key-save')).toBeDisabled()
-    },
-  )
-
-  test('a phone that chose the key is not offered device sign-in again (design 13)', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() => expect(auth.control.adoptApiKey).toHaveBeenCalledTimes(1))
-    expect(kv.data.get(`oa.${PID}.deviceOfferDismissed`)).toBe('true')
-
-    // after the restart, on the API key, with the server still offering it
-    await cleanup()
-    auth.set({ ...KEY_STATE, availability: ON })
-    await renderRouter(ROUTES, { initialUrl: '/' })
-    expect(await screen.findByTestId('link-device-signin')).toBeOnTheScreen()
-    await act(async () => {})
-    expect(screen.queryByTestId('account-device-offer')).toBeNull()
-  })
-
-  test('a pasted key leaves the clipboard once adopted, as on the API key path', async () => {
-    await setup({}, PROFILE, false, deviceState())
-    clipboard.getStringAsync.mockResolvedValue(KEY2)
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() => expect(clipboard.setStringAsync).toHaveBeenCalledWith(''))
-    expect(auth.control.adoptApiKey).toHaveBeenCalledWith(KEY2)
-    clipboard.getStringAsync.mockResolvedValue('')
-  })
-
-  test('a malformed or refused key is never adopted', async () => {
-    await setup(
-      {
-        'POST /api/v1/search': {
-          status: 403,
-          body: { status: 'error', message: 'Invalid openalgo apikey' },
-        },
-      },
-      PROFILE,
-      false,
-      deviceState(),
-    )
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), 'nope')
-    await userEvent.press(screen.getByTestId('key-save'))
-    expect(await screen.findByTestId('key-error')).toBeOnTheScreen()
-    expect(fetchFake.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
-
-    await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() =>
-      expect(screen.getByTestId('key-error')).toHaveTextContent(
-        'This server does not accept that key. Copy it again from its API key page.',
-      ),
-    )
-    expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
-  })
-
-  test('a failed switch says so and can be tried again', async () => {
-    const s = await setup({}, PROFILE, false, deviceState())
-    const told = jest.spyOn(Toast, 'toast')
-    const feedBefore = s.realtime.status().state
-    auth.control.adoptApiKey.mockRejectedValueOnce(new Error('secure store unavailable'))
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
-    expect(told).not.toHaveBeenCalled()
-    expect(screen.getByTestId('key-save')).toBeEnabled()
-    // a feed that was not running is left as it was
-    expect(s.realtime.status().state).toBe(feedBefore)
-    expect(sockets.sockets).toHaveLength(0)
-  })
-
-  /** The app open on a device sign-in, its live feed live. */
-  async function liveDevice() {
-    const s = await setup({}, PROFILE, true, deviceState())
-    await waitFor(() => expect(sockets.sockets).toHaveLength(1))
-    const ws = sockets.last()
-    await act(async () => {
-      ws.serverOpen()
-      ws.serverSend(AUTH_OK)
-    })
-    expect(s.realtime.status().state).toBe('live')
-    return { s, ws }
-  }
-
-  test("the live feed stops before the switch revokes the device: the server's 4403 close is not heard", async () => {
-    const { s, ws } = await liveDevice()
-    let feedAtSwitch: string | null = null
-    auth.control.adoptApiKey.mockImplementationOnce(async () => {
-      feedAtSwitch = s.realtime.status().state
-      // OpenAlgo ends a revoked device's socket before it answers the revoke; on a device that
-      // close sets off a confirming refresh, whose invalid_grant would sign the phone out under
-      // the switch
-      ws.serverClose(4403)
-      return { revoked: 'revoked' }
-    })
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() => expect(auth.control.adoptApiKey).toHaveBeenCalledTimes(1))
-    expect(feedAtSwitch).toBe('stopped')
-    // the app closed the socket itself, and nothing heard the server's close
-    expect(ws.closeCode).toBe(1000)
-    expect(await screen.findByTestId('toast')).toBeOnTheScreen()
-    expect(s.realtime.status().state).toBe('stopped')
-    expect(sockets.sockets).toHaveLength(1)
-  })
-
-  test('a switch that fails puts the live feed back', async () => {
-    const { s } = await liveDevice()
-    auth.control.adoptApiKey.mockImplementationOnce(async () => {
-      expect(s.realtime.status().state).toBe('stopped')
-      throw new Error('secure store unavailable')
-    })
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
-    // the device is still signed in: its feed connects again
-    expect(sockets.sockets).toHaveLength(2)
-    expect(s.realtime.status().state).toBe('connecting')
-  })
-
-  test('a switch that fails while the app is locked leaves the feed to the unlock', async () => {
-    const { s } = await liveDevice()
-    auth.control.adoptApiKey.mockImplementationOnce(async () => {
-      // the app went to the background and locked meanwhile: the unlock starts the feed
-      jest.spyOn(s.lock, 'isLocked').mockReturnValue(true)
-      throw new Error('secure store unavailable')
-    })
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    await fireEvent.changeText(await screen.findByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    expect(await screen.findByTestId('key-error')).toHaveTextContent(COPY.failed)
-    expect(sockets.sockets).toHaveLength(1)
-    expect(s.realtime.status().state).toBe('stopped')
-  })
-
-  test("an API key profile keeps today's screen: vault.replace, no adoptApiKey", async () => {
-    const s = await setup()
-    const replace = jest.spyOn(s.vault, 'replace')
-    const stop = jest.spyOn(s.realtime, 'stop')
-    await renderRouter(ROUTES, { initialUrl: '/account/key' })
-    expect(await screen.findByText(`The new API key from ${ORIGIN}.`)).toBeOnTheScreen()
-    await fireEvent.changeText(screen.getByTestId('key-input'), KEY2)
-    await userEvent.press(screen.getByTestId('key-save'))
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(KEY2))
-    expect(auth.control.adoptApiKey).not.toHaveBeenCalled()
-    expect(stop).not.toHaveBeenCalled()
+    // and nothing can switch it from here
+    expect(calls('/analyzer/toggle')).toHaveLength(0)
   })
 })
 
@@ -1632,29 +1257,32 @@ describe('sign out of this device (design 12.4)', () => {
   const FAILED =
     "Could not reach OpenAlgo to sign this phone out there. It will be signed out on this phone only; remove 'Pixel 8' on the OpenAlgo web's Connected devices page."
 
-  test('the screen says it ends the sign-in on OpenAlgo, not that only a new key cuts it off', async () => {
-    await setup({}, PROFILE, false, deviceState())
+  test('the screen says it ends the sign-in on OpenAlgo, and nothing about a key', async () => {
+    await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
     expect(await screen.findByText(DEVICE_LINE)).toBeOnTheScreen()
     expect(screen.getByText(SIGN_OUT_COPY.keeps)).toBeOnTheScreen()
-    expect(screen.queryByText(SIGN_OUT_COPY.notRevoked)).toBeNull()
+    expect(screen.queryByText(/regenerat|api key/i)).toBeNull()
     // the backup-first offer stays
     expect(screen.getByTestId('signout-backup')).toBeOnTheScreen()
   })
 
   test('confirm revokes at the server, then signs out here: revokeAtServer before wipe', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
     await userEvent.press(await screen.findByTestId('sign-out-confirm'))
     await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
     expect(auth.order).toEqual(['revokeAtServer', 'wipe'])
+    // the tokens and the marker are gone from the phone; the profile and watchlists stay
+    expect(secureKV.data.has(`oa.${PID}.device`)).toBe(false)
+    expect(kv.data.has(`oa.${PID}.hasDevice`)).toBe(false)
     expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(true)
     expect((await createProfileRepo(kv).load())?.id).toBe(PID)
     expect(screen.queryByTestId('signout-revoke-failed')).toBeNull()
   })
 
   test('an unreachable server asks first; "Sign out on this phone" then signs out here only', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     auth.control.revokeAtServer.mockImplementationOnce(async () => {
       auth.order.push('revokeAtServer')
       return 'unreachable'
@@ -1675,10 +1303,11 @@ describe('sign out of this device (design 12.4)', () => {
     // the revoke is not sent again, and the delete choice still holds
     expect(auth.order).toEqual(['revokeAtServer', 'wipe'])
     expect(kv.data.has(`oa.${PID}.watchlists`)).toBe(false)
+    expect(secureKV.data.has(`oa.${PID}.device`)).toBe(false)
   })
 
   test('left after an unreachable revoke, the screen gives the quietened sign-in back', async () => {
-    const s = await setup({}, PROFILE, false, deviceState())
+    const s = await setup()
     const cancel = jest.spyOn(s.lifecycle, 'cancelSignOut')
     auth.control.revokeAtServer.mockImplementationOnce(async () => 'unreachable')
     await renderRouter(ROUTES, { initialUrl: '/' })
@@ -1694,7 +1323,7 @@ describe('sign out of this device (design 12.4)', () => {
   })
 
   test('left without a revoke, or after signing out here, the screen gives nothing back', async () => {
-    const s = await setup({}, PROFILE, false, deviceState())
+    const s = await setup()
     const cancel = jest.spyOn(s.lifecycle, 'cancelSignOut')
     await renderRouter(ROUTES, { initialUrl: '/' })
     await userEvent.press(await screen.findByTestId('device-sign-out'))
@@ -1708,7 +1337,7 @@ describe('sign out of this device (design 12.4)', () => {
   })
 
   test('a revoke that throws is treated as unreachable: asked, never a silent local sign-out', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     auth.control.revokeAtServer.mockRejectedValueOnce(new Error('boom'))
     await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
     await userEvent.press(await screen.findByTestId('sign-out-confirm'))
@@ -1716,35 +1345,27 @@ describe('sign out of this device (design 12.4)', () => {
     expect(auth.control.wipe).not.toHaveBeenCalled()
   })
 
-  test('an API key profile sends no revoke: only wipe', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/account/sign-out' })
-    expect(await screen.findByText(SIGN_OUT_COPY.notRevoked)).toBeOnTheScreen()
-    expect(screen.queryByText(DEVICE_LINE)).toBeNull()
-    await userEvent.press(screen.getByTestId('sign-out-confirm'))
-    await waitFor(() => expect(useSession.getState().status).toBe('onboarding'))
-    expect(auth.order).toEqual(['wipe'])
-    expect(auth.control.revokeAtServer).not.toHaveBeenCalled()
-    expect(secureKV.data.has(`oa.${PID}.apikey`)).toBe(false)
-  })
-
-  test('signOut ends the sign-in through the control it is given, not the vault', async () => {
-    const s = await setup({}, PROFILE, false, deviceState())
-    const vaultWipe = jest.spyOn(s.vault, 'wipe')
+  test("signOut ends the sign-in through the control it is given, else the container's own", async () => {
+    const s = await setup()
+    const own = jest.spyOn(s.auth, 'wipe')
     const wipe = jest.fn(async () => {})
     await signOut(s, tradingOf(s), { deleteUserContent: false }, { wipe })
     expect(wipe).toHaveBeenCalledTimes(1)
-    expect(vaultWipe).not.toHaveBeenCalled()
+    expect(own).not.toHaveBeenCalled()
     expect(useSession.getState().status).toBe('onboarding')
+
+    const next = await setup()
+    const nextOwn = jest.spyOn(next.auth, 'wipe')
+    await signOut(next, tradingOf(next), { deleteUserContent: false })
+    expect(nextOwn).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('server settings with a sign-in (design 12.5)', () => {
+describe('server settings with a sign-in (design 12.5, device-only design 3)', () => {
   const NEW = 'https://algo2.example.com'
   const NOT_THIS =
     'This address is a different OpenAlgo server, or it does not know this phone. Check the address.'
-  const NO_DEVICE =
-    'This address does not offer device sign-in. Use the address you signed in with, or switch to an API key first.'
+  const NO_DEVICE = `This address does not offer device sign-in (it is turned off there, or its OpenAlgo is older than ${MIN_SERVER_VERSION}). Use the address you signed in with.`
 
   /** Types the new address and saves it. */
   async function saveNew() {
@@ -1754,26 +1375,70 @@ describe('server settings with a sign-in (design 12.5)', () => {
   }
   const probedNew = () => fetchFake.calls.some((c) => c.url === `${NEW}/auth/app-info`)
 
-  test('the server step runs first, as today, then moveTo; an ok address is saved', async () => {
-    await setup({}, PROFILE, false, deviceState())
+  test('the server step runs first, then discovery there, then moveTo; an ok address is saved', async () => {
+    await setup()
     let probedFirst = false
-    auth.control.moveTo.mockImplementationOnce(async (origin) => {
+    kit.readDiscovery.mockImplementationOnce(async (origin) => {
       probedFirst = probedNew()
+      auth.order.push(`discovery ${origin}`)
+      return onAt(origin)
+    })
+    auth.control.moveTo.mockImplementationOnce(async (origin) => {
       auth.order.push(`moveTo ${origin}`)
       return 'ok'
     })
     await saveNew()
     await waitFor(async () => expect((await createProfileRepo(kv).load())?.restOrigin).toBe(NEW))
     expect(probedFirst).toBe(true)
-    expect(auth.order).toEqual([`moveTo ${NEW}`])
+    expect(auth.order).toEqual([`discovery ${NEW}`, `moveTo ${NEW}`])
     await waitFor(() => expect(useSession.getState().status).toBe('ready'))
+    // the probe and discovery are keyless: no token and no key went to the new address
+    for (const c of fetchFake.calls.filter((c) => c.url.startsWith(NEW))) {
+      expect(c.headers.authorization).toBeUndefined()
+      expect(JSON.stringify(c.body ?? {})).not.toMatch(/api_?key/i)
+    }
+  })
+
+  test.each<[string, DeviceAvailability]>([
+    ['turned off', { kind: 'off', reason: 'turned_off' }],
+    ['not ready', { kind: 'off', reason: 'server_not_ready' }],
+    ['off for another reason', { kind: 'off', reason: 'other' }],
+    ['absent at a known version', { kind: 'absent' }],
+    ['newer than the app', { kind: 'unusable', reason: 'version' }],
+    ['links elsewhere', { kind: 'unusable', reason: 'address_mismatch' }],
+    ['no scopes', { kind: 'unusable', reason: 'scopes' }],
+  ])('discovery %s: server-no-device, no moveTo, nothing saved', async (_, availability) => {
+    await setup()
+    kit.readDiscovery.mockResolvedValueOnce(availability)
+    await saveNew()
+    expect(await screen.findByTestId('server-no-device')).toHaveTextContent(NO_DEVICE)
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+    expect(screen.queryByText(/api key/i)).toBeNull()
+  })
+
+  test('no answer from discovery reads as unreachable; a ban there shows the ban copy', async () => {
+    await setup()
+    kit.readDiscovery.mockResolvedValueOnce(UNKNOWN)
+    await saveNew()
+    expect(await screen.findByText(COPY.unreachable)).toBeOnTheScreen()
+    expect(screen.queryByTestId('server-no-device')).toBeNull()
+
+    kit.readDiscovery.mockResolvedValueOnce({
+      kind: 'unknown',
+      error: new ApiError({ kind: 'IpBanned', status: 403, endpoint: 'discovery' }),
+    })
+    await userEvent.press(screen.getByTestId('server-save'))
+    expect(await screen.findByText(/banned your IP address/)).toBeOnTheScreen()
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
 
   test.each([
     ['not_this_server', 'server-not-this', NOT_THIS],
     ['no_device_sign_in', 'server-no-device', NO_DEVICE],
   ] as const)('%s is refused with %s, and nothing is saved', async (answer, id, text) => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     auth.control.moveTo.mockResolvedValueOnce(answer)
     const status = jest.fn()
     const unsub = useSession.subscribe((st) => status(st.status))
@@ -1793,7 +1458,7 @@ describe('server settings with a sign-in (design 12.5)', () => {
   })
 
   test('an unreachable new address reads as today, and is not saved', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     auth.control.moveTo.mockResolvedValueOnce('unreachable')
     await saveNew()
     expect(await screen.findByText(COPY.unreachable)).toBeOnTheScreen()
@@ -1801,18 +1466,11 @@ describe('server settings with a sign-in (design 12.5)', () => {
   })
 
   test('a moveTo that throws says something went wrong, and is not saved', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     auth.control.moveTo.mockRejectedValueOnce(new Error('boom'))
     await saveNew()
     expect(await screen.findByText(COPY.failed)).toBeOnTheScreen()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
-  })
-
-  test('an API key profile asks moveTo too (it answers ok at once) and saves as today', async () => {
-    await setup()
-    await saveNew()
-    await waitFor(async () => expect((await createProfileRepo(kv).load())?.restOrigin).toBe(NEW))
-    expect(auth.control.moveTo).toHaveBeenCalledWith(NEW)
   })
 
   test.each([
@@ -1820,8 +1478,8 @@ describe('server settings with a sign-in (design 12.5)', () => {
     [{ ok: false, reason: 'broker_error' }, 'live'],
     [{ ok: false, reason: 'auth_error' }, 'polling'],
     [{ ok: false, reason: 'timeout' }, 'polling'],
-  ] as const)('a device tests the feed through auth.testFeed: %o saves %s', async (r, mode) => {
-    await setup({}, PROFILE, false, deviceState())
+  ] as const)('the feed is tested through auth.testFeed: %o saves %s', async (r, mode) => {
+    await setup()
     let socketsDuringTest = -1
     auth.control.testFeed.mockImplementationOnce(async () => {
       socketsDuringTest = sockets.sockets.length
@@ -1843,8 +1501,8 @@ describe('server settings with a sign-in (design 12.5)', () => {
     else expect(await screen.findByText(COPY.feedFailed)).toBeOnTheScreen()
   })
 
-  test('a device is told its sign-in, not an API key, goes to a different feed host', async () => {
-    await setup({}, PROFILE, false, deviceState())
+  test('a different feed host is told its sign-in goes there, never an API key', async () => {
+    await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://feed.example.net/ws')
     await userEvent.press(screen.getByTestId('feed-test'))
@@ -1856,45 +1514,25 @@ describe('server settings with a sign-in (design 12.5)', () => {
     expect(screen.queryByText(/Your API key will be sent there/)).toBeNull()
     expect(auth.control.testFeed).not.toHaveBeenCalled()
   })
-
-  test('an API key profile tests the feed through auth.testFeed too', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/account/server' })
-    await fireEvent.changeText(await screen.findByTestId('feed-url'), 'wss://algo.example.com/ws')
-    await userEvent.press(screen.getByTestId('feed-test'))
-    await waitFor(() => expect(sockets.sockets.length).toBeGreaterThan(0))
-    expect(auth.control.testFeed).toHaveBeenCalledWith('wss://algo.example.com/ws')
-  })
 })
 
-describe('lost phone per sign-in method (design 12.6)', () => {
-  const NOTE =
-    'Device sign-in avoids this: a phone signed in with a code can be signed out on its own.'
-
-  test('a device: one step, on the web, that leaves the API key alone', async () => {
-    await setup({}, PROFILE, false, deviceState())
+describe('lost phone (design 12.6, device-only design 4.2)', () => {
+  test('one step, on the web, that leaves the API key alone; then the password note', async () => {
+    await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
     expect(await screen.findByTestId('lost-step-1')).toHaveTextContent(
       "On the OpenAlgo web, open Connected devices and sign out 'Pixel 8'. It stops at once, live feed included. Your API key and other apps are not affected.",
       { exact: false },
     )
     expect(screen.queryByTestId('lost-step-2')).toBeNull()
-    expect(screen.queryByText(new RegExp(LOST_PHONE_STEPS[0].title))).toBeNull()
-    expect(screen.queryByText(NOTE)).toBeNull()
-    // never the web's "Sign out all devices", which also ends Remote MCP's tokens (design 11)
+    expect(screen.getByTestId('lost-password')).toHaveTextContent(
+      'No web access to hand? Changing your OpenAlgo password also signs out every device.',
+    )
+    // no key steps: nothing to regenerate, and never the web's "Sign out all devices", which
+    // also ends Remote MCP's tokens (design 11)
+    expect(screen.queryByText(/regenerate/i)).toBeNull()
+    expect(screen.queryByText(/Device sign-in avoids this/)).toBeNull()
     expect(screen.getByTestId('lost-step-1')).not.toHaveTextContent(/all devices/i)
-  })
-
-  test('an API key profile: the two steps, then the note on device sign-in', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
-    expect(await screen.findByTestId('lost-step-1')).toHaveTextContent(
-      new RegExp(LOST_PHONE_STEPS[0].title),
-    )
-    expect(screen.getByTestId('lost-step-2')).toHaveTextContent(
-      new RegExp(LOST_PHONE_STEPS[1].title),
-    )
-    expect(screen.getByText(NOTE)).toBeOnTheScreen()
   })
 })
 
@@ -1904,8 +1542,8 @@ describe('diagnostics: the sign-in (design 12.1)', () => {
   // built at run time: no committed file holds a token (design 14)
   const JWT = `${b64({ alg: 'RS256', typ: 'at+jwt' })}.${b64({ sub: 'u' })}.${'s'.repeat(43)}`
 
-  test('a device: method, status, scopes, the token age and failures, never its id', async () => {
-    await setup({}, PROFILE, false, deviceState())
+  test('This device with its status, scopes, the token age and failures; no method, never its id', async () => {
+    await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
     const section = await screen.findByTestId('diag-signin')
     expect(section).toHaveTextContent(/^Sign-in/)
@@ -1917,19 +1555,12 @@ describe('diagnostics: the sign-in (design 12.1)', () => {
       'access token 742 s left, last refresh 158 s ago, 0 failed in a row',
       { exact: false },
     )
+    expect(section).not.toHaveTextContent(/api key|apikey|method/i)
     expect(screen.queryByText(/dev-0f3a9c/)).toBeNull()
   })
 
-  test('an API key profile reads API key, with no token lines', async () => {
-    await setup()
-    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
-    const section = await screen.findByTestId('diag-signin')
-    expect(section).toHaveTextContent('API key, ok', { exact: false })
-    expect(section).not.toHaveTextContent(/access token|scopes/)
-  })
-
   test('the copied report has the section and no token from the log lines', async () => {
-    await setup({}, PROFILE, false, deviceState())
+    await setup()
     log.info('test', `sent Authorization: Bearer ${JWT}`)
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
     await userEvent.press(await screen.findByTestId('diagnostics-copy'))
@@ -1937,6 +1568,8 @@ describe('diagnostics: the sign-in (design 12.1)', () => {
     const text = clipboard.setStringAsync.mock.calls.at(-1)?.[0] as string
     expect(JSON.parse(text).signIn).toEqual(DIAG)
     expect(text).not.toContain(JWT)
+    expect(text).not.toContain(seed.accessToken)
+    expect(text).not.toContain(seed.refreshToken)
     expect(text).not.toContain('dev-0f3a9c')
     // nor does the screen show it
     expect(screen.queryByText(new RegExp(JWT.slice(0, 20)))).toBeNull()

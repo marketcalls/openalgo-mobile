@@ -1,7 +1,8 @@
 // The diagnostics report (design 7.2): what the app knows about the server and itself, for the
 // screen and for "Copy diagnostics". Pure: the app version is an input, and the output is
-// redacted, so it never holds the API key, nor a device's token or code (device sign-in design 14).
-import type { AuthDiagnostics } from '~/core/auth/contract'
+// redacted, so it never holds a device's token or code (device sign-in design 14), nor a key a
+// server message or a log line may carry.
+import type { AuthDiagnostics, DeviceScope } from '~/core/auth/contract'
 import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
 import type { SchedulerStats } from '~/core/http/scheduler'
 import { redact } from '~/core/log/logger'
@@ -66,11 +67,19 @@ const TOKEN_PATTERNS: readonly [RegExp, string][] = [
 export const scrubTokens = (s: string): string =>
   TOKEN_PATTERNS.reduce((out, [re, to]) => out.replace(re, to), s)
 
-/** Only the six fields of the contract, so nothing else a control holds can ride along. */
-const signInOf = (d: AuthDiagnostics): AuthDiagnostics => ({
-  method: d.method,
+/** The sign-in's part of the report (device sign-in design 12.1): this device's state only. */
+export type SignInReport = {
+  status: AuthDiagnostics['status']
+  scopes: DeviceScope[]
+  accessValidForS: number | null
+  lastRefreshAgoS: number | null
+  refreshFailures: number
+}
+
+/** Only these five fields, so nothing else a control holds can ride along. */
+const signInOf = (d: AuthDiagnostics): SignInReport => ({
   status: d.status,
-  scopes: d.scopes ? [...d.scopes] : null,
+  scopes: [...(d.scopes ?? [])],
   accessValidForS: d.accessValidForS,
   lastRefreshAgoS: d.lastRefreshAgoS,
   refreshFailures: d.refreshFailures,

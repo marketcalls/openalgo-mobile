@@ -1,7 +1,7 @@
 // "Sign in with this device" (device sign-in design 5.2 to 5.5, the states of section 6): one code
 // request on mount, the code large, one tap to the approval page in a Custom Tab, the QR, then the
 // poll until the trader decides. An approval without both required permissions is revoked at once
-// and never handed on. Onboarding's /device and Account's switch share it, ids included.
+// and never handed on. Onboarding's /device shows it.
 //
 // The user code, the device code, the approval link and the tokens are never logged, stored or
 // put in a route: they live in this component's state until `onApproved` takes the sign-in.
@@ -46,8 +46,8 @@ type Stage =
       text: string
       /** Try again stays disabled until then (a 429's Retry-After), on the panel's clock. */
       retryAt: number | null
-      /** The server refused this app (a 400): only the API key helps. */
-      keyOnly: boolean
+      /** The server refused this app (a 400): trying again cannot help, so only Cancel stays. */
+      final: boolean
       banned: boolean
     }
   | { kind: 'polling'; authorization: DeviceAuthorization; status: PollStatus }
@@ -73,13 +73,13 @@ function startError(r: Exclude<StartResult, { kind: 'ok' } | { kind: 'gone' }>, 
   const text = startErrorText(r)
   if (r.kind === 'failed') {
     const banned = r.error.kind === 'IpBanned'
-    return { kind: 'start_error', text, retryAt: null, keyOnly: false, banned } as const
+    return { kind: 'start_error', text, retryAt: null, final: false, banned } as const
   }
   if (r.error === 'temporarily_unavailable') {
     const retryAt = r.retryAfterS ? now + r.retryAfterS * 1000 : null
-    return { kind: 'start_error', text, retryAt, keyOnly: false, banned: false } as const
+    return { kind: 'start_error', text, retryAt, final: false, banned: false } as const
   }
-  return { kind: 'start_error', text, retryAt: null, keyOnly: true, banned: false } as const
+  return { kind: 'start_error', text, retryAt: null, final: true, banned: false } as const
 }
 
 export function DeviceCodePanel({
@@ -87,7 +87,6 @@ export function DeviceCodePanel({
   endpoints: given,
   onApproved,
   onCancel,
-  onUseKey,
   onGone,
   now = Date.now,
   setTimer = defaultTimer,
@@ -99,8 +98,6 @@ export function DeviceCodePanel({
   onApproved: (s: DeviceSignIn) => void
   /** After the poll has stopped: nothing is sent once Cancel is pressed. */
   onCancel: () => void
-  /** "Use an API key instead"; without it the link is not shown. */
-  onUseKey?: () => void
   /** The endpoints answered 404 or HTML: the server no longer offers device sign-in. */
   onGone: () => void
   now?: () => number
@@ -229,18 +226,6 @@ export function DeviceCodePanel({
   }
 
   const small = [styles.small, { color: c.mutedForeground }]
-  const textButton = (testID: string, title: string, onPress: () => void, link = false) => (
-    <Pressable
-      testID={testID}
-      accessibilityRole={link ? 'link' : 'button'}
-      onPress={onPress}
-      style={styles.textButton}
-    >
-      <Text style={[styles.textButtonLabel, link && styles.link]}>{title}</Text>
-    </Pressable>
-  )
-  const useKey = onUseKey ? textButton('device-use-key', DEVICE_COPY.useKey, onUseKey, true) : null
-
   const body = () => {
     switch (stage.kind) {
       case 'starting':
@@ -308,10 +293,7 @@ export function DeviceCodePanel({
             <Text testID="device-error" style={{ color: c.destructive }}>
               {stage.text}
             </Text>
-            {stage.keyOnly && onUseKey ? (
-              <Button testID="device-use-key" title={DEVICE_COPY.useKey} onPress={onUseKey} />
-            ) : null}
-            {stage.keyOnly || stage.banned ? null : (
+            {stage.final || stage.banned ? null : (
               <Button
                 testID="device-retry"
                 title={DEVICE_COPY.tryAgain}
@@ -371,7 +353,6 @@ export function DeviceCodePanel({
     }
   }
 
-  const keyOnlyError = stage.kind === 'start_error' && stage.keyOnly
   return (
     <View style={styles.body}>
       <Text testID="device-intro" style={styles.intro}>
@@ -383,8 +364,14 @@ export function DeviceCodePanel({
       {body()}
       {stage.kind === 'approved' ? null : (
         <View style={styles.secondary}>
-          {textButton('device-cancel', DEVICE_COPY.cancel, cancel)}
-          {keyOnlyError ? null : useKey}
+          <Pressable
+            testID="device-cancel"
+            accessibilityRole="button"
+            onPress={cancel}
+            style={styles.textButton}
+          >
+            <Text style={styles.textButtonLabel}>{DEVICE_COPY.cancel}</Text>
+          </Pressable>
         </View>
       )}
     </View>
@@ -412,5 +399,4 @@ const styles = StyleSheet.create({
   secondary: { gap: 4 },
   textButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   textButtonLabel: { fontWeight: '600' },
-  link: { textDecorationLine: 'underline' },
 })
