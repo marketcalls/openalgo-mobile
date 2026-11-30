@@ -1,6 +1,7 @@
 // The error model (design 7.5) for the stock server's replies (contract S3-S7).
 // Relative, not '~/': scripts/golden.test.mjs loads api.ts and this file with Node's own resolver.
 import { MIN_SERVER_VERSION } from '../config/constants'
+import type { ServerProduct } from '../config/product'
 
 export type ApiErrorKind =
   | 'BrokerLoggedOut'
@@ -51,6 +52,8 @@ export type ApiErrorInit = {
   retryInSec?: number
   /** SignInUnavailable: which of the three statuses. */
   signIn?: SignInProblem
+  /** SignInUnavailable: the server's product, whose sentence it reads (owner 2026-11-30). */
+  product?: ServerProduct
 }
 
 export class ApiError extends Error {
@@ -64,6 +67,7 @@ export class ApiError extends Error {
   readonly banForm?: BanForm
   readonly retryInSec?: number
   readonly signIn?: SignInProblem
+  readonly product?: ServerProduct
 
   constructor(init: ApiErrorInit) {
     super(`${init.endpoint}: ${init.kind} (${init.status})`)
@@ -78,6 +82,7 @@ export class ApiError extends Error {
     this.banForm = init.banForm
     this.retryInSec = init.retryInSec
     this.signIn = init.signIn
+    this.product = init.product
   }
 }
 
@@ -171,6 +176,22 @@ export const SIGN_IN_COPY: Record<SignInProblem, string> = {
 }
 
 /**
+ * The same on OpenAlgo Desktop (owner 2026-11-30): web's floor and web's Admin page mean nothing
+ * there, and device sign-in comes to Desktop in a Desktop update.
+ */
+export const DESKTOP_SIGN_IN_COPY: Record<SignInProblem, string> = {
+  turned_off:
+    "Device sign-in is turned off on this OpenAlgo Desktop. An admin turns it on in OpenAlgo Desktop's Admin page; then tap Try again.",
+  not_offered:
+    'Device sign-in is not offered by this OpenAlgo Desktop. It comes in an OpenAlgo Desktop update.',
+  refused: SIGN_IN_COPY.refused,
+}
+
+/** A sign-in status's sentence on the server's product. */
+export const signInCopy = (p: SignInProblem, product: ServerProduct): string =>
+  (product === 'desktop' ? DESKTOP_SIGN_IN_COPY : SIGN_IN_COPY)[p]
+
+/**
  * The text to show for `e`. SemiAutoBlocked, Validation, NotPermitted and SignInUnavailable show
  * the server's reason when it sent one; an order refused behind a 429 gate says when to try again.
  */
@@ -184,7 +205,7 @@ export function userMessage(e: ApiError): string {
   ) {
     return e.serverMessage
   }
-  if (e.kind === 'SignInUnavailable') return SIGN_IN_COPY[e.signIn ?? 'refused']
+  if (e.kind === 'SignInUnavailable') return signInCopy(e.signIn ?? 'refused', e.product ?? 'web')
   if (e.kind === 'RateLimited' && e.retryInSec !== undefined) {
     return `The server is busy. Try again in ${e.retryInSec} s.`
   }

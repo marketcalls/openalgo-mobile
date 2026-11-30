@@ -11,7 +11,15 @@ export const envelope = <T extends z.ZodType>(data: T) =>
     .transform((b) => (b as { data: z.output<T> }).data)
 
 /** `GET /auth/app-info`. Only a string `version` counts; normalizing it is the caller's job. */
-export const AppInfoSchema = z.object({ version: z.string(), name: z.string().optional() })
+/**
+ * `GET /auth/app-info`. `product` is OpenAlgo Desktop's name for itself once it has device sign-in
+ * ("desktop"; owner 2026-11-30): read by core/config/product.ts, never a reason to refuse the reply.
+ */
+export const AppInfoSchema = z.object({
+  version: z.string(),
+  name: z.string().optional(),
+  product: z.unknown().optional(),
+})
 
 /** `GET /api/v1/swagger.json` as endpoint ids: each `paths` key with its slashes trimmed. */
 export const SwaggerSchema = z

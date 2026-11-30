@@ -54,6 +54,20 @@ describe('load and save', () => {
     expect(await store.load()).toEqual({ ...CAPS, features: {} })
   })
 
+  test('a Desktop product is kept, and caps stored before products load without one', async () => {
+    const desktop = { ...CAPS, version: '1.0.11', product: 'desktop' as const }
+    const { kv, store } = setup()
+    await store.save(desktop)
+    expect(await createCapabilityStore(profileStorage(kv, 'p1')).load()).toEqual(desktop)
+    // before products: none stored, and the gates read it from the version (gates.productOf)
+    const { product: _, ...before } = desktop
+    const old = setup({ 'oa.p1.caps': JSON.stringify(before) })
+    expect(await old.store.load()).toEqual(before)
+    // a product this build does not know is web
+    const odd = setup({ 'oa.p1.caps': JSON.stringify({ ...before, product: 'tv' }) })
+    expect(await odd.store.load()).toEqual({ ...before, product: 'web' })
+  })
+
   test('nothing stored, or unreadable data, loads as null', async () => {
     expect(await setup().store.load()).toBeNull()
     const { store } = setup({ 'oa.p1.caps': JSON.stringify({ host: HOST, version: 2 }) })

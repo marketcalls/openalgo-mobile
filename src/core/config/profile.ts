@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEVICE_SCOPES } from '~/core/auth/contract'
+import { productFromVersion, SERVER_PRODUCTS, type ServerProduct } from './product'
 import type { KV } from './storage'
 
 const ScopesSchema = z.array(z.enum(DEVICE_SCOPES)).readonly()
@@ -51,6 +52,11 @@ export const ServerProfileSchema = z.object({
   feedMode: z.enum(['live', 'polling']),
   httpWarningAcked: z.boolean(),
   serverVersion: z.string().nullable(),
+  /**
+   * OpenAlgo web or OpenAlgo Desktop, from the probe (owner 2026-11-30). Absent on a profile saved
+   * before products: read it with `profileProduct`. One this build does not know is web.
+   */
+  serverProduct: z.enum(SERVER_PRODUCTS).optional().catch('web'),
   broker: z.string().nullable(),
   createdAt: z.number(),
   lastFeedRetryAt: z.number().nullable(),
@@ -62,6 +68,11 @@ export const ServerProfileSchema = z.object({
   auth: ProfileAuthSchema.optional().catch(undefined),
 })
 export type ServerProfile = z.infer<typeof ServerProfileSchema>
+
+/** The profile's server product; one saved before products reads it from its version. */
+export const profileProduct = (
+  p: Pick<ServerProfile, 'serverProduct' | 'serverVersion'>,
+): ServerProduct => p.serverProduct ?? productFromVersion(p.serverVersion)
 
 const ProfilesSchema = z.object({
   activeId: z.string().nullable(),

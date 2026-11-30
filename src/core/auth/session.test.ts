@@ -1,4 +1,4 @@
-import { ApiError } from '~/core/http/errors'
+import { ApiError, DESKTOP_SIGN_IN_COPY, SIGN_IN_COPY, userMessage } from '~/core/http/errors'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import {
@@ -52,6 +52,8 @@ type Setup = {
   failWrite?: boolean
   /** The first n writes fail, the later ones work. */
   failWrites?: number
+  /** The server's product, as the services container reads it from the caps. */
+  product?: 'web' | 'desktop'
 }
 
 function setup(o: Setup = {}) {
@@ -110,6 +112,7 @@ function setup(o: Setup = {}) {
     },
     readDiscovery,
     deviceName: () => 'Pixel 8',
+    ...(o.product ? { product: () => o.product ?? 'web' } : {}),
     signedOut: {
       halt,
       notice: async (n) => {
@@ -611,6 +614,32 @@ describe('every refresh answer of design 7.4', () => {
       expect(h.readDiscovery).toHaveBeenCalledTimes(1)
       expect(h.secure.data.has(`oa.${PID}.device`)).toBe(true)
     }
+  })
+
+  test("owner 2026-11-30: on an OpenAlgo Desktop the refusal carries the product, so it reads Desktop's sentence", async () => {
+    const h = setup({
+      stored: expired(),
+      answers: [{ kind: 'gone' }],
+      discovery: { kind: 'absent' },
+      product: 'desktop',
+    })
+    await h.session.unlock()
+    const e = await h.session.access('read').catch((x: unknown) => x)
+    expect(e).toMatchObject({
+      kind: 'SignInUnavailable',
+      signIn: 'not_offered',
+      product: 'desktop',
+    })
+    expect(userMessage(e as ApiError)).toBe(DESKTOP_SIGN_IN_COPY.not_offered)
+    // without one (web), the error names none and reads web's
+    const web = setup({
+      stored: expired(),
+      answers: [{ kind: 'gone' }],
+      discovery: { kind: 'absent' },
+    })
+    await web.session.unlock()
+    const w = await web.session.access('read').catch((x: unknown) => x)
+    expect(userMessage(w as ApiError)).toBe(SIGN_IN_COPY.not_offered)
   })
 
   test('429: the next try waits for Retry-After, at least 5 s', async () => {

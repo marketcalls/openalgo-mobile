@@ -1,4 +1,13 @@
-import { type Capabilities, type FeatureId, gate, hasEndpoint, VERSION_GATES } from './gates'
+import {
+  type Capabilities,
+  DESKTOP_VERSION_GATES,
+  type FeatureId,
+  gate,
+  hasEndpoint,
+  productOf,
+  VERSION_GATES,
+  versionGates,
+} from './gates'
 
 const BASE = ['ping', 'search', 'funds', 'history', 'optionchain', 'multioptiongreeks']
 const TOOLS = ['portfolio/backtest', 'sip/backtest']
@@ -202,5 +211,69 @@ describe('hasEndpoint', () => {
     expect(hasEndpoint(c, 'multioptiongreeks')).toBe(true)
     expect(hasEndpoint(c, 'sip/backtest')).toBe(false)
     expect(hasEndpoint(c, 'sectorrotation')).toBeNull()
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop numbers its releases 1.0.x, so its features have a table of
+// their own, picked by the server's product.
+describe('the version table follows the product', () => {
+  /** OpenAlgo Desktop 1.0.11, once it offers device sign-in: the web's endpoints, its own version. */
+  const desktop = (over: Partial<Capabilities> = {}) =>
+    caps({ version: '1.0.11', product: 'desktop', ...over })
+
+  test('DESKTOP_VERSION_GATES has every feature VERSION_GATES has, each on from 1.0.0', () => {
+    expect(Object.keys(DESKTOP_VERSION_GATES).sort()).toEqual(Object.keys(VERSION_GATES).sort())
+    for (const v of Object.values(DESKTOP_VERSION_GATES)) expect(v).toBe('1.0.0')
+    expect(versionGates('desktop')).toBe(DESKTOP_VERSION_GATES)
+    expect(versionGates('web')).toBe(VERSION_GATES)
+  })
+
+  test.each(FEATURES)('a Desktop 1.0.11 with device sign-in gets %s', (f) => {
+    expect(gate(desktop(), f)).toMatchObject({ on: true })
+    expect(gate(desktop(), f).needs).toBeUndefined()
+  })
+
+  test("a Desktop's reason names OpenAlgo Desktop, never a bare 1.0.x read as web's", () => {
+    expect(gate(desktop(), 'close1012')).toEqual({
+      on: true,
+      reason: 'the server is OpenAlgo Desktop 1.0.11',
+    })
+    // a Desktop older than the table (only a product field can say so)
+    expect(gate(desktop({ version: '0.9.0' }), 'optionchainGreeks')).toEqual({
+      on: false,
+      reason: 'needs OpenAlgo Desktop 1.0.0; the server is OpenAlgo Desktop 0.9.0',
+      needs: '1.0.0',
+    })
+    // what the server was seen to do still beats the version, and needs no version it has
+    expect(gate(desktop({ endpoints: BASE }), 'sectorRotation')).toEqual({
+      on: false,
+      reason: 'swagger.json does not list sectorrotation',
+    })
+  })
+
+  test('a web 2.0.2.0 still does not get the 2.0.3.x features', () => {
+    const c = caps({ version: '2.0.2.0', product: 'web', endpoints: [...BASE, ...TOOLS] })
+    for (const f of ['omitsAbsentTickFields', 'close1012'] as const) {
+      expect(gate(c, f)).toEqual({
+        on: false,
+        reason: `needs ${VERSION_GATES[f]}; the server is 2.0.2.0`,
+        needs: VERSION_GATES[f],
+      })
+    }
+    expect(gate(caps({ version: '2.0.2.0', endpoints: BASE }), 'sectorRotation')).toMatchObject({
+      on: false,
+      needs: '2.0.3.0',
+    })
+    expect(gate(c, 'optionchainGreeks').on).toBe(true)
+  })
+
+  test('caps that name no product (stored before products) read it from the version', () => {
+    expect(productOf(caps({ version: '1.0.11' }))).toBe('desktop')
+    expect(productOf(caps({ version: '2.0.3.8' }))).toBe('web')
+    expect(productOf(null)).toBe('web')
+    expect(gate(caps({ version: '1.0.11' }), 'close1012').on).toBe(true)
+    // a product, when named, beats the shape
+    expect(productOf(caps({ version: '1.0.11', product: 'web' }))).toBe('web')
+    expect(gate(caps({ version: '1.0.11', product: 'web' }), 'close1012').on).toBe(false)
   })
 })

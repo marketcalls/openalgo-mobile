@@ -5,7 +5,7 @@ import type { DeviceEndpoints } from '~/core/auth/contract'
 import { SIGNED_OUT_NOTICE_KEY } from '~/core/auth/notice'
 import type { Capabilities } from '~/core/capabilities/gates'
 import type { ServerProfile } from '~/core/config/profile'
-import { ApiError } from '~/core/http/errors'
+import { ApiError, DESKTOP_SIGN_IN_COPY, userMessage } from '~/core/http/errors'
 import { FundsSchema } from '~/core/http/schemas'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
@@ -62,6 +62,10 @@ type Setup = {
   /** The stored access token's age, in seconds. */
   ageS?: number
   routes?: Record<string, unknown>
+  /** OpenAlgo Desktop 1.0.11 (owner 2026-11-30): the profile, the caps and app-info say so. */
+  desktop?: boolean
+  /** Discovery's `product`. */
+  product?: string
 }
 
 function setup(o: Setup = {}) {
@@ -70,8 +74,12 @@ function setup(o: Setup = {}) {
     apiKey: ACCOUNT_KEY,
     now: () => Date.now(),
     wsUrl: WS_URL,
+    product: o.product,
     routes: {
-      'GET /auth/app-info': { status: 200, body: { status: 'success', version: '2.0.3.7' } },
+      'GET /auth/app-info': {
+        status: 200,
+        body: { status: 'success', version: o.desktop ? '1.0.11' : '2.0.3.7' },
+      },
       'POST /api/v1/funds': FUNDS_OK,
       'POST /api/v1/ping': {
         status: 200,
@@ -88,7 +96,8 @@ function setup(o: Setup = {}) {
     wsUrl: WS_URL,
     feedMode: 'live',
     httpWarningAcked: false,
-    serverVersion: '2.0.3.7',
+    serverVersion: o.desktop ? '1.0.11' : '2.0.3.7',
+    ...(o.desktop ? { serverProduct: 'desktop' as const } : {}),
     broker: 'zerodha',
     createdAt: T0,
     lastFeedRetryAt: null,
@@ -102,7 +111,9 @@ function setup(o: Setup = {}) {
   }
   const kv = memoryKV({
     'oa.profiles.v1': JSON.stringify({ activeId: PID, profiles: [profile] }),
-    [`oa.${PID}.caps`]: JSON.stringify(CAPS),
+    [`oa.${PID}.caps`]: JSON.stringify(
+      o.desktop ? { ...CAPS, version: '1.0.11', product: 'desktop' } : CAPS,
+    ),
     [`oa.${PID}.hasDevice`]: '1',
   })
   const secure = memoryKV({
@@ -387,6 +398,19 @@ describe('refresh and sign-out through the services', () => {
     await h.s.http.request('funds', {}, FundsSchema)
   })
 
+  test("owner 2026-11-30: on an OpenAlgo Desktop, no longer offered is said in Desktop's words, and so is the refusal", async () => {
+    const h = setup({ ageS: 901, desktop: true })
+    await h.s.lifecycle.coldStart()
+    await h.s.lock.unlock()
+    h.fake.control.deviceAuth = 'absent'
+    await h.s.http.request('funds', {}, FundsSchema).catch(() => {})
+    expect(useConnection.getState().signIn).toBe('not_offered')
+    expect(h.banner('banner-device-off')?.text).toBe(DESKTOP_SIGN_IN_COPY.not_offered)
+    const e = await h.s.http.request('quotes', {}, FundsSchema).catch((x: unknown) => x)
+    expect(e).toMatchObject({ kind: 'SignInUnavailable', product: 'desktop' })
+    expect(userMessage(e as ApiError)).toBe(DESKTOP_SIGN_IN_COPY.not_offered)
+  })
+
   test('no longer offered (a server below 2.0.3.7 again): the banner says so; Try again reads discovery', async () => {
     const h = setup({ ageS: 901 })
     await h.s.lock.unlock()
@@ -546,6 +570,29 @@ describe('discovery (design 4.1, 13)', () => {
     made.push(later)
     await later.lifecycle.coldStart()
     expect(reads()).toHaveLength(2)
+  })
+
+  test("owner 2026-11-30: a re-probe records the product, and discovery's product wins over app-info's", async () => {
+    // the server is now OpenAlgo Desktop 1.0.11: the version changed, so the start probes again
+    const h = setup({
+      routes: { 'GET /auth/app-info': { status: 200, body: { version: '1.0.11' } } },
+    })
+    await h.s.lifecycle.coldStart()
+    expect(h.s.caps.get()).toMatchObject({ version: '1.0.11', product: 'desktop' })
+    expect(h.s.profile.get()).toMatchObject({ serverVersion: '1.0.11', serverProduct: 'desktop' })
+    // a server whose discovery names web though its version looks like Desktop's is web
+    const named = setup({
+      routes: { 'GET /auth/app-info': { status: 200, body: { version: '1.0.11' } } },
+      product: 'web',
+    })
+    await named.s.lifecycle.coldStart()
+    expect(named.s.caps.get()).toMatchObject({
+      version: '1.0.11',
+      product: 'web',
+      ws: { close1012: false, authDeadline: false },
+    })
+    expect(named.s.profile.get().serverProduct).toBe('web')
+    expect(JSON.parse(named.kv.data.get(`oa.${PID}.caps`) ?? '{}').product).toBe('web')
   })
 
   test('never reads Remote MCP discovery, and sends nothing to any MCP route', async () => {
@@ -820,6 +867,17 @@ test('banner-device-off per status: three sentences, a refused one shows the ser
     'This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later.',
   )
   expect(shellBanners({ ...base, signIn: 'ok' }, { lifecycle }, nav)).toEqual([])
+  // owner 2026-11-30: on an OpenAlgo Desktop, its own sentences, never web's floor or Admin page
+  const desktop = { get: () => ({ version: '1.0.11', product: 'desktop' as const }) }
+  for (const status of ['turned_off', 'not_offered'] as const) {
+    const text = shellBanners(
+      { ...base, signIn: status, signInMessage: null },
+      { lifecycle, caps: desktop as unknown as Services['caps'] },
+      nav,
+    ).find((b) => b.testID === 'banner-device-off')?.text
+    expect(text).toBe(DESKTOP_SIGN_IN_COPY[status])
+    expect(text).not.toMatch(/2\.0\.3|OpenAlgo web/)
+  }
   expect(
     shellBanners({ ...base, banned: 'text', feed: 'polling' }, { lifecycle }, nav).map(
       (b) => b.testID,

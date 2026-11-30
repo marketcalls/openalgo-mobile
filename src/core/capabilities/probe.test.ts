@@ -2,7 +2,7 @@ import { keylessClient } from '~/core/http/clients'
 import { ENDPOINTS } from '~/core/http/endpoints'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { type FeatureId, gate, VERSION_GATES } from './gates'
-import { type ProbeOutcome, probeServer, readAppVersion } from './probe'
+import { type ProbeOutcome, probeServer, readAppInfo, readAppVersion, withProduct } from './probe'
 
 const ORIGIN = 'https://algo.example.com'
 const NOW = Date.UTC(2026, 10, 24, 4, 0)
@@ -125,6 +125,7 @@ describe('a stock server with app-info', () => {
       features: {},
       ws: { orderStream: null, ping: null, close1012: true, authDeadline: true },
       probedAt: NOW,
+      product: 'web',
     })
     for (const f of FEATURES) expect([f, gate(caps, f).on]).toEqual([f, true])
     expect(posts()).toEqual([])
@@ -192,6 +193,77 @@ describe('a stock server with app-info', () => {
       'sectorrotation',
       'gttorderbook',
     ])
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop's app-info has web's shape and a version of its own (1.0.x).
+describe('the product: OpenAlgo web or OpenAlgo Desktop', () => {
+  const withInfo = (body: Record<string, unknown>) => {
+    const routes = stock({ endpoints: ALL_2_0_3_7, json404: true })
+    routes[APP_INFO] = { status: 200, body: { status: 'success', name: 'OpenAlgo', ...body } }
+    return setup(routes)
+  }
+  const probe = async (body: Record<string, unknown>) =>
+    okCaps(await probeServer({ http: withInfo(body).http, host: ORIGIN, now: NOW }))
+
+  test("Desktop 1.0.11, whose app-info names no product: Desktop, and its feed's floors are Desktop's", async () => {
+    const { http, posts } = withInfo({ version: '1.0.11' })
+    const caps = okCaps(await probeServer({ http, host: ORIGIN, now: NOW }))
+    expect(caps).toMatchObject({ version: '1.0.11', versionSource: 'app-info', product: 'desktop' })
+    expect(caps.ws).toEqual({ orderStream: null, ping: null, close1012: true, authDeadline: true })
+    for (const f of FEATURES) expect([f, gate(caps, f).on]).toEqual([f, true])
+    expect(posts()).toEqual([])
+  })
+
+  test.each<[string, Record<string, unknown>, 'web' | 'desktop']>([
+    ['1.0.10 with no product', { version: '1.0.10' }, 'desktop'],
+    [
+      "product 'desktop' (Desktop with device sign-in)",
+      { version: '1.2.0', product: 'desktop' },
+      'desktop',
+    ],
+    [
+      "product 'desktop' beats a web-shaped version",
+      { version: '2.0.3.8', product: 'desktop' },
+      'desktop',
+    ],
+    ["product 'web' beats a Desktop-shaped version", { version: '1.0.11', product: 'web' }, 'web'],
+    ['an unknown product is web', { version: '1.0.11', product: 'tv' }, 'web'],
+    ['a product that is not a string names none', { version: '1.0.11', product: 7 }, 'desktop'],
+    ['web 2.0.3.8', { version: '2.0.3.8' }, 'web'],
+    ['a three-part 2.x stays web', { version: '2.0.3' }, 'web'],
+  ])('%s: %s', async (_, body, product) => {
+    const caps = await probe(body)
+    expect(caps.product).toBe(product)
+    expect(caps.ws.close1012).toBe(product === 'desktop' || body.version === '2.0.3.8')
+  })
+
+  test('readAppInfo reads the version and the product; readAppVersion the version only', async () => {
+    expect(await readAppInfo(withInfo({ version: 'v1.0.11', product: 'desktop' }).http)).toEqual({
+      version: '1.0.11',
+      product: 'desktop',
+    })
+    expect(await readAppInfo(withInfo({ version: '2.0.3.8' }).http)).toEqual({
+      version: '2.0.3.8',
+      product: null,
+    })
+    expect(await readAppInfo(setup({ [APP_INFO]: html() }).http)).toBeNull()
+    expect(await readAppVersion(withInfo({ version: '1.0.11', product: 'desktop' }).http)).toBe(
+      '1.0.11',
+    )
+  })
+
+  test("withProduct: discovery's product, with the feed's floors read again from its table", async () => {
+    const web = await probe({ version: '1.0.11', product: 'web' })
+    expect(web.ws).toMatchObject({ close1012: false, authDeadline: false })
+    const desktop = withProduct(web, 'desktop')
+    expect(desktop).toEqual({
+      ...web,
+      product: 'desktop',
+      ws: { ...web.ws, close1012: true, authDeadline: true },
+    })
+    // the same product changes nothing
+    expect(withProduct(desktop, 'desktop')).toBe(desktop)
   })
 })
 

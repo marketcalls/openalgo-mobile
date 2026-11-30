@@ -1,8 +1,10 @@
 import {
   ApiError,
   type ApiErrorKind,
+  DESKTOP_SIGN_IN_COPY,
   invalidSymbols,
   SIGN_IN_COPY,
+  signInCopy,
   unknownFields,
   userMessage,
 } from './errors'
@@ -233,6 +235,31 @@ describe('device sign-in kinds (design 8.3)', () => {
         serverMessage: "Use this server's https address to sign in.",
       }),
     ).toBe("Use this server's https address to sign in.")
+  })
+
+  // Owner 2026-11-30: never web's floor or web's Admin page on an OpenAlgo Desktop.
+  test("OpenAlgo Desktop's sign-in sentences: its own, never web's floor or Admin page", () => {
+    expect(DESKTOP_SIGN_IN_COPY).toEqual({
+      turned_off:
+        "Device sign-in is turned off on this OpenAlgo Desktop. An admin turns it on in OpenAlgo Desktop's Admin page; then tap Try again.",
+      not_offered:
+        'Device sign-in is not offered by this OpenAlgo Desktop. It comes in an OpenAlgo Desktop update.',
+      refused: SIGN_IN_COPY.refused,
+    })
+    for (const signIn of ['turned_off', 'not_offered', 'refused'] as const) {
+      expect(signInCopy(signIn, 'desktop')).toBe(DESKTOP_SIGN_IN_COPY[signIn])
+      expect(signInCopy(signIn, 'web')).toBe(SIGN_IN_COPY[signIn])
+      expect(DESKTOP_SIGN_IN_COPY[signIn]).not.toMatch(
+        /2\.0\.3|Update OpenAlgo|OpenAlgo web|api key/i,
+      )
+      // an error the session raised on a Desktop says the Desktop's sentence
+      expect(msg({ kind: 'SignInUnavailable', signIn, product: 'desktop' })).toBe(
+        DESKTOP_SIGN_IN_COPY[signIn],
+      )
+    }
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered', product: 'web' })).toBe(
+      SIGN_IN_COPY.not_offered,
+    )
   })
 
   test("NotPermitted shows the server's sentence when it sent one", () => {

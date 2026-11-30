@@ -2,7 +2,12 @@ import { profileStorage } from '~/core/config/storage'
 import type { RawResponse } from '~/core/http/client'
 import { ApiError } from '~/core/http/errors'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { createAvailabilityCache, parseDiscovery, readDiscovery } from './discovery'
+import {
+  createAvailabilityCache,
+  discoveryProduct,
+  parseDiscovery,
+  readDiscovery,
+} from './discovery'
 
 const ORIGIN = 'https://demo.openalgo.in'
 const LAN = 'http://192.168.1.20:5000'
@@ -289,6 +294,46 @@ describe("chart sync's block (chart sync design 4.1)", () => {
     await cache.save(ORIGIN, refused, 1000)
     const back = await cache.load(ORIGIN)
     expect(back?.availability.kind === 'on' && back.availability.endpoints.chartSync).toBeNull()
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop names itself in discovery ("product": "desktop") when it gets
+// device sign-in; when app-info names another product, discovery's wins (the server step).
+describe("discovery's product", () => {
+  test('on, off and unusable carry the product discovery names; an unknown one is web', () => {
+    const on = parse(json(doc(ORIGIN, { product: 'desktop' })))
+    expect(on).toMatchObject({ kind: 'on', product: 'desktop' })
+    expect(discoveryProduct(on)).toBe('desktop')
+    const off = parse(json({ device_sign_in: false, reason: 'turned_off', product: 'desktop' }))
+    expect(off).toEqual({ kind: 'off', reason: 'turned_off', product: 'desktop' })
+    const old = parse(json(doc(ORIGIN, { device_auth_version: 2, product: 'desktop' })))
+    expect(old).toEqual({ kind: 'unusable', reason: 'version', product: 'desktop' })
+    expect(discoveryProduct(parse(json(doc(ORIGIN, { product: 'tv' }))))).toBe('web')
+  })
+
+  test('a discovery that names none, or a reading with no document, has none', () => {
+    const on = parse(json(doc(ORIGIN)))
+    expect(on).not.toHaveProperty('product')
+    expect(discoveryProduct(on)).toBeNull()
+    expect(discoveryProduct(parse(json(doc(ORIGIN, { product: 3 }))))).toBeNull()
+    expect(discoveryProduct({ kind: 'absent' })).toBeNull()
+    expect(
+      discoveryProduct({
+        kind: 'unknown',
+        error: new ApiError({ kind: 'Network', status: 0, endpoint: 'x' }),
+      }),
+    ).toBeNull()
+  })
+
+  test('the product survives the availability cache', async () => {
+    const cache = createAvailabilityCache(profileStorage(memoryKV(), 'p1'))
+    for (const a of [
+      parse(json(doc(ORIGIN, { product: 'desktop' }))),
+      parse(json({ device_sign_in: false, reason: 'other', product: 'desktop' })),
+    ]) {
+      await cache.save(ORIGIN, a, 1000)
+      expect(await cache.load(ORIGIN)).toEqual({ at: 1000, availability: a })
+    }
   })
 })
 

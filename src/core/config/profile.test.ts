@@ -1,5 +1,5 @@
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { createProfileRepo, newProfileId, type ServerProfile } from './profile'
+import { createProfileRepo, newProfileId, profileProduct, type ServerProfile } from './profile'
 
 const base: ServerProfile = {
   id: 'p1',
@@ -39,6 +39,26 @@ test('update patches the active profile and keeps its id', async () => {
   const next = await repo.update({ restOrigin: 'https://other.example.com' })
   expect(next).toMatchObject({ id: 'p1', restOrigin: 'https://other.example.com' })
   expect(await repo.load()).toEqual(next)
+})
+
+test('owner 2026-11-30: the server product is kept; a profile saved before it reads the version', async () => {
+  const repo = createProfileRepo(memoryKV())
+  const desktop: ServerProfile = { ...base, serverVersion: '1.0.11', serverProduct: 'desktop' }
+  await repo.save(desktop)
+  expect(await repo.load()).toEqual(desktop)
+  expect(profileProduct(desktop)).toBe('desktop')
+  // saved before products: none stored
+  expect(profileProduct(base)).toBe('web')
+  expect(profileProduct({ ...base, serverVersion: '1.0.10' })).toBe('desktop')
+  expect(profileProduct({ ...base, serverVersion: null })).toBe('web')
+  // one this build does not know is web, and the profile still loads
+  const kv = memoryKV({
+    'oa.profiles.v1': JSON.stringify({
+      activeId: 'p1',
+      profiles: [{ ...desktop, serverProduct: 'tv' }],
+    }),
+  })
+  expect(await createProfileRepo(kv).load()).toEqual({ ...desktop, serverProduct: 'web' })
 })
 
 test('update with no active profile does nothing', async () => {

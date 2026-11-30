@@ -5,6 +5,7 @@
 // before it is used, and nothing loops: `invalid_grant` signs out, the statuses of 10.2 stop
 // refreshes until the user acts, and the transient answers are bounded and demand-driven.
 
+import type { ServerProduct } from '~/core/config/product'
 import type { RequestAuth } from '~/core/http/client'
 import type { ApiError as ApiErrorT } from '~/core/http/errors'
 import { ApiError } from '~/core/http/errors'
@@ -57,6 +58,11 @@ export type SessionDeps = {
   /** One discovery read at the profile's origin (a refresh found the token endpoint gone). */
   readDiscovery: () => Promise<DeviceAvailability>
   deviceName: () => string
+  /**
+   * The server's product: a refusal carries it, so its sentence is that product's (owner
+   * 2026-11-30: never web's floor on an OpenAlgo Desktop). None: web.
+   */
+  product?: () => ServerProduct
   /** Design 10.1, steps 1, 3 and 4 (the session itself deletes the tokens, step 2). */
   signedOut: {
     /** Stop the feed and halt the scheduler: queued requests fail with `e`. */
@@ -170,6 +176,7 @@ export function createDeviceSession(d: SessionDeps) {
       endpoint: SIGN_IN_ENDPOINT,
       signIn: status === 'ok' ? 'refused' : status,
       serverMessage: statusMessage ?? undefined,
+      ...(d.product ? { product: d.product() } : {}),
     })
   }
 

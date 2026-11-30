@@ -2,6 +2,7 @@
 // on a host or version change, or when forced (after a 1012 close). It is also the
 // FieldGate: the request fields the server refused are left out of later bodies.
 import { z } from 'zod'
+import { SERVER_PRODUCTS } from '~/core/config/product'
 import type { ProfileStorage } from '~/core/config/storage'
 import { normalizeVersion } from '~/core/config/version'
 import type { FieldGate } from '~/core/http/api'
@@ -53,6 +54,9 @@ const CapabilitiesSchema = z.object({
     authDeadline: z.boolean(),
   }),
   probedAt: z.number(),
+  // caps stored before products name none (gates.productOf reads the version); one this build
+  // does not know is web, as an unknown product is (owner 2026-11-30)
+  product: z.enum(SERVER_PRODUCTS).optional().catch('web'),
 }) satisfies z.ZodType<Capabilities>
 
 export function createCapabilityStore(s: ProfileStorage): CapabilityStore & FieldGate {

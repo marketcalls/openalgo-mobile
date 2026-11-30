@@ -8,16 +8,17 @@ import { createContext, type ReactNode, useContext } from 'react'
 import { create } from 'zustand'
 import type { AuthControl, DeviceAvailability, DeviceEndpoints } from '~/core/auth/contract'
 import { createAuthControl } from '~/core/auth/control'
-import { createAvailabilityCache, readDiscovery } from '~/core/auth/discovery'
+import { createAvailabilityCache, discoveryProduct, readDiscovery } from '~/core/auth/discovery'
 import { writeSignedOutNotice } from '~/core/auth/notice'
 import { createDeviceSession, type DeviceSession } from '~/core/auth/session'
 import { createTokenStore } from '~/core/auth/tokenStore'
 import { createDeviceWire } from '~/core/auth/wire'
-import { probeServer, readAppVersion } from '~/core/capabilities/probe'
+import { productOf } from '~/core/capabilities/gates'
+import { probeServer, readAppVersion, withProduct } from '~/core/capabilities/probe'
 import { type CapabilityStore, createCapabilityStore } from '~/core/capabilities/store'
 import { type ChartSyncController, createChartSyncController } from '~/core/chartsync/controller'
 import type { ChartSyncFiles } from '~/core/chartsync/files'
-import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
+import { createProfileRepo, profileProduct, type ServerProfile } from '~/core/config/profile'
 import { type KV, type ProfileStorage, profileStorage } from '~/core/config/storage'
 import { pollNetwork } from '~/core/config/urlRules'
 import {
@@ -33,7 +34,7 @@ import { createApi, type FieldGate, type KeyedApi } from '~/core/http/api'
 import { createHttpClient, type HttpClient } from '~/core/http/client'
 import { keylessClient } from '~/core/http/clients'
 import type { XhrFactory } from '~/core/http/conditional'
-import { ApiError, SIGN_IN_COPY, userMessage } from '~/core/http/errors'
+import { ApiError, signInCopy, userMessage } from '~/core/http/errors'
 import { createScheduler, type Scheduler } from '~/core/http/scheduler'
 import { createServerClock, type ServerClock } from '~/core/http/serverClock'
 import { log } from '~/core/log/logger'
@@ -259,6 +260,11 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     },
     readDiscovery: () => readAvailability(),
     deviceName: () => profile.get().auth?.deviceName ?? '',
+    // the caps' product, or the profile's before they are loaded (owner 2026-11-30)
+    product: () => {
+      const c = caps.get()
+      return c ? productOf(c) : profileProduct(profile.get())
+    },
     signedOut: {
       // Design 10.1: the feed and every queued request stop; the group then unmounts.
       halt: (e) => {
@@ -410,6 +416,15 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
     await availabilityCache
       .save(origin, a, deps.now())
       .catch((e) => log.warn(TAG, 'could not store the discovery reading', e))
+    // the product discovery names beats app-info's (owner 2026-11-30)
+    const named = discoveryProduct(a)
+    const known = caps.get()
+    if (named !== null && known && productOf(known) !== named) {
+      await caps
+        .save(withProduct(known, named))
+        .catch((e) => log.warn(TAG, 'could not store the capabilities', e))
+      await profile.update({ serverProduct: named })
+    }
     auth.setAvailability(a)
     const current = profile.get().auth
     if (a.kind === 'on' && current && !sameEndpoints(current.endpoints, a.endpoints)) {
@@ -453,8 +468,10 @@ export function createServices(initial: ServerProfile, deps: AppDeps): Services 
         return
       }
       await caps.save(out.caps)
-      if (out.caps.version !== profile.get().serverVersion) {
-        await profile.update({ serverVersion: out.caps.version })
+      const product = productOf(out.caps)
+      const p = profile.get()
+      if (out.caps.version !== p.serverVersion || product !== p.serverProduct) {
+        await profile.update({ serverVersion: out.caps.version, serverProduct: product })
       }
       // Device sign-in may have come or gone with the version (design 4.1, item 4).
       await readAvailability()
@@ -799,7 +816,7 @@ const BANNED_COPY = userMessage(new ApiError({ kind: 'IpBanned', status: 0, endp
  */
 export function shellBanners(
   c: ConnectionState,
-  s: Pick<Services, 'lifecycle'>,
+  s: Pick<Services, 'lifecycle'> & { caps?: Pick<Services['caps'], 'get'> },
   nav: ShellNav,
 ): ShellBanner[] {
   const out: ShellBanner[] = []
@@ -817,7 +834,9 @@ export function shellBanners(
     out.push({
       testID: 'banner-device-off',
       tone: 'danger',
-      text: (c.signIn === 'refused' ? c.signInMessage : null) ?? SIGN_IN_COPY[c.signIn],
+      text:
+        (c.signIn === 'refused' ? c.signInMessage : null) ??
+        signInCopy(c.signIn, productOf(s.caps?.get() ?? null)),
       action: { label: 'Try again', onPress: () => void s.lifecycle.retrySignIn() },
     })
   }

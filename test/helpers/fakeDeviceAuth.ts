@@ -129,6 +129,8 @@ export type FakeDeviceOptions = {
   accessTtlS?: number
   now?: () => number
   wsUrl?: string | null
+  /** Discovery's `product` (OpenAlgo Desktop names "desktop" there); none by default. */
+  product?: string
 }
 
 export type FakeDeviceStats = {
@@ -215,6 +217,7 @@ export function fakeDeviceAuth(o: FakeDeviceOptions) {
       scopes_supported: o.scopesSupported ?? ['read:market', 'read:account', 'write:orders'],
       api_bearer: true,
       websocket: { url: o.wsUrl ?? null, auth_field: 'access_token', reachable_from_network: true },
+      ...(o.product === undefined ? {} : { product: o.product }),
     })
   }
 

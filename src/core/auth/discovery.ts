@@ -3,6 +3,7 @@
 // the origin the phone used plus exactly its fixed path, so a token or a code can never reach any
 // other route (Remote MCP's /oauth/* among them, design section 11).
 import { z } from 'zod'
+import { readProduct, SERVER_PRODUCTS, type ServerProduct } from '~/core/config/product'
 import { DeviceEndpointsSchema } from '~/core/config/profile'
 import type { ProfileStorage } from '~/core/config/storage'
 import { checkWsUrl, normalizeServerUrl } from '~/core/config/urlRules'
@@ -84,9 +85,14 @@ function chartSyncOf(v: unknown, base: string): ChartSyncEndpoints | null | unde
   return { version, state, modules, instrument }
 }
 
+/** The product a reading's discovery document named (owner 2026-11-30), or null. */
+export function discoveryProduct(a: DeviceAvailability): ServerProduct | null {
+  return 'product' in a && a.product !== undefined ? a.product : null
+}
+
 /**
  * Every outcome of design table 4.2 from one discovery reply, checked against `origin` as 4.3
- * says. Pure: `readDiscovery` sends the request.
+ * says, with the `product` the document names. Pure: `readDiscovery` sends the request.
  */
 export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): DeviceAvailability {
   const s = raw.status
@@ -97,18 +103,22 @@ export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): Devic
   if (s === 404 || isHtml(raw)) return { kind: 'absent' }
   const j = raw.json
   if (s !== 200 || !isRecord(j) || typeof j.device_sign_in !== 'boolean') return { kind: 'absent' }
-  if (!j.device_sign_in) return { kind: 'off', reason: offReason(j.reason) }
+  const product = readProduct(j.product)
+  const named = product === null ? {} : { product }
+  if (!j.device_sign_in) return { kind: 'off', reason: offReason(j.reason), ...named }
 
-  if (j.device_auth_version !== DEVICE_AUTH_VERSION || j.api_bearer !== true) return VERSION
+  if (j.device_auth_version !== DEVICE_AUTH_VERSION || j.api_bearer !== true) {
+    return { ...VERSION, ...named }
+  }
   if (
     'clients_supported' in j &&
     !(Array.isArray(j.clients_supported) && j.clients_supported.includes(DEVICE_CLIENT_ID))
   ) {
-    return VERSION
+    return { ...VERSION, ...named }
   }
 
   const base = originOf(origin)
-  if (base === null) return MISMATCH
+  if (base === null) return { ...MISMATCH, ...named }
   const urls = {
     authorization: j.device_authorization_endpoint,
     token: j.token_endpoint,
@@ -121,12 +131,12 @@ export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): Devic
     !isOriginPath(urls.revocation, base, DEVICE_PATHS.revocation) ||
     !isOriginPath(urls.verification, base, DEVICE_PATHS.verification)
   ) {
-    return MISMATCH
+    return { ...MISMATCH, ...named }
   }
 
   const scopes = scopesOf(j.scopes_supported)
   if (!REQUIRED_SCOPES.every((r) => scopes.includes(r))) {
-    return { kind: 'unusable', reason: 'scopes' }
+    return { kind: 'unusable', reason: 'scopes', ...named }
   }
 
   const ws = isRecord(j.websocket) ? j.websocket : {}
@@ -146,7 +156,7 @@ export function parseDiscovery(raw: RawResponse, origin: string, o: Opts): Devic
     },
     ...(chartSync === undefined ? {} : { chartSync }),
   }
-  return { kind: 'on', endpoints }
+  return { kind: 'on', endpoints, ...named }
 }
 
 /** GET /.well-known/openalgo-device, keyless, through the client's `getPublic` (design 4.1). */
@@ -173,13 +183,20 @@ export async function readDiscovery(
 const DAY_MS = 86_400_000
 const NAME = 'deviceAvailability'
 
+// discovery's product, kept (a reading stored before products has none)
+const product = z.enum(SERVER_PRODUCTS).optional().catch(undefined)
 const StoredAvailability = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('on'), endpoints: DeviceEndpointsSchema }),
-  z.object({ kind: z.literal('off'), reason: z.enum(['turned_off', 'server_not_ready', 'other']) }),
+  z.object({ kind: z.literal('on'), endpoints: DeviceEndpointsSchema, product }),
+  z.object({
+    kind: z.literal('off'),
+    reason: z.enum(['turned_off', 'server_not_ready', 'other']),
+    product,
+  }),
   z.object({ kind: z.literal('absent') }),
   z.object({
     kind: z.literal('unusable'),
     reason: z.enum(['address_mismatch', 'version', 'scopes']),
+    product,
   }),
   // The error is kept by its kind and status only.
   z.object({

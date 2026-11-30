@@ -3,6 +3,7 @@
 // types, constants and two React seams: no secret is kept here and nothing here talks to the
 // network.
 import { createContext, useContext, useSyncExternalStore } from 'react'
+import type { ServerProduct } from '~/core/config/product'
 import type { ApiError } from '~/core/http/errors'
 import type { HandshakeResult } from '~/core/realtime/handshake'
 import type { BrokerSession } from '~/core/services/connection'
@@ -82,13 +83,19 @@ export type DeviceEndpoints = {
   chartSync?: ChartSyncEndpoints | null
 }
 
+/**
+ * Discovery's `product` (owner 2026-11-30: OpenAlgo Desktop names itself "desktop" there once it
+ * has device sign-in), on every answer that is a discovery document; absent when it names none.
+ */
+type Named = { product?: ServerProduct }
+
 /** What GET /.well-known/openalgo-device said (design section 4, table 4.2). */
 export type DeviceAvailability =
-  | { kind: 'on'; endpoints: DeviceEndpoints }
-  | { kind: 'off'; reason: 'turned_off' | 'server_not_ready' | 'other' }
+  | ({ kind: 'on'; endpoints: DeviceEndpoints } & Named)
+  | ({ kind: 'off'; reason: 'turned_off' | 'server_not_ready' | 'other' } & Named)
   /** 404, HTML, or JSON without `device_sign_in`: a server without device sign-in. */
   | { kind: 'absent' }
-  | { kind: 'unusable'; reason: 'address_mismatch' | 'version' | 'scopes' }
+  | ({ kind: 'unusable'; reason: 'address_mismatch' | 'version' | 'scopes' } & Named)
   /** No usable answer (no reply, a 5xx, a ban): nothing is known. */
   | { kind: 'unknown'; error: ApiError }
 
