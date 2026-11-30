@@ -487,9 +487,12 @@ function LegRow(p: {
             >
               {leg.action}
             </Text>
+            {/* Two lines, never one: at 360 dp and font 1.3 one line cut both legs of a straddle
+                to "NIFTY 01 DEC 240…", hiding the strike and CE or PE the trader confirms. */}
             <Text
+              testID={`basket-leg-symbol-${n}`}
               variant="mono"
-              numberOfLines={1}
+              numberOfLines={2}
               maxFontSizeMultiplier={MAX_SCALE}
               style={styles.symbol}
             >

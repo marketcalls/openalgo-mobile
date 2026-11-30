@@ -336,6 +336,17 @@ test('the review shows each leg in its side colour, the net credit, the ANALYZE 
   expect(requests('basketorder')).toHaveLength(0)
 })
 
+test('a leg\'s contract wraps to a second line, never cut before its strike and type (UI audit: basket-review-360-dark-1.3x read "NIFTY 01 DEC 240…" on both legs)', async () => {
+  await setup()
+  await review()
+  for (const n of [1, 2]) {
+    const symbol = screen.getByTestId(`basket-leg-symbol-${n}`)
+    expect(symbol.props.numberOfLines).toBe(2)
+  }
+  expect(text('basket-leg-symbol-1')).toBe('NIFTY 01 DEC 24500 CE')
+  expect(text('basket-leg-symbol-2')).toBe('NIFTY 01 DEC 24500 PE')
+})
+
 test('one leg: no legging warning, "Place 1 order"; a MARKET leg with no LTP yet leaves the net at market', async () => {
   await setup()
   await review({ ...STRADDLE, legs: [leg({ pricetype: 'MARKET', price: 0, action: 'BUY' })] })
