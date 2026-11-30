@@ -3,14 +3,14 @@
 # and CSP probes read 0, Short Straddle (a Neutral template) is found by its search and added
 # through its dialog, its two legs go to the native basket review as ANALYZE with the legging
 # warning and Confirm in view with no scroll (BR-1), Confirm places both in the sandbox, and a
-# swipe that starts on the payoff scrolls the page to the What-If Simulator (F11-03). The CI
+# swipe that starts on the payoff scrolls the page past the plot (F11-03). The CI
 # phone pass runs it again at 360 dp, dark, font 1.3. Needs the mock started with PORT=5000
 # WS_PORT=8765 and reset before the flow. If the WebView text is not found, read
 # e2e-debug-<PROFILE> first. The page text it taps is the pinned page's (openalgo.ref):
 # TemplateGrid.tsx (the "Neutral" chip with its count, "Search strategy...", the card),
 # TemplateDialog.tsx ("Add Strategy"), PositionsPanel.tsx ("Execute"), ExecuteBasketDialog.tsx
 # ("Execute (2)"), SymbolHeader.tsx (the feed state, "Prices: " by strategy.phone.css),
-# PayoffChart.tsx ("Profit / Loss", the y title phoneFigure keeps) and Simulators.tsx.
+# PayoffChart.tsx ("Profit / Loss", the y title phoneFigure keeps, and "Maximum profit").
 appId: in.openalgo.mobile
 ---
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE. No app launch
@@ -140,7 +140,10 @@ appId: in.openalgo.mobile
 
 # F11-03: a vertical swipe that starts on the payoff's centre scrolls the page instead of
 # zooming the plot. Its y title sits at the plot's mid-height, so once that is centred on the
-# screen, the screen's centre is the plot's.
+# screen, the screen's centre is the plot's. A zoom would leave the title where it was; the
+# scroll takes it above the page's top edge, at any font size. What is below the payoff is then
+# on screen: its Maximum profit card at font 1 and 1.3 alike (the What-If Simulator is a table
+# further down at 1.3, out of one swipe's reach: run 46342091798).
 - scrollUntilVisible:
     element:
       text: "Profit / Loss"
@@ -150,9 +153,10 @@ appId: in.openalgo.mobile
     waitToSettleTimeoutMs: 500
 - swipe:
     start: 50%, 50%
-    end: 50%, 15%
+    end: 50%, 10%
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    visible: "What-If Simulator"
+    notVisible: "Profit / Loss"
     timeout: 5000
+- assertVisible: "Maximum profit"
 - takeScreenshot: builder-payoff-swipe

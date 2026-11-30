@@ -327,15 +327,19 @@ test('tools-strategy-basket reaches Short Straddle through Neutral and its searc
   assert.ok(stepAt(steps, ['id: basket-done'], placed) > placed)
 })
 
-test('tools-strategy-basket swipes from the payoff and then sees the What-If Simulator (F11-03)', () => {
+test('tools-strategy-basket swipes from the payoff and the page scrolls its centred title away, at any font size (F11-03)', () => {
   const steps = stepsOf('tools-strategy-basket')
   const centred = stepAt(steps, [
     '- scrollUntilVisible:',
     'text: "Profit / Loss"',
     'centerElement: true',
   ])
-  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 50%\n\s+end: 50%, 15%/)
-  assert.match(steps[centred + 2], /visible: "What-If Simulator"/)
+  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 50%\n\s+end: 50%, 10%/)
+  // a zoom would leave the title where it was; a scroll takes it off the screen
+  assert.match(steps[centred + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
+  // what is below the payoff, on screen at font 1 and 1.3 (What-If is not at 1.3: run 46342091798)
+  assert.match(steps[centred + 3], /^- assertVisible: "Maximum profit"/)
+  assert.ok(!steps.some((s) => s.includes('What-If Simulator')))
   assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
 })
 
