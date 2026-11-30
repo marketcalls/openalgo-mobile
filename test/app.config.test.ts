@@ -30,6 +30,21 @@ describe('app.config', () => {
     expect(c.version).toBe(pkg.version)
   })
 
+  test('the 0.2.0 release: package.json, package-lock.json and app.config all say 0.2.0', () => {
+    const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
+    expect({
+      packageJson: pkg.version,
+      packageLock: lock.version,
+      packageLockRoot: lock.packages[''].version,
+      appConfig: build().version,
+    }).toEqual({
+      packageJson: '0.2.0',
+      packageLock: '0.2.0',
+      packageLockRoot: '0.2.0',
+      appConfig: '0.2.0',
+    })
+  })
+
   test('BUILD_NUMBER drives versionCode and buildNumber', () => {
     const c = build('42')
     expect(c.android?.versionCode).toBe(42)
