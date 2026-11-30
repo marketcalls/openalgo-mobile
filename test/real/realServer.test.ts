@@ -964,6 +964,13 @@ function suite(testEnv: TestEnv) {
           forward,
           years: serverYears(expiryMs ?? 0, now).years,
         })
+        // server_ts is whole seconds and the server prices at an instant inside that second, so
+        // the app's value at both ends of the second bounds the server's (theta most: the day
+        // before expiry one second moves it by 2 to 3 units in the 4th decimal, run on 30 Nov).
+        const later = withGreeksChain(raw.chain, {
+          forward,
+          years: serverYears(expiryMs ?? 0, now + 1000).years,
+        })
         const UNIT = { iv: 0.01, delta: 1e-4, gamma: 1e-6, theta: 1e-4, vega: 1e-4 } as const
         const FIELD = {
           iv: 'implied_volatility',
@@ -979,25 +986,38 @@ function suite(testEnv: TestEnv) {
           for (const side of ['ce', 'pe'] as const) {
             const theirs = row[side]
             const ours = mine[i]?.[side] ?? null
+            const oursLater = later[i]?.[side] ?? null
             if (!theirs || theirs.delta === undefined) continue
             legs++
-            const diffs = (Object.keys(UNIT) as (keyof typeof UNIT)[]).map((k) => {
+            const keys = Object.keys(UNIT) as (keyof typeof UNIT)[]
+            // how far the server's value lies outside the app's range over that second (0 inside)
+            const outside = keys.map((k) => {
               const a = theirs[FIELD[k]]
               const b = ours?.[k]
-              return a === undefined || b === undefined ? Number.POSITIVE_INFINITY : Math.abs(a - b)
+              const c = oursLater?.[k] ?? b
+              if (a === undefined || b === undefined || c === undefined) {
+                return Number.POSITIVE_INFINITY
+              }
+              return Math.max(0, Math.min(b, c) - a, a - Math.max(b, c))
             })
-            if (diffs.every((d) => d === 0)) exact++
-            else if (!diffs.every((d, j) => d <= (Object.values(UNIT)[j] ?? 0) * 1.0001)) {
+            const exactNow = keys.every((k) => {
+              const a = theirs[FIELD[k]]
+              return a !== undefined && a === ours?.[k]
+            })
+            if (exactNow) exact++
+            else if (
+              !outside.every((d, j) => d <= (UNIT[keys[j] as keyof typeof UNIT] ?? 0) * 1.0001)
+            ) {
               misses.push(`${row.strike}${side}`)
             }
           }
         })
         expect(legs).toBeGreaterThan(10)
         // The exact share is told, not asserted. The server prices at a sub-second instant that
-        // the whole-second server_ts cuts off, so theta's 4th decimal can flip: against the owner's
-        // server on Sat 28 Nov two runs gave 66/102 and 81/102 legs exact, every other leg one unit
-        // off in the last place (theta 19 legs, vega 2, iv 1) and none beyond it. One unit is the
-        // gate; the golden tests, whose instant is known, stay exact.
+        // the whole-second server_ts cuts off: against the owner's server on Sat 28 Nov two runs
+        // gave 66/102 and 81/102 legs exact and the rest one unit off; on Mon 30 Nov, the day
+        // before expiry, 42 legs' theta was 2 to 3 units off. So the gate is the app's range over
+        // that second plus one unit; the golden tests, whose instant is known, stay exact.
         console.info(
           `with_greeks: ${exact}/${legs} legs exact (${((exact / legs) * 100).toFixed(0)}%); beyond one unit: ${misses.join(' ') || 'none'}`,
         )
