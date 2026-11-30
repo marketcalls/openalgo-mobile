@@ -14,7 +14,7 @@ import { bootSession, useSession } from '~/core/services/services'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { deviceFeedStep, saveOnboarding, serverStep } from './flow'
+import { deviceFeedStep, saveOnboarding, serverRoute, serverStep } from './flow'
 
 const ORIGIN = 'https://algo.example.com'
 const LAN = 'http://192.168.1.20:5000'
@@ -315,6 +315,120 @@ describe('serverStep (device-only design 3)', () => {
     expect(r.device.kind === 'unknown' && r.device.error).toBeInstanceOf(ApiError)
   })
 
+  // Owner 2026-11-30: OpenAlgo Desktop answers app-info as web does, numbered 1.0.x, and has no
+  // device sign-in yet. Discovery stays the gate: once Desktop offers it, it signs in as web does.
+  describe('OpenAlgo Desktop', () => {
+    const DESKTOP = { 'GET /auth/app-info': APP_INFO('1.0.11') }
+
+    test('no discovery: desktop_not_yet at the address as typed, never too_old', async () => {
+      for (const version of ['1.0.10', '1.0.11']) {
+        const fetch = at(HTML, { 'GET /auth/app-info': APP_INFO(version) })
+        const r = await serverStep('192.168.1.20:5000', deps(fetch))
+        expect(r).toEqual({ kind: 'desktop_not_yet', url: LAN, version })
+        expect(serverRoute(r)).toBe('/desktop-not-yet')
+        expect(paths(fetch).filter((x) => x === 'GET /.well-known/openalgo-device')).toHaveLength(1)
+        expectNoCredential(fetch)
+      }
+      // the port it listens on is kept, whatever it is
+      const other = at(HTML, DESKTOP)
+      expect(await serverStep('192.168.1.20:5050', deps(other))).toMatchObject({
+        kind: 'desktop_not_yet',
+        url: 'http://192.168.1.20:5050',
+      })
+    })
+
+    test("app-info's product names it: desktop_not_yet whatever the version", async () => {
+      const fetch = at(HTML, {
+        'GET /auth/app-info': {
+          status: 200,
+          body: { status: 'success', version: '2.1.0', name: 'OpenAlgo', product: 'desktop' },
+        },
+      })
+      expect(await serverStep(ORIGIN, deps(fetch))).toEqual({
+        kind: 'desktop_not_yet',
+        url: ORIGIN,
+        version: '2.1.0',
+      })
+    })
+
+    test('discovery on: ok, to sign in, as Desktop (its own version table)', async () => {
+      const fetch = at(discoveryOn(ORIGIN), DESKTOP)
+      const r = await serverStep(ORIGIN, deps(fetch))
+      expect(r).toMatchObject({
+        kind: 'ok',
+        caps: {
+          version: '1.0.11',
+          product: 'desktop',
+          ws: { close1012: true, authDeadline: true },
+        },
+        device: { kind: 'on' },
+      })
+      expect(serverRoute(r)).toBe('/device')
+    })
+
+    test('discovery switched off: ok with off, for /device-off', async () => {
+      const fetch = at(discoveryOff('turned_off'), DESKTOP)
+      const r = await serverStep(ORIGIN, deps(fetch))
+      expect(r).toMatchObject({
+        kind: 'ok',
+        caps: { product: 'desktop' },
+        device: { kind: 'off', reason: 'turned_off' },
+      })
+      expect(serverRoute(r)).toBe('/device-off')
+    })
+
+    test("discovery's product wins over app-info's, and the feed's floors follow it", async () => {
+      const named = (product: string) => ({
+        status: 200,
+        body: { status: 'success', version: '1.0.11', name: 'OpenAlgo', product },
+      })
+      const fetch = at(discoveryOn(ORIGIN, { product: 'desktop' }), {
+        'GET /auth/app-info': named('web'),
+      })
+      expect(await serverStep(ORIGIN, deps(fetch))).toMatchObject({
+        kind: 'ok',
+        caps: { product: 'desktop', ws: { close1012: true, authDeadline: true } },
+        device: { kind: 'on', product: 'desktop' },
+      })
+      const web = at(discoveryOn(ORIGIN, { product: 'web' }), DESKTOP)
+      expect(await serverStep(ORIGIN, deps(web))).toMatchObject({
+        kind: 'ok',
+        caps: { product: 'web', ws: { close1012: false, authDeadline: false } },
+      })
+    })
+
+    test('web stays web: 2.0.3.6 with no discovery is too_old, 2.0.3.8 with it is ok as web', async () => {
+      const old = at(HTML, { 'GET /auth/app-info': APP_INFO('2.0.3.6') })
+      const r = await serverStep(ORIGIN, deps(old))
+      expect(r).toEqual({ kind: 'too_old', version: '2.0.3.6' })
+      expect(serverRoute(r)).toBe('/update')
+      const on = at(discoveryOn(ORIGIN), { 'GET /auth/app-info': APP_INFO('2.0.3.8') })
+      expect(await serverStep(ORIGIN, deps(on))).toMatchObject({
+        kind: 'ok',
+        caps: { version: '2.0.3.8', product: 'web' },
+      })
+    })
+  })
+
+  test('serverRoute: discovery with no answer, and every error, stay on the server step', () => {
+    const unknown: DeviceAvailability = {
+      kind: 'unknown',
+      error: new ApiError({ kind: 'Network', status: 0, endpoint: 'x' }),
+    }
+    expect(serverRoute({ kind: 'ok', url: ORIGIN, caps: CAPS, device: unknown })).toBeNull()
+    expect(serverRoute({ kind: 'ok', url: ORIGIN, caps: CAPS, device: { kind: 'absent' } })).toBe(
+      '/device-off',
+    )
+    for (const r of [
+      { kind: 'unreachable' },
+      { kind: 'not_openalgo' },
+      { kind: 'banned', form: 'text' },
+      { kind: 'url_error', reason: 'empty' },
+    ] as const) {
+      expect(serverRoute(r)).toBeNull()
+    }
+  })
+
   test('a server that fails the probe is never asked about device sign-in', async () => {
     const kit = {
       readDiscovery: jest.fn(
@@ -395,6 +509,15 @@ describe('saveOnboarding (design 7.1 step 5, device sign-in design 5.5 item 5)',
       profiles: ServerProfile[]
     }
 
+  test("a Desktop's profile says so (Account's and Diagnostics' name for it)", async () => {
+    const d = stores()
+    const caps: Capabilities = { ...CAPS, version: '1.0.11', product: 'desktop' }
+    const kit = { save: jest.fn(async () => {}) }
+    const profile = await saveOnboarding({ ...RESULT, caps }, { ...d, kit })
+    expect(profile).toMatchObject({ serverVersion: '1.0.11', serverProduct: 'desktop' })
+    expect(saved(d.kv).profiles[0]).toMatchObject({ serverProduct: 'desktop' })
+  })
+
   test('writes the profile and its caps first, then hands the sign-in to kit.save', async () => {
     const d = stores()
     const seen: { profile: unknown; caps: unknown }[] = []
@@ -415,6 +538,7 @@ describe('saveOnboarding (design 7.1 step 5, device sign-in design 5.5 item 5)',
       feedMode: 'live',
       httpWarningAcked: false,
       serverVersion: '2.0.3.7',
+      serverProduct: 'web',
       broker: 'zerodha',
       createdAt: T0,
       lastFeedRetryAt: null,

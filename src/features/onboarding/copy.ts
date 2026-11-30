@@ -9,7 +9,9 @@ import {
   type StartResult,
 } from '~/core/auth/contract'
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
+import { type ServerProduct, serverName } from '~/core/config/product'
 import { ApiError, userMessage } from '~/core/http/errors'
+import type { ServerPage } from '~/market/session'
 import type { ServerStepResult, UrlError } from './flow'
 
 export const ENV_LINES = ["FLASK_HOST_IP='0.0.0.0'", "WEBSOCKET_HOST='0.0.0.0'"] as const
@@ -72,9 +74,12 @@ export const wsHostDiffers = (wsHost: string, restHost: string) =>
 
 const errorText = (e: unknown) => (e instanceof ApiError ? userMessage(e) : COPY.failed)
 
-/** The lines a server step that did not reach `ok` (or `too_old`, its own screen) shows. */
+/**
+ * The lines a server step that did not reach `ok` shows (`too_old` and `desktop_not_yet` have
+ * their own screens).
+ */
 export function serverErrorLines(
-  r: Exclude<ServerStepResult, { kind: 'ok' } | { kind: 'too_old' }>,
+  r: Exclude<ServerStepResult, { kind: 'ok' } | { kind: 'too_old' } | { kind: 'desktop_not_yet' }>,
   at: { home: boolean; ios: boolean },
 ): string[] {
   switch (r.kind) {
@@ -224,15 +229,59 @@ export function deviceOffVariant(
 }
 
 /**
- * `/device-off`: its heading and fix per variant, and whether it offers the button to OpenAlgo
- * web's Admin → Device sign-in page (`device-off-admin`, owner 2026-11-29: the switch moved there
- * from .env, it starts off on every install, and turning it on needs no restart).
+ * `/device-off`: its heading and fix per variant, and whether it offers the button to the server's
+ * Admin page (`device-off-admin`). On OpenAlgo web that is Admin → Device sign-in (owner
+ * 2026-11-29: the switch moved there from .env, it starts off on every install, and turning it on
+ * needs no restart). OpenAlgo Desktop has no device sign-in yet, so where its switch will be is
+ * not known: its fixes name its Admin page and nothing of web's (owner 2026-11-30).
  */
-export function deviceOffText(v: DeviceOffVariant): {
+export function deviceOffText(
+  v: DeviceOffVariant,
+  product: ServerProduct,
+): {
   reason: string
   fix: string
   admin: boolean
 } {
+  if (product === 'desktop') {
+    const desktop = desktopOffFix(v)
+    if (desktop) return { ...webOffText(v), ...desktop }
+  }
+  return webOffText(v)
+}
+
+/** Desktop's own fix for the variants whose web fix names web's pages, scripts or version. */
+function desktopOffFix(v: DeviceOffVariant): { fix: string } | null {
+  switch (v.kind) {
+    case 'turned_off':
+      return {
+        fix: "OpenAlgo Mobile signs in only with a code you approve on your OpenAlgo Desktop. An admin turns device sign-in on in OpenAlgo Desktop's Admin page. Then tap Check again.",
+      }
+    case 'not_ready':
+      return {
+        fix: "OpenAlgo Desktop reports that its device sign-in is not ready. Check OpenAlgo Desktop's logs, then tap Check again.",
+      }
+    case 'off_other':
+      return {
+        fix: "An admin can turn it on in OpenAlgo Desktop's Admin page. Then tap Check again.",
+      }
+    case 'missing':
+      return {
+        fix: `It runs ${serverName('desktop', v.version)}, but ${v.host}/.well-known/openalgo-device did not answer. If a proxy sits in front of OpenAlgo Desktop, let that path through to it.`,
+      }
+    default:
+      return null
+  }
+}
+
+/** `device-off-admin`: its label and the server page it opens, per product. */
+export function deviceOffAdmin(product: ServerProduct): { label: string; path: ServerPage } {
+  return product === 'desktop'
+    ? { label: DEVICE_OFF_COPY.desktopAdmin, path: '/admin' }
+    : { label: DEVICE_OFF_COPY.admin, path: '/admin/device-sign-in' }
+}
+
+function webOffText(v: DeviceOffVariant): { reason: string; fix: string; admin: boolean } {
   switch (v.kind) {
     case 'turned_off':
       return {
@@ -283,10 +332,41 @@ export const DEVICE_OFF_COPY = {
   title: 'Device sign-in',
   /** Opens {server}/admin/device-sign-in in the browser. */
   admin: 'Open Device sign-in admin',
+  /** OpenAlgo Desktop's: opens {server}/admin, its Admin page. */
+  desktopAdmin: 'Open OpenAlgo Desktop admin',
   check: 'Check again',
   back: 'Change address',
   help: 'Setup help',
 } as const
+
+/**
+ * `/desktop-not-yet` (owner 2026-11-30): OpenAlgo Desktop answers as OpenAlgo does but has no
+ * device sign-in yet, the app's only way in. It says so plainly, and that the full OpenAlgo
+ * screens are in the phone's browser meanwhile; never web's floor or its update steps.
+ */
+export const DESKTOP_COPY = {
+  title: 'OpenAlgo Desktop',
+  reason: 'OpenAlgo Desktop does not offer device sign-in yet',
+  /** Opens the address as typed in the phone's browser. */
+  open: 'Open in browser',
+  check: 'Check again',
+  back: 'Change address',
+  help: 'Setup help',
+} as const
+
+/** `desktop-not-yet-fix`: what the server runs, and why the app cannot sign in there yet. */
+export const desktopNotYetFix = (version: string | null) =>
+  `${version ? `This server runs ${serverName('desktop', version)}. ` : ''}OpenAlgo Mobile signs in only with device sign-in, which is coming in an OpenAlgo Desktop update.`
+
+/** `desktop-not-yet-browser`: the address as typed (Desktop's port is its own), in the browser. */
+export const desktopBrowserLine = (url: string) =>
+  `Until then, open ${url} in this phone's browser for the full OpenAlgo screens.`
+
+/** The same, as lines: Server settings, when the new address is a Desktop without it. */
+export const desktopNotYetLines = (url: string, version: string | null): string[] => [
+  `${DESKTOP_COPY.reason}. ${desktopNotYetFix(version)}`,
+  desktopBrowserLine(url),
+]
 
 /** Setup help (design 7.1 deployment matrix), in the user's terms. */
 export const HELP = {
@@ -323,9 +403,9 @@ export const HELP = {
     },
     {
       setup: 'OpenAlgo Desktop (Rust/Tauri engine)',
-      rest: 'Not verified',
-      feed: 'Not verified',
-      note: 'Not supported yet.',
+      rest: 'Recognised',
+      feed: 'Comes with device sign-in',
+      note: "Sign-in needs an OpenAlgo Desktop release with device sign-in, which is coming. Until then, open its address in this phone's browser.",
     },
   ],
   envIntro: 'OpenAlgo on a PC listens only on 127.0.0.1 until you set these two lines in .env:',

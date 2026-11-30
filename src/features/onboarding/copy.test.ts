@@ -5,13 +5,18 @@ import { POLLING_BANNER } from '~/core/services/services'
 import * as copy from './copy'
 import {
   COPY,
+  DESKTOP_COPY,
   DEVICE_COPY,
   DEVICE_OFF_COPY,
   type DeviceOffVariant,
   DISCLOSURE_ACK,
   DISCLOSURE_LINES,
   DISCLOSURE_TITLE,
+  desktopBrowserLine,
+  desktopNotYetFix,
+  desktopNotYetLines,
   deviceLinkLine,
+  deviceOffAdmin,
   deviceOffText,
   deviceOffVariant,
   deviceScopesLine,
@@ -391,7 +396,7 @@ describe('/device-off (device-only design 4.1)', () => {
       false,
     ],
   ])('%o, word for word', (variant, reason, fix, admin) => {
-    expect(deviceOffText(variant)).toEqual({ reason, fix, admin })
+    expect(deviceOffText(variant, 'web')).toEqual({ reason, fix, admin })
     expect(`${reason} ${fix}`).not.toMatch(/api key/i)
     // no .env key exists for device sign-in any more (owner 2026-11-29)
     expect(`${reason} ${fix}`).not.toMatch(/DEVICE_AUTH_|\.env/)
@@ -401,9 +406,116 @@ describe('/device-off (device-only design 4.1)', () => {
     expect(DEVICE_OFF_COPY).toEqual({
       title: 'Device sign-in',
       admin: 'Open Device sign-in admin',
+      desktopAdmin: 'Open OpenAlgo Desktop admin',
       check: 'Check again',
       back: 'Change address',
       help: 'Setup help',
     })
+    expect(deviceOffAdmin('web')).toEqual({
+      label: 'Open Device sign-in admin',
+      path: '/admin/device-sign-in',
+    })
+  })
+
+  // Owner 2026-11-30: a Desktop whose discovery is off gets the same screen, pointed at its own
+  // Admin page; nothing names OpenAlgo web, its pepper script or its update.
+  test.each<[DeviceOffVariant, string, string, boolean]>([
+    [
+      { kind: 'turned_off' },
+      'Device sign-in is turned off on this server',
+      "OpenAlgo Mobile signs in only with a code you approve on your OpenAlgo Desktop. An admin turns device sign-in on in OpenAlgo Desktop's Admin page. Then tap Check again.",
+      true,
+    ],
+    [
+      { kind: 'not_ready' },
+      'Device sign-in is not ready on this server',
+      "OpenAlgo Desktop reports that its device sign-in is not ready. Check OpenAlgo Desktop's logs, then tap Check again.",
+      false,
+    ],
+    [
+      { kind: 'off_other' },
+      'Device sign-in is off on this server',
+      "An admin can turn it on in OpenAlgo Desktop's Admin page. Then tap Check again.",
+      true,
+    ],
+    [
+      { kind: 'missing', version: '1.0.11', host: '192.168.1.20:5000' },
+      'This server did not answer the device sign-in check',
+      'It runs OpenAlgo Desktop 1.0.11, but 192.168.1.20:5000/.well-known/openalgo-device did not answer. If a proxy sits in front of OpenAlgo Desktop, let that path through to it.',
+      false,
+    ],
+  ])('Desktop: %o, word for word', (variant, reason, fix, admin) => {
+    expect(deviceOffText(variant, 'desktop')).toEqual({ reason, fix, admin })
+    expect(`${reason} ${fix}`).not.toMatch(/OpenAlgo web|rotate_pepper|2\.0\.3|api key|\.env/i)
+  })
+
+  test("Desktop: the other variants read as web's, and the admin button opens Desktop's Admin page", () => {
+    for (const v of [
+      { kind: 'version' },
+      { kind: 'scopes' },
+      { kind: 'address_mismatch', host: 'algo.example.com' },
+    ] as const) {
+      expect(deviceOffText(v, 'desktop')).toEqual(deviceOffText(v, 'web'))
+    }
+    expect(deviceOffAdmin('desktop')).toEqual({
+      label: 'Open OpenAlgo Desktop admin',
+      path: '/admin',
+    })
+  })
+})
+
+describe('OpenAlgo Desktop without device sign-in (owner 2026-11-30)', () => {
+  const LAN = 'http://192.168.1.20:5000'
+
+  test('/desktop-not-yet, word for word', () => {
+    expect(DESKTOP_COPY).toEqual({
+      title: 'OpenAlgo Desktop',
+      reason: 'OpenAlgo Desktop does not offer device sign-in yet',
+      open: 'Open in browser',
+      check: 'Check again',
+      back: 'Change address',
+      help: 'Setup help',
+    })
+    expect(desktopNotYetFix('1.0.11')).toBe(
+      'This server runs OpenAlgo Desktop 1.0.11. OpenAlgo Mobile signs in only with device sign-in, which is coming in an OpenAlgo Desktop update.',
+    )
+    expect(desktopNotYetFix(null)).toBe(
+      'OpenAlgo Mobile signs in only with device sign-in, which is coming in an OpenAlgo Desktop update.',
+    )
+    expect(desktopBrowserLine(LAN)).toBe(
+      "Until then, open http://192.168.1.20:5000 in this phone's browser for the full OpenAlgo screens.",
+    )
+    // the address as typed, its own port: never a 5000 the app made up
+    expect(desktopBrowserLine('http://192.168.1.20:5050')).toContain('http://192.168.1.20:5050 ')
+  })
+
+  test("Server settings' lines for a Desktop address: the same sentences", () => {
+    expect(desktopNotYetLines(LAN, '1.0.11')).toEqual([
+      `${DESKTOP_COPY.reason}. ${desktopNotYetFix('1.0.11')}`,
+      desktopBrowserLine(LAN),
+    ])
+  })
+
+  test("never web's floor, its update steps or an API key", () => {
+    const all = [
+      ...Object.values(DESKTOP_COPY),
+      desktopNotYetFix('1.0.11'),
+      desktopBrowserLine(LAN),
+      ...desktopNotYetLines(LAN, '1.0.11'),
+    ].join('\n')
+    expect(all).not.toContain(MIN_SERVER_VERSION)
+    expect(all).not.toMatch(/2\.0\.3|install\/update\.sh|docker pull|Update OpenAlgo to/)
+    expect(all).not.toMatch(/api key|\.env/i)
+  })
+
+  test("Setup help's Desktop row: recognised, sign-in needs a Desktop release with device sign-in", () => {
+    const row = HELP.matrix.find((r) => r.setup === 'OpenAlgo Desktop (Rust/Tauri engine)')
+    expect(row).toEqual({
+      setup: 'OpenAlgo Desktop (Rust/Tauri engine)',
+      rest: 'Recognised',
+      feed: 'Comes with device sign-in',
+      note: "Sign-in needs an OpenAlgo Desktop release with device sign-in, which is coming. Until then, open its address in this phone's browser.",
+    })
+    expect(JSON.stringify(row)).not.toMatch(/not supported/i)
   })
 })

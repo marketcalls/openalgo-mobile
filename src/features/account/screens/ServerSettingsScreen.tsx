@@ -5,7 +5,9 @@
 import { useState } from 'react'
 import { Platform, ScrollView, StyleSheet, View } from 'react-native'
 import { useAuthControl, useDeviceKit } from '~/core/auth/contract'
+import { productOf } from '~/core/capabilities/gates'
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
+import type { ServerProduct } from '~/core/config/product'
 import { checkWsUrl, normalizeServerUrl, sameHost } from '~/core/config/urlRules'
 import { userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
@@ -13,6 +15,7 @@ import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
 import {
   COPY,
+  desktopNotYetLines,
   serverErrorLines,
   serverStep,
   UrlField,
@@ -31,7 +34,13 @@ export const MOVE_COPY = {
   notThisServer:
     'This address is a different OpenAlgo server, or it does not know this phone. Check the address.',
   noDeviceSignIn: `This address does not offer device sign-in (it is turned off there, or its OpenAlgo is older than ${MIN_SERVER_VERSION}). Use the address you signed in with.`,
+  /** The same on OpenAlgo Desktop (owner 2026-11-30): web's floor means nothing there. */
+  noDeviceSignInDesktop:
+    'This address does not offer device sign-in (it is turned off there, or this OpenAlgo Desktop has none yet). Use the address you signed in with.',
 } as const
+
+const noDeviceSignIn = (product: ServerProduct) =>
+  product === 'desktop' ? MOVE_COPY.noDeviceSignInDesktop : MOVE_COPY.noDeviceSignIn
 
 /** An address below the floor (device-only design 4.2), then the native and Docker steps. */
 export const tooOldLines = (version: string | null): string[] => [
@@ -90,8 +99,9 @@ export function ServerSettingsScreen() {
           )
           return
         }
+        const noDevice = noDeviceSignIn(productOf(r.caps))
         if (device.kind !== 'on') {
-          setMoveError({ testID: 'server-no-device', text: MOVE_COPY.noDeviceSignIn })
+          setMoveError({ testID: 'server-no-device', text: noDevice })
           return
         }
         // this device's access token must work there
@@ -101,7 +111,7 @@ export function ServerSettingsScreen() {
           return
         }
         if (moved === 'no_device_sign_in') {
-          setMoveError({ testID: 'server-no-device', text: MOVE_COPY.noDeviceSignIn })
+          setMoveError({ testID: 'server-no-device', text: noDevice })
           return
         }
         if (moved === 'unreachable') {
@@ -116,6 +126,8 @@ export function ServerSettingsScreen() {
         await applyServerUrl(s, r.url, r.caps)
       } else if (r.kind === 'too_old') {
         setUrlErrors(tooOldLines(r.version))
+      } else if (r.kind === 'desktop_not_yet') {
+        setUrlErrors(desktopNotYetLines(r.url, r.version))
       } else {
         setUrlErrors(serverErrorLines(r, { home, ios: Platform.OS === 'ios' }))
       }

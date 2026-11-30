@@ -1,9 +1,10 @@
 // The server step as the screens run it (design 7.1 steps 1 and 2, device-only design 3): the
 // probe, then discovery; a server that offers device sign-in goes to "Sign in with this device",
-// one that cannot sign this phone in to /device-off (which says why), a too-old one to /update. No
-// answer from discovery stays where it is with a line to try again (a ban with the ban copy). The
-// server screen, the signed-out screen's "Sign in again", the turned-off screen's "Check again"
-// and the device screen (when the code endpoint has gone) share it.
+// one that cannot sign this phone in to /device-off (which says why), a too-old one to /update,
+// and OpenAlgo Desktop without device sign-in to /desktop-not-yet (owner 2026-11-30). No answer
+// from discovery stays where it is with a line to try again (a ban with the ban copy). The server
+// screen, the signed-out screen's "Sign in again", the turned-off and not-yet screens' "Check
+// again" and the device screen (when the code endpoint has gone) share it.
 //
 // An answer counts only while the screen that asked is still there and asked nothing since: one
 // that comes after its screen has gone (Cancel, the header's or Android's back, a server slow to
@@ -17,7 +18,7 @@ import { userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
 import { useOnboarding } from './context'
 import { COPY, serverErrorLines } from './copy'
-import { type ServerStepResult, serverStep } from './flow'
+import { type ServerStepResult, serverRoute, serverStep } from './flow'
 
 export type SubmitOptions = {
   /** `replace` swaps the screen that asked for the next one (Check again, a code gone). */
@@ -75,13 +76,16 @@ export function useServerSubmit() {
           server: { url: r.url, host: at.host, caps: r.caps, device },
           signIn: undefined,
         })
-        go(device.kind === 'on' ? '/device' : '/device-off')
       } else if (r.kind === 'too_old') {
         update({ tooOldVersion: r.version })
-        go('/update')
+      } else if (r.kind === 'desktop_not_yet') {
+        update({ desktop: { url: r.url, host: at.host, version: r.version } })
       } else {
         setErrors(serverErrorLines(r, { home: at.home, ios: Platform.OS === 'ios' }))
+        return r
       }
+      const to = serverRoute(r)
+      if (to) go(to)
       return r
     } catch (e) {
       log.warn('onboarding', 'server step failed', e)

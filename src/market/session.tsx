@@ -32,9 +32,10 @@ export function currentBroker(s: Pick<Services, 'realtime' | 'profile'>): string
 
 /**
  * The server's web pages the app opens: the broker login, the Action Center, and the Admin page
- * where an admin turns device sign-in on (owner 2026-11-29).
+ * where an admin turns device sign-in on (owner 2026-11-29); OpenAlgo Desktop's Admin page, and
+ * its home, the full OpenAlgo screens while it has no device sign-in (owner 2026-11-30).
  */
-export type ServerPage = '/login' | '/action-center' | '/admin/device-sign-in'
+export type ServerPage = '/login' | '/action-center' | '/admin/device-sign-in' | '/admin' | '/'
 
 /** Opens one of the server's web pages in the system browser; a failure is only logged. */
 export function openServerPage(origin: string, path: ServerPage): void {

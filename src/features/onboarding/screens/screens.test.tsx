@@ -9,6 +9,7 @@ import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library'
 import { Dimensions, Linking, StyleSheet } from 'react-native'
 import AppHelpRoute from '~/app/(app)/help'
 import OnboardingLayout from '~/app/(onboarding)/_layout'
+import DesktopNotYetRoute from '~/app/(onboarding)/desktop-not-yet'
 import DeviceRoute from '~/app/(onboarding)/device'
 import DeviceOffRoute from '~/app/(onboarding)/device-off'
 import FeedRoute from '~/app/(onboarding)/feed'
@@ -39,12 +40,15 @@ import { fakeSockets } from '../../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../../test/helpers/memoryKV'
 import {
   COPY,
+  DESKTOP_COPY,
   DEVICE_COPY,
   DEVICE_OFF_COPY,
   type DeviceOffVariant,
   DISCLOSURE_ACK,
   DISCLOSURE_LINES,
   DISCLOSURE_TITLE,
+  desktopBrowserLine,
+  desktopNotYetFix,
   deviceOffText,
   ENV_LINES,
   HELP,
@@ -171,6 +175,7 @@ const ROUTES = {
   update: UpdateRoute,
   device: DeviceRoute,
   'device-off': DeviceOffRoute,
+  'desktop-not-yet': DesktopNotYetRoute,
   'signed-out': SignedOutRoute,
   feed: FeedRoute,
   help: HelpRoute,
@@ -534,7 +539,7 @@ describe('/device-off (device-only design 4.1)', () => {
     async (_, availability, variant, admin) => {
       const { fetch } = await toDeviceOff(discovering(availability))
       expect(screen).toHavePathname('/device-off')
-      const text = deviceOffText(variant)
+      const text = deviceOffText(variant, 'web')
       expect(screen.getByTestId('device-off-reason')).toHaveTextContent(text.reason)
       expect(screen.getByTestId('device-off-fix')).toHaveTextContent(text.fix)
       if (admin) {
@@ -748,6 +753,171 @@ describe('/device-off (device-only design 4.1)', () => {
         expect(CHROME + above + 48).toBeLessThanOrEqual(HEIGHT)
       },
     )
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop answers app-info as OpenAlgo web does, numbered 1.0.x, and
+// has no device sign-in discovery yet. It gets its own screen, never "Update OpenAlgo to 2.0.3.7".
+describe('/desktop-not-yet (OpenAlgo Desktop without device sign-in)', () => {
+  const DESKTOP = { 'GET /auth/app-info': { status: 200, body: { version: '1.0.11' } } }
+  /** Onboards `typed` (a LAN address: the http ack first) to the not-yet screen. */
+  async function toNotYet(typed = '192.168.1.20', kit = discovering({ kind: 'absent' })) {
+    const env = setup(DESKTOP, {}, kit)
+    await open()
+    await submitServer(typed)
+    await userEvent.press(screen.getByTestId('http-ack'))
+    await screen.findByTestId('desktop-not-yet')
+    return env
+  }
+
+  test("says plainly it has no device sign-in yet, that it is coming, and the browser's way meanwhile; never web's floor, its update steps or a key", async () => {
+    const { fetch, kit } = await toNotYet()
+    expect(screen).toHavePathname('/desktop-not-yet')
+    expect(screen.getByTestId('desktop-not-yet-reason')).toHaveTextContent(
+      'OpenAlgo Desktop does not offer device sign-in yet',
+    )
+    expect(screen.getByTestId('desktop-not-yet-fix')).toHaveTextContent(
+      'This server runs OpenAlgo Desktop 1.0.11. OpenAlgo Mobile signs in only with device sign-in, which is coming in an OpenAlgo Desktop update.',
+    )
+    expect(screen.getByTestId('desktop-not-yet-browser')).toHaveTextContent(
+      "Until then, open http://192.168.1.20:5000 in this phone's browser for the full OpenAlgo screens.",
+    )
+    expect(screen.getByTestId('desktop-not-yet-open')).toHaveTextContent(DESKTOP_COPY.open)
+    expect(screen.getByTestId('desktop-not-yet-check')).toHaveTextContent(DESKTOP_COPY.check)
+    expect(screen.getByTestId('desktop-not-yet-back')).toHaveTextContent(DESKTOP_COPY.back)
+    expect(screen.getByTestId('desktop-not-yet-help')).toHaveTextContent(DESKTOP_COPY.help)
+    const page = screen.getByTestId('desktop-not-yet')
+    expect(page).not.toHaveTextContent(new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.')))
+    expect(page).not.toHaveTextContent(/install\/update\.sh|docker pull|Update OpenAlgo/)
+    expect(page).not.toHaveTextContent(/api key|\.env/i)
+    expect(screen.queryByTestId('update-floor')).toBeNull()
+    expect(screen.queryByTestId('key-input')).toBeNull()
+    expect(kit.readDiscovery).toHaveBeenCalledTimes(1)
+    expect(kit.start).not.toHaveBeenCalled()
+    expectNoCredential(fetch)
+  })
+
+  test('"Open in browser" opens the address as typed, its own port, in the browser', async () => {
+    await toNotYet('192.168.1.20:5050')
+    expect(screen.getByTestId('desktop-not-yet-browser')).toHaveTextContent(
+      desktopBrowserLine('http://192.168.1.20:5050'),
+    )
+    jest.mocked(Linking.openURL).mockClear()
+    await userEvent.press(screen.getByTestId('desktop-not-yet-open'))
+    expect(Linking.openURL).toHaveBeenCalledWith('http://192.168.1.20:5050/')
+    expect(screen).toHavePathname('/desktop-not-yet')
+  })
+
+  test('"Check again" probes again, and once Desktop offers device sign-in goes on to the code', async () => {
+    const { kit, fetch } = await toNotYet()
+    kit.readDiscovery.mockImplementation(async (origin: string) => ({
+      kind: 'on',
+      endpoints: endpointsAt(origin),
+    }))
+    await userEvent.press(screen.getByTestId('desktop-not-yet-check'))
+    expect(await screen.findByTestId('device-code')).toHaveTextContent(USER_CODE)
+    expect(screen).toHavePathname('/device')
+    expect(kit.readDiscovery.mock.calls).toEqual([[LAN], [LAN]])
+    expect(fetch.calls.filter((c) => c.url === `${LAN}/auth/app-info`)).toHaveLength(2)
+    // the code took the not-yet screen's place: back is the server step
+    await act(() => router.back())
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+  })
+
+  test('"Check again" while it still has none stays here, one screen on the stack', async () => {
+    const { kit } = await toNotYet()
+    await userEvent.press(screen.getByTestId('desktop-not-yet-check'))
+    await waitFor(() => expect(kit.readDiscovery).toHaveBeenCalledTimes(2))
+    expect(screen).toHavePathname('/desktop-not-yet')
+    expect(screen.getByTestId('desktop-not-yet-reason')).toBeOnTheScreen()
+    await act(() => router.back())
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+  })
+
+  test("Desktop with device sign-in switched off: /device-off, pointed at OpenAlgo Desktop's Admin page", async () => {
+    const { kit } = await toNotYet()
+    // the PC has the Desktop release with device sign-in, switched off
+    kit.readDiscovery.mockImplementation(async () => ({ kind: 'off', reason: 'turned_off' }))
+    await userEvent.press(screen.getByTestId('desktop-not-yet-check'))
+    expect(await screen.findByTestId('device-off-screen')).toBeOnTheScreen()
+    const text = deviceOffText({ kind: 'turned_off' }, 'desktop')
+    expect(screen.getByTestId('device-off-fix')).toHaveTextContent(text.fix)
+    expect(screen.getByTestId('device-off-screen')).not.toHaveTextContent(/OpenAlgo web/)
+    expect(screen.getByTestId('device-off-admin')).toHaveTextContent(DEVICE_OFF_COPY.desktopAdmin)
+    jest.mocked(Linking.openURL).mockClear()
+    await userEvent.press(screen.getByTestId('device-off-admin'))
+    expect(Linking.openURL).toHaveBeenCalledWith(`${LAN}/admin`)
+  })
+
+  test('"Change address" goes back to the server step, its address kept', async () => {
+    await toNotYet()
+    await userEvent.press(screen.getByTestId('desktop-not-yet-back'))
+    expect(await screen.findByTestId('server-url')).toBeOnTheScreen()
+    expect(screen).toHavePathname('/server')
+    // as it was typed
+    expect(screen.getByTestId('server-url').props.value).toBe('192.168.1.20')
+  })
+
+  test('a web server with no discovery still goes to /update, never here', async () => {
+    setup(
+      { 'GET /auth/app-info': { status: 200, body: { version: '2.0.3.6' } } },
+      {},
+      discovering({ kind: 'absent' }),
+    )
+    await open()
+    await submitServer(ORIGIN)
+    expect(await screen.findByTestId('update-floor')).toBeOnTheScreen()
+    expect(screen.queryByTestId('desktop-not-yet')).toBeNull()
+  })
+
+  // As /device-off's below: at 360 dp and font scale 1.3 every line wraps, and "Open in browser"
+  // and "Check again" are in view with no scroll (the phone pass measures it for real).
+  test('at 360 dp and font scale 1.3: every line wraps, and Open and Check again are in view', async () => {
+    const WIDTH = 360
+    const HEIGHT = 740
+    const SCALE = 1.3
+    const CHROME = 24 + 56
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation(() => ({ width: WIDTH, height: HEIGHT, scale: 3, fontScale: SCALE }))
+    const block = (text: string, size: number) => {
+      const perLine = Math.floor((WIDTH - 32) / (0.6 * size * SCALE))
+      return Math.max(1, Math.ceil(text.length / perLine)) * size * SCALE * 1.35
+    }
+    await toNotYet()
+    const page = screen.getByTestId('desktop-not-yet')
+    expect(StyleSheet.flatten(page.props.contentContainerStyle)).toMatchObject({ padding: 16 })
+    for (const id of ['desktop-not-yet-reason', 'desktop-not-yet-fix', 'desktop-not-yet-browser']) {
+      const t = screen.getByTestId(id)
+      expect([id, t.props.numberOfLines, t.props.maxFontSizeMultiplier]).toEqual([
+        id,
+        undefined,
+        undefined,
+      ])
+    }
+    for (const id of ['desktop-not-yet-open', 'desktop-not-yet-check']) {
+      expect(
+        StyleSheet.flatten(screen.getByTestId(id).props.style).minHeight,
+      ).toBeGreaterThanOrEqual(48)
+    }
+    expect(
+      within(screen.getByTestId('desktop-not-yet-open')).getByText(DESKTOP_COPY.open).props
+        .numberOfLines,
+    ).toBeUndefined()
+    expect(
+      StyleSheet.flatten(screen.getByTestId('desktop-not-yet-help').props.style),
+    ).toMatchObject({ minHeight: 44 })
+    const above =
+      16 +
+      block(DESKTOP_COPY.reason, 18) +
+      16 +
+      block(desktopNotYetFix('1.0.11'), 15) +
+      16 +
+      block(desktopBrowserLine(LAN), 15) +
+      16 +
+      48 +
+      12
+    expect(CHROME + above + 48).toBeLessThanOrEqual(HEIGHT)
   })
 })
 

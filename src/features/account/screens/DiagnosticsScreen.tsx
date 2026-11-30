@@ -5,6 +5,9 @@ import Constants from 'expo-constants'
 import { useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { type AuthControl, useAuthControl } from '~/core/auth/contract'
+import { productOf } from '~/core/capabilities/gates'
+import { namedVersion } from '~/core/config/product'
+import { profileProduct } from '~/core/config/profile'
 import { getLogLines } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
 import { useGttSupport } from '~/market/gtt/queries'
@@ -55,7 +58,7 @@ export function DiagnosticsScreen() {
       <ScreenHeader title="Diagnostics" />
       <Section title="Server">
         <Text variant="mono">{`App ${report.appVersion}`}</Text>
-        <Text variant="mono">{`${report.server.origin} (${report.server.version ?? 'version unknown'})`}</Text>
+        <Text variant="mono">{`${report.server.origin} (${report.server.version ? namedVersion(report.server.product ?? 'web', report.server.version) : 'version unknown'})`}</Text>
         <Text variant="mono">{`Broker ${report.server.broker ?? 'unknown'}`}</Text>
       </Section>
       <Section title="Sign-in" testID="diag-signin">
@@ -118,11 +121,13 @@ export function DiagnosticsScreen() {
 
 function snapshot(s: ReturnType<typeof useServices>, auth: AuthControl): DiagnosticsInput {
   const p = s.profile.get()
+  const caps = s.caps.get()
   return {
     appVersion: Constants.expoConfig?.version ?? 'unknown',
     server: {
       origin: p.restOrigin,
       version: p.serverVersion,
+      product: caps ? productOf(caps) : profileProduct(p),
       broker: p.broker,
       feedMode: p.feedMode,
       wsUrl: p.wsUrl,

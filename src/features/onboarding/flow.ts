@@ -9,8 +9,9 @@ import {
   type DeviceSignIn,
   DISCOVERY_PATH,
 } from '~/core/auth/contract'
-import type { Capabilities } from '~/core/capabilities/gates'
-import { type ProbeOutcome, probeServer } from '~/core/capabilities/probe'
+import { discoveryProduct } from '~/core/auth/discovery'
+import { type Capabilities, productOf } from '~/core/capabilities/gates'
+import { type ProbeOutcome, probeServer, withProduct } from '~/core/capabilities/probe'
 import { createCapabilityStore } from '~/core/capabilities/store'
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { createProfileRepo, newProfileId, type ServerProfile } from '~/core/config/profile'
@@ -30,6 +31,11 @@ export type ServerStepResult =
   | { kind: 'url_error'; reason: UrlError }
   /** No discovery, and no version at the floor or later: older than device sign-in. */
   | { kind: 'too_old'; version: string | null }
+  /**
+   * OpenAlgo Desktop with no discovery (owner 2026-11-30): it has no device sign-in yet. `url` is
+   * the address as typed (normalized; its own port), which the phone's browser can open.
+   */
+  | { kind: 'desktop_not_yet'; url: string; version: string | null }
   | Exclude<ProbeOutcome, { kind: 'ok' }>
 
 type HandshakeFailure = Extract<HandshakeResult, { ok: false }>['reason']
@@ -78,8 +84,10 @@ async function readDevice(
  * Normalizes the address (design 7.1 step 1), probes the server (step 2), then asks any OpenAlgo
  * whether it offers device sign-in (`GET /.well-known/openalgo-device`, one request). Keyless
  * throughout. Discovery is the gate, not the version (owner, 2026-11-29): a server whose discovery
- * answers goes on whatever version it names (on to the code, off to `/device-off`). One with no
- * discovery is `too_old`, unless it names MIN_SERVER_VERSION or later: a release that has device
+ * answers goes on whatever version it names (on to the code, off to `/device-off`), web or
+ * Desktop, and a product discovery names beats app-info's (owner 2026-11-30). One with no
+ * discovery is `desktop_not_yet` when it is OpenAlgo Desktop, which has no device sign-in yet;
+ * otherwise `too_old`, unless it names MIN_SERVER_VERSION or later: a web release that has device
  * sign-in, whose `/.well-known/` path a proxy dropped (`/device-off`'s `missing`, design 3).
  */
 export async function serverStep(
@@ -97,10 +105,39 @@ export async function serverStep(
   const out = await probeServer({ http, host: check.url, now: d.now() })
   if (out.kind !== 'ok') return out
   const device = await readDevice(d.kit, check.url)
-  if (device.kind === 'absent' && !atLeast(out.caps.version, MIN_SERVER_VERSION)) {
-    return { kind: 'too_old', version: out.caps.version }
+  const named = discoveryProduct(device)
+  const caps = named === null ? out.caps : withProduct(out.caps, named)
+  if (device.kind === 'absent') {
+    if (productOf(caps) === 'desktop') {
+      return { kind: 'desktop_not_yet', url: check.url, version: caps.version }
+    }
+    // web's floor: Desktop's releases are numbered apart, and it never comes here
+    if (!atLeast(caps.version, MIN_SERVER_VERSION))
+      return { kind: 'too_old', version: caps.version }
   }
-  return { kind: 'ok', url: check.url, caps: out.caps, device }
+  return { kind: 'ok', url: check.url, caps, device }
+}
+
+/** Where onboarding goes after the server step; null stays there, with lines to show. */
+export type ServerRoute = '/device' | '/device-off' | '/update' | '/desktop-not-yet'
+
+/**
+ * The screen a server step's result opens: the code when discovery is on, `/device-off` for any
+ * other answer, `/update` or `/desktop-not-yet` without one. Null for no answer from discovery
+ * (the server step says so and asks again) and for every result that failed.
+ */
+export function serverRoute(r: ServerStepResult): ServerRoute | null {
+  switch (r.kind) {
+    case 'ok':
+      if (r.device.kind === 'unknown') return null
+      return r.device.kind === 'on' ? '/device' : '/device-off'
+    case 'too_old':
+      return '/update'
+    case 'desktop_not_yet':
+      return '/desktop-not-yet'
+    default:
+      return null
+  }
 }
 
 /**
@@ -154,6 +191,7 @@ export async function saveOnboarding(
     feedMode: r.feedMode,
     httpWarningAcked: r.httpWarningAcked || (existing?.httpWarningAcked ?? false),
     serverVersion: r.caps.version,
+    serverProduct: productOf(r.caps),
     broker: r.broker,
     createdAt: existing?.createdAt ?? now,
     // Ruling 7: the failed test counts as a live-feed retry, so the next waits 10 minutes.

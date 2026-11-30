@@ -492,6 +492,22 @@ describe('account screen', () => {
     expect(screen.getByTestId('account-version')).toHaveTextContent('OpenAlgo version unknown')
   })
 
+  test('owner 2026-11-30: an OpenAlgo Desktop is named so, never as a bare OpenAlgo version', async () => {
+    await setup({}, { ...PROFILE, serverVersion: '1.0.11', serverProduct: 'desktop' })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('account-version')).toHaveTextContent(
+      'OpenAlgo Desktop 1.0.11',
+    )
+  })
+
+  test('a profile saved before products reads it from the version: 1.0.10 is Desktop, 2.0.3.7 web', async () => {
+    await setup({}, { ...PROFILE, serverVersion: '1.0.10' })
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    expect(await screen.findByTestId('account-version')).toHaveTextContent(
+      'OpenAlgo Desktop 1.0.10',
+    )
+  })
+
   test('no key row, no LIVE/ANALYZE switch and no API key text anywhere on it (device-only 5.4)', async () => {
     await setup({}, PROFILE, true)
     await renderRouter(ROUTES, { initialUrl: '/' })
@@ -949,6 +965,27 @@ describe('diagnostics screen', () => {
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
     expect(await screen.findByTestId('cap-optionchainGreeks')).toHaveTextContent(/needs 2\.0\.2\.0/)
     expect(screen.getByTestId('diagnostics-copy')).toBeOnTheScreen()
+  })
+
+  test("owner 2026-11-30: an OpenAlgo Desktop's version and its gates name Desktop", async () => {
+    await setup({}, { ...PROFILE, serverVersion: '1.0.11', serverProduct: 'desktop' })
+    await services?.caps.save({
+      host: ORIGIN,
+      version: '1.0.11',
+      versionSource: 'app-info',
+      endpoints: null,
+      probed: {},
+      fields: {},
+      features: {},
+      ws: { orderStream: null, ping: null, close1012: true, authDeadline: true },
+      probedAt: 0,
+      product: 'desktop',
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    expect(await screen.findByText(`${ORIGIN} (OpenAlgo Desktop 1.0.11)`)).toBeOnTheScreen()
+    expect(screen.getByTestId('cap-optionchainGreeks')).toHaveTextContent(
+      /the server is OpenAlgo Desktop 1\.0\.11/,
+    )
   })
 
   test('shows GTT support, which one read of the GTT book settles while it is open', async () => {
@@ -1426,6 +1463,42 @@ describe('server settings with a sign-in (design 12.5, device-only design 3)', (
     expect(auth.control.moveTo).not.toHaveBeenCalled()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
     expect(screen.queryByText(/api key/i)).toBeNull()
+  })
+
+  // Owner 2026-11-30: OpenAlgo Desktop answers as OpenAlgo does, numbered 1.0.x, without device
+  // sign-in yet: never web's floor or update steps, and nothing is saved.
+  const DESKTOP = {
+    'GET /auth/app-info': { status: 200, body: { status: 'success', version: '1.0.11' } },
+  }
+
+  test('a new address that is OpenAlgo Desktop without device sign-in says so, with the browser address', async () => {
+    await setup(DESKTOP)
+    kit.readDiscovery.mockResolvedValueOnce({ kind: 'absent' })
+    await saveNew()
+    expect(
+      await screen.findByText(
+        'OpenAlgo Desktop does not offer device sign-in yet. This server runs OpenAlgo Desktop 1.0.11. OpenAlgo Mobile signs in only with device sign-in, which is coming in an OpenAlgo Desktop update.',
+      ),
+    ).toBeOnTheScreen()
+    expect(
+      screen.getByText(
+        `Until then, open ${NEW} in this phone's browser for the full OpenAlgo screens.`,
+      ),
+    ).toBeOnTheScreen()
+    expect(screen.queryByText(/Update OpenAlgo to|install\/update\.sh|docker pull/)).toBeNull()
+    expect(screen.queryByText(new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.')))).toBeNull()
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+  })
+
+  test("a Desktop address whose device sign-in is off: server-no-device in Desktop's words", async () => {
+    await setup(DESKTOP)
+    kit.readDiscovery.mockResolvedValueOnce({ kind: 'off', reason: 'turned_off' })
+    await saveNew()
+    expect(await screen.findByTestId('server-no-device')).toHaveTextContent(
+      'This address does not offer device sign-in (it is turned off there, or this OpenAlgo Desktop has none yet). Use the address you signed in with.',
+    )
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
   })
 
   test('no answer from discovery reads as unreachable; a ban there shows the ban copy', async () => {

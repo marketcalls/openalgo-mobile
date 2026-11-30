@@ -211,8 +211,8 @@ seen(OPENS.map(([url]) => url))
 // link gives it (refused from outside) or not (opens). A new route fails the route-table test
 // until it is listed, so an order screen cannot be added under a new name without being refused.
 // Device sign-in's onboarding screens are refused too (the guard opens no route it does not
-// list): no outside link asks the server for a sign-in code or shows the signed-out or the
-// turned-off screen.
+// list): no outside link asks the server for a sign-in code or shows the signed-out, the
+// turned-off or OpenAlgo Desktop's not-yet screen.
 const APP = path.resolve(__dirname, '..', 'app')
 const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/(tabs)/account': 'opens',
@@ -238,6 +238,7 @@ const ROUTES: Record<string, 'refused' | 'opens'> = {
   '(app)/orderbook': 'opens',
   '(app)/search': 'opens',
   '(app)/tools/[toolId]': 'opens',
+  '(onboarding)/desktop-not-yet': 'refused',
   '(onboarding)/device': 'refused',
   '(onboarding)/device-off': 'refused',
   '(onboarding)/feed': 'opens',

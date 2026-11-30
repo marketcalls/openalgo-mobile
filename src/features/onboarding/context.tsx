@@ -40,6 +40,11 @@ export type Draft = {
   server?: { url: string; host: string; caps: Capabilities; device: DeviceAvailability }
   /** The version a too-old server reported, if any. */
   tooOldVersion?: string | null
+  /**
+   * OpenAlgo Desktop without device sign-in (`/desktop-not-yet`): the address as typed, its host
+   * as the server screen read it, and the version it named.
+   */
+  desktop?: { url: string; host: string; version: string | null }
   /** From the device screen: an approved sign-in with both required permissions, checked. */
   signIn?: { signIn: DeviceSignIn; broker: string | null; brokerSession: BrokerSession }
 }

@@ -4,6 +4,7 @@ export { UrlField } from './components/UrlField'
 export {
   COPY,
   DISCLOSURE_LINES,
+  desktopNotYetLines,
   serverErrorLines,
   urlErrorText,
   usingUrl,

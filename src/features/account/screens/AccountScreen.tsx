@@ -6,6 +6,8 @@ import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { usePrefs } from '~/core/config/prefs'
+import { PRODUCT_NAMES } from '~/core/config/product'
+import { profileProduct } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
@@ -85,7 +87,7 @@ export function AccountScreen() {
         <Text variant="heading">Server</Text>
         <Text testID="account-url">{profile.restOrigin}</Text>
         <Text variant="caption" tone="muted" testID="account-version">
-          {`OpenAlgo ${profile.serverVersion ?? ACCOUNT_COPY.versionUnknown}`}
+          {`${PRODUCT_NAMES[profileProduct(profile)]} ${profile.serverVersion ?? ACCOUNT_COPY.versionUnknown}`}
         </Text>
         <Text variant="caption" tone="muted">{`Broker: ${broker ?? 'unknown'}`}</Text>
         <Text variant="caption" tone="muted" testID="account-feed">

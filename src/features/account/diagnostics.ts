@@ -4,6 +4,7 @@
 // server message or a log line may carry.
 import type { AuthDiagnostics, DeviceScope } from '~/core/auth/contract'
 import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
+import type { ServerProduct } from '~/core/config/product'
 import type { SchedulerStats } from '~/core/http/scheduler'
 import { redact } from '~/core/log/logger'
 import type { FeedStatus } from '~/core/realtime/wsClient'
@@ -29,6 +30,8 @@ export type DiagnosticsInput = {
   server: {
     origin: string
     version: string | null
+    /** OpenAlgo web or OpenAlgo Desktop (owner 2026-11-30); none is web. */
+    product?: ServerProduct
     broker: string | null
     feedMode: 'live' | 'polling'
     wsUrl: string | null
