@@ -8,6 +8,7 @@ import { usePrefs } from '~/core/config/prefs'
 import { applyPrivacy } from '~/core/platform/privacy'
 import { defaultDeps, defaultDeviceKit } from '~/core/services/deps'
 import { bootSession, useSession } from '~/core/services/services'
+import { ThemedStatusBar } from '~/ui/ThemedStatusBar'
 import { ThemeProvider, useTheme } from '~/ui/theme'
 
 // Held until boot decides where to go; the app group releases it after its first unlock.
@@ -37,6 +38,7 @@ export default function RootLayout() {
         <ThemeProvider>
           {/* Onboarding and the in-app switch sign in with the kit (useDeviceKit). */}
           <DeviceKitContext.Provider value={defaultDeviceKit}>
+            <ThemedStatusBar />
             <RootStack />
           </DeviceKitContext.Provider>
         </ThemeProvider>
