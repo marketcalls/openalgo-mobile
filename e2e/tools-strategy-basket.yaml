@@ -141,7 +141,9 @@ appId: in.openalgo.mobile
 # F11-03: a vertical swipe that starts on the payoff's centre scrolls the page instead of
 # zooming the plot. Its y title sits at the plot's mid-height, so once that is centred on the
 # screen, the screen's centre is the plot's. A zoom would leave the title where it was; the
-# scroll takes it above the page's top edge, at any font size. What is below the payoff is then
+# scroll takes it above the page's top edge, at any font size. The swipe starts just below the
+# centre, still on the plot at font 1 and 1.3, and runs to the top: one swipe scrolled 740 to 960
+# px across runs, and at 740 the title's top was still in view (run 46352695950). What is below the payoff is then
 # on screen: its Maximum profit card at font 1 and 1.3 alike (the What-If Simulator is a table
 # further down at 1.3, out of one swipe's reach: run 46342091798).
 - scrollUntilVisible:
@@ -152,8 +154,8 @@ appId: in.openalgo.mobile
     timeout: 20000
     waitToSettleTimeoutMs: 500
 - swipe:
-    start: 50%, 50%
-    end: 50%, 10%
+    start: 50%, 57%
+    end: 50%, 5%
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     notVisible: "Profit / Loss"

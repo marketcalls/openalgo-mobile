@@ -334,7 +334,7 @@ test('tools-strategy-basket swipes from the payoff and the page scrolls its cent
     'text: "Profit / Loss"',
     'centerElement: true',
   ])
-  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 50%\n\s+end: 50%, 10%/)
+  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
   // a zoom would leave the title where it was; a scroll takes it off the screen
   assert.match(steps[centred + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
   // what is below the payoff, on screen at font 1 and 1.3 (What-If is not at 1.3: run 46342091798)
