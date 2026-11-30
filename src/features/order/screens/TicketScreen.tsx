@@ -3,7 +3,7 @@
 // of T10: the mode read before it, the live confirm, one request at a time, never retried. An
 // outcome that may hide a placed order is checked against the order book and never re-sent.
 import { type Href, useRouter } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { hasEndpoint } from '~/core/capabilities/gates'
@@ -13,6 +13,7 @@ import { qk } from '~/core/query/keys'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { useServices } from '~/core/services/services'
 import { useIsEvented } from '~/market/books/queries'
+import type { Orderbook } from '~/market/books/schemas'
 import { snapPrice } from '~/market/components/OrderFields'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { defaultProduct, isQuoteOnly } from '~/market/instruments/exchanges'
@@ -22,18 +23,13 @@ import { ordersHref } from '~/market/links'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import { confirmLiveOrder } from '~/market/orders/confirmLive'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
-import { useSubmitGuard } from '~/market/orders/guard'
-import { settle, sleep } from '~/market/orders/outcome'
-import {
-  holdOrder,
-  takeUnseenOutcome,
-  useOtherOrderOut,
-  useUnseenOutcome,
-} from '~/market/orders/pending'
-import { noReplyDelays, reconcilePlacement, reconcileSplit } from '~/market/orders/reconcile'
+import { liveRiskNotice } from '~/market/orders/liveRisk'
+import { followPlaced } from '~/market/orders/placedStatus'
+import { placementOutcome, resultLine, type Sent, type TicketResult } from '~/market/orders/result'
 import type { PlaceReply, SplitReply } from '~/market/orders/schemas'
 import { type Outcome, submitOrderAction } from '~/market/orders/submit'
 import {
+  fillsFromLtp,
   initialTicket,
   issueText,
   type OrderPlan,
@@ -43,20 +39,19 @@ import {
   ticketSummary,
   validateTicket,
 } from '~/market/orders/ticket'
-import { useHoldSheet } from '~/market/orders/useHoldSheet'
+import { useConfirmedReview } from '~/market/orders/useConfirmedReview'
+import { useFreshBook } from '~/market/orders/useFreshBook'
 import { openServerPage, useBrokerBlocked } from '~/market/session'
 import { useTrading } from '~/market/trading'
-import type { TicketParams } from '~/market/types'
+import type { Strategy, TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { toast } from '~/ui/Toast'
-import { ResultView, resultLine, type TicketResult } from '../components/ResultView'
+import { ResultView } from '../components/ResultView'
 import { ReviewStep } from '../components/ReviewStep'
 import { TicketForm } from '../components/TicketForm'
 import { useMarginPreview } from '../hooks/useMarginPreview'
-import { type BookSnapshot, useReviewBook } from '../hooks/useReviewBook'
 
 type Step =
   | { kind: 'edit'; error?: string }
@@ -65,14 +60,6 @@ type Step =
   | { kind: 'result'; result: TicketResult }
 
 const SPLIT_WAIT_SEC = Math.round(ENDPOINTS.splitorder.timeoutMs / 1000)
-
-/**
- * After "Order placed", the reads of the order book for its status: a broker's RMS can reject a
- * placed order a moment later (funds, price band), and that comes back only in the book. An order
- * event for it reads at once. They stop at a status the order cannot leave.
- */
-export const PLACED_STATUS_DELAYS_MS: readonly number[] = [1500, 3000, 6000]
-const FINAL: readonly string[] = ['complete', 'rejected', 'cancelled']
 
 /** The toast when the sheet goes while the order is on its way. */
 export const STILL_SENDING = 'Your order is still being sent. Its outcome will show here.'
@@ -83,6 +70,8 @@ const MOVED = 'The price moved since the review. The order was not sent.'
 
 const modeChanged = (mode: AnalyzerMode) =>
   `The server is now in ${MODE_LABEL[mode]} mode. Review again.`
+
+const orderIds = (b: Orderbook | undefined): string[] => b?.orders.map((o) => o.orderid) ?? []
 
 /** "1,755 + 65": the full children, counted when there are several, then the rest. */
 function breakdown(plan: Extract<OrderPlan, { kind: 'split' }>): string {
@@ -162,83 +151,46 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   const insets = useSafeAreaInsets()
   const blocked = useBrokerBlocked()
   const isEvented = useIsEvented()
-  const guard = useSubmitGuard()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
-  const [ticket, setTicket] = useState(() => initialTicket(params, meta))
+  const [ticket, setTicket] = useState(() => initialTicket(params, meta, ltp))
+  // A LIMIT that opened before any LTP was known: the first quote fills its price, unless the
+  // trader has typed one by then (TicketForm's `fillPrice`).
+  const [fillPrice, setFillPrice] = useState(
+    () => fillsFromLtp(params) && ticket.price === undefined,
+  )
   const [step, setStep] = useState<Step>({ kind: 'edit' })
-  /** This ticket, as the session's list of orders still out knows it. */
-  const [me] = useState(() => ({}))
-  const otherOut = useOtherOrderOut(trading, me)
-  /** Where this ticket's order is: on its way, or being checked after an unknown outcome. */
-  const phase = useRef<'idle' | 'sending' | 'checking'>('idle')
-  const alive = useRef(true)
-  /** The last outcome line this ticket's order sent to the toast, once its sheet had gone. */
-  const goneLine = useRef<string | null>(null)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-      // The sheet went while the order was on its way (an Android sheet can always be swiped
-      // away): what comes of it shows as a toast.
-      if (phase.current === 'sending') toast(STILL_SENDING)
-    }
-  }, [])
-  useHoldSheet(step.kind === 'sending')
-  const onReview = step.kind === 'review'
-  const book = useReviewBook({ owner: me, otherOut, onReview })
-  // An earlier order's outcome that only the toast carried: on iOS the toast is beneath this
-  // sheet, so the review says it, whether it lands while this review waits or came before.
-  const unseen = useUnseenOutcome(trading)
-  const [earlierLine, setEarlierLine] = useState<string | null>(null)
-  useEffect(() => {
-    if (!onReview || unseen === null) return
-    const line = takeUnseenOutcome(trading)
-    if (line !== null) setEarlierLine(line)
-  }, [onReview, unseen, trading])
-  /** Each mode read; one for an earlier opening, or before a retry, is dropped. */
-  const modeReads = useRef(0)
-  /** The placed order's status, once the book or its order event shows it. */
+  const readFresh = useFreshBook()
+  const pid = s.profile.get().id
+  const readIds = useCallback(async () => orderIds(await readFresh()), [readFresh])
+  const cachedIds = useCallback(
+    () => orderIds(s.queryClient.getQueryData<Orderbook>(qk.orderbook(pid))),
+    [s, pid],
+  )
+  // The order safety's shell: the hold on a new order, the review's mode and book reads, and an
+  // outcome on the sheet or, once it has gone (it may, mid-send), as a toast.
+  const shell = useConfirmedReview({
+    onReview: step.kind === 'review',
+    sending: step.kind === 'sending',
+    stillSending: STILL_SENDING,
+    readIds,
+    cachedIds,
+  })
+  const { book, guard, otherOut, earlierLine } = shell
+  /** The placed order's status, once the book or its order event shows it (`followPlaced`). */
   const [placedStatus, setPlacedStatus] = useState<string | null>(null)
   const placedId =
     step.kind === 'result' && step.result.kind === 'placed' ? step.result.orderid : null
   useEffect(() => {
     if (placedId === null) return
-    let on = true
-    let wake = () => {}
-    const seen = (status: string) => {
-      if (!on) return
-      setPlacedStatus(status)
-      if (status === 'rejected') notifyError()
-    }
-    const off = s.orderEvents.subscribe((u) => {
-      if (u.orderid === placedId) wake()
+    return followPlaced({
+      orderid: placedId,
+      orderEvents: s.orderEvents,
+      readBook: () => trading.orders.orderbook({ fresh: true }),
+      seen: (status) => {
+        setPlacedStatus(status)
+        if (status === 'rejected') notifyError()
+      },
     })
-    void (async () => {
-      for (const ms of PLACED_STATUS_DELAYS_MS) {
-        await new Promise<void>((resolve) => {
-          const t = setTimeout(resolve, ms)
-          wake = () => {
-            clearTimeout(t)
-            resolve()
-          }
-        })
-        if (!on) return
-        let status: string | undefined
-        try {
-          const b = await trading.orders.orderbook({ fresh: true })
-          status = b.orders.find((r) => r.orderid === placedId)?.status
-        } catch {
-          continue
-        }
-        if (status === undefined) continue
-        seen(status)
-        if (FINAL.includes(status)) return
-      }
-    })()
-    return () => {
-      on = false
-      off()
-    }
   }, [placedId, s, trading])
 
   const caps = s.caps.get()
@@ -252,20 +204,16 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   const plan = issueCodes.length === 0 ? planOrder(ticket, meta) : null
   const margin = useMarginPreview(plan ? plan.spec : null)
 
-  const readMode = (seq: number) => {
-    trading.analyzer.read().then(
-      (mode) => {
-        if (alive.current && modeReads.current === seq) {
-          setStep((st) => (st.kind === 'review' ? { ...st, mode, readError: undefined } : st))
-        }
-      },
-      (e: unknown) => {
-        if (alive.current && modeReads.current === seq) {
-          setStep((st) => (st.kind === 'review' ? { ...st, readError: e } : st))
-        }
-      },
+  const readMode = () =>
+    shell.readMode((r) =>
+      setStep((st) =>
+        st.kind !== 'review'
+          ? st
+          : 'mode' in r
+            ? { ...st, mode: r.mode, readError: undefined }
+            : { ...st, readError: r.error },
+      ),
     )
-  }
 
   /**
    * The review reads the server's mode and, afresh, the order book (ruling 26): the cache can
@@ -280,83 +228,24 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
     }))
     setStep({ kind: 'review', mode: null })
     book.read()
-    readMode(++modeReads.current)
+    readMode()
   }
 
   const retryRead = () => {
     setStep((st) => (st.kind === 'review' ? { ...st, readError: undefined } : st))
-    readMode(++modeReads.current)
-  }
-
-  /** When the send went, and what it knew of the book (`useReviewBook`'s snapshot). */
-  type Sent = BookSnapshot & { at: number }
-
-  /**
-   * An outcome once the sheet has gone: the toast says it, and the session keeps the line for
-   * the next review, since on iOS a presented sheet hides that toast.
-   */
-  const tell = (line: string) => {
-    goneLine.current = line
-    toast(line)
+    readMode()
   }
 
   /** Shows `result` on the sheet, or as a toast once the sheet has gone (it may, mid-send). */
-  const show = (result: TicketResult) => {
-    if (alive.current) setStep({ kind: 'result', result })
-    else tell(resultLine(result))
-  }
+  const show = (result: TicketResult) =>
+    shell.onSheet(() => setStep({ kind: 'result', result }), resultLine(result))
 
   /** Back to edit with `error`, or the error as a toast once the sheet has gone. */
-  const refused = (error: string) => {
-    if (alive.current) setStep({ kind: 'edit', error })
-    else tell(error)
-  }
+  const refused = (error: string) => shell.onSheet(() => setStep({ kind: 'edit', error }), error)
 
   /**
-   * It may have gone: the order book says what happened. Nothing is sent again. The check runs
-   * to its end even when the sheet has closed, and then shows as a toast.
-   */
-  const reconcile = async (p: OrderPlan, sent: Sent, noReply: boolean) => {
-    phase.current = 'checking'
-    notifyWarning()
-    // No reply: the server may still be sending it, so the check reads on past its broker timeout.
-    const delaysMs = noReply
-      ? noReplyDelays(p.kind === 'split' ? p.children.length : undefined)
-      : undefined
-    const waitSec = delaysMs ? Math.round(delaysMs.reduce((a, b) => a + b, 0) / 1000) : undefined
-    show({ kind: 'maybe', check: null, waitSec })
-    const common = {
-      // Each check read goes out after the order, never joined to one sent before it.
-      fetchOrders: () => trading.orders.orderbook({ fresh: true }),
-      spec: p.spec,
-      sentAt: sent.at,
-      knownIds: sent.knownIds,
-      sleep,
-      delaysMs,
-    }
-    // Without the review's book, a match may be an earlier identical order (ruling 26).
-    const earlier = !sent.complete
-    if (p.kind === 'split') {
-      const of = p.children.length
-      const r = await reconcileSplit({ ...common, children: p.children }).catch(() => null)
-      const found = r?.found.length ?? 0
-      show({
-        kind: 'maybe',
-        check: { kind: 'split', checked: r?.checked ?? false, found, of, earlier },
-      })
-    } else {
-      const r = await reconcilePlacement(common).catch(() => null)
-      const status = r?.found?.status ?? null
-      show({
-        kind: 'maybe',
-        check: { kind: 'single', checked: r?.checked ?? false, status, earlier },
-      })
-    }
-  }
-
-  /**
-   * What came of the send (`settle`, rulings 5): `maybe`, a Server error from the send itself and
-   * a success without an id may hide a placed order, so the book is checked.
+   * What came of the send (`placementOutcome`, rulings 5): `maybe`, a Server error from the send
+   * itself and a success without an id may hide a placed order, so the book is checked.
    */
   const showOutcome = async (
     out: Outcome<PlaceReply | SplitReply>,
@@ -364,31 +253,34 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
     sent: Sent,
     shownMode: AnalyzerMode,
   ) => {
-    const r = settle(out, p.kind === 'split' ? 'splitorder' : 'placeorder')
+    const r = placementOutcome(out, {
+      plan: p,
+      sent,
+      // Each check read goes out after the order, never joined to one sent before it.
+      fetchOrders: () => trading.orders.orderbook({ fresh: true }),
+    })
     switch (r.kind) {
-      case 'ok': {
-        const reply = r.reply
-        if (reply.kind === 'no_id') return reconcile(p, sent, false)
-        if (reply.kind === 'queued') {
-          show({ kind: 'queued' })
-          return
-        }
-        // The review showed ANALYZE, but the server placed it LIVE: never told as a success.
-        const live = r.liveSurprise ? { liveSurprise: true as const } : {}
-        if (r.liveSurprise) notifyError()
-        else if (reply.kind === 'split' && !reply.children.every((c) => c.ok)) notifyWarning()
-        else notifySuccess()
-        if (reply.kind === 'placed') {
+      case 'result': {
+        const res = r.result
+        if (res.kind !== 'queued') {
+          // The review showed ANALYZE, but the server placed it LIVE: never told as a success.
+          if (res.liveSurprise) notifyError()
+          else if (res.kind === 'split' && !res.reply.children.every((c) => c.ok)) notifyWarning()
+          else notifySuccess()
           // Ruling 12 and T11: the app's own order, so its event should follow.
-          if (isEvented()) trading.eventWatch.expect(reply.orderid)
-          show({ ...reply, ...live })
-        } else {
-          show({ kind: 'split', reply, ...live })
+          if (res.kind === 'placed' && isEvented()) trading.eventWatch.expect(res.orderid)
         }
+        show(res)
         return
       }
-      case 'maybe':
-        return reconcile(p, sent, r.noReply)
+      case 'unknown':
+        // It may have gone: the order book says what happened. Nothing is sent again. The check
+        // runs to its end even when the sheet has closed, and then shows as a toast.
+        shell.checking()
+        notifyWarning()
+        show({ kind: 'maybe', check: null, waitSec: r.waitSec })
+        show({ kind: 'maybe', check: await r.check() })
+        return
       case 'refused':
         notifyWarning()
         refused(r.message)
@@ -398,12 +290,18 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
         refused(r.message)
         return
       case 'mode_changed':
-        if (alive.current) setStep({ kind: 'review', mode: r.now, notice: modeChanged(r.now) })
-        else tell(`The server is now in ${MODE_LABEL[r.now]} mode. ${NOT_SENT}`)
+        // The review shows again, and reads the new mode's book before confirm can send.
+        shell.modeChanged(
+          r.now,
+          () => setStep({ kind: 'review', mode: r.now, notice: modeChanged(r.now) }),
+          NOT_SENT,
+        )
         return
       case 'cancelled':
-        if (alive.current) setStep({ kind: 'review', mode: shownMode, notice: r.message })
-        else tell(NOT_SENT)
+        shell.onSheet(
+          () => setStep({ kind: 'review', mode: shownMode, notice: r.message }),
+          NOT_SENT,
+        )
         return
     }
   }
@@ -411,46 +309,44 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   /**
    * The whole of confirm runs inside the guard: one at a time, then the cooldown. The session
    * holds the order as out until its outcome is known, the check after an unknown one included,
-   * so no other ticket sends meanwhile, even once this sheet has gone.
+   * so no other ticket sends meanwhile, even once this sheet has gone (`useConfirmedReview`).
    */
   const confirm = (shownMode: AnalyzerMode) =>
-    void guard.run(async () => {
-      // The LTP may have moved since the review: a stop now on the wrong side goes back to edit,
-      // which shows the issue, and says why it is back there.
-      if (validateTicket(ticket, meta, ltp, { splitAvailable }).length > 0) {
+    shell.confirm(
+      () => {
+        // The LTP may have moved since the review: a stop now on the wrong side goes back to
+        // edit, which shows the issue, and says why it is back there.
+        if (validateTicket(ticket, meta, ltp, { splitAvailable }).length === 0) return true
         notifyWarning()
         setStep({ kind: 'edit', error: MOVED })
-        return
-      }
-      const p = planOrder(ticket, meta)
-      const release = holdOrder(trading, me)
-      goneLine.current = null
-      phase.current = 'sending'
-      setStep({ kind: 'sending', mode: shownMode })
-      try {
+        return false
+      },
+      async () => {
+        const p = planOrder(ticket, meta)
+        setStep({ kind: 'sending', mode: shownMode })
         // `send` takes the snapshot just before the request; until then nothing is known.
         const sent: Sent = { at: Date.now(), knownIds: new Set(), complete: false }
         const send = (): Promise<PlaceReply | SplitReply> => {
           Object.assign(sent, book.snapshot(), { at: Date.now() })
+          // an order that starts on the chart is told apart on the server by its strategy
+          const strategy: Strategy = params.source === 'chart' ? 'mobile-chart' : 'mobile'
+          const spec = { ...p.spec, strategy }
           return p.kind === 'split'
-            ? trading.orders.split(p.spec, p.splitsize)
-            : trading.orders.place(p.spec)
+            ? trading.orders.split(spec, p.splitsize)
+            : trading.orders.place(spec)
         }
         const out = await submitOrderAction({
           kind: p.kind === 'split' ? 'split' : 'place',
           shownMode,
           send,
           gate: trading.analyzer,
+          riskNotice: liveRiskNotice,
           confirmLive: confirmLiveOrder,
           books: s.books,
         })
         await showOutcome(out, p, sent, shownMode)
-      } finally {
-        phase.current = 'idle'
-        // An outcome only the toast carried goes to the review that waits for it, or the next.
-        release(goneLine.current)
-      }
-    })
+      },
+    )
 
   const body = () => {
     switch (step.kind) {
@@ -469,7 +365,11 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
             margin={margin}
             error={step.error}
             canReview={issueCodes.length === 0 && !blocked}
-            onChange={(patch) => setTicket((t) => ({ ...t, ...patch }))}
+            fillPrice={fillPrice}
+            onChange={(patch) => {
+              if ('price' in patch) setFillPrice(false)
+              setTicket((t) => ({ ...t, ...patch }))
+            }}
             onReview={openReview}
           />
         )

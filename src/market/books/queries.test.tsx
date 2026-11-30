@@ -168,6 +168,11 @@ const AllBooks = () => {
   return null
 }
 
+const HeldProbe = () => {
+  useHoldings({ staleTime: 60_000 })
+  return null
+}
+
 const Funds = ({ enabled = true }: { enabled?: boolean }) => {
   const f = useFunds({ enabled })
   return <Text testID="cash">{f.data?.availablecash ?? '-'}</Text>
@@ -193,7 +198,7 @@ beforeEach(() => {
   keepExpectedLogs()
   screenActive.mockReturnValue(true)
   useConnection.getState().reset()
-  useConnection.getState().set({ brokerSession: 'active', keyState: 'ok', analyzer: 'live' })
+  useConnection.getState().set({ brokerSession: 'active', analyzer: 'live' })
 })
 afterEach(() => {
   jest.useRealTimers()
@@ -212,9 +217,25 @@ describe('book queries', () => {
     expect(screen.queryByTestId('orders')).toBeNull()
   })
 
+  test('a book read without a staleTime keeps the client default (5 s); an explicit one wins', async () => {
+    const h = setup()
+    await h.mount(<AllBooks />)
+    const stale = (name: BookName) =>
+      h.queryClient.getQueryCache().find({ queryKey: qk[name](PID) })?.observers[0]?.options
+        .staleTime
+    expect(stale('orderbook')).toBe(5_000)
+    expect(stale('holdings')).toBe(5_000)
+  })
+
+  test('an explicit staleTime on a book is used', async () => {
+    const h = setup()
+    await h.mount(<HeldProbe />)
+    const q = h.queryClient.getQueryCache().find({ queryKey: qk.holdings(PID) })
+    expect(q?.observers[0]?.options.staleTime).toBe(60_000)
+  })
+
   test.each<[string, Partial<ConnectionState>]>([
     ['a logged-out broker', { brokerSession: 'logged_out' }],
-    ['a refused key', { keyState: 'invalid' }],
     ['a ban', { banned: 'text' }],
   ])('blocked by %s: no read on focus, and polling makes 0 calls in 60 s', async (_, patch) => {
     useConnection.getState().set(patch)

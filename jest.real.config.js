@@ -9,7 +9,9 @@ const expoPreset = require.resolve('babel-preset-expo', {
 module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/test/real'],
-  transform: { '\\.[jt]sx?$': ['babel-jest', { presets: [expoPreset] }] },
+  // openalgo-charts ships ESM (.mjs) only; the chart checks import its live feed.
+  transform: { '\\.[mc]?[jt]sx?$': ['babel-jest', { presets: [expoPreset] }] },
+  transformIgnorePatterns: main.transformIgnorePatterns,
   moduleNameMapper: {
     ...main.moduleNameMapper,
     '^@react-native-async-storage/async-storage$':
@@ -18,5 +20,4 @@ module.exports = {
   globals: { __DEV__: false },
   testTimeout: 60000,
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/openalgo/'],
-  modulePathIgnorePatterns: ['<rootDir>/openalgo/'],
 }

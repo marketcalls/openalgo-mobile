@@ -1,0 +1,236 @@
+/* The series tools on a phone: Option Greeks (ivchart) and Straddle Chart (straddle), after
+   phone.css (plan F ux-bar F11-01, F11-02, F11-04, ST2, ST3). Shared terms and conventions are in
+   phone.css. */
+
+/* openalgo-charts sets touch-action: none inline on its holder (role=application): a vertical
+   swipe that starts on a chart scrolls the page, horizontal pan and pinch stay the chart's
+   (F11-02, T11-16, G11). */
+/* @pages ivchart straddle */
+[data-oa-tool] #oa-tool [role="application"] {
+  /* biome-ignore lint/complexity/noImportantStyles: the chart holder's inline touch-action */
+  touch-action: pan-y !important;
+}
+
+@media (max-width: 767.98px) {
+  /* The page's container takes the shell's gutter, full width (F11-01). */
+  /* @pages ivchart straddle */
+  #oa-tool > [data-oa-route] > .container {
+    max-width: none;
+    margin: 0;
+  }
+  /* The first card is the page itself: flat, its title the native header's (F11-01). */
+  /* @pages ivchart straddle */
+  #oa-tool > [data-oa-route] > .container > [data-slot="card"]:first-child {
+    gap: 0;
+    padding-block: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  /* @pages ivchart straddle */
+  #oa-tool
+    > [data-oa-route]
+    > .container
+    > [data-slot="card"]:first-child
+    > [data-slot="card-header"] {
+    display: none;
+  }
+  /* @pages ivchart straddle */
+  #oa-tool
+    > [data-oa-route]
+    > .container
+    > [data-slot="card"]:first-child
+    > [data-slot="card-content"] {
+    padding-inline: 0;
+  }
+
+  /* The pickers as one two-column grid, every control full width (F11-04). */
+  /* @pages ivchart straddle */
+  [data-oa-tool] #oa-tool div:has(> [data-slot="select-trigger"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages ivchart straddle */
+  [data-oa-tool] #oa-tool div:has(> [data-slot="select-trigger"]) > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Chart heights from --oa-vh, which the keyboard never changes, against the holder's inline
+     350/500 px (F11-02, G11): Option Greeks shows CE and PE together. */
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"] #oa-tool [role="application"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the chart holder's inline height */
+    height: clamp(170px, calc(var(--oa-vh, 7.8px) * 28), 350px) !important;
+  }
+  /* @pages straddle */
+  html[data-oa-tool="straddle"] #oa-tool [role="application"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the chart holder's inline height */
+    height: clamp(260px, calc(var(--oa-vh, 7.8px) * 50), 500px) !important;
+  }
+
+  /* The crosshair readout sits top left, never under the finger: when shown, two columns of
+     three, about 60 px (ST2). Each pair stays on one line and a number never breaks: the
+     value keeps its width, the label gives way (an ellipsis, as a last resort). The page's mono
+     face is too wide for two 140 px columns at 360 px; the page's sans, with the page's tabular
+     figures (#oa-tool), fits "Synthetic Fut 24,194.05". */
+  /* @pages straddle */
+  #oa-tool [data-testid="straddle-tooltip"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the readout's inline left, set per move */
+    left: 6px !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the readout's inline top, set per move */
+    top: 6px !important;
+    max-width: calc(100% - 12px);
+    font-family: inherit;
+    font-size: 12px;
+  }
+  /* @pages straddle */
+  #oa-tool [data-testid="straddle-tooltip"][style*="display: block"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the readout's inline display */
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
+    row-gap: 2px;
+    padding-inline: 8px;
+    white-space: normal;
+  }
+  /* @pages straddle */
+  #oa-tool [data-testid="straddle-tooltip"] > div {
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  /* @pages straddle */
+  #oa-tool [data-testid="straddle-tooltip"] > div > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* @pages straddle */
+  #oa-tool [data-testid="straddle-tooltip"] > div > span:last-child {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* The stat line as a three-column block of 15 px values (ST3). */
+  /* @pages straddle */
+  html[data-oa-tool="straddle"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages straddle */
+  html[data-oa-tool="straddle"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > * {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 12px;
+  }
+  /* @pages straddle */
+  html[data-oa-tool="straddle"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > *
+    > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 15px;
+  }
+  /* Option Greeks' info bar: two columns of tabular values, the contract symbols ellipsized (I3). */
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The CE and PE cells take the full width, so the contract and its current IV both show (a
+     half-width cell clipped the symbol mid-glyph and hid the IV); a longer symbol ellipsizes
+     before the IV gives way. */
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full) {
+    grid-column: 1 / -1;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full)
+    > span {
+    flex-shrink: 0;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.text-sm:is(.gap-x-6)
+    > .flex:has(> .rounded-full)
+    > span:nth-child(3) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Its metric tabs: full width, 44 px, pinned at the top as the page scrolls (I2; G1's clip
+     keeps sticky working). */
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"] #oa-tool [data-slot="tabs-list"] {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    max-width: none;
+    height: auto;
+    min-height: 44px;
+  }
+  /* @pages ivchart */
+  html[data-oa-tool="ivchart"] #oa-tool [data-slot="tabs-trigger"] {
+    min-height: 40px;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Small toggles at 36 px, with a 44 px hit (F11-04, ST3): the metric tabs and the legend. */
+  /* @pages ivchart straddle */
+  #oa-tool :is([data-slot="tabs-trigger"], .justify-center.gap-4 > button) {
+    position: relative;
+    min-height: 36px;
+  }
+  /* @pages ivchart straddle */
+  #oa-tool :is([data-slot="tabs-trigger"], .justify-center.gap-4 > button)::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+}

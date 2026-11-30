@@ -12,10 +12,10 @@ const setup = (seed: Record<string, string> = {}) => {
 describe('loadWatchlists', () => {
   test('an A-T21 document without activeId loads with the first list active', async () => {
     const doc = {
-      version: 1,
+      version: 2,
       lists: [
-        { id: 'x', name: 'X', items: [] },
-        { id: 'y', name: 'Y', items: [] },
+        { id: 'x', name: 'X', items: [], groups: [], sort: 'added' },
+        { id: 'y', name: 'Y', items: [], groups: [], sort: 'added' },
       ],
     }
     const { s } = setup({ [KEY]: JSON.stringify(doc) })
@@ -23,9 +23,9 @@ describe('loadWatchlists', () => {
   })
   test('an activeId that names no list falls back to the first', async () => {
     const doc = {
-      version: 1,
+      version: 2,
       activeId: 'gone',
-      lists: [{ id: 'x', name: 'X', items: [] }],
+      lists: [{ id: 'x', name: 'X', items: [], groups: [], sort: 'added' }],
     }
     const { s } = setup({ [KEY]: JSON.stringify(doc) })
     expect((await loadWatchlists(s)).activeId).toBe('x')
@@ -35,6 +35,142 @@ describe('loadWatchlists', () => {
     const w = createList(DEFAULT_WATCHLISTS, 'Swing', 'sw').next
     await saveWatchlists(s, { ...w, activeId: 'sw' })
     expect(await loadWatchlists(s)).toEqual({ ...w, activeId: 'sw' })
+  })
+})
+
+describe('version 1 documents (0.1.0 never shipped to anyone: device-only design 6)', () => {
+  const v1 = {
+    version: 1,
+    activeId: 'b',
+    lists: [{ id: 'b', name: 'B', items: [{ exchange: 'NSE', symbol: 'ITC' }] }],
+  }
+  test('a stored version 1 document is not read: the defaults load and are stored', async () => {
+    const { s, kv } = setup({ [KEY]: JSON.stringify(v1) })
+    expect(await loadWatchlists(s)).toEqual(DEFAULT_WATCHLISTS)
+    expect(JSON.parse(kv.data.get(KEY) ?? 'null')).toEqual(DEFAULT_WATCHLISTS)
+    expect(WatchlistsSchema.safeParse(v1).success).toBe(false)
+  })
+})
+
+describe('version 2 documents', () => {
+  test('an item naming a group the list lacks loads ungrouped', async () => {
+    const doc = {
+      version: 2,
+      activeId: 'a',
+      lists: [
+        {
+          id: 'a',
+          name: 'A',
+          groups: [{ id: 'g1', name: 'G' }],
+          sort: 'added',
+          items: [
+            { exchange: 'NSE', symbol: 'TCS', group: 'gone' },
+            { exchange: 'NSE', symbol: 'ITC', group: 'g1' },
+          ],
+        },
+      ],
+    }
+    const { s } = setup({ [KEY]: JSON.stringify(doc) })
+    expect((await loadWatchlists(s)).lists[0]?.items).toEqual([
+      { exchange: 'NSE', symbol: 'TCS' },
+      { exchange: 'NSE', symbol: 'ITC', group: 'g1' },
+    ])
+  })
+  test('a bad sort and bad groups fall back', async () => {
+    const doc = {
+      version: 2,
+      lists: [{ id: 'a', name: 'A', items: [], sort: 'random', groups: 5 }],
+    }
+    const { s } = setup({ [KEY]: JSON.stringify(doc) })
+    const l = (await loadWatchlists(s)).lists[0]
+    expect(l?.sort).toBe('added')
+    expect(l?.groups).toEqual([])
+  })
+
+  test('one malformed group keeps the valid ones and their items', async () => {
+    const doc = {
+      version: 2,
+      activeId: 'a',
+      lists: [
+        {
+          id: 'a',
+          name: 'A',
+          sort: 'added',
+          groups: [{ id: 'g1', name: 'One' }, { id: 7 }, { id: 'g2', name: 'Two' }],
+          items: [
+            { exchange: 'NSE', symbol: 'TCS', group: 'g1' },
+            { exchange: 'NSE', symbol: 'ITC', group: 'g2' },
+          ],
+        },
+      ],
+    }
+    const { s } = setup({ [KEY]: JSON.stringify(doc) })
+    const l = (await loadWatchlists(s)).lists[0]
+    expect(l?.groups).toEqual([
+      { id: 'g1', name: 'One' },
+      { id: 'g2', name: 'Two' },
+    ])
+    expect(l?.items).toEqual([
+      { exchange: 'NSE', symbol: 'TCS', group: 'g1' },
+      { exchange: 'NSE', symbol: 'ITC', group: 'g2' },
+    ])
+  })
+  test('an item whose group is not a string loses only its group', async () => {
+    const doc = {
+      version: 2,
+      activeId: 'b',
+      lists: [
+        {
+          id: 'a',
+          name: 'A',
+          sort: 'az',
+          groups: [{ id: 'g1', name: 'G' }],
+          items: [
+            { exchange: 'NSE', symbol: 'TCS', group: 42 },
+            { exchange: 'NSE', symbol: 'ITC', group: 'g1' },
+          ],
+        },
+        {
+          id: 'b',
+          name: 'B',
+          sort: 'added',
+          groups: [],
+          items: [{ exchange: 'NSE', symbol: 'SBIN' }],
+        },
+      ],
+    }
+    const { s } = setup({ [KEY]: JSON.stringify(doc) })
+    const w = await loadWatchlists(s)
+    expect(w.activeId).toBe('b')
+    expect(w.lists.map((l) => l.id)).toEqual(['a', 'b'])
+    expect(w.lists[0]?.sort).toBe('az')
+    expect(w.lists[0]?.groups).toEqual([{ id: 'g1', name: 'G' }])
+    expect(JSON.parse(JSON.stringify(w.lists[0]?.items))).toEqual([
+      { exchange: 'NSE', symbol: 'TCS' },
+      { exchange: 'NSE', symbol: 'ITC', group: 'g1' },
+    ])
+    expect(w.lists[1]?.items).toEqual([{ exchange: 'NSE', symbol: 'SBIN' }])
+  })
+  test('a list with a bogus sort keeps its items and gets the added order', async () => {
+    const doc = {
+      version: 2,
+      activeId: 'a',
+      lists: [
+        {
+          id: 'a',
+          name: 'A',
+          sort: 'bogus',
+          groups: [],
+          items: [{ exchange: 'NSE', symbol: 'TCS' }],
+        },
+        { id: 'b', name: 'B', sort: 'ltp', groups: [], items: [] },
+      ],
+    }
+    const { s } = setup({ [KEY]: JSON.stringify(doc) })
+    const w = await loadWatchlists(s)
+    expect(w.lists[0]?.sort).toBe('added')
+    expect(w.lists[0]?.items).toEqual([{ exchange: 'NSE', symbol: 'TCS' }])
+    expect(w.lists[1]?.sort).toBe('ltp')
   })
 })
 

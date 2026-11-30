@@ -21,6 +21,12 @@ export const NEW_ORDER: PendingScope = 'new'
 /** One order of the book: its modify and its cancel. */
 export const onOrder = (orderid: string): PendingScope => `order:${orderid}`
 
+/** A new GTT: every GTT ticket shares it, as every order ticket shares `NEW_ORDER`. */
+export const NEW_GTT: PendingScope = 'gtt:new'
+
+/** One GTT of the GTT book, by trigger id: its modify and its cancel. */
+export const onGtt = (triggerId: string): PendingScope => `gtt:${triggerId}`
+
 /**
  * One position: its close, until the positionbook shows it closed or the check of the close ends.
  * A second close sent meanwhile would be sized from the position the first has not yet closed.
@@ -87,7 +93,16 @@ export function holdOrder(
 
 /** True while another owner of this session has a write on `scope` whose outcome is not known. */
 export function otherOrderOut(t: Trading, owner: object, scope: PendingScope = NEW_ORDER): boolean {
-  return [...pendingOf(t).holds].some((h) => h.scope === scope && h.owner !== owner)
+  return otherScopeOut(t, owner, (s) => s === scope)
+}
+
+/** True while another owner of this session has a write out on any scope `test` takes. */
+export function otherScopeOut(
+  t: Trading,
+  owner: object,
+  test: (scope: PendingScope) => boolean,
+): boolean {
+  return [...pendingOf(t).holds].some((h) => h.owner !== owner && test(h.scope))
 }
 
 function useSession<T>(t: Trading, read: (p: Pending) => T): T {

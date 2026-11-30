@@ -2,6 +2,7 @@
 // on a host or version change, or when forced (after a 1012 close). It is also the
 // FieldGate: the request fields the server refused are left out of later bodies.
 import { z } from 'zod'
+import { SERVER_PRODUCTS } from '~/core/config/product'
 import type { ProfileStorage } from '~/core/config/storage'
 import { normalizeVersion } from '~/core/config/version'
 import type { FieldGate } from '~/core/http/api'
@@ -16,6 +17,8 @@ export type CapabilityStore = {
   save(c: Capabilities): Promise<void>
   /** Records a request field, keyed `<endpoint>.<field>` ('history.source'). */
   setField(key: string, v: boolean): void
+  /** Records what the server was seen to serve, keyed by the feature ('gtt:zerodha:live'). */
+  setFeature(key: string, v: boolean): void
   /** Records what the live feed showed. */
   setWs(p: Partial<WsCaps>): void
   /** The live-feed caps; before a probe, nothing is known (ruling 14). */
@@ -38,10 +41,12 @@ const UNKNOWN_WS: WsCaps = Object.freeze({
 const CapabilitiesSchema = z.object({
   host: z.string(),
   version: z.string().nullable(),
-  versionSource: z.enum(['app-info', 'marker']),
+  versionSource: z.enum(['app-info', 'marker', 'none']),
   endpoints: z.array(z.string()).nullable(),
   probed: z.record(z.string(), z.boolean()),
   fields: z.record(z.string(), z.boolean()),
+  // caps stored before features existed still load
+  features: z.record(z.string(), z.boolean()).default({}),
   ws: z.object({
     orderStream: z.boolean().nullable(),
     ping: z.boolean().nullable(),
@@ -49,6 +54,9 @@ const CapabilitiesSchema = z.object({
     authDeadline: z.boolean(),
   }),
   probedAt: z.number(),
+  // caps stored before products name none (gates.productOf reads the version); one this build
+  // does not know is web, as an unknown product is (owner 2026-11-30)
+  product: z.enum(SERVER_PRODUCTS).optional().catch('web'),
 }) satisfies z.ZodType<Capabilities>
 
 export function createCapabilityStore(s: ProfileStorage): CapabilityStore & FieldGate {
@@ -94,6 +102,12 @@ export function createCapabilityStore(s: ProfileStorage): CapabilityStore & Fiel
     },
 
     setField,
+
+    setFeature(key, v) {
+      if (current && current.features[key] !== v) {
+        patch({ features: { ...current.features, [key]: v } })
+      }
+    },
 
     setWs(p) {
       if (!current) return

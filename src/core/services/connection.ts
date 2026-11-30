@@ -1,9 +1,10 @@
-// What the app knows about its link to the server (design 7.4): broker, key and broker session,
-// ban, feed and transport. It never holds the key. Only `semiAutoSeen` is persisted.
+// What the app knows about its link to the server (design 7.4): broker and broker session, ban,
+// feed and transport, and the device's sign-in status. It never holds a token. Only
+// `semiAutoSeen` is persisted.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { persistStorage } from '~/core/config/bindings'
-import type { BanForm } from '~/core/http/errors'
+import type { BanForm, SignInProblem } from '~/core/http/errors'
 import { ApiError, isRecord } from '~/core/http/errors'
 import type { FeedState } from '~/core/realtime/types'
 
@@ -12,30 +13,34 @@ export type BrokerSession = 'active' | 'logged_out' | 'unknown'
 export type ConnectionState = {
   broker: string | null
   brokerSession: BrokerSession
-  keyState: 'unknown' | 'ok' | 'invalid'
   banned: BanForm | null
   feed: FeedState
   transport: 'https' | 'http'
   analyzer: 'live' | 'analyze' | 'unknown'
   /** The server has shown Semi-Auto mode at least once (persisted). */
   semiAutoSeen: boolean
+  /** The device's sign-in (device sign-in design 10.2). */
+  signIn: 'ok' | SignInProblem
+  /** The server's sentence for a `refused` sign-in, when it sent one. */
+  signInMessage: string | null
 }
 
 type ConnectionStore = ConnectionState & {
   set: (patch: Partial<ConnectionState>) => void
-  /** Back to the defaults, `semiAutoSeen` included: a different server or key. */
+  /** Back to the defaults, `semiAutoSeen` included: a different server. */
   reset: () => void
 }
 
 export const CONNECTION_DEFAULTS: ConnectionState = {
   broker: null,
   brokerSession: 'unknown',
-  keyState: 'unknown',
   banned: null,
   feed: 'idle',
   transport: 'https',
   analyzer: 'unknown',
   semiAutoSeen: false,
+  signIn: 'ok',
+  signInMessage: null,
 }
 
 /** The transport a REST origin uses, from its scheme. */

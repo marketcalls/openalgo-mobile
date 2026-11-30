@@ -234,7 +234,6 @@ export function PortfolioScreen() {
                       symbol: row.symbol,
                       action: 'SELL',
                       product: 'CNC',
-                      pricetype: 'MARKET',
                       quantity: row.quantity,
                     }),
                   )

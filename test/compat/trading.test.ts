@@ -1,11 +1,11 @@
-// Every order path of the app against the stock-server mock, over a real socket and Node's fetch,
-// on each version profile.
+// Every order path of the app against the stock-server mock on 2.0.3.7, over a real socket and
+// Node's fetch, signed in with a device: every write goes over Bearer (device-only design 8.2).
 
 import { ApiError } from '~/core/http/errors'
 import { qk } from '~/core/query/keys'
 import { reconcileClose, reconcilePlacement, reconcileSplit } from '~/market/orders/reconcile'
 import type { OrderSpec } from '~/market/orders/schemas'
-import { PROFILE_IDS, until } from '../helpers/compatApp'
+import { PROFILE, until } from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 import { type TradingHarness, tradingHarness } from '../helpers/tradingHarness'
 
@@ -70,10 +70,10 @@ async function bookOrders(t: TradingHarness) {
   return (await t.orders.orderbook({ fresh: true })).orders
 }
 
-describe.each(PROFILE_IDS)('%s', (profile) => {
+describe(PROFILE, () => {
   describe('analyzer orders', () => {
     test('MARKET is placed with analyze, and the position shows', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ analyzer: true })
       const out = await t.submit('place', () => t.orders.place(market()), 'analyze')
       expect(out).toMatchObject({
@@ -87,7 +87,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('LIMIT is open; modify sends all fields and changes the price; cancel cancels', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ analyzer: true })
       const id = placedId(await t.submit('place', () => t.orders.place(limit()), 'analyze'))
       const row = await onlyOrder(t)
@@ -99,7 +99,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
         reply: { kind: 'ok', orderid: id },
       })
       const sent = (await t.stats()).lastBody.modifyorder ?? {}
-      // The 11 C3 fields besides the apikey, which the mock leaves out.
+      // The 11 C3 fields, and no key: the app sends the device's token.
       expect(Object.keys(sent).sort()).toEqual(
         [
           'action',
@@ -125,7 +125,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 
   describe('an unknown outcome', () => {
     test('a 502 after the order was taken is maybe, then reconcile finds it, with one request', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({
         failNext: { path: 'placeorder', status: 502, afterApply: true },
       })
@@ -145,7 +145,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('a 502 without the order is maybe, and the book shows nothing after 3 reads', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ failNext: { path: 'placeorder', status: 502 } })
       const out = await t.submit('place', () => t.orders.place(market()), 'live')
       expect(out).toEqual({ kind: 'maybe' })
@@ -164,7 +164,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('a reply later than the 15 s timeout is maybe, and the order is found', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({
         delayNext: { path: 'placeorder', ms: 16_000, afterApply: true },
       })
@@ -186,7 +186,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 
   describe('Semi-Auto', () => {
     test('placing is queued; a live cancel is blocked with the C5 text', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       const id = placedId(await t.submit('place', () => t.orders.place(limit()), 'live'))
       await t.control({ semiAuto: true })
       const queued = await t.submit('place', () => t.orders.place(market()), 'live')
@@ -201,7 +201,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('with the analyzer on, close all is allowed and done', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ analyzer: true, semiAuto: true })
       const out = await t.submit('closeAll', () => t.orders.closeAll(), 'analyze')
       expect(out.kind).toBe('done')
@@ -210,7 +210,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 
   describe('flat close', () => {
     test('a server error on a flat position is Server, and the positions show it closed', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.submit('place', () => t.orders.place(market()), 'live')
       await t.submit('place', () => t.orders.place(market({ action: 'SELL' })), 'live')
       await t.control({ flatCloseError: true })
@@ -235,7 +235,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 
   describe('split', () => {
     test('28 lots with splitFailFrom 2 is [ok, error] from one request', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ splitFailFrom: 2 })
       const out = await t.submit('split', () => t.orders.split(FUT, 1800), 'live')
       expect(out.kind).toBe('done')
@@ -248,7 +248,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('a split slower than its timeout is maybe, and reconcile finds 2 of 2', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({
         delayNext: {
           path: 'splitorder',
@@ -282,7 +282,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 
   describe('bulk and margin', () => {
     test('cancel all with 2 open cancels 2', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.submit('place', () => t.orders.place(limit()), 'live')
       await t.submit('place', () => t.orders.place(limit({ price: 101 })), 'live')
       const out = await t.submit('cancelAll', () => t.orders.cancelAll(), 'live')
@@ -291,7 +291,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
     })
 
     test('margin on a broker without it is Unsupported', async () => {
-      const t = await start({ PROFILE: profile })
+      const t = await start({ PROFILE })
       await t.control({ marginUnsupported: true })
       await expect(t.orders.margin(market())).rejects.toMatchObject({
         kind: 'Unsupported',
@@ -300,7 +300,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
   })
 
   test('an analyzer toggle between the review read and the send is mode_changed, with no order', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     const shown = await t.gate.read()
     expect(shown).toBe('live')
     await t.control({ analyzer: true })
@@ -310,7 +310,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
   })
 
   test('an analyzer toggle between a book read and a close: the book read in LIVE is dropped, and nothing is sent', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     placedId(await t.submit('place', () => t.orders.place(market()), 'live'))
     // the Portfolio tab's read of the books, in LIVE
     const key = qk.positionbook(t.app.profile.get().id)
@@ -338,7 +338,7 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
   })
 
   test('an unknown symbol is asked for once, and is unknown', async () => {
-    const t = await start({ PROFILE: profile })
+    const t = await start({ PROFILE })
     expect(await t.instruments.get('NFO', 'NIFTY25NOV25FUT')).toBe('unknown')
     expect(await t.instruments.get('NFO', 'NIFTY25NOV25FUT')).toBe('unknown')
     expect(t.instruments.peek('NFO', 'NIFTY25NOV25FUT')).toBe('unknown')
@@ -347,8 +347,8 @@ describe.each(PROFILE_IDS)('%s', (profile) => {
 })
 
 describe('order events', () => {
-  test('2.0.3.5 zerodha: the own order comes back as an order_update within 2 s', async () => {
-    const t = await start({ PROFILE: '2.0.3.5', BROKER: 'zerodha' })
+  test('zerodha: the own order comes back as an order_update within 2 s', async () => {
+    const t = await start({ PROFILE, BROKER: 'zerodha' })
     await until(() => t.app.caps.ws().orderStream === true, 5000, 'orderStream')
     const seen: string[] = []
     t.bus.subscribe((u) => seen.push(u.orderid))
@@ -358,8 +358,8 @@ describe('order events', () => {
     expect(t.watch.demoted()).toBe(false)
   })
 
-  test('2.0.1.6 with orderEvents off: no event, so the watch demotes after its timeout', async () => {
-    const t = await start({ PROFILE: '2.0.1.6' })
+  test('with orderEvents off: no event, so the watch demotes after its timeout', async () => {
+    const t = await start({ PROFILE })
     await t.control({ orderEvents: false })
     await until(() => t.app.caps.ws().orderStream === true, 5000, 'orderStream')
     const id = placedId(await t.submit('place', () => t.orders.place(limit()), 'live'))

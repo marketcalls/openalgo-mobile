@@ -32,6 +32,14 @@ const levels = z
 
 const TickDataSchema = z.object({
   ltp: num,
+  // The last trade's quantity: brokers name it differently (dhan and many adapters send `ltq`).
+  last_quantity: num,
+  last_trade_quantity: num,
+  ltq: num,
+  /** The last trade's time, in epoch seconds or ms. */
+  ltt: num,
+  upper_circuit: num,
+  lower_circuit: num,
   open: num,
   high: num,
   low: num,
@@ -78,6 +86,8 @@ const Entry = z.looseObject({
 
 export type Inbound =
   | { t: 'auth_ok'; broker?: string }
+  /** A device socket's renewed token was taken on the open socket (device sign-in design 9). */
+  | { t: 'reauth_ok' }
   | { t: 'error'; code: string; message: string }
   | { t: 'sub_ack'; entries: { symbol: string; exchange: string; ok: boolean; depth?: number }[] }
   | { t: 'unsub_ack'; status: string }
@@ -102,9 +112,11 @@ export const parseInbound = (raw: string): Inbound | null => {
   const m = f.data
   switch (m.type) {
     case 'auth':
-      return m.status === 'success' || m.status === undefined
-        ? { t: 'auth_ok', ...(typeof m.broker === 'string' ? { broker: m.broker } : {}) }
-        : { t: 'error', code: asString(m.code), message: asString(m.message) }
+      if (m.status !== 'success' && m.status !== undefined) {
+        return { t: 'error', code: asString(m.code), message: asString(m.message) }
+      }
+      if (m.reauthenticated === true) return { t: 'reauth_ok' }
+      return { t: 'auth_ok', ...(typeof m.broker === 'string' ? { broker: m.broker } : {}) }
     case 'subscribe': {
       const list = Array.isArray(m.subscriptions) ? m.subscriptions : []
       const entries: Extract<Inbound, { t: 'sub_ack' }>['entries'] = []
@@ -156,8 +168,9 @@ export const parseInbound = (raw: string): Inbound | null => {
 
 export type SymbolPair = { symbol: string; exchange: string }
 
-export const authMsg = (apiKey: string): string =>
-  JSON.stringify({ action: 'authenticate', api_key: apiKey })
+/** The authenticate frame (PRD "Authenticating"): the device's access token, never a key. */
+export const tokenAuthMsg = (accessToken: string): string =>
+  JSON.stringify({ action: 'authenticate', access_token: accessToken })
 
 export const subscribeMsg = (pairs: SymbolPair[], mode: Mode, depth?: DepthLevels): string =>
   JSON.stringify({
@@ -197,6 +210,12 @@ export type QuotePatch = {
   ask?: number
   totalBuyQty?: number
   totalSellQty?: number
+  /** The last trade's quantity. */
+  lastQty?: number
+  /** The last trade's time, epoch ms. */
+  ltt?: number
+  upperCircuit?: number
+  lowerCircuit?: number
   depth?: DepthBook
 }
 
@@ -208,8 +227,15 @@ export type Quote = QuotePatch & {
   source: 'ws' | 'poll' | 'seed'
 }
 
+/** A value above 0, else absent: brokers send 0 for a price, quantity or time they lack. */
 const price = (v: number | undefined): number | undefined =>
   v !== undefined && v > 0 ? v : undefined
+
+/** Epoch seconds become ms; a value already in ms (from 1e12, the year 2001) stays. */
+const epochMs = (v: number | undefined): number | undefined => {
+  const t = price(v)
+  return t === undefined ? undefined : t < 1e12 ? t * 1000 : t
+}
 
 const priced = (a: readonly DepthLevel[] | undefined): DepthLevel[] =>
   (a ?? [])
@@ -243,12 +269,17 @@ export const tickToPatch = (d: TickData): QuotePatch =>
     ask: price(d.ask),
     totalBuyQty: d.total_buy_quantity,
     totalSellQty: d.total_sell_quantity,
+    lastQty: price(d.last_quantity ?? d.last_trade_quantity ?? d.ltq),
+    ltt: epochMs(d.ltt),
+    upperCircuit: price(d.upper_circuit),
+    lowerCircuit: price(d.lower_circuit),
     depth: d.depth ? book(priced(d.depth.buy), priced(d.depth.sell)) : undefined,
   })
 
 const RestLevels = z.array(LevelSchema.nullable().catch(null)).catch([])
 const RestDepth = z.looseObject({
   ltp: num,
+  ltq: num,
   open: num,
   high: num,
   low: num,
@@ -272,6 +303,7 @@ export const depthRestToPatch = (d: unknown): QuotePatch => {
   const x = p.data
   return compact({
     ltp: price(x.ltp),
+    lastQty: price(x.ltq),
     open: price(x.open),
     high: price(x.high),
     low: price(x.low),

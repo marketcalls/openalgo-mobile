@@ -1,12 +1,39 @@
 // The stock server's HTTP side: /auth/app-info, /api/v1/swagger.json and the POST
 // endpoints, with the error shapes of openalgo at c8b2896 (plan contract S2-S9). The trading
-// endpoints' validation and handlers live in orders.mjs; this file routes them.
+// endpoints' validation and handlers live in orders.mjs, and the GTT endpoints' in gtt.mjs; this
+// file routes them, with device sign-in's paths (deviceAuth.mjs), chart sync's (chartSync.mjs),
+// the Remote MCP stubs (mcp.mjs) and, on the 2.0.3.7 profile, the /api/v1 gate for Bearer tokens
+// (gateRequest).
 import { STATUS_CODES } from 'node:http'
-import { findInstrument, searchInstruments } from './instruments.mjs'
+import {
+  HISTORY_INTERVALS,
+  historySeries,
+  holidaysOf,
+  istDateOf,
+  MOCK_INTERVALS,
+  timingsFor,
+} from './chart.mjs'
+import { apiError, SAY } from './deviceAuth.mjs'
+import { GTT_SCHEMAS } from './gtt.mjs'
+import {
+  findInstrument,
+  instrumentRows,
+  instrumentsCsv,
+  searchInstruments,
+} from './instruments.mjs'
+import { chainBody, futureExpiries, OPTION_UNDERLYINGS, optionExpiries } from './options.mjs'
 import { TRADING_SCHEMAS } from './orders.mjs'
-import { depthLevels, quote, r05 } from './prices.mjs'
-import { endpointsOf, swaggerKey } from './profiles.mjs'
+import { depthLevels, quote } from './prices.mjs'
+import { appVersionOf, endpointsOf, GET_ROUTES, swaggerKey } from './profiles.mjs'
 import { pathKey } from './state.mjs'
+import {
+  BENCHMARKS,
+  ROTATION_OPTIONS,
+  SIP_FREQUENCIES,
+  TEARSHEET_HTML,
+  toolReply,
+} from './tools.mjs'
+import { legHistory, servesLegHistory } from './toolsF.mjs'
 
 const HTML_SHELL =
   '<!doctype html><html><head><title>OpenAlgo</title></head><body><div id="root"></div></body></html>'
@@ -62,8 +89,10 @@ function failureReply(f) {
   }
 }
 
+/** Writes a reply: a string or a Buffer at once, or a reply that streams itself (`stream`). */
 function send(res, r) {
-  res.writeHead(r.status, { 'Content-Type': r.contentType })
+  if (r.stream) return r.stream(res)
+  res.writeHead(r.status, { 'Content-Type': r.contentType, ...r.headers })
   res.end(r.body)
 }
 
@@ -103,8 +132,16 @@ function pyRepr(v) {
 const SECTOR_REFUSAL =
   'These map settings were not accepted. Choose the benchmark and timeframe again, or use ' +
   'Reset to sectors if you added symbols.'
+// Each takes the errors; analyzerRepr also takes whether analyzer mode is on.
 const STYLES = {
   repr: (errors) => ({ status: 'error', message: pyRepr(errors) }), // analyzer, placeorder
+  // The GTT writes: str(), which emit_analyzer_error tags in analyzer mode
+  // (restx_api/place_gtt_order.py:31-35 and its two siblings).
+  analyzerRepr: (errors, analyzer) => ({
+    ...(analyzer ? { mode: 'analyze' } : {}),
+    status: 'error',
+    message: pyRepr(errors),
+  }),
   dict: (errors) => ({ status: 'error', message: errors }), // history, funds, quotes, …
   restx: (errors) => ({ status: 'error', message: 'Validation error', errors }), // optionchain
   failed: (errors) => ({ status: 'error', message: 'Validation failed', errors }), // multioptiongreeks
@@ -157,6 +194,34 @@ const SIP_OPTIONAL = (
 ).split(' ')
 const SYMBOL = ['apikey', 'symbol', 'exchange']
 
+// marshmallow's fields.Date(format='%Y-%m-%d').
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const isDate = (v) => typeof v === 'string' && DATE_RE.test(v) && !Number.isNaN(Date.parse(v))
+const dateFields =
+  (...fs) =>
+  (b) =>
+    Object.fromEntries(
+      fs.filter((f) => f in b && !isDate(b[f])).map((f) => [f, ['Not a valid date.']]),
+    )
+// restx_api/data_schemas.py:119-130: F_AND_O_EXCHANGES and the two instrument types.
+const F_AND_O_EXCHANGES = ['NFO', 'BFO', 'MCX', 'CDS', 'NCO', 'BCD', 'NCDEX', 'CRYPTO']
+const expiryChecks = (b) => ({
+  ...(b.exchange != null && !F_AND_O_EXCHANGES.includes(b.exchange)
+    ? { exchange: [`Must be one of: ${F_AND_O_EXCHANGES.join(', ')}.`] }
+    : null),
+  ...(b.instrumenttype != null && !['futures', 'options'].includes(b.instrumenttype)
+    ? { instrumenttype: ['Must be one of: futures, options.'] }
+    : null),
+})
+// restx_api/data_schemas.py: history's interval is a OneOf, then the broker's map refuses what it lacks.
+const historyChecks = (b, v) => ({
+  ...exchangeField(b, v),
+  ...(typeof b.interval === 'string' && !HISTORY_INTERVALS.includes(b.interval)
+    ? { interval: [`Must be one of: ${HISTORY_INTERVALS.join(', ')}.`] }
+    : null),
+  ...dateFields('start_date', 'end_date')(b),
+})
+
 // Fields per endpoint (restx_api/*_schema.py and the per-endpoint schemas at c8b2896).
 // `optional` may depend on the profile; anything undeclared is an Unknown field.
 const SCHEMAS = {
@@ -178,6 +243,21 @@ const SCHEMAS = {
     style: 'dict',
     required: [...SYMBOL, 'interval', 'start_date', 'end_date'],
     optional: (v) => (v.historySource ? ['source'] : []),
+    check: historyChecks,
+  },
+  intervals: { style: 'dict', required: ['apikey'] },
+  expiry: {
+    style: 'dict',
+    required: ['apikey', 'symbol', 'exchange', 'instrumenttype'],
+    check: expiryChecks,
+  },
+  'market/timings': { style: 'dict', required: ['apikey', 'date'], check: dateFields('date') },
+  'market/holidays': {
+    style: 'dict',
+    required: ['apikey'],
+    optional: ['year'],
+    check: (b) =>
+      'year' in b && !Number.isInteger(b.year) ? { year: ['Not a valid integer.'] } : null,
   },
   optionchain: {
     style: 'restx',
@@ -194,6 +274,16 @@ const SCHEMAS = {
     style: 'dict',
     required: ['apikey', 'holdings', 'start_date', 'end_date'],
     optional: PORTFOLIO_OPTIONAL,
+  },
+  'portfolio/tearsheet': {
+    style: 'dict',
+    required: ['apikey', 'holdings', 'start_date', 'end_date'],
+    optional: PORTFOLIO_OPTIONAL,
+  },
+  'portfolio/holdings': {
+    style: 'dict',
+    required: ['apikey'],
+    optional: ['lookback_days', 'benchmark', 'benchmark_exchange', 'risk_free_rate', 'source'],
   },
   'sip/backtest': {
     style: 'dict',
@@ -246,14 +336,11 @@ const FUNDS = {
   m2munrealized: '-7.88',
   utiliseddebits: '679.34',
 }
-const MONTHS = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'
 
+/** The tools' reply style: thin while the control `thinToolReplies` is set. */
+const thinOf = (state) => ({ thin: state.current.thinToolReplies === true })
 const ok = (data) => [200, { status: 'success', data }]
 const analyzerData = (on) => ({ mode: on ? 'analyze' : 'live', analyze_mode: on, total_logs: 0 })
-const fixed2 = (o) =>
-  Object.fromEntries(
-    Object.entries(o).map(([k, v]) => [k, ['volume', 'oi'].includes(k) ? v : v.toFixed(2)]),
-  )
 
 // Each handler runs after validation and the key checks, and returns [status, body].
 // history, optionchain, multioptiongreeks and the tools have no M1 consumer: their bodies
@@ -308,13 +395,17 @@ const HANDLERS = {
     if (!good.length) {
       return [400, { status: 'error', message: bad[0].error, invalid_symbols: bad }]
     }
-    // Invalid entries come first; prices arrive as strings, as some brokers send them.
+    // Invalid entries come first. The prices are numbers, as /quotes sends them: at openalgo.ref
+    // every broker adapter builds quotes and multiquotes with a numeric ltp (most convert it), and
+    // quotes_service.py passes the broker's dict through, so a tool page reading `.toFixed` on
+    // them works on the server and here (plan F final review, the numeric-string ruling). The
+    // app's own schemas still read numbers sent as strings (core/http/coerce.ts).
     const results = [
       ...bad,
       ...good.map(({ s }) => ({
         symbol: s.symbol,
         exchange: s.exchange,
-        data: fixed2(quote(prices.read(s.symbol, s.exchange))),
+        data: quote(prices.read(s.symbol, s.exchange)),
       })),
     ]
     return [200, { status: 'success', results }]
@@ -346,73 +437,51 @@ const HANDLERS = {
   history(b, { prices, version }) {
     const error = symbolError(b.symbol, b.exchange, version)
     if (error) return [400, { status: 'error', message: error }]
-    const st = prices.get(b.symbol, b.exchange)
-    const now = Math.floor(Date.now() / 60_000) * 60
+    // In the OneOf but not in the mock's broker map: services/history_service.py via the adapter.
+    if (!Object.values(MOCK_INTERVALS).flat().includes(b.interval)) {
+      return [500, { status: 'error', message: `Unsupported timeframe: ${b.interval}` }]
+    }
+    // Options and futures: candles with day-hash open interest, whole lots (toolsF.mjs).
+    if (servesLegHistory(b)) return ok(legHistory(b, { nowMs: Date.now() }))
     return ok(
-      [2, 1, 0].map((i) => {
-        const close = r05(st.ltp * (1 - i * 0.001))
-        return {
-          timestamp: now - i * 60,
-          open: close,
-          high: r05(close * 1.001),
-          low: r05(close * 0.999),
-          close,
-          volume: 1000 * (i + 1),
-          oi: st.oi ?? 0,
-        }
+      historySeries({
+        symbol: b.symbol,
+        exchange: b.exchange,
+        interval: b.interval,
+        startDate: b.start_date,
+        endDate: b.end_date,
+        lastClose: prices.read(b.symbol, b.exchange).ltp,
+        nowMs: Date.now(),
       }),
     )
   },
-  optionchain(b, { prices, version }) {
-    const und = prices.get(b.underlying, b.exchange)
-    const fo = String(b.exchange).startsWith('BSE') ? 'BFO' : 'NFO'
-    const atm = Math.round(und.ltp / 50) * 50
-    const count = Number.isInteger(b.strike_count) ? b.strike_count : 2
-    const leg = (strike, type) => {
-      const symbol = `${b.underlying}${b.expiry_date}${strike}${type}`
-      const st = prices.get(symbol, fo)
-      const away = ((type === 'CE' ? 1 : -1) * (strike - atm)) / 50
-      const label = away === 0 ? 'ATM' : `${away < 0 ? 'ITM' : 'OTM'}${Math.abs(away)}`
-      return {
-        symbol,
-        label,
-        ltp: st.ltp,
-        prev_close: st.close,
-        volume: st.volume,
-        oi: st.oi,
-        lotsize: 75,
-      }
+  intervals(_b, { version }) {
+    const data = structuredClone(MOCK_INTERVALS)
+    if (version.intervalAliases) data.minutes.push('60m')
+    return ok(data)
+  },
+  'market/timings': (b, { state }) => ok(timingsFor(b.date, state.current.timingsSkewMs)),
+  'market/holidays': (b) => ok(holidaysOf(b.year ?? Number(istDateOf(Date.now()).slice(0, 4)))),
+  optionchain: (b, { prices, version }) => chainBody(b, { prices, version, nowMs: Date.now() }),
+  // services/expiry_service.py: the master's expiries of the underlying, dropped once gone.
+  expiry(b) {
+    const symbol = b.symbol.trim().toUpperCase()
+    const exchange = b.exchange.trim().toUpperCase()
+    if (OPTION_UNDERLYINGS[symbol]?.fo !== exchange) {
+      return [
+        404,
+        { status: 'error', message: `No expiry dates found for ${symbol} in ${exchange}` },
+      ]
     }
-    const chain = []
-    for (let i = -count; i <= count; i++) {
-      const strike = atm + i * 50
-      chain.push({ strike, ce: leg(strike, 'CE'), pe: leg(strike, 'PE') })
-    }
-    const body = {
-      status: 'success',
-      underlying: b.underlying,
-      underlying_ltp: und.ltp,
-      underlying_prev_close: und.close,
-      expiry_date: b.expiry_date,
-      atm_strike: atm,
-      chain,
-    }
-    if (version.withGreeks) {
-      // S10: 2.0.2.0 adds these. The mock computes no Greeks, so greeks_included stays false.
-      const m = /^(\d{2})([A-Z]{3})(\d{2})$/.exec(b.expiry_date)
-      const month = m ? MONTHS.indexOf(m[2]) / 3 : -1
-      Object.assign(body, {
-        underlying_symbol: b.underlying,
-        underlying_exchange: b.exchange,
-        expiry_ts:
-          month >= 0 ? Date.UTC(2000 + Number(m[3]), month, Number(m[1]), 10) / 1000 : null,
-        server_ts: Math.floor(Date.now() / 1000),
-        quotes_included: true,
-        greeks_included: false,
-        forward_price: null,
-      })
-    }
-    return [200, body]
+    const data = (b.instrumenttype === 'futures' ? futureExpiries : optionExpiries)(Date.now())
+    return [
+      200,
+      {
+        status: 'success',
+        message: `Found ${data.length} expiry dates for ${symbol} ${b.instrumenttype} in ${exchange}`,
+        data,
+      },
+    ]
   },
   multioptiongreeks(b) {
     const data = b.symbols.map((s) => ({
@@ -426,9 +495,69 @@ const HANDLERS = {
       { status: 'success', data, summary: { total: data.length, success: 0, failed: data.length } },
     ]
   },
-  'portfolio/backtest': () => ok({}),
-  'sip/backtest': () => ok({}),
-  sectorrotation: () => ok({}),
+  'portfolio/backtest': (b, { state }) => [200, toolReply('portfolio/backtest', b, thinOf(state))],
+  // restx_api/portfolio.py:259-288: a self-contained report, served as an attachment.
+  'portfolio/tearsheet': () => ({
+    status: 200,
+    contentType: HTML,
+    headers: { 'Content-Disposition': 'attachment; filename="portfolio-tearsheet.html"' },
+    body: TEARSHEET_HTML,
+  }),
+  'portfolio/holdings': (b, { state }) => [200, toolReply('portfolio/holdings', b, thinOf(state))],
+  'sip/backtest': (b, { state }) => [200, toolReply('sip/backtest', b, thinOf(state))],
+  sectorrotation: (b, { state }) => [200, toolReply('sectorrotation', b, thinOf(state))],
+}
+
+// --- GET-only routes (design 7.2) -------------------------------------------------
+
+const MISSING_KEY = { apikey: ['Missing data for required field.'] }
+
+/** instruments: the key and the filters come in the query (restx_api/instruments.py). */
+function instrumentsReply(q, apiKey, version) {
+  const csv = q.get('format')?.toLowerCase() === 'csv'
+  const refuse = (status, message) =>
+    csv
+      ? {
+          status,
+          contentType: 'text/plain',
+          body: typeof message === 'string' ? message : pyRepr(message),
+        }
+      : jsonReply(status, { status: 'error', message })
+  const errors = {
+    ...(q.has('apikey') ? null : MISSING_KEY),
+    ...(q.get('exchange') != null && !version.exchanges.includes(q.get('exchange'))
+      ? { exchange: [`Must be one of: ${version.exchanges.join(', ')}.`] }
+      : null),
+    ...(q.has('format') && !['json', 'csv'].includes(q.get('format').toLowerCase())
+      ? { format: ['Must be one of: json, csv.'] }
+      : null),
+  }
+  if (Object.keys(errors).length) return refuse(400, errors)
+  if (q.get('apikey') !== apiKey) return refuse(403, INVALID_KEY.message)
+  const exchange = q.get('exchange') || undefined
+  if (csv) {
+    return {
+      status: 200,
+      contentType: 'text/csv',
+      headers: {
+        'Content-Disposition': `attachment; filename=instruments_${exchange ?? 'all'}.csv`,
+      },
+      body: instrumentsCsv(exchange),
+    }
+  }
+  const data = instrumentRows(exchange).map(({ id: _, ...row }) => row)
+  return jsonReply(200, { status: 'success', message: `Found ${data.length} instruments`, data })
+}
+
+// Each takes the query and the key. benchmarks checks the key; frequencies and options take none.
+const GET_HANDLERS = {
+  instruments: instrumentsReply,
+  'portfolio/benchmarks': (q, apiKey) =>
+    q.get('apikey') === apiKey
+      ? jsonReply(200, { status: 'success', data: BENCHMARKS })
+      : jsonReply(403, INVALID_KEY),
+  'sip/frequencies': () => jsonReply(200, { status: 'success', data: SIP_FREQUENCIES }),
+  'sectorrotation/options': () => jsonReply(200, { status: 'success', data: ROTATION_OPTIONS }),
 }
 
 function isJson(contentType = '') {
@@ -445,6 +574,8 @@ function readBody(req) {
   })
 }
 
+const BASKET_STALL_MS = 2000
+
 // Unref'd, so a delayed answer never keeps a closed mock's process alive.
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref())
 
@@ -454,7 +585,65 @@ function loadBody(schema, body, version) {
   return errors ? { errors } : { data: body }
 }
 
-export function createRest({ state, prices, apiKey, orders }) {
+/**
+ * Which credential a request carries, by the gate's precedence (PRD "Which path a request
+ * takes"): an API key anywhere (an `apikey` in a JSON body, an `apikey` query parameter or an
+ * X-API-KEY header) wins, then a Bearer Authorization header. The value is never kept.
+ */
+export function credentialOf(req, text, query) {
+  if (query.has('apikey') || req.headers['x-api-key'] !== undefined) return 'apikey'
+  // The server parses the raw body whatever its Content-Type (api_gate.py _parsed_body).
+  const body = parsedBody(text)
+  if (isObject(body) && Object.hasOwn(body, 'apikey')) return 'apikey'
+  // The scheme is what comes before the first space (guard.py bearer_token).
+  return /^bearer( |$)/i.test(req.headers.authorization ?? '') ? 'bearer' : 'none'
+}
+
+const EMPTY = Symbol('empty')
+const UNPARSEABLE = Symbol('unparseable')
+/** The body as JSON, EMPTY for a blank one, or UNPARSEABLE. */
+function parsedBody(text) {
+  if (!text.trim()) return EMPTY
+  try {
+    return JSON.parse(text)
+  } catch {
+    return UNPARSEABLE
+  }
+}
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The method an /api/v1 route is served with on this profile, or null when it is not served. */
+function servedMethod(id, version, s) {
+  if (id === 'swagger.json') return s.swagger ? 'GET' : null
+  if (GET_ROUTES[id]?.(version)) return 'GET'
+  return endpointsOf(version).includes(id) ? 'POST' : null
+}
+
+export function createRest({ state, prices, apiKey, orders, gtt, device, mcp, chartSync }) {
+  /**
+   * The /api/v1 gate (design section 16), for a request with the route's own method (or HEAD on
+   * a GET route; OPTIONS and a wrong method never reach it): null for today's path (an API key
+   * anywhere, or no Bearer); a refusal; or, once the token is verified and its scope checked, the
+   * request with the account's key substituted into the query (GET) or the body (POST: a JSON
+   * object, or an empty body as {}), so today's handler runs exactly as for the key. The server
+   * replaces the request's parsed JSON, which the endpoint then reads whatever the Content-Type
+   * said, so the substituted body goes on as JSON.
+   */
+  function gateRequest(req, id, method, text, query) {
+    if (credentialOf(req, text, query) !== 'bearer') return null
+    const refused = device.gate(req.headers.authorization, `${req.method} ${id}`)
+    if (refused) return { reply: refused }
+    if (method === 'GET') {
+      const q = new URLSearchParams(query)
+      q.set('apikey', apiKey)
+      return { query: q }
+    }
+    const parsed = parsedBody(text)
+    const body = parsed === EMPTY ? {} : parsed
+    if (!isObject(body)) return { reply: apiError(400, 'invalid_request', SAY.unreadable) }
+    return { text: JSON.stringify({ ...body, apikey: apiKey }), contentType: 'application/json' }
+  }
+
   function apiCall(id, contentType, text) {
     // Flask 3.1 refuses request.json without a JSON Content-Type, and so does a body that
     // does not parse; each handler's `except Exception` turns that into this 500.
@@ -465,16 +654,18 @@ export function createRest({ state, prices, apiKey, orders }) {
     } catch {
       return UNEXPECTED
     }
-    const trading = TRADING_SCHEMAS[id]
-    const schema = trading ?? SCHEMAS[id]
-    const style = STYLES[schema.style]
+    // The trading and GTT endpoints load and answer through their engines.
+    const engine = TRADING_SCHEMAS[id] ? orders : GTT_SCHEMAS[id] ? gtt : null
+    const custom = TRADING_SCHEMAS[id] ?? GTT_SCHEMAS[id]
+    const schema = custom ?? SCHEMAS[id]
+    const refuse = (errors) => jsonReply(400, STYLES[schema.style](errors, state.current.analyzer))
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return jsonReply(400, style({ _schema: ['Invalid input type.'] }))
+      return refuse({ _schema: ['Invalid input type.'] })
     }
     state.noteBody(id, body)
     const version = state.version
-    const loaded = trading ? trading.load(body, version) : loadBody(schema, body, version)
-    if (loaded.errors) return jsonReply(400, style(loaded.errors))
+    const loaded = custom ? custom.load(body, version) : loadBody(schema, body, version)
+    if (loaded.errors) return refuse(loaded.errors)
     // restx_api/multi_option_greeks.py:104-110 answers a bad key with 401.
     if (body.apikey !== apiKey) {
       return jsonReply(id === 'multioptiongreeks' ? 401 : 403, INVALID_KEY)
@@ -482,9 +673,10 @@ export function createRest({ state, prices, apiKey, orders }) {
     // S3: search checks only the key; everything else also needs the broker session.
     if (state.current.brokerLoggedOut && id !== 'search') return jsonReply(403, INVALID_KEY)
     try {
-      const handler = trading ? orders.handlers[id] : HANDLERS[id]
-      const [status, out] = handler(loaded.data, { state, prices, version })
-      return jsonReply(status, out)
+      const handler = engine ? engine.handlers[id] : HANDLERS[id]
+      const out = handler(loaded.data, { state, prices, version })
+      // A handler answers [status, json], or with a whole reply (the tearsheet's HTML).
+      return Array.isArray(out) ? jsonReply(out[0], out[1]) : out
     } catch (e) {
       console.error('mock-server:', e)
       return UNEXPECTED
@@ -492,14 +684,44 @@ export function createRest({ state, prices, apiKey, orders }) {
   }
 
   // The answer to a request that is neither banned nor failed by a control.
-  function route(req, pathname, text) {
+  function route(req, pathname, body) {
     const s = state.current
     const version = state.version
     const id = pathKey(pathname)
     const api = pathname.startsWith('/api/v1/')
-    if (s.rateLimited && api && id !== 'swagger.json') return RATE_LIMITED[s.rateLimited]
+    if (device.isPath(pathname)) {
+      return device.route(req, pathname, body) ?? missingReply(version, pathname)
+    }
+    if (chartSync?.isPath(pathname)) {
+      return chartSync.route(req, pathname) ?? missingReply(version, pathname)
+    }
+    if (mcp.isPath(pathname))
+      return mcp.route(req, pathname, body) ?? missingReply(version, pathname)
+    const limited = s.rateLimited && api && id !== 'swagger.json'
+    // nginx answers before the app; the restx limiter and the broker's pacing after the gate.
+    if (limited && s.rateLimited === 'nginx') return RATE_LIMITED.nginx
+    let text = body
+    let query = new URL(req.url, 'http://mock').searchParams
+    let contentType = req.headers['content-type']
+    const method = api ? servedMethod(id, version, s) : null
+    if (
+      method &&
+      version.deviceAuth &&
+      (req.method === method || (req.method === 'HEAD' && method === 'GET'))
+    ) {
+      const g = gateRequest(req, id, method, text, query)
+      if (g?.reply) return g.reply
+      text = g?.text ?? text
+      query = g?.query ?? query
+      contentType = g?.contentType ?? contentType
+    }
+    if (limited) return RATE_LIMITED[s.rateLimited]
     if (req.method === 'GET' && pathname === '/auth/app-info' && version.appInfo && s.appInfo) {
-      return jsonReply(200, { status: 'success', version: s.profile, name: 'OpenAlgo' })
+      return jsonReply(200, {
+        status: 'success',
+        version: appVersionOf(s.profile),
+        name: 'OpenAlgo',
+      })
     }
     if (req.method === 'GET' && id === 'swagger.json' && api && s.swagger) {
       const paths = Object.fromEntries(
@@ -513,21 +735,31 @@ export function createRest({ state, prices, apiKey, orders }) {
       }
       return jsonReply(200, spec)
     }
+    if (api && GET_ROUTES[id]?.(version)) {
+      if (req.method !== 'GET') {
+        return jsonReply(405, { message: 'The method is not allowed for the requested URL.' })
+      }
+      return GET_HANDLERS[id](query, apiKey, version)
+    }
     if (api && endpointsOf(version).includes(id)) {
       if (req.method !== 'POST') {
         return jsonReply(405, { message: 'The method is not allowed for the requested URL.' })
       }
-      return apiCall(id, req.headers['content-type'], text)
+      return apiCall(id, contentType, text)
     }
     return missingReply(version, pathname)
   }
 
   return {
     async handle(req, res) {
-      const { pathname } = new URL(req.url, 'http://mock')
+      const { pathname, searchParams } = new URL(req.url, 'http://mock')
       state.countRequest(pathname)
+      mcp.count(pathname)
       // Read first: a request delayed by delayNext may outlive its client.
       const text = await readBody(req)
+      if (pathname.startsWith('/api/v1/')) {
+        state.stats.device.lastAuth[pathKey(pathname)] = credentialOf(req, text, searchParams)
+      }
       if (state.current.banned) return send(res, banReply(state.current.banned))
       // failNext and delayNext: with afterApply the request is carried out first, then its
       // answer is replaced by the failure or sent late.
@@ -537,7 +769,12 @@ export function createRest({ state, prices, apiKey, orders }) {
       let r = failure && !failure.afterApply ? null : route(req, pathname, text)
       if (failure) r = failureReply(failure)
       if (delay?.afterApply) await sleep(delay.ms)
-      if (!res.destroyed) send(res, r)
+      // basketStall: the legs are booked, then the proxy gives up: a 502 after 2 s.
+      if (state.current.basketStall && pathKey(pathname) === 'basketorder' && r.status === 200) {
+        await sleep(BASKET_STALL_MS)
+        r = jsonReply(502, { status: 'error', message: 'Bad gateway' })
+      }
+      if (!res.destroyed) await send(res, r)
     },
 
     /** A WebSocket upgrade on the REST port: Flask answers it as a missing route, 404 html. */

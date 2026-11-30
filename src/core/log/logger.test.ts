@@ -82,3 +82,52 @@ describe('logger', () => {
     expect(console.info).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('device sign-in secrets (design 14)', () => {
+  // Built at run time: no token is ever committed (the gitleaks rule).
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
+  const JWT = `${b64({ alg: 'RS256', typ: 'at+jwt' })}.${b64({ iss: 'urn:openalgo:device-auth' })}.${'s'.repeat(43)}`
+  const REFRESH = `oadr_${'R'.repeat(43)}`
+
+  test('masks the token and code keys at any depth', () => {
+    expect(
+      redact({
+        access_token: 'a',
+        refresh_token: 'r',
+        device_code: 'd',
+        user_code: 'u',
+        Authorization: 'Bearer x',
+        nested: { token: 't', ok: 1 },
+      }),
+    ).toEqual({
+      access_token: '[redacted]',
+      refresh_token: '[redacted]',
+      device_code: '[redacted]',
+      user_code: '[redacted]',
+      Authorization: '[redacted]',
+      nested: { token: '[redacted]', ok: 1 },
+    })
+  })
+
+  test('masks Bearer credentials, oadr_ tokens, JWT-shaped strings and user_code= values', () => {
+    expect(redact(`Authorization: Bearer ${JWT}`)).toBe('Authorization: Bearer [redacted]')
+    expect(redact(`got ${REFRESH} back`)).toBe('got [redacted-token] back')
+    expect(redact(`token ${JWT} end`)).toBe('token [redacted-token] end')
+    expect(redact('https://x/device?user_code=BDKF-QRTW&a=1')).toBe(
+      'https://x/device?user_code=[redacted]&a=1',
+    )
+  })
+
+  test('a line never carries one, in its message or its data', () => {
+    log.warn('auth', `failed with ${REFRESH} and ${JWT}`, {
+      body: `refresh_token=${REFRESH}`,
+      url: 'http://192.168.1.20:5000/device?user_code=BDKF-QRTW',
+      e: new Error(`Bearer ${JWT}`),
+    })
+    const all = getLogLines().join('\n')
+    expect(all).not.toContain(REFRESH)
+    expect(all).not.toContain(JWT)
+    expect(all).not.toContain('BDKF-QRTW')
+    expect(all).not.toMatch(/oadr_|eyJ[\w-]+\.eyJ/)
+  })
+})

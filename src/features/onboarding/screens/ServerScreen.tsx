@@ -1,27 +1,26 @@
 // Onboarding step 1 and 2 (design 7.1): the server address, the one-time http warning, then the
-// version check. A too-old server goes to /update; anything else that fails is said here.
-import { useRouter } from 'expo-router'
+// version check and the device sign-in check (device-only design 3). A server that offers device
+// sign-in goes to /device, one that cannot sign this phone in to /device-off, a too-old one to
+// /update; anything else that fails is said here.
 import { useState } from 'react'
-import { Platform, ScrollView, StyleSheet } from 'react-native'
+import { ScrollView, StyleSheet } from 'react-native'
 import { normalizeServerUrl } from '~/core/config/urlRules'
-import { log } from '~/core/log/logger'
 import { Banner } from '~/ui/Banner'
+import { BrandMark } from '~/ui/BrandMark'
 import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { UrlField } from '../components/UrlField'
 import { useOnboarding } from '../context'
-import { COPY, serverErrorLines, urlErrorText, usingUrl } from '../copy'
-import { serverStep } from '../flow'
+import { COPY, urlErrorText, usingUrl } from '../copy'
+import { useServerSubmit } from '../useServerSubmit'
 
 export function ServerScreen() {
   const { deps, draft, update } = useOnboarding()
-  const router = useRouter()
   const { c } = useTheme()
   const [input, setInput] = useState(draft.existing?.restOrigin ?? '')
   const [askAck, setAskAck] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [errors, setErrors] = useState<string[]>([])
+  const { busy, errors, setErrors, submit: run } = useServerSubmit()
 
   const check = normalizeServerUrl(input, { allowDevHosts: deps.allowDevHosts })
 
@@ -37,24 +36,7 @@ export function ServerScreen() {
       return
     }
     setAskAck(false)
-    setBusy(true)
-    try {
-      const r = await serverStep(input, deps)
-      if (r.kind === 'ok') {
-        update({ server: { url: r.url, host: check.host, caps: r.caps } })
-        router.push('/key')
-      } else if (r.kind === 'too_old') {
-        update({ tooOldVersion: r.version })
-        router.push('/update')
-      } else {
-        setErrors(serverErrorLines(r, { home, ios: Platform.OS === 'ios' }))
-      }
-    } catch (e) {
-      log.warn('onboarding', 'server step failed', e)
-      setErrors([COPY.failed])
-    } finally {
-      setBusy(false)
-    }
+    await run(input, { host: check.host, home })
   }
 
   const acknowledge = () => {
@@ -64,6 +46,8 @@ export function ServerScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      {/* Decorative: the header above it says "Connect to OpenAlgo". */}
+      <BrandMark testID="onboarding-mark" size={56} decorative style={styles.mark} />
       <Text tone="muted">The address of your OpenAlgo server, as you open it in a browser.</Text>
       <UrlField
         testID="server-url"
@@ -106,4 +90,5 @@ export function ServerScreen() {
 
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 16 },
+  mark: { alignSelf: 'center', marginVertical: 8 },
 })

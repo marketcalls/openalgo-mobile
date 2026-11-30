@@ -1,64 +1,40 @@
-// Is the key good, and is the broker logged in? The two look the same on the wire: a 403
-// "Invalid openalgo apikey" (S3). `search` checks only the key, so it splits them.
+// Is the broker logged in? A funds call answers it, and on a device's request the server's
+// 403 "Invalid openalgo apikey" can only mean the broker's session has ended: the gate put the
+// account's own key in for the token (device sign-in design 8.3, 15), so no `search` splits it.
 import type { Api } from '~/core/http/api'
-import type { HttpClient } from '~/core/http/client'
 import { ApiError } from '~/core/http/errors'
-import { FundsSchema, PingSchema, SearchSchema } from '~/core/http/schemas'
+import { FundsSchema, PingSchema } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
 import type { BrokerSession, ConnectionHandle } from '~/core/services/connection'
 
 const TAG = 'status'
-const CACHE_MS = 30_000
-
-/** Asks `search` (key only) whether the key is accepted. Any error but KeyInvalid is thrown. */
-export async function checkKey(http: Pick<HttpClient, 'request'>): Promise<'ok' | 'invalid'> {
-  try {
-    await http.request('search', { query: 'NIFTY', exchange: 'NSE_INDEX' }, SearchSchema)
-    return 'ok'
-  } catch (e) {
-    if (e instanceof ApiError && e.kind === 'KeyInvalid') return 'invalid'
-    throw e
-  }
-}
 
 export type BrokerStatusDeps = {
   api: Pick<Api, 'call'>
-  http: Pick<HttpClient, 'request'>
   conn: ConnectionHandle
-  now: () => number
 }
 
-export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
-  let inFlight: Promise<'key_invalid' | 'broker_logged_out'> | null = null
-  let generation = 0
-  let cached: { at: number; result: 'key_invalid' | 'broker_logged_out' } | null = null
-
-  function record(result: 'key_invalid' | 'broker_logged_out') {
-    conn
-      .getState()
-      .set(
-        result === 'key_invalid'
-          ? { keyState: 'invalid' }
-          : { keyState: 'ok', brokerSession: 'logged_out' },
-      )
-  }
-
+export function createBrokerStatus({ api, conn }: BrokerStatusDeps) {
   return {
-    /** Funds checks the broker session as well as the key, so its answer sets both states. */
+    /**
+     * Funds checks the broker session, so its answer sets it. An answer that tells nothing (no
+     * reply, a 5xx, a 429) is no news of a login: a session known to be logged out stays so, with
+     * its banner and its blocked orders, and the services' minute check asks again (owner,
+     * 2026-11-28); any other turns unknown.
+     */
     async check(): Promise<BrokerSession> {
       const set = conn.getState().set
       try {
         await api.call('funds', {}, FundsSchema)
-        cached = null // the broker is logged in again, so a cached "logged out" split is stale
-        set({ keyState: 'ok', brokerSession: 'active' })
+        set({ brokerSession: 'active' })
         return 'active'
       } catch (e) {
-        if (e instanceof ApiError && e.kind === 'KeyInvalid') {
-          set({ keyState: 'invalid' })
-          return 'unknown'
-        }
         if (e instanceof ApiError && e.kind === 'BrokerLoggedOut') {
-          set({ keyState: 'ok', brokerSession: 'logged_out' })
+          set({ brokerSession: 'logged_out' })
+          return 'logged_out'
+        }
+        if (conn.getState().brokerSession === 'logged_out') {
+          log.warn(TAG, 'broker check inconclusive: still logged out')
           return 'logged_out'
         }
         log.warn(TAG, 'broker check inconclusive')
@@ -68,34 +44,11 @@ export function createBrokerStatus({ api, http, conn, now }: BrokerStatusDeps) {
     },
 
     /**
-     * Splits a 403 "Invalid openalgo apikey" into a bad key or a logged-out broker. One call at
-     * a time shares a single `search`, and the answer holds for 30 s.
+     * Any request met "Invalid openalgo apikey" (the HTTP client's onBrokerLoggedOut): the broker
+     * is logged out, recorded at once (the banner, stale styling, polling paused). Sends nothing.
      */
-    resolveAuth403(): Promise<'key_invalid' | 'broker_logged_out'> {
-      if (cached && now() - cached.at < CACHE_MS) return Promise.resolve(cached.result)
-      if (inFlight) return inFlight
-      const gen = generation
-      const run = (async () => {
-        const result = (await checkKey(http)) === 'invalid' ? 'key_invalid' : 'broker_logged_out'
-        // A reset() while the search ran means the key was replaced: drop the old answer.
-        if (gen === generation) {
-          record(result)
-          cached = { at: now(), result }
-        }
-        return result
-      })()
-      const mine = run.finally(() => {
-        if (inFlight === mine) inFlight = null
-      })
-      inFlight = mine
-      return mine
-    },
-
-    /** Forgets the cached split (after the key is replaced). */
-    reset(): void {
-      generation++
-      cached = null
-      inFlight = null
+    loggedOut(): void {
+      conn.getState().set({ brokerSession: 'logged_out' })
     },
 
     /** The broker's name from `ping`, kept in the connection state; null when unavailable. */

@@ -1,0 +1,807 @@
+/* Strategy Builder on a phone (plan F ux-bar F11-02, F11-03, SB-2 to SB-5, SB-7 to SB-11, SB-13,
+   G7, G16), after phone.css. The payoff keeps its 440 px height: no rule here sizes a .js-plotly-plot,
+   since the page derives the payoff's legend offset from that height (F11-03). Dialogs open as
+   bottom sheets by phone.css (T11-13). Shared terms and conventions are in phone.css. */
+
+/* The strategy chart is the openalgo-charts widget: a vertical swipe that starts on it scrolls the
+   page, horizontal pan and pinch stay the chart's (F11-02, T11-16, G11). */
+/* @pages strategybuilder */
+[data-oa-tool] #oa-tool [role="application"] {
+  /* biome-ignore lint/complexity/noImportantStyles: the chart holder's inline touch-action */
+  touch-action: pan-y !important;
+}
+/* The WebView has no Fullscreen API: the chart's Full screen button would do nothing (F11-02). */
+/* @pages strategybuilder */
+#oa-tool button[title="Full screen"] {
+  display: none;
+}
+
+/* The chain's feed state reads as data, never as a second LIVE beside the mode badge: "Prices: "
+   first, a neutral dot, still under reduced motion (SB-8, G7, G16). */
+/* @pages strategybuilder */
+#oa-tool [data-testid="symbol-header"] [aria-live] {
+  text-transform: none;
+}
+/* @pages strategybuilder */
+#oa-tool [data-testid="symbol-header"] [aria-live]::before {
+  content: "Prices: ";
+}
+/* @pages strategybuilder */
+#oa-tool [data-testid="symbol-header"] .relative.flex.h-2 > span {
+  background: var(--foreground);
+}
+/* @pages strategybuilder */
+html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h-2 > span {
+  animation: none;
+}
+
+/* Futures is a price, not an up move: the foreground, as Spot, where the page tones it green
+   (SB-10, G7). */
+/* @pages strategybuilder */
+#oa-tool [data-testid="symbol-metrics"] [class~="text-emerald-600"] {
+  color: var(--foreground);
+}
+
+@media (max-width: 767.98px) {
+  /* A compact head: the breadcrumb goes (the h1 and blurb go by phone.css; the loaded strategy's
+     chip stays); the pickers on one row; Spot and Futures, then IV, DTE and Lot (SB-10; Futures'
+     colour is above, for every width). */
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="strategy-builder-page"] > .space-y-1\.5 > :first-child {
+    display: none;
+  }
+  /* The exchange as wide as it reads and the underlying beside it, the expiry its own row below:
+     on one row at 360 dp and font 1.3 the expiry read "01DEC2" and NFO lost its O (UI audit). */
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-selectors"] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-selectors"] > * {
+    border-width: 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-selectors"] > * + * {
+    border-left: 1px solid var(--border);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-selectors"] > :nth-child(3) {
+    grid-column: 1 / -1;
+    border-left-width: 0;
+    border-top: 1px solid var(--border);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-metrics"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-metrics"] > * {
+    grid-column: span 2;
+    min-width: 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-metrics"] > :nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+
+  /* The feed state shows on a phone, beside a 40 px Refresh (SB-8). */
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-header"] .hidden.sm\:flex {
+    display: flex;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-header"] [data-slot="button"] {
+    min-height: 40px;
+  }
+
+  /* The template library: one sideways row of cards that snaps, a right-edge fade, names on two
+     lines; the direction chips at 40 px; a 44 px search at 16 px (SB-2). symbol-metrics shares
+     the library's grid words and keeps its SB-10 grid. */
+  /* @pages strategybuilder */
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 4px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    scrollbar-width: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) > * {
+    flex: 0 0 9.5rem;
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .grid.grid-cols-2.sm\:grid-cols-3:not([data-testid="symbol-metrics"]) h4 {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .flex.flex-wrap.gap-1\.5:has(> button > .rounded-full) > button {
+    min-height: 40px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[placeholder="Search strategy..."] {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  /* Position rows a thumb can work: checkbox and B/S at 40 px, the leg, then its price over Edit
+     and Remove, always shown as 40 px squares; the list never scrolls inside itself (SB-3). */
+  /* @pages strategybuilder */
+  #oa-tool [class~="max-h-[280px]"] {
+    max-height: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group {
+    display: grid;
+    grid-template-columns: 2.5rem 2.5rem minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chk side leg price"
+      "chk side leg act";
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 2px;
+    padding-inline: 8px 4px;
+  }
+  /* The row number repeats the list's order. */
+  /* @pages strategybuilder */
+  #oa-tool li.group > span:first-child {
+    display: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > [role="checkbox"] {
+    grid-area: chk;
+    justify-self: center;
+    position: relative;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > [role="checkbox"]::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > button[aria-label]:not([role="checkbox"]) {
+    grid-area: side;
+    justify-self: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 13px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > .min-w-0.flex-1 {
+    grid-area: leg;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > .min-w-0.flex-1 > div + div,
+  #oa-tool li.group > .shrink-0.tabular-nums {
+    font-size: 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > span:not(:first-child) {
+    grid-area: price;
+    justify-self: end;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > .flex.shrink-0:last-child {
+    grid-area: act;
+    justify-self: end;
+    opacity: 1;
+  }
+  /* @pages strategybuilder */
+  #oa-tool li.group > .flex.shrink-0:last-child > [data-slot="button"] {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Add a Position: two columns (Segment | Expiry, Strike | Type, Side | Lots), 44 px controls,
+     the side and type switches and the lots stepper full width, then Add as a 48 px bar in the
+     side's colour (SB-4). */
+  /* @pages strategybuilder */
+  #oa-tool .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"]) > * {
+    min-width: 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"]) > :last-child {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"])
+    :is([data-slot="select-trigger"], [aria-label="Option type"], [aria-label="Trade side"]) {
+    width: 100%;
+    min-height: 44px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"]) [class~="w-[120px]"] {
+    width: 100%;
+    height: 44px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"])
+    :is([aria-label="Option type"], [aria-label="Trade side"])
+    > button {
+    flex: 1 1 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    .flex.flex-wrap.items-end:has(> div > [aria-label="Trade side"])
+    > :last-child
+    > [data-slot="button"] {
+    width: 100%;
+    min-height: 48px;
+    font-size: 15px;
+  }
+
+  /* With legs: Positions and the payoff before Add a Position (SB-11). */
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="strategy-builder-page"]:has(> .grid > .min-w-0 li.group) {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="strategy-builder-page"]:has(> .grid > .min-w-0 li.group) > * {
+    margin-block: 0;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    [data-testid="strategy-builder-page"]:has(> .grid > .min-w-0 li.group)
+    > :has(.flex.flex-wrap.items-end > div > [aria-label="Trade side"]) {
+    order: 1;
+  }
+  /* The Positions actions stay in thumb reach while the legs scroll by: a sticky bottom row on
+     the card's colour, Execute the wide primary at 48 px, Save beside it as the outline (SB-11,
+     G13). The panel clips its corners instead of hiding its overflow, which would make it the
+     row's scroller and hold the row inside it (G1). */
+  /* @pages strategybuilder */
+  #oa-tool .rounded-xl.overflow-hidden:has(> .justify-end.border-t > [data-slot="button"]) {
+    overflow: clip;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-end.border-t:has(> [data-slot="button"]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--card);
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the Positions actions, not Add a Position's bar */
+  #oa-tool .justify-end.border-t > [data-slot="button"] {
+    min-height: 48px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-end.border-t > [data-slot="button"][data-variant="default"] {
+    flex: 1 1 auto;
+    font-size: 15px;
+  }
+
+  /* The openalgo-charts panes leave room to scroll the page from outside them, against their
+     inline 560 / 700 px (F11-02, G11). */
+  /* @pages strategybuilder */
+  #oa-tool
+    :is([id$="-content-strategychart"], [id$="-content-multistrikeoi"])
+    > div[style*="height"] {
+    /* biome-ignore lint/complexity/noImportantStyles: the pane's inline height */
+    height: min(560px, calc(var(--oa-vh, 7.8px) * 70)) !important;
+  }
+
+  /* The Greeks table at 360 px: the position column pinned (on the card's colour, at most
+     7.5rem, wrapping), the heads wrapping at 5.5rem, the numbers to the right (SB-5). */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-greeks"] table :is(th, td) {
+    padding: 6px;
+    font-size: 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-greeks"] table th {
+    max-width: 5.5rem;
+    white-space: normal;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-greeks"] table :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: 7.5rem;
+    white-space: normal;
+    background: var(--card);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-greeks"] table :is(th, td):not(:first-child) {
+    text-align: right;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-greeks"] .border-t.pt-3 {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  /* The P&L table: no head; each leg two lines (side, lots, contract and P&L, then Avg, LTP and
+     Exit), the total as one row (SB-5). The side and lots columns are sized by their own cells:
+     Avg spans them and the contract's column, LTP and Exit sit under the P&L, so the contract
+     keeps the row's width. */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] table {
+    table-layout: auto;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] thead {
+    display: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr:has(> td:nth-child(7)) {
+    display: grid;
+    grid-template-columns: 2.25rem auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "side lots leg leg pnl"
+      "avg avg avg ltp exit";
+    align-items: baseline;
+    gap: 2px 8px;
+    padding: 8px 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr:has(> td:nth-child(7)) > td {
+    padding: 0;
+    width: auto;
+    white-space: nowrap;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(1) {
+    grid-area: side;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(2) {
+    grid-area: lots;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(3) {
+    grid-area: leg;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The strike and type, the expiry and a Closed tag wrap as words rather than clip. */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(3) > span {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(4) {
+    grid-area: avg;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(5) {
+    grid-area: ltp;
+    justify-self: end;
+  }
+  /* An open leg has no exit (its cell is hidden below): its LTP takes the exit's place too. */
+  /* @pages strategybuilder */
+  #oa-tool
+    [id$="-content-pnl"]
+    tbody
+    tr:has(> td:nth-child(6) > [class~="text-muted-foreground"])
+    > td:nth-child(5) {
+    grid-column: 4 / -1;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(6) {
+    grid-area: exit;
+    justify-self: end;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(7) {
+    grid-area: pnl;
+    justify-self: end;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(4)::before {
+    content: "Avg ";
+    color: var(--muted-foreground);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(5)::before {
+    content: "LTP ";
+    color: var(--muted-foreground);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(6)::before {
+    content: "Exit ";
+    color: var(--muted-foreground);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tbody tr > td:nth-child(6):has(> [class~="text-muted-foreground"]) {
+    display: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] tfoot tr {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the P&L tab's total cells, not the table rows above */
+  #oa-tool [id$="-content-pnl"] tfoot td {
+    padding: 0;
+  }
+  /* The P&L card's head is about freshness, not profit or the trading mode: "Live P&L" in its
+     own case, never a second all-caps LIVE beside the mode badge, and the Streaming pill neutral
+     with a neutral dot, as SB-8 has the chain's (G7, G16); phone.css stills its ping under
+     reduced motion. */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] .border-b > .flex > span:first-child {
+    text-transform: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-pnl"] .border-b > .flex > .rounded-full[class~="bg-emerald-500/15"] {
+    background: var(--muted);
+    color: var(--muted-foreground);
+    text-transform: none;
+  }
+  /* @pages strategybuilder */
+  #oa-tool
+    [id$="-content-pnl"]
+    .border-b
+    > .flex
+    > .rounded-full[class~="bg-emerald-500/15"]
+    .rounded-full {
+    background: var(--foreground);
+  }
+
+  /* Sliders a thumb can hold: a 2rem track to touch and a 1.5rem thumb. The native thumb cannot
+     be sized, so the slider draws its own, in the page's accent for that slider and ringed in the
+     background colour, so it shows on either theme (the page's own custom thumb was invisible in
+     light mode only because Tailwind could not colour it: Simulators.tsx:37-43). The centre tick
+     sits on the track. Both Resets (the legs' and the What-If's) are 40 px. The tabs are 44 px
+     with a right-edge fade; the payoff table's numbers sit right (SB-13). */
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"] {
+    --oa-thumb: var(--foreground);
+    -webkit-appearance: none;
+    appearance: none;
+    height: 2rem;
+    background: transparent;
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-pink-500"] {
+    --oa-thumb: var(--color-pink-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-violet-500"] {
+    --oa-thumb: var(--color-violet-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"][class~="accent-blue-500"] {
+    --oa-thumb: var(--color-blue-500);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"]::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--muted);
+  }
+  /* @pages strategybuilder */
+  #oa-tool input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: -0.5rem;
+    border: 2px solid var(--background);
+    border-radius: 50%;
+    background: var(--oa-thumb);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: a slider's centre tick, not a P&L contract */
+  #oa-tool input[type="range"] + span {
+    top: 1rem;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"] {
+    position: relative;
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] table :is(th, td) {
+    text-align: right;
+    white-space: nowrap;
+  }
+  /* The payoff table's rows: the underlying on its own line, then At Expiry and T+0 side by side,
+     each figure on one line (three fixed columns broke -₹1,47,513.28 over three lines at 360 dp
+     and font 1.3), and the scenario line's figures whole, never "-" at one line's end and
+     "₹13.00" on the next (UI audit). */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] :is(table, thead, tbody) {
+    display: block;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the payoff rows' underlying, not the page's breadcrumb */
+  #oa-tool [id$="-content-payoff"] table tr > :first-child {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] output strong {
+    white-space: nowrap;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="strategy-tabs-scroller"] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="strategy-tabs-scroller"] [data-slot="tabs-list"] {
+    height: 44px;
+  }
+
+  /* Execute Basket as a phone sheet: no column head; each row the checkbox and the contract, then
+     Lots and Price, 44 px and 16 px, labelled; the contract wraps at 13 px; the CE/PE/FUT badge
+     neutral beside the BUY/SELL one; the count above Cancel | Execute (SB-7, G7). */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> span) {
+    display: none;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div) {
+    grid-template-columns: 1.75rem minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "use sym sym"
+      ". lotslabel pricelabel"
+      ". lots price";
+    gap: 2px 8px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
+    > :nth-child(1) {
+    grid-area: use;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
+    > :nth-child(2) {
+    grid-area: sym;
+    margin-bottom: 6px;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: Execute Basket's Lots, not the pickers' expiry */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
+    > :nth-child(3) {
+    grid-area: lots;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
+    > :nth-child(4) {
+    grid-area: price;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
+    > [role="alert"] {
+    grid-column: 2 / -1;
+  }
+  /* The inputs are the row's own children, so the row's pseudo-elements carry their labels. */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)::before {
+    content: "Lots";
+    grid-area: lotslabel;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)::after {
+    content: "Price";
+    grid-area: pricelabel;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]
+    [data-slot="input"] {
+    min-height: 44px;
+    font-size: 16px;
+    text-align: right;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]
+    .font-mono[title] {
+    font-size: 13px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    [class~="grid-cols-[32px_1fr_72px_104px]"]
+    .flex-wrap
+    > span.px-1 {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"])
+    [data-slot="dialog-footer"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the basket dialog's footer, not a form's last field */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"])
+    [data-slot="dialog-footer"]
+    > :last-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the basket dialog's buttons, not a row's */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"])
+    [data-slot="dialog-footer"]
+    [data-slot="button"] {
+    min-height: 44px;
+  }
+  /* The count and Cancel | Execute stay at the sheet's foot, opaque over the legs that scroll
+     under them: at 360 dp and font 1.3 they were below the fold (CI run 46287343383). The
+     sheet's bottom padding moves into the footer so it sits on the sheet's edge, and the footer
+     runs across the sheet's 24 px side padding (SB-7). */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"]) {
+    padding-bottom: 0;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"])
+    [data-slot="dialog-footer"] {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-inline: -24px;
+    padding: 12px 24px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
+
+  /* Leg dialogs a finger cannot mis-tap: Edit Leg's Delete far left of a wide Modify, 44 px
+     footer buttons and Buy/Sell; the template dialog's rows wrap, its price on its own line, its
+     stepper and pickers 44 px, Add Strategy full width (SB-9). Delete and Modify share a box on
+     the page: the box goes, so Delete leads the footer, Close between it and Modify. */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-footer"]:has([aria-label="Delete position"])
+    > .ml-auto {
+    display: contents;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"] [data-slot="dialog-footer"] [aria-label="Delete position"] {
+    order: -1;
+    width: 44px;
+    margin-right: auto;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: Edit Leg's footer buttons, not the basket's */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-footer"]:has([aria-label="Delete position"])
+    [data-slot="button"] {
+    min-height: 44px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-footer"]:has([aria-label="Delete position"])
+    [data-slot="button"]:not([aria-label="Delete position"]) {
+    flex: 1;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Delete position"])
+    label:has(> span) {
+    min-height: 44px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]
+    :is([aria-label="Decrease strategy lots"], [aria-label="Increase strategy lots"]) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Add Strategy is the dialog's one primary: a full-width 48 px bar under Cancel, in the
+     primary colour, not BUY's green (it adds a SELL straddle as readily; G7, G13). */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    [data-slot="dialog-footer"] {
+    flex-wrap: wrap;
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the template dialog's footer, not a form's last field */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    [data-slot="dialog-footer"]
+    > :last-child {
+    flex: 1 0 100%;
+    min-height: 48px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 15px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    :is([data-slot="select-trigger"], :has(> [aria-label="Decrease strategy lots"])) {
+    min-height: 44px;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    [data-slot="select-trigger"][aria-label^="Strike for"] {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([aria-label="Strategy expiry"])
+    :has(> [data-slot="select-trigger"][aria-label^="Strike for"]) {
+    flex-wrap: wrap;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Small toggles at 36 px with a 44 px hit: the payoff tabs (F11-04). */
+  /* @pages strategybuilder */
+  #oa-tool [data-slot="tabs-trigger"] {
+    position: relative;
+    min-height: 36px;
+  }
+  /* The 40 px Resets take a 44 px hit (SB-13, G4). */
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"] {
+    position: relative;
+  }
+  /* @pages strategybuilder */
+  #oa-tool .justify-between.border-b > [data-slot="button"][data-variant="ghost"]::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+  }
+}

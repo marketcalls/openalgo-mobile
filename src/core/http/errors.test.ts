@@ -1,4 +1,30 @@
-import { ApiError, type ApiErrorKind, invalidSymbols, unknownFields, userMessage } from './errors'
+import {
+  ApiError,
+  type ApiErrorKind,
+  DESKTOP_SIGN_IN_COPY,
+  invalidSymbols,
+  SIGN_IN_COPY,
+  signInCopy,
+  unknownFields,
+  userMessage,
+} from './errors'
+
+/** Every kind, so a new one fails the typecheck until a test reads its copy. */
+const FIXED_KINDS: Record<ApiErrorKind, true> = {
+  BrokerLoggedOut: true,
+  IpBanned: true,
+  Unsupported: true,
+  SemiAutoBlocked: true,
+  RateLimited: true,
+  Validation: true,
+  Server: true,
+  Network: true,
+  MaybePlaced: true,
+  SignedOut: true,
+  SignInUnavailable: true,
+  NotPermitted: true,
+  AuthRetry: true,
+}
 
 describe('unknownFields reads the four S7 shapes', () => {
   test.each([
@@ -108,7 +134,6 @@ describe('userMessage', () => {
       undefined,
       "This server has banned your IP address. Unban it in OpenAlgo's Security page from another network, then try again.",
     ],
-    ['KeyInvalid', undefined, 'Your API key no longer works on this server. Enter it again.'],
     [
       'BrokerLoggedOut',
       undefined,
@@ -168,4 +193,84 @@ test('ApiError carries its fields and is an Error', () => {
     invalidSymbols: [{ exchange: 'NFO', symbol: 'NIFTY25NOV25FUT' }],
   })
   expect(v.invalidSymbols).toEqual([{ exchange: 'NFO', symbol: 'NIFTY25NOV25FUT' }])
+})
+
+describe('device sign-in kinds (design 8.3)', () => {
+  const msg = (
+    init: Partial<ConstructorParameters<typeof ApiError>[0]> & { kind: ApiError['kind'] },
+  ) => userMessage(new ApiError({ status: 0, endpoint: 'funds', ...init }))
+
+  test('each has its fixed copy', () => {
+    expect(msg({ kind: 'SignedOut' })).toBe('This device was signed out. Sign in again.')
+    expect(msg({ kind: 'AuthRetry', endpoint: 'placeorder' })).toBe(
+      'Not sent: this phone was renewing its sign-in. Review and send again.',
+    )
+    expect(msg({ kind: 'NotPermitted', endpoint: 'placeorder' })).toBe(
+      'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
+    )
+  })
+
+  test('no sentence names an API key: the phone never holds one', () => {
+    const kinds = Object.keys(FIXED_KINDS) as ApiErrorKind[]
+    for (const kind of kinds) expect(msg({ kind })).not.toMatch(/api key/i)
+    for (const signIn of ['turned_off', 'not_offered', 'refused'] as const) {
+      expect(SIGN_IN_COPY[signIn]).not.toMatch(/api key/i)
+    }
+  })
+
+  test("SignInUnavailable reads its status's sentence, or the server's", () => {
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'turned_off' })).toBe(
+      'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
+    )
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered' })).toBe(
+      'This server no longer offers device sign-in. Update OpenAlgo to 2.0.3.7 or later.',
+    )
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'refused' })).toBe(
+      "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+    )
+    expect(
+      msg({
+        kind: 'SignInUnavailable',
+        signIn: 'refused',
+        serverMessage: "Use this server's https address to sign in.",
+      }),
+    ).toBe("Use this server's https address to sign in.")
+  })
+
+  // Owner 2026-11-30: never web's floor or web's Admin page on an OpenAlgo Desktop.
+  test("OpenAlgo Desktop's sign-in sentences: its own, never web's floor or Admin page", () => {
+    expect(DESKTOP_SIGN_IN_COPY).toEqual({
+      turned_off:
+        "Device sign-in is turned off on this OpenAlgo Desktop. An admin turns it on in OpenAlgo Desktop's Admin page; then tap Try again.",
+      not_offered:
+        'Device sign-in is not offered by this OpenAlgo Desktop. It comes in an OpenAlgo Desktop update.',
+      refused: SIGN_IN_COPY.refused,
+    })
+    for (const signIn of ['turned_off', 'not_offered', 'refused'] as const) {
+      expect(signInCopy(signIn, 'desktop')).toBe(DESKTOP_SIGN_IN_COPY[signIn])
+      expect(signInCopy(signIn, 'web')).toBe(SIGN_IN_COPY[signIn])
+      expect(DESKTOP_SIGN_IN_COPY[signIn]).not.toMatch(
+        /2\.0\.3|Update OpenAlgo|OpenAlgo web|api key/i,
+      )
+      // an error the session raised on a Desktop says the Desktop's sentence
+      expect(msg({ kind: 'SignInUnavailable', signIn, product: 'desktop' })).toBe(
+        DESKTOP_SIGN_IN_COPY[signIn],
+      )
+    }
+    expect(msg({ kind: 'SignInUnavailable', signIn: 'not_offered', product: 'web' })).toBe(
+      SIGN_IN_COPY.not_offered,
+    )
+  })
+
+  test("NotPermitted shows the server's sentence when it sent one", () => {
+    expect(
+      msg({
+        kind: 'NotPermitted',
+        serverMessage:
+          'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.',
+      }),
+    ).toBe(
+      'This device was not allowed to trade. Sign it out and sign it in again with Trading ticked.',
+    )
+  })
 })

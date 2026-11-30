@@ -2,7 +2,7 @@
 // it three times before choosing polling; the realtime client runs it once to leave polling.
 import type { SetTimer } from '~/core/http/scheduler'
 import { log } from '~/core/log/logger'
-import { authMsg, parseInbound, pingMsg } from './protocol'
+import { parseInbound, pingMsg, tokenAuthMsg } from './protocol'
 
 // Handlers take their event bivariantly, so React Native's, the DOM's and `ws`'s sockets all fit.
 type Handler<E> = { bivarianceHack(ev: E): void }['bivarianceHack']
@@ -56,12 +56,21 @@ export function detach(s: SocketLike, close: boolean) {
 }
 
 /**
+ * How a socket authenticates: contract's `WireAuth`, restated so this file needs nothing from
+ * core/auth (which imports HandshakeResult from here).
+ */
+export type FeedAuth = { kind: 'bearer'; token: string }
+
+/** The authenticate frame: the device's access token. */
+export const authFrame = (auth: FeedAuth): string => tokenAuthMsg(auth.token)
+
+/**
  * Tries the live feed up to `attempts` times, waiting 1 s, then 2 s (doubling) between them.
- * A key or broker error ends it at once: trying again cannot help.
+ * A sign-in or broker error ends it at once: trying again cannot help.
  */
 export async function testLiveFeed(
   url: string,
-  key: string,
+  auth: FeedAuth,
   {
     WebSocketImpl,
     attempts = 3,
@@ -73,7 +82,14 @@ export async function testLiveFeed(
   let result: HandshakeResult = { ok: false, reason: 'timeout' }
   for (let i = 0; i < attempts; i++) {
     if (i > 0) await new Promise<void>((r) => setTimer(r, 1000 * 2 ** (i - 1)))
-    result = await attempt(url, key, WebSocketImpl, authTimeoutMs, pongTimeoutMs, setTimer)
+    result = await attempt(
+      url,
+      authFrame(auth),
+      WebSocketImpl,
+      authTimeoutMs,
+      pongTimeoutMs,
+      setTimer,
+    )
     if (result.ok) return result
     log.info(TAG, `live-feed test ${i + 1}/${attempts}: ${result.reason}`)
     if (result.reason === 'auth_error' || result.reason === 'broker_error') return result
@@ -83,7 +99,7 @@ export async function testLiveFeed(
 
 function attempt(
   url: string,
-  key: string,
+  frame: string,
   WebSocketImpl: WebSocketCtor,
   authTimeoutMs: number,
   pongTimeoutMs: number,
@@ -111,7 +127,7 @@ function attempt(
     s.onclose = (ev) => finish({ ok: false, reason: 'closed', closeCode: ev.code })
     s.onopen = () => {
       try {
-        s.send(authMsg(key))
+        s.send(frame)
       } catch {}
     }
     s.onmessage = (ev) => {

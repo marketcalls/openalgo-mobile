@@ -1,5 +1,49 @@
 import { z } from 'zod'
+import { DEVICE_SCOPES } from '~/core/auth/contract'
+import { productFromVersion, SERVER_PRODUCTS, type ServerProduct } from './product'
 import type { KV } from './storage'
+
+const ScopesSchema = z.array(z.enum(DEVICE_SCOPES)).readonly()
+
+/** Discovery's `chart_sync` block once validated (contract `ChartSyncEndpoints`). */
+export const ChartSyncEndpointsSchema = z.object({
+  version: z.number().int().positive(),
+  state: z.string(),
+  modules: z.string(),
+  instrument: z.string(),
+})
+
+/** Discovery's URLs once validated against the profile's origin (contract `DeviceEndpoints`). */
+export const DeviceEndpointsSchema = z.object({
+  origin: z.string(),
+  authorization: z.string(),
+  token: z.string(),
+  revocation: z.string(),
+  verification: z.string(),
+  scopes: ScopesSchema,
+  websocket: z.object({ url: z.string().nullable(), reachableFromNetwork: z.boolean() }),
+  /**
+   * Chart sync (chart sync design 4.1): kept, or the next load would strip it. A block this build
+   * cannot read is none (null), never a reason to drop the sign-in record around it.
+   */
+  chartSync: ChartSyncEndpointsSchema.nullable().optional().catch(null),
+})
+
+/**
+ * The device's sign-in record (design 7.1). Not secret: the tokens live in the secure store
+ * (core/auth/tokenStore.ts). Not strict: the `method: 'device'` an earlier build wrote beside it is
+ * dropped on load, and the record stays.
+ */
+export const ProfileAuthSchema = z.object({
+  /** The `device_name` this app sent, which the web's Connected devices list shows. */
+  deviceName: z.string(),
+  /** The grant's public id; never logged. */
+  deviceId: z.string(),
+  scopes: ScopesSchema,
+  endpoints: DeviceEndpointsSchema,
+  signedInAt: z.number(),
+})
+export type ProfileAuth = z.infer<typeof ProfileAuthSchema>
 
 export const ServerProfileSchema = z.object({
   id: z.string(),
@@ -8,11 +52,27 @@ export const ServerProfileSchema = z.object({
   feedMode: z.enum(['live', 'polling']),
   httpWarningAcked: z.boolean(),
   serverVersion: z.string().nullable(),
+  /**
+   * OpenAlgo web or OpenAlgo Desktop, from the probe (owner 2026-11-30). Absent on a profile saved
+   * before products: read it with `profileProduct`. One this build does not know is web.
+   */
+  serverProduct: z.enum(SERVER_PRODUCTS).optional().catch('web'),
   broker: z.string().nullable(),
   createdAt: z.number(),
   lastFeedRetryAt: z.number().nullable(),
+  /**
+   * Absent means not signed in: between onboarding's profile save and its sign-in save, or a
+   * record this build cannot read. Such a profile, its watchlists and its address survive, and
+   * the app goes to onboarding (bootSession and the unlock read no sign-in).
+   */
+  auth: ProfileAuthSchema.optional().catch(undefined),
 })
 export type ServerProfile = z.infer<typeof ServerProfileSchema>
+
+/** The profile's server product; one saved before products reads it from its version. */
+export const profileProduct = (
+  p: Pick<ServerProfile, 'serverProduct' | 'serverVersion'>,
+): ServerProduct => p.serverProduct ?? productFromVersion(p.serverVersion)
 
 const ProfilesSchema = z.object({
   activeId: z.string().nullable(),

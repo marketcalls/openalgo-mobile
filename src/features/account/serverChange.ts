@@ -1,7 +1,8 @@
 // Applying a changed server address or live-feed address (design 7.2). The services container
 // builds its HTTP client for one origin, so a new address restarts the app group.
-import type { Capabilities } from '~/core/capabilities/gates'
+import { type Capabilities, productOf } from '~/core/capabilities/gates'
 import { deriveWsUrl } from '~/core/config/urlRules'
+import type { HandshakeResult } from '~/core/realtime/handshake'
 import type { Services } from '~/core/services/services'
 import { useSession } from '~/core/services/services'
 
@@ -17,6 +18,7 @@ export async function applyServerUrl(s: Services, url: string, caps: Capabilitie
     restOrigin: url,
     wsUrl: deriveWsUrl(url),
     serverVersion: caps.version,
+    serverProduct: productOf(caps),
     feedMode: 'live',
     lastFeedRetryAt: null,
   })
@@ -41,3 +43,11 @@ export async function applyFeed(
   s.realtime.stop()
   s.realtime.start()
 }
+
+/**
+ * The mode a live-feed test leaves the profile in, as onboarding's feed step decides it: a
+ * broker error proves the socket and the sign-in work, so prices stream once the broker is
+ * logged in again; anything else means polling.
+ */
+export const feedModeOf = (r: HandshakeResult): 'live' | 'polling' =>
+  r.ok || r.reason === 'broker_error' ? 'live' : 'polling'

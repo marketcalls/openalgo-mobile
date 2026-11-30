@@ -1,4 +1,10 @@
-export const MIN_SERVER_VERSION = '2.0.0.0'
+/**
+ * The OpenAlgo release with device sign-in, the app's only way in, which the update screen names
+ * ("Update OpenAlgo to 2.0.3.7 or later"). Not a floor: discovery is the gate (owner, 2026-11-29),
+ * so a lower version whose discovery answers is signed in to; a server without discovery that
+ * names this version or later has device sign-in behind a proxy (device-only design 3).
+ */
+export const MIN_SERVER_VERSION = '2.0.3.7'
 export const NGROK_HEADER = { 'ngrok-skip-browser-warning': '1' } as const
 export const DEFAULT_REST_PORT = 5000
 export const DEFAULT_WS_PORT = 8765

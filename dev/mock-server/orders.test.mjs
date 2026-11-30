@@ -5,9 +5,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import WebSocket from 'ws'
 import { startMockServer } from './server.mjs'
-import { runMain, within } from './test-helpers.mjs'
+import { call, control, KEY, mock, post, runMain, stats, within } from './test-helpers.mjs'
 
-const KEY = 'ab'.repeat(32)
 const MISSING = ['Missing data for required field.']
 const NOT_LISTED = (symbol, exchange) =>
   `Symbol '${symbol}' not found for exchange '${exchange}'. ` +
@@ -15,37 +14,6 @@ const NOT_LISTED = (symbol, exchange) =>
 const OLD_EXCHANGES = 'NSE, NFO, CDS, BSE, BFO, BCD, MCX, NCDEX, NSE_INDEX, BSE_INDEX'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-async function mock(t, o = {}) {
-  const m = await startMockServer({ wsPort: 'off', ...o })
-  t.after(() => m.close())
-  return m
-}
-
-async function call(m, method, path, body) {
-  const res = await fetch(m.origin + path, {
-    method,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const text = await res.text()
-  let json
-  try {
-    json = JSON.parse(text)
-  } catch {}
-  return { status: res.status, text, json }
-}
-
-/** POSTs an /api/v1 endpoint with the key added. */
-const post = (m, endpoint, body = {}) =>
-  call(m, 'POST', `/api/v1/${endpoint}`, { apikey: KEY, ...body })
-
-async function control(m, patch) {
-  const r = await call(m, 'POST', '/__mock/control', patch)
-  assert.equal(r.status, 200, `${JSON.stringify(patch)}: ${r.text}`)
-  return r.json
-}
-const stats = async (m) => (await call(m, 'GET', '/__mock/control')).json.stats
 
 const order = (o = {}) => ({
   strategy: 'mobile',
@@ -252,13 +220,21 @@ test('the WS ack refuses an unlisted symbol, and no ticks come for it', async (t
 test('search is a prefix match on symbol or name, with the instrument fields', async (t) => {
   const m = await mock(t)
   const nifty = (await post(m, 'search', { query: 'nifty' })).json.data
-  assert.deepEqual(nifty.map((r) => `${r.exchange}:${r.symbol}`).sort(), [
-    'NFO:NIFTY30DEC2624000CE',
-    'NFO:NIFTY30DEC26FUT',
-    'NSE_INDEX:BANKNIFTY', // its name is NIFTY BANK
-    'NSE_INDEX:NIFTY',
-  ])
-  const nfo = (await post(m, 'search', { query: 'NIFTY', exchange: 'NFO' })).json.data
+  // The fixed contracts come first, then the option universe (options.test.mjs); 500 at most.
+  assert.equal(nifty.length, 500)
+  assert.deepEqual(
+    nifty
+      .slice(0, 4)
+      .map((r) => `${r.exchange}:${r.symbol}`)
+      .sort(),
+    [
+      'NFO:NIFTY30DEC2624000CE',
+      'NFO:NIFTY30DEC26FUT',
+      'NSE_INDEX:BANKNIFTY', // its name is NIFTY BANK
+      'NSE_INDEX:NIFTY',
+    ],
+  )
+  const nfo = (await post(m, 'search', { query: 'NIFTY30DEC', exchange: 'NFO' })).json.data
   assert.equal(nfo.length, 2)
   assert.deepEqual([nfo[0].lotsize, nfo[0].freeze_qty], [65, 1800])
   const byName = (await post(m, 'search', { query: 'Mahindra' })).json.data
@@ -730,7 +706,7 @@ test('validation: a missing field, an unknown field and the margin string fields
   })
 })
 
-test('quantity 1.5: 2.0.0.0 truncates it to 1 and refuses "1.5"; 2.0.3.5 refuses it', async (t) => {
+test('quantity 1.5: 2.0.0.0 truncates it to 1 and refuses "1.5"; the default 2.0.3.7 refuses it', async (t) => {
   const old = await mock(t, { profile: '2.0.0.0' })
   const id = await place(old, { quantity: 1.5 })
   assert.equal((await orderById(old, id)).quantity, '1')

@@ -1,0 +1,43 @@
+# Account > One-tap trading (CI job e2e-android; owner 2026-11-28, ux-bar G4 and G9): the Account
+# tab's One-tap trading row opens its own screen, whose F&O segment shows its product chips, its
+# quantity stepper and the unit beside it. The CI phone pass runs it again at 360 dp, dark, font
+# 1.3: onetap-360-dark-1.3x.png is the check that the segment rows hold at that scale. Nothing is
+# switched on: one-tap stays off. Needs the mock started with PORT=5000 WS_PORT=8765 and reset
+# before the flow. If an id is not found, read e2e-debug-<PROFILE> first.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-live.yaml
+
+# The watchlist it starts on keeps ticking: every tap and scroll waits at most 500 ms for the
+# screen to settle (README).
+- tapOn:
+    text: "Account"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: link-one-tap
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: link-one-tap
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: onetap-screen
+    timeout: 10000
+# F&O is the second segment: below the fold at 360 dp and font 1.3
+- scrollUntilVisible:
+    element:
+      id: onetap-FNO-inc
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: onetap-FNO-inc
+- assertVisible:
+    id: onetap-FNO-NRML
+- assertVisible:
+    id: onetap-FNO-unit
+    text: "lot"
+- takeScreenshot: onetap

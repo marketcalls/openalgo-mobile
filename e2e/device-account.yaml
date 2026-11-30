@@ -1,0 +1,49 @@
+# Account on a device sign-in, then Sign out of this device (CI job e2e-android; device sign-in
+# design 12.1 and 12.4, device-only design 8.4). onboarding-live.yaml launches the app with
+# clearState and signs this phone in through the mock's approval with Market data, Account and
+# Trading. Account shows "This device" and its permissions, and no way to an API key; the sign-out
+# revokes the grant on the mock and ends on the server step, with no signed-out screen. The
+# watchlist ticks: each tap and scroll after onboarding settles within 500 ms.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-live.yaml
+- tapOn:
+    text: "Account"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: account-signin-method
+      text: "This device"
+    timeout: 10000
+- assertVisible:
+    id: account-device-name
+- assertVisible:
+    id: account-device-scopes
+    text: "Permissions: Market data · Account · Trading"
+# Trading was approved
+- assertNotVisible:
+    id: account-device-viewonly
+# the phone signs in with a device only: nothing on Account offers a key
+- assertNotVisible:
+    text: ".*API key.*"
+- scrollUntilVisible:
+    element:
+      id: device-sign-out
+    direction: DOWN
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: device-sign-out
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: sign-out-confirm
+    waitToSettleTimeoutMs: 500
+# signed out at the server and here: the server step at the saved address, and the revocation's
+# own 4403 shows no signed-out screen
+- extendedWaitUntil:
+    visible:
+      id: server-url
+    timeout: 20000
+- assertVisible:
+    id: server-continue
+- assertNotVisible:
+    id: signedout-screen

@@ -15,9 +15,11 @@ import {
   MarginSchema,
   marginBody,
   modifyBody,
+  NoIdReply,
   type OrderSpec,
   PlaceReplySchema,
   placeBody,
+  QueuedReply,
   SmartReplySchema,
   SplitReplySchema,
   smartCloseBody,
@@ -54,7 +56,7 @@ const ROW: OrderRow = {
   timestamp: '08-Apr-2025 13:58:03',
   placedAt: 0,
 }
-// restx_api/schemas.py:22-211, each body besides the apikey the client adds.
+// restx_api/schemas.py:22-211, each body besides the apikey the server's gate puts in.
 const C3_KEYS = {
   placeorder: [
     'strategy',
@@ -121,6 +123,15 @@ describe('PlaceReplySchema', () => {
 
   test('an error body does not parse', () => {
     expect(PlaceReplySchema.safeParse({ status: 'error', orderid: '1' }).success).toBe(false)
+  })
+})
+
+describe('the shared replies', () => {
+  test('QueuedReply is the Semi-Auto reply, and NoIdReply any other success', () => {
+    expect(QueuedReply.parse(QUEUED)).toEqual({ kind: 'queued', pendingId: '12' })
+    expect(QueuedReply.safeParse({ status: 'success', orderid: '1' }).success).toBe(false)
+    expect(NoIdReply.parse({ status: 'success', trigger_id: null })).toEqual({ kind: 'no_id' })
+    expect(NoIdReply.safeParse({ status: 'error' }).success).toBe(false)
   })
 })
 
@@ -367,6 +378,31 @@ describe('request bodies (C3)', () => {
       price: 1180,
       trigger_price: 0,
     })
+  })
+
+  test('chart writes carry mobile-chart and every other write mobile', () => {
+    const row = { symbol: 'NHPC', exchange: 'NSE', product: 'MIS', quantity: -1 }
+    expect(placeBody({ ...SPEC, strategy: 'mobile-chart' }).strategy).toBe('mobile-chart')
+    expect(splitBody({ ...SPEC, strategy: 'mobile-chart' }, 5).strategy).toBe('mobile-chart')
+    expect(smartCloseBody(row, 'mobile-chart').strategy).toBe('mobile-chart')
+    expect(modifyBody(ROW, { price: 1185 }, 'mobile-chart').strategy).toBe('mobile-chart')
+    expect(cancelBody('250408000989443', 'mobile-chart')).toEqual({
+      orderid: '250408000989443',
+      strategy: 'mobile-chart',
+    })
+    // the default and an explicit 'mobile' are the same tag
+    expect(placeBody(SPEC).strategy).toBe('mobile')
+    expect(placeBody({ ...SPEC, strategy: 'mobile' }).strategy).toBe('mobile')
+    expect(smartCloseBody(row).strategy).toBe('mobile')
+    expect(modifyBody(ROW, {}).strategy).toBe('mobile')
+    expect(cancelBody('1').strategy).toBe('mobile')
+    // the tag changes nothing else in the body
+    expect({ ...placeBody({ ...SPEC, strategy: 'mobile-chart' }), strategy: 'mobile' }).toEqual(
+      placeBody(SPEC),
+    )
+    // cancel all and close all are never chart writes
+    expect(cancelAllBody().strategy).toBe('mobile')
+    expect(closeAllBody().strategy).toBe('mobile')
   })
 
   test('cancel, cancel all and close all', () => {

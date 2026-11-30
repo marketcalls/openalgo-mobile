@@ -2,9 +2,11 @@ import { useRouter } from 'expo-router'
 import { NativeTabs } from 'expo-router/native-tabs'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useAuthState } from '~/core/auth/contract'
 import { useConnection } from '~/core/services/connection'
 import { type ShellBanner, shellBanners, useServices } from '~/core/services/services'
 import { useAnalyzer } from '~/features/account/api'
+import { UpdateBanner, useUpdateNotice } from '~/features/account/update'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { Banner } from '~/ui/Banner'
 import { StatusBadges } from '~/ui/StatusBadges'
@@ -22,8 +24,11 @@ const TABS = [
 export default function TabsLayout() {
   const s = useServices()
   const conn = useConnection()
-  // the header badge reads conn.analyzer, which only this hook writes (ruling 10)
+  // a device signed in without Trading (device sign-in design 8.5)
+  const { viewOnly } = useAuthState()
+  // the header badge reads conn.analyzer (ruling 10); the app shell reads it too, for a deep link
   useAnalyzer()
+  const update = useUpdateNotice()
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const { c } = useTheme()
@@ -40,12 +45,14 @@ export default function TabsLayout() {
           feed={conn.feed}
           brokerSession={conn.brokerSession}
           analyzer={conn.analyzer}
+          viewOnly={viewOnly}
         />
       </View>
-      {/* Most serious first: the ban and the key, the broker (ruling 9), then polling. */}
+      {/* Most serious first: the ban and the sign-in, the broker (ruling 9), then polling. */}
       {banners.filter((b) => b.tone === 'danger').map(show)}
       <BrokerBanner />
       {banners.filter((b) => b.tone !== 'danger').map(show)}
+      {update.notice ? <UpdateBanner notice={update.notice} onDismiss={update.dismiss} /> : null}
       <View style={styles.fill}>
         <NativeTabs backgroundColor={c.background} tintColor={c.foreground}>
           {TABS.map((t) => (

@@ -1,16 +1,16 @@
 // The order endpoints' wire format: the request bodies (contract C3) and the replies (C4).
-// The client adds the apikey to every body, and a reply reaches these schemas only after the
+// The client adds the sign-in to every request, and a reply reaches these schemas only after the
 // client has classified it a success.
 import { z } from 'zod'
 import { int, num } from '~/core/http/coerce'
 import { envelope } from '~/core/http/schemas'
 import { type OrderRow, orderId, type PositionRow } from '../books/schemas'
-import type { PriceType, Product, Side } from '../types'
+import type { PriceType, Product, Side, Strategy } from '../types'
 
 // --- Requests --------------------------------------------------------------------------
 
-/** The strategy label on every order write (design 7.10). */
-const STRATEGY = 'mobile'
+/** The strategy label on every order and GTT write (design 7.10). */
+export const STRATEGY: Strategy = 'mobile'
 
 export type OrderSpec = {
   exchange: string
@@ -22,6 +22,8 @@ export type OrderSpec = {
   product: Product
   price: number
   trigger_price: number
+  /** Default 'mobile'; 'mobile-chart' when the order starts on the chart. */
+  strategy?: Strategy
 }
 
 /** What modify can change; every other field is the row's own. */
@@ -30,7 +32,7 @@ export type ModifyChange = Partial<
 >
 
 /** C9: MARKET carries no price and SL-M only the trigger; LIMIT the price; SL both. Unsent is 0. */
-function priceFields(pricetype: string, price: number, trigger: number) {
+export function priceFields(pricetype: string, price: number, trigger: number) {
   return {
     price: pricetype === 'MARKET' || pricetype === 'SL-M' ? 0 : price,
     trigger_price: pricetype === 'SL' || pricetype === 'SL-M' ? trigger : 0,
@@ -39,7 +41,7 @@ function priceFields(pricetype: string, price: number, trigger: number) {
 
 export function placeBody(o: OrderSpec) {
   return {
-    strategy: STRATEGY,
+    strategy: o.strategy ?? STRATEGY,
     exchange: o.exchange,
     symbol: o.symbol,
     action: o.action,
@@ -57,9 +59,9 @@ export const splitBody = (o: OrderSpec, size: number) => ({ ...placeBody(o), spl
 export type PositionToClose = Pick<PositionRow, 'symbol' | 'exchange' | 'product' | 'quantity'>
 
 /** Closes one net position at market: position_size 0 for the row's own product. */
-export function smartCloseBody(row: PositionToClose) {
+export function smartCloseBody(row: PositionToClose, s: Strategy = STRATEGY) {
   return {
-    strategy: STRATEGY,
+    strategy: s,
     exchange: row.exchange,
     symbol: row.symbol,
     product: row.product,
@@ -74,12 +76,15 @@ export function smartCloseBody(row: PositionToClose) {
   }
 }
 
-/** All twelve fields are required (with the apikey); the row has no disclosed quantity, so 0. */
-export function modifyBody(row: OrderRow, change: ModifyChange) {
+/**
+ * All twelve fields are required: these eleven, and the apikey the server's gate puts in for the
+ * token (device sign-in design 8.3). The row has no disclosed quantity, so 0.
+ */
+export function modifyBody(row: OrderRow, change: ModifyChange, s: Strategy = STRATEGY) {
   const pricetype = change.pricetype ?? row.pricetype
   return {
     orderid: row.orderid,
-    strategy: STRATEGY,
+    strategy: s,
     symbol: row.symbol,
     action: row.action,
     exchange: row.exchange,
@@ -95,7 +100,7 @@ export function modifyBody(row: OrderRow, change: ModifyChange) {
   }
 }
 
-export const cancelBody = (orderid: string) => ({ orderid, strategy: STRATEGY })
+export const cancelBody = (orderid: string, s: Strategy = STRATEGY) => ({ orderid, strategy: s })
 
 /** Cancel all and close all take the strategy only; any other field gets a 400. */
 export const cancelAllBody = () => ({ strategy: STRATEGY })
@@ -129,8 +134,11 @@ const success = z.literal('success')
  */
 const mode = z.unknown().optional()
 
-/** Semi-Auto routes place, smart and split orders to the web Action Center, in either mode. */
-const Queued = z
+/**
+ * Semi-Auto routes place, smart and split orders, and GTT places, to the web Action Center, in
+ * either mode.
+ */
+export const QueuedReply = z
   .object({ status: success, mode: z.literal('semi_auto'), pending_order_id: orderId })
   .transform((r) => ({ kind: 'queued' as const, pendingId: r.pending_order_id }))
 
@@ -141,9 +149,9 @@ const Placed = z.object({ status: success, orderid: orderId, mode }).transform((
 }))
 
 /** A success without an order id: the order may exist, so the caller checks the book. */
-const NoId = z.object({ status: success }).transform(() => ({ kind: 'no_id' as const }))
+export const NoIdReply = z.object({ status: success }).transform(() => ({ kind: 'no_id' as const }))
 
-export const PlaceReplySchema = z.union([Queued, Placed, NoId])
+export const PlaceReplySchema = z.union([QueuedReply, Placed, NoIdReply])
 
 const SplitChild = z
   .object({
@@ -177,7 +185,7 @@ const Split = z
     analyze: r.mode === 'analyze',
   }))
 
-export const SplitReplySchema = z.union([Queued, Split])
+export const SplitReplySchema = z.union([QueuedReply, Split])
 
 /** A close of a position that is already flat (place_smart_order_service.py:227, sandbox:508). */
 const Flat = z
@@ -189,7 +197,7 @@ const Flat = z
  * id (place_smart_order_service.py:240-241), so a success that is neither placed nor flat is
  * no_id: the close may have gone, and the caller checks the positions.
  */
-export const SmartReplySchema = z.union([Queued, Placed, Flat, NoId])
+export const SmartReplySchema = z.union([QueuedReply, Placed, Flat, NoIdReply])
 
 /** Modify and cancel echo the order id. */
 const Echoed = z.object({ status: success, orderid: orderId, mode }).transform((r) => ({
@@ -199,7 +207,7 @@ const Echoed = z.object({ status: success, orderid: orderId, mode }).transform((
 }))
 
 /** A success whose id is null, missing or unreadable is no_id: the caller checks the book. */
-export const IdReplySchema = z.union([Echoed, NoId])
+export const IdReplySchema = z.union([Echoed, NoIdReply])
 
 /**
  * A list the reply always sends (cancel_all_order_service.py:166-172), read item by item: an

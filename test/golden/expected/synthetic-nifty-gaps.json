@@ -1,0 +1,5874 @@
+{
+  "case": "nifty-gaps",
+  "source": "synthetic",
+  "serverNowMs": 1795804249000,
+  "underlying": "NIFTY",
+  "exchange": "NFO",
+  "expiry": "01DEC26",
+  "routes": {
+    "get_oi_data": {
+      "status": 200,
+      "body": {
+        "status": "success",
+        "underlying": "NIFTY",
+        "spot_price": 23989.7,
+        "futures_price": 24008.25,
+        "lot_size": 65,
+        "pcr_oi": 1.39,
+        "pcr_volume": 0.93,
+        "total_ce_oi": 17694235,
+        "total_pe_oi": 24666590,
+        "atm_strike": 24000,
+        "expiry_date": "01DEC26",
+        "chain": [
+          {
+            "strike": 22850,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 22900,
+            "ce_oi": 85865,
+            "pe_oi": 1100450
+          },
+          {
+            "strike": 22950,
+            "ce_oi": 992680,
+            "pe_oi": 776035
+          },
+          {
+            "strike": 23000,
+            "ce_oi": 0,
+            "pe_oi": 1271400
+          },
+          {
+            "strike": 23050,
+            "ce_oi": 32370,
+            "pe_oi": 484185
+          },
+          {
+            "strike": 23100,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 23150,
+            "ce_oi": 0,
+            "pe_oi": 996970
+          },
+          {
+            "strike": 23200,
+            "ce_oi": 703365,
+            "pe_oi": 914030
+          },
+          {
+            "strike": 23250,
+            "ce_oi": 1308060,
+            "pe_oi": 1091415
+          },
+          {
+            "strike": 23300,
+            "ce_oi": 0,
+            "pe_oi": 510705
+          },
+          {
+            "strike": 23350,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 23400,
+            "ce_oi": 252655,
+            "pe_oi": 161460
+          },
+          {
+            "strike": 23450,
+            "ce_oi": 0,
+            "pe_oi": 851565
+          },
+          {
+            "strike": 23500,
+            "ce_oi": 594620,
+            "pe_oi": 377975
+          },
+          {
+            "strike": 23550,
+            "ce_oi": 1289925,
+            "pe_oi": 200590
+          },
+          {
+            "strike": 23600,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 23650,
+            "ce_oi": 950560,
+            "pe_oi": 1041755
+          },
+          {
+            "strike": 23700,
+            "ce_oi": 977990,
+            "pe_oi": 1077245
+          },
+          {
+            "strike": 23750,
+            "ce_oi": 0,
+            "pe_oi": 387140
+          },
+          {
+            "strike": 23800,
+            "ce_oi": 523835,
+            "pe_oi": 432640
+          },
+          {
+            "strike": 23850,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 23900,
+            "ce_oi": 0,
+            "pe_oi": 45955
+          },
+          {
+            "strike": 23950,
+            "ce_oi": 133705,
+            "pe_oi": 158210
+          },
+          {
+            "strike": 24000,
+            "ce_oi": 365820,
+            "pe_oi": 149175
+          },
+          {
+            "strike": 24050,
+            "ce_oi": 0,
+            "pe_oi": 1271790
+          },
+          {
+            "strike": 24100,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 24150,
+            "ce_oi": 357110,
+            "pe_oi": 148525
+          },
+          {
+            "strike": 24200,
+            "ce_oi": 0,
+            "pe_oi": 848445
+          },
+          {
+            "strike": 24250,
+            "ce_oi": 1241695,
+            "pe_oi": 984100
+          },
+          {
+            "strike": 24300,
+            "ce_oi": 1152385,
+            "pe_oi": 1176890
+          },
+          {
+            "strike": 24350,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 24400,
+            "ce_oi": 315120,
+            "pe_oi": 98475
+          },
+          {
+            "strike": 24450,
+            "ce_oi": 745745,
+            "pe_oi": 293930
+          },
+          {
+            "strike": 24500,
+            "ce_oi": 0,
+            "pe_oi": 1042600
+          },
+          {
+            "strike": 24550,
+            "ce_oi": 629330,
+            "pe_oi": 1081145
+          },
+          {
+            "strike": 24600,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 24650,
+            "ce_oi": 0,
+            "pe_oi": 790400
+          },
+          {
+            "strike": 24700,
+            "ce_oi": 1300325,
+            "pe_oi": 685230
+          },
+          {
+            "strike": 24750,
+            "ce_oi": 1079260,
+            "pe_oi": 862615
+          },
+          {
+            "strike": 24800,
+            "ce_oi": 0,
+            "pe_oi": 38415
+          },
+          {
+            "strike": 24850,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 24900,
+            "ce_oi": 1302535,
+            "pe_oi": 695500
+          },
+          {
+            "strike": 24950,
+            "ce_oi": 0,
+            "pe_oi": 925925
+          },
+          {
+            "strike": 25000,
+            "ce_oi": 787345,
+            "pe_oi": 129610
+          },
+          {
+            "strike": 25050,
+            "ce_oi": 142480,
+            "pe_oi": 1225835
+          },
+          {
+            "strike": 25100,
+            "ce_oi": 0,
+            "pe_oi": 0
+          },
+          {
+            "strike": 25150,
+            "ce_oi": 429455,
+            "pe_oi": 338260
+          }
+        ]
+      }
+    },
+    "calculate_max_pain": {
+      "status": 200,
+      "body": {
+        "status": "success",
+        "underlying": "NIFTY",
+        "spot_price": 23989.7,
+        "futures_price": 24008.25,
+        "atm_strike": 24000,
+        "max_pain_strike": 24250,
+        "lot_size": 65,
+        "pcr_oi": 1.39,
+        "pcr_volume": 0.93,
+        "expiry_date": "01DEC26",
+        "pain_data": [
+          {
+            "strike": 22850,
+            "ce_pain": 0,
+            "pe_pain": 27251737500,
+            "total_pain": 27251737500,
+            "total_pain_cr": 2725.17
+          },
+          {
+            "strike": 22900,
+            "ce_pain": 0,
+            "pe_pain": 26018408000,
+            "total_pain": 26018408000,
+            "total_pain_cr": 2601.84
+          },
+          {
+            "strike": 22950,
+            "ce_pain": 4293250,
+            "pe_pain": 24840101000,
+            "total_pain": 24844394250,
+            "total_pain_cr": 2484.44
+          },
+          {
+            "strike": 23000,
+            "ce_pain": 58220500,
+            "pe_pain": 23700595750,
+            "total_pain": 23758816250,
+            "total_pain_cr": 2375.88
+          },
+          {
+            "strike": 23050,
+            "ce_pain": 112147750,
+            "pe_pain": 22624660500,
+            "total_pain": 22736808250,
+            "total_pain_cr": 2273.68
+          },
+          {
+            "strike": 23100,
+            "ce_pain": 167693500,
+            "pe_pain": 21572934500,
+            "total_pain": 21740628000,
+            "total_pain_cr": 2174.06
+          },
+          {
+            "strike": 23150,
+            "ce_pain": 223239250,
+            "pe_pain": 20521208500,
+            "total_pain": 20744447750,
+            "total_pain_cr": 2074.44
+          },
+          {
+            "strike": 23200,
+            "ce_pain": 278785000,
+            "pe_pain": 19519331000,
+            "total_pain": 19798116000,
+            "total_pain_cr": 1979.81
+          },
+          {
+            "strike": 23250,
+            "ce_pain": 369499000,
+            "pe_pain": 18563155000,
+            "total_pain": 18932654000,
+            "total_pain_cr": 1893.27
+          },
+          {
+            "strike": 23300,
+            "ce_pain": 525616000,
+            "pe_pain": 17661549750,
+            "total_pain": 18187165750,
+            "total_pain_cr": 1818.72
+          },
+          {
+            "strike": 23350,
+            "ce_pain": 681733000,
+            "pe_pain": 16785479750,
+            "total_pain": 17467212750,
+            "total_pain_cr": 1746.72
+          },
+          {
+            "strike": 23400,
+            "ce_pain": 837850000,
+            "pe_pain": 15909409750,
+            "total_pain": 16747259750,
+            "total_pain_cr": 1674.73
+          },
+          {
+            "strike": 23450,
+            "ce_pain": 1006599750,
+            "pe_pain": 15041412750,
+            "total_pain": 16048012500,
+            "total_pain_cr": 1604.8
+          },
+          {
+            "strike": 23500,
+            "ce_pain": 1175349500,
+            "pe_pain": 14215994000,
+            "total_pain": 15391343500,
+            "total_pain_cr": 1539.13
+          },
+          {
+            "strike": 23550,
+            "ce_pain": 1373830250,
+            "pe_pain": 13409474000,
+            "total_pain": 14783304250,
+            "total_pain_cr": 1478.33
+          },
+          {
+            "strike": 23600,
+            "ce_pain": 1636807250,
+            "pe_pain": 12612983500,
+            "total_pain": 14249790750,
+            "total_pain_cr": 1424.98
+          },
+          {
+            "strike": 23650,
+            "ce_pain": 1899784250,
+            "pe_pain": 11816493000,
+            "total_pain": 13716277250,
+            "total_pain_cr": 1371.63
+          },
+          {
+            "strike": 23700,
+            "ce_pain": 2210289250,
+            "pe_pain": 11072090250,
+            "total_pain": 13282379500,
+            "total_pain_cr": 1328.24
+          },
+          {
+            "strike": 23750,
+            "ce_pain": 2569693750,
+            "pe_pain": 10381549750,
+            "total_pain": 12951243500,
+            "total_pain_cr": 1295.12
+          },
+          {
+            "strike": 23800,
+            "ce_pain": 2929098250,
+            "pe_pain": 9710366250,
+            "total_pain": 12639464500,
+            "total_pain_cr": 1263.95
+          },
+          {
+            "strike": 23850,
+            "ce_pain": 3314694500,
+            "pe_pain": 9060814750,
+            "total_pain": 12375509250,
+            "total_pain_cr": 1237.55
+          },
+          {
+            "strike": 23900,
+            "ce_pain": 3700290750,
+            "pe_pain": 8411263250,
+            "total_pain": 12111554000,
+            "total_pain_cr": 1211.16
+          },
+          {
+            "strike": 23950,
+            "ce_pain": 4085887000,
+            "pe_pain": 7764009500,
+            "total_pain": 11849896500,
+            "total_pain_cr": 1184.99
+          },
+          {
+            "strike": 24000,
+            "ce_pain": 4478168500,
+            "pe_pain": 7124666250,
+            "total_pain": 11602834750,
+            "total_pain_cr": 1160.28
+          },
+          {
+            "strike": 24050,
+            "ce_pain": 4888741000,
+            "pe_pain": 6492781750,
+            "total_pain": 11381522750,
+            "total_pain_cr": 1138.15
+          },
+          {
+            "strike": 24100,
+            "ce_pain": 5299313500,
+            "pe_pain": 5924486750,
+            "total_pain": 11223800250,
+            "total_pain_cr": 1122.38
+          },
+          {
+            "strike": 24150,
+            "ce_pain": 5709886000,
+            "pe_pain": 5356191750,
+            "total_pain": 11066077750,
+            "total_pain_cr": 1106.61
+          },
+          {
+            "strike": 24200,
+            "ce_pain": 6138314000,
+            "pe_pain": 4795323000,
+            "total_pain": 10933637000,
+            "total_pain_cr": 1093.36
+          },
+          {
+            "strike": 24250,
+            "ce_pain": 6566742000,
+            "pe_pain": 4276876500,
+            "total_pain": 10843618500,
+            "total_pain_cr": 1084.36
+          },
+          {
+            "strike": 24300,
+            "ce_pain": 7057254750,
+            "pe_pain": 3807635000,
+            "total_pain": 10864889750,
+            "total_pain_cr": 1086.49
+          },
+          {
+            "strike": 24350,
+            "ce_pain": 7605386750,
+            "pe_pain": 3397238000,
+            "total_pain": 11002624750,
+            "total_pain_cr": 1100.26
+          },
+          {
+            "strike": 24400,
+            "ce_pain": 8153518750,
+            "pe_pain": 2986841000,
+            "total_pain": 11140359750,
+            "total_pain_cr": 1114.04
+          },
+          {
+            "strike": 24450,
+            "ce_pain": 8717406750,
+            "pe_pain": 2581367750,
+            "total_pain": 11298774500,
+            "total_pain_cr": 1129.88
+          },
+          {
+            "strike": 24500,
+            "ce_pain": 9318582000,
+            "pe_pain": 2190591000,
+            "total_pain": 11509173000,
+            "total_pain_cr": 1150.92
+          },
+          {
+            "strike": 24550,
+            "ce_pain": 9919757250,
+            "pe_pain": 1851944250,
+            "total_pain": 11771701500,
+            "total_pain_cr": 1177.17
+          },
+          {
+            "strike": 24600,
+            "ce_pain": 10552399000,
+            "pe_pain": 1567354750,
+            "total_pain": 12119753750,
+            "total_pain_cr": 1211.98
+          },
+          {
+            "strike": 24650,
+            "ce_pain": 11185040750,
+            "pe_pain": 1282765250,
+            "total_pain": 12467806000,
+            "total_pain_cr": 1246.78
+          },
+          {
+            "strike": 24700,
+            "ce_pain": 11817682500,
+            "pe_pain": 1037695750,
+            "total_pain": 12855378250,
+            "total_pain_cr": 1285.54
+          },
+          {
+            "strike": 24750,
+            "ce_pain": 12515340500,
+            "pe_pain": 826887750,
+            "total_pain": 13342228250,
+            "total_pain_cr": 1334.22
+          },
+          {
+            "strike": 24800,
+            "ce_pain": 13266961500,
+            "pe_pain": 659210500,
+            "total_pain": 13926172000,
+            "total_pain_cr": 1392.62
+          },
+          {
+            "strike": 24850,
+            "ce_pain": 14018582500,
+            "pe_pain": 493454000,
+            "total_pain": 14512036500,
+            "total_pain_cr": 1451.2
+          },
+          {
+            "strike": 24900,
+            "ce_pain": 14770203500,
+            "pe_pain": 327697500,
+            "total_pain": 15097901000,
+            "total_pain_cr": 1509.79
+          },
+          {
+            "strike": 24950,
+            "ce_pain": 15586951250,
+            "pe_pain": 196716000,
+            "total_pain": 15783667250,
+            "total_pain_cr": 1578.37
+          },
+          {
+            "strike": 25000,
+            "ce_pain": 16403699000,
+            "pe_pain": 112030750,
+            "total_pain": 16515729750,
+            "total_pain_cr": 1651.57
+          },
+          {
+            "strike": 25050,
+            "ce_pain": 17259814000,
+            "pe_pain": 33826000,
+            "total_pain": 17293640000,
+            "total_pain_cr": 1729.36
+          },
+          {
+            "strike": 25100,
+            "ce_pain": 18123053000,
+            "pe_pain": 16913000,
+            "total_pain": 18139966000,
+            "total_pain_cr": 1814.0
+          },
+          {
+            "strike": 25150,
+            "ce_pain": 18986292000,
+            "pe_pain": 0,
+            "total_pain": 18986292000,
+            "total_pain_cr": 1898.63
+          }
+        ]
+      }
+    },
+    "get_iv_smile_data": {
+      "status": 200,
+      "body": {
+        "status": "success",
+        "underlying": "NIFTY",
+        "spot_price": 23989.7,
+        "atm_strike": 24000,
+        "atm_iv": 12.81,
+        "skew": 0.52,
+        "expiry_date": "01DEC26",
+        "chain": [
+          {
+            "strike": 22750,
+            "ce_iv": 32.2,
+            "pe_iv": 16.14
+          },
+          {
+            "strike": 22800,
+            "ce_iv": 31.12,
+            "pe_iv": 15.52
+          },
+          {
+            "strike": 22850,
+            "ce_iv": 30.05,
+            "pe_iv": 14.9
+          },
+          {
+            "strike": 22900,
+            "ce_iv": 28.99,
+            "pe_iv": 14.28
+          },
+          {
+            "strike": 22950,
+            "ce_iv": 27.9,
+            "pe_iv": 13.66
+          },
+          {
+            "strike": 23000,
+            "ce_iv": 26.81,
+            "pe_iv": 13.04
+          },
+          {
+            "strike": 23050,
+            "ce_iv": 25.71,
+            "pe_iv": 12.41
+          },
+          {
+            "strike": 23100,
+            "ce_iv": 24.63,
+            "pe_iv": 11.79
+          },
+          {
+            "strike": 23150,
+            "ce_iv": 23.54,
+            "pe_iv": 11.82
+          },
+          {
+            "strike": 23200,
+            "ce_iv": 22.43,
+            "pe_iv": 11.88
+          },
+          {
+            "strike": 23250,
+            "ce_iv": 21.36,
+            "pe_iv": 11.83
+          },
+          {
+            "strike": 23300,
+            "ce_iv": 20.31,
+            "pe_iv": 11.79
+          },
+          {
+            "strike": 23350,
+            "ce_iv": 19.27,
+            "pe_iv": 11.81
+          },
+          {
+            "strike": 23400,
+            "ce_iv": 18.3,
+            "pe_iv": 11.75
+          },
+          {
+            "strike": 23450,
+            "ce_iv": 17.38,
+            "pe_iv": 11.72
+          },
+          {
+            "strike": 23500,
+            "ce_iv": 16.54,
+            "pe_iv": 11.71
+          },
+          {
+            "strike": 23550,
+            "ce_iv": 15.8,
+            "pe_iv": 11.69
+          },
+          {
+            "strike": 23600,
+            "ce_iv": 15.15,
+            "pe_iv": 11.66
+          },
+          {
+            "strike": 23650,
+            "ce_iv": 14.61,
+            "pe_iv": 11.63
+          },
+          {
+            "strike": 23700,
+            "ce_iv": 14.16,
+            "pe_iv": 11.59
+          },
+          {
+            "strike": 23750,
+            "ce_iv": 13.8,
+            "pe_iv": 11.55
+          },
+          {
+            "strike": 23800,
+            "ce_iv": 13.51,
+            "pe_iv": 11.5
+          },
+          {
+            "strike": 23850,
+            "ce_iv": 13.27,
+            "pe_iv": 11.44
+          },
+          {
+            "strike": 23900,
+            "ce_iv": 13.08,
+            "pe_iv": 11.37
+          },
+          {
+            "strike": 23950,
+            "ce_iv": 12.93,
+            "pe_iv": 11.29
+          },
+          {
+            "strike": 24000,
+            "ce_iv": 12.81,
+            "pe_iv": null
+          },
+          {
+            "strike": 24050,
+            "ce_iv": 12.71,
+            "pe_iv": 11.05
+          },
+          {
+            "strike": 24100,
+            "ce_iv": 12.63,
+            "pe_iv": 10.88
+          },
+          {
+            "strike": 24150,
+            "ce_iv": 12.57,
+            "pe_iv": 10.65
+          },
+          {
+            "strike": 24200,
+            "ce_iv": 12.51,
+            "pe_iv": 10.33
+          },
+          {
+            "strike": 24250,
+            "ce_iv": 12.47,
+            "pe_iv": 9.87
+          },
+          {
+            "strike": 24300,
+            "ce_iv": 12.42,
+            "pe_iv": 9.09
+          },
+          {
+            "strike": 24350,
+            "ce_iv": 12.39,
+            "pe_iv": 7.09
+          },
+          {
+            "strike": 24400,
+            "ce_iv": 12.37,
+            "pe_iv": null
+          },
+          {
+            "strike": 24450,
+            "ce_iv": 12.34,
+            "pe_iv": null
+          },
+          {
+            "strike": 24500,
+            "ce_iv": 12.33,
+            "pe_iv": null
+          },
+          {
+            "strike": 24550,
+            "ce_iv": 12.31,
+            "pe_iv": null
+          },
+          {
+            "strike": 24600,
+            "ce_iv": 12.3,
+            "pe_iv": null
+          },
+          {
+            "strike": 24650,
+            "ce_iv": 12.27,
+            "pe_iv": null
+          },
+          {
+            "strike": 24700,
+            "ce_iv": 12.25,
+            "pe_iv": null
+          },
+          {
+            "strike": 24750,
+            "ce_iv": 12.21,
+            "pe_iv": null
+          },
+          {
+            "strike": 24800,
+            "ce_iv": 12.24,
+            "pe_iv": null
+          },
+          {
+            "strike": 24850,
+            "ce_iv": 12.08,
+            "pe_iv": null
+          },
+          {
+            "strike": 24900,
+            "ce_iv": 12.27,
+            "pe_iv": null
+          },
+          {
+            "strike": 24950,
+            "ce_iv": 12.17,
+            "pe_iv": null
+          },
+          {
+            "strike": 25000,
+            "ce_iv": 12.74,
+            "pe_iv": null
+          },
+          {
+            "strike": 25050,
+            "ce_iv": 13.31,
+            "pe_iv": null
+          },
+          {
+            "strike": 25100,
+            "ce_iv": 13.88,
+            "pe_iv": null
+          },
+          {
+            "strike": 25150,
+            "ce_iv": 14.44,
+            "pe_iv": null
+          },
+          {
+            "strike": 25200,
+            "ce_iv": 15.0,
+            "pe_iv": null
+          },
+          {
+            "strike": 25250,
+            "ce_iv": 15.56,
+            "pe_iv": null
+          }
+        ]
+      }
+    },
+    "get_gex_data": {
+      "status": 200,
+      "body": {
+        "status": "success",
+        "underlying": "NIFTY",
+        "spot_price": 23989.7,
+        "futures_price": 24008.25,
+        "lot_size": 65,
+        "atm_strike": 24000,
+        "expiry_date": "01DEC26",
+        "pcr_oi": 1.48,
+        "total_ce_oi": 29162380,
+        "total_pe_oi": 43022720,
+        "total_ce_gex": 516482.28,
+        "total_pe_gex": 575747.16,
+        "total_net_gex": -59264.87,
+        "chain": [
+          {
+            "strike": 22000,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 22050,
+            "ce_oi": 425295,
+            "pe_oi": 334100,
+            "ce_gamma": 6.8e-05,
+            "pe_gamma": 2e-06,
+            "ce_gex": 1879.8,
+            "pe_gex": 43.43,
+            "net_gex": 1836.37
+          },
+          {
+            "strike": 22100,
+            "ce_oi": 681265,
+            "pe_oi": 229450,
+            "ce_gamma": 7e-05,
+            "pe_gamma": 2e-06,
+            "ce_gex": 3099.76,
+            "pe_gex": 29.83,
+            "net_gex": 3069.93
+          },
+          {
+            "strike": 22150,
+            "ce_oi": 0,
+            "pe_oi": 1119755,
+            "ce_gamma": 0,
+            "pe_gamma": 2e-06,
+            "ce_gex": 0,
+            "pe_gex": 145.57,
+            "net_gex": -145.57
+          },
+          {
+            "strike": 22200,
+            "ce_oi": 622700,
+            "pe_oi": 713895,
+            "ce_gamma": 7.6e-05,
+            "pe_gamma": 2e-06,
+            "ce_gex": 3076.14,
+            "pe_gex": 92.81,
+            "net_gex": 2983.33
+          },
+          {
+            "strike": 22250,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 22300,
+            "ce_oi": 0,
+            "pe_oi": 574340,
+            "ce_gamma": 0,
+            "pe_gamma": 3e-06,
+            "ce_gex": 0,
+            "pe_gex": 112.0,
+            "net_gex": -112.0
+          },
+          {
+            "strike": 22350,
+            "ce_oi": 950950,
+            "pe_oi": 740285,
+            "ce_gamma": 8.7e-05,
+            "pe_gamma": 3e-06,
+            "ce_gex": 5377.62,
+            "pe_gex": 144.36,
+            "net_gex": 5233.27
+          },
+          {
+            "strike": 22400,
+            "ce_oi": 995930,
+            "pe_oi": 971425,
+            "ce_gamma": 9.1e-05,
+            "pe_gamma": 3e-06,
+            "ce_gex": 5890.93,
+            "pe_gex": 189.43,
+            "net_gex": 5701.5
+          },
+          {
+            "strike": 22450,
+            "ce_oi": 0,
+            "pe_oi": 839280,
+            "ce_gamma": 0,
+            "pe_gamma": 3e-06,
+            "ce_gex": 0,
+            "pe_gex": 163.66,
+            "net_gex": -163.66
+          },
+          {
+            "strike": 22500,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 22550,
+            "ce_oi": 36140,
+            "pe_oi": 127335,
+            "ce_gamma": 0.000105,
+            "pe_gamma": 3e-06,
+            "ce_gex": 246.66,
+            "pe_gex": 24.83,
+            "net_gex": 221.83
+          },
+          {
+            "strike": 22600,
+            "ce_oi": 0,
+            "pe_oi": 1206075,
+            "ce_gamma": 0,
+            "pe_gamma": 4e-06,
+            "ce_gex": 0,
+            "pe_gex": 313.58,
+            "net_gex": -313.58
+          },
+          {
+            "strike": 22650,
+            "ce_oi": 933985,
+            "pe_oi": 958490,
+            "ce_gamma": 0.000116,
+            "pe_gamma": 4e-06,
+            "ce_gex": 7042.25,
+            "pe_gex": 249.21,
+            "net_gex": 6793.04
+          },
+          {
+            "strike": 22700,
+            "ce_oi": 24115,
+            "pe_oi": 448760,
+            "ce_gamma": 0.000122,
+            "pe_gamma": 4e-06,
+            "ce_gex": 191.23,
+            "pe_gex": 116.68,
+            "net_gex": 74.55
+          },
+          {
+            "strike": 22750,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 22800,
+            "ce_oi": 188110,
+            "pe_oi": 287365,
+            "ce_gamma": 0.000137,
+            "pe_gamma": 5e-06,
+            "ce_gex": 1675.12,
+            "pe_gex": 93.39,
+            "net_gex": 1581.73
+          },
+          {
+            "strike": 22850,
+            "ce_oi": 663975,
+            "pe_oi": 262860,
+            "ce_gamma": 0.000145,
+            "pe_gamma": 5e-06,
+            "ce_gex": 6257.96,
+            "pe_gex": 85.43,
+            "net_gex": 6172.53
+          },
+          {
+            "strike": 22900,
+            "ce_oi": 0,
+            "pe_oi": 1100450,
+            "ce_gamma": 0,
+            "pe_gamma": 6e-06,
+            "ce_gex": 0,
+            "pe_gex": 429.18,
+            "net_gex": -429.18
+          },
+          {
+            "strike": 22950,
+            "ce_oi": 992680,
+            "pe_oi": 776035,
+            "ce_gamma": 0.000165,
+            "pe_gamma": 6e-06,
+            "ce_gex": 10646.49,
+            "pe_gex": 302.65,
+            "net_gex": 10343.84
+          },
+          {
+            "strike": 23000,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 23050,
+            "ce_oi": 0,
+            "pe_oi": 484185,
+            "ce_gamma": 0,
+            "pe_gamma": 7e-06,
+            "ce_gex": 0,
+            "pe_gex": 220.3,
+            "net_gex": -220.3
+          },
+          {
+            "strike": 23100,
+            "ce_oi": 1018160,
+            "pe_oi": 801515,
+            "ce_gamma": 0.000204,
+            "pe_gamma": 8e-06,
+            "ce_gex": 13500.8,
+            "pe_gex": 416.79,
+            "net_gex": 13084.01
+          },
+          {
+            "strike": 23150,
+            "ce_oi": 148785,
+            "pe_oi": 996970,
+            "ce_gamma": 0.00022,
+            "pe_gamma": 1.5e-05,
+            "ce_gex": 2127.63,
+            "pe_gex": 972.05,
+            "net_gex": 1155.58
+          },
+          {
+            "strike": 23200,
+            "ce_oi": 0,
+            "pe_oi": 914030,
+            "ce_gamma": 0,
+            "pe_gamma": 2.6e-05,
+            "ce_gex": 0,
+            "pe_gex": 1544.71,
+            "net_gex": -1544.71
+          },
+          {
+            "strike": 23250,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 23300,
+            "ce_oi": 1152970,
+            "pe_oi": 510705,
+            "ce_gamma": 0.000287,
+            "pe_gamma": 6.5e-05,
+            "ce_gex": 21508.66,
+            "pe_gex": 2157.73,
+            "net_gex": 19350.93
+          },
+          {
+            "strike": 23350,
+            "ce_oi": 0,
+            "pe_oi": 1019200,
+            "ce_gamma": 0,
+            "pe_gamma": 0.000101,
+            "ce_gex": 0,
+            "pe_gex": 6691.05,
+            "net_gex": -6691.05
+          },
+          {
+            "strike": 23400,
+            "ce_oi": 252655,
+            "pe_oi": 161460,
+            "ce_gamma": 0.000356,
+            "pe_gamma": 0.000148,
+            "ce_gex": 5846.44,
+            "pe_gex": 1553.25,
+            "net_gex": 4293.19
+          },
+          {
+            "strike": 23450,
+            "ce_oi": 585910,
+            "pe_oi": 851565,
+            "ce_gamma": 0.000401,
+            "pe_gamma": 0.000213,
+            "ce_gex": 15271.74,
+            "pe_gex": 11789.92,
+            "net_gex": 3481.83
+          },
+          {
+            "strike": 23500,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 23550,
+            "ce_oi": 1289925,
+            "pe_oi": 200590,
+            "ce_gamma": 0.000525,
+            "pe_gamma": 0.000402,
+            "ce_gex": 44018.69,
+            "pe_gex": 5241.42,
+            "net_gex": 38777.27
+          },
+          {
+            "strike": 23600,
+            "ce_oi": 81185,
+            "pe_oi": 105690,
+            "ce_gamma": 0.000607,
+            "pe_gamma": 0.000527,
+            "ce_gex": 3203.15,
+            "pe_gex": 3620.41,
+            "net_gex": -417.26
+          },
+          {
+            "strike": 23650,
+            "ce_oi": 0,
+            "pe_oi": 1041755,
+            "ce_gamma": 0,
+            "pe_gamma": 0.000669,
+            "ce_gex": 0,
+            "pe_gex": 45300.72,
+            "net_gex": -45300.72
+          },
+          {
+            "strike": 23700,
+            "ce_oi": 977990,
+            "pe_oi": 1077245,
+            "ce_gamma": 0.000808,
+            "pe_gamma": 0.000823,
+            "ce_gex": 51364.03,
+            "pe_gex": 57627.22,
+            "net_gex": -6263.19
+          },
+          {
+            "strike": 23750,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 23800,
+            "ce_oi": 0,
+            "pe_oi": 432640,
+            "ce_gamma": 0,
+            "pe_gamma": 0.001135,
+            "ce_gex": 0,
+            "pe_gex": 31918.02,
+            "net_gex": -31918.02
+          },
+          {
+            "strike": 23850,
+            "ce_oi": 92170,
+            "pe_oi": 749905,
+            "ce_gamma": 0.001135,
+            "pe_gamma": 0.001273,
+            "ce_gex": 6799.84,
+            "pe_gex": 62050.89,
+            "net_gex": -55251.05
+          },
+          {
+            "strike": 23900,
+            "ce_oi": 572520,
+            "pe_oi": 45955,
+            "ce_gamma": 0.001218,
+            "pe_gamma": 0.001383,
+            "ce_gex": 45326.41,
+            "pe_gex": 4131.12,
+            "net_gex": 41195.28
+          },
+          {
+            "strike": 23950,
+            "ce_oi": 0,
+            "pe_oi": 158210,
+            "ce_gamma": 0,
+            "pe_gamma": 0.001457,
+            "ce_gex": 0,
+            "pe_gex": 14983.28,
+            "net_gex": -14983.28
+          },
+          {
+            "strike": 24000,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24050,
+            "ce_oi": 1061125,
+            "pe_oi": 1271790,
+            "ce_gamma": 0.001285,
+            "pe_gamma": 0.001469,
+            "ce_gex": 88630.47,
+            "pe_gex": 121436.87,
+            "net_gex": -32806.4
+          },
+          {
+            "strike": 24100,
+            "ce_oi": 0,
+            "pe_oi": 758420,
+            "ce_gamma": 0,
+            "pe_gamma": 0.001402,
+            "ce_gex": 0,
+            "pe_gex": 69114.81,
+            "net_gex": -69114.81
+          },
+          {
+            "strike": 24150,
+            "ce_oi": 357110,
+            "pe_oi": 148525,
+            "ce_gamma": 0.001154,
+            "pe_gamma": 0.001289,
+            "ce_gex": 26786.82,
+            "pe_gex": 12444.17,
+            "net_gex": 14342.65
+          },
+          {
+            "strike": 24200,
+            "ce_oi": 274950,
+            "pe_oi": 848445,
+            "ce_gamma": 0.001047,
+            "pe_gamma": 0.001132,
+            "ce_gex": 18711.72,
+            "pe_gex": 62428.58,
+            "net_gex": -43716.86
+          },
+          {
+            "strike": 24250,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24300,
+            "ce_oi": 1152385,
+            "pe_oi": 1176890,
+            "ce_gamma": 0.000789,
+            "pe_gamma": 0.000678,
+            "ce_gex": 59100.06,
+            "pe_gex": 51865.54,
+            "net_gex": 7234.52
+          },
+          {
+            "strike": 24350,
+            "ce_oi": 721760,
+            "pe_oi": 338715,
+            "ce_gamma": 0.000655,
+            "pe_gamma": 0.000259,
+            "ce_gex": 30728.93,
+            "pe_gex": 5702.27,
+            "net_gex": 25026.66
+          },
+          {
+            "strike": 24400,
+            "ce_oi": 0,
+            "pe_oi": 98475,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24450,
+            "ce_oi": 745745,
+            "pe_oi": 293930,
+            "ce_gamma": 0.000415,
+            "pe_gamma": 0,
+            "ce_gex": 20116.47,
+            "pe_gex": 0,
+            "net_gex": 20116.47
+          },
+          {
+            "strike": 24500,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24550,
+            "ce_oi": 0,
+            "pe_oi": 1081145,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24600,
+            "ce_oi": 449930,
+            "pe_oi": 1107665,
+            "ce_gamma": 0.00017,
+            "pe_gamma": 0,
+            "ce_gex": 4971.73,
+            "pe_gex": 0,
+            "net_gex": 4971.73
+          },
+          {
+            "strike": 24650,
+            "ce_oi": 881595,
+            "pe_oi": 790400,
+            "ce_gamma": 0.000118,
+            "pe_gamma": 0,
+            "ce_gex": 6761.83,
+            "pe_gex": 0,
+            "net_gex": 6761.83
+          },
+          {
+            "strike": 24700,
+            "ce_oi": 0,
+            "pe_oi": 685230,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24750,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24800,
+            "ce_oi": 1247220,
+            "pe_oi": 38415,
+            "ce_gamma": 3.5e-05,
+            "pe_gamma": 0,
+            "ce_gex": 2837.43,
+            "pe_gex": 0,
+            "net_gex": 2837.43
+          },
+          {
+            "strike": 24850,
+            "ce_oi": 0,
+            "pe_oi": 100230,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 24900,
+            "ce_oi": 1302535,
+            "pe_oi": 695500,
+            "ce_gamma": 1.4e-05,
+            "pe_gamma": 0,
+            "ce_gex": 1185.31,
+            "pe_gex": 0,
+            "net_gex": 1185.31
+          },
+          {
+            "strike": 24950,
+            "ce_oi": 826670,
+            "pe_oi": 925925,
+            "ce_gamma": 8e-06,
+            "pe_gamma": 0,
+            "ce_gex": 429.87,
+            "pe_gex": 0,
+            "net_gex": 429.87
+          },
+          {
+            "strike": 25000,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25050,
+            "ce_oi": 142480,
+            "pe_oi": 1225835,
+            "ce_gamma": 6e-06,
+            "pe_gamma": 0,
+            "ce_gex": 55.57,
+            "pe_gex": 0,
+            "net_gex": 55.57
+          },
+          {
+            "strike": 25100,
+            "ce_oi": 1236950,
+            "pe_oi": 718445,
+            "ce_gamma": 6e-06,
+            "pe_gamma": 0,
+            "ce_gex": 482.41,
+            "pe_gex": 0,
+            "net_gex": 482.41
+          },
+          {
+            "strike": 25150,
+            "ce_oi": 0,
+            "pe_oi": 338260,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25200,
+            "ce_oi": 809055,
+            "pe_oi": 1025700,
+            "ce_gamma": 5e-06,
+            "pe_gamma": 0,
+            "ce_gex": 262.94,
+            "pe_gex": 0,
+            "net_gex": 262.94
+          },
+          {
+            "strike": 25250,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25300,
+            "ce_oi": 0,
+            "pe_oi": 587015,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25350,
+            "ce_oi": 1006005,
+            "pe_oi": 224510,
+            "ce_gamma": 4e-06,
+            "pe_gamma": 0,
+            "ce_gex": 261.56,
+            "pe_gex": 0,
+            "net_gex": 261.56
+          },
+          {
+            "strike": 25400,
+            "ce_oi": 419445,
+            "pe_oi": 937950,
+            "ce_gamma": 4e-06,
+            "pe_gamma": 0,
+            "ce_gex": 109.06,
+            "pe_gex": 0,
+            "net_gex": 109.06
+          },
+          {
+            "strike": 25450,
+            "ce_oi": 0,
+            "pe_oi": 1300455,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25500,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25550,
+            "ce_oi": 612235,
+            "pe_oi": 828880,
+            "ce_gamma": 3e-06,
+            "pe_gamma": 0,
+            "ce_gex": 119.39,
+            "pe_gex": 0,
+            "net_gex": 119.39
+          },
+          {
+            "strike": 25600,
+            "ce_oi": 0,
+            "pe_oi": 715000,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25650,
+            "ce_oi": 374530,
+            "pe_oi": 1134185,
+            "ce_gamma": 3e-06,
+            "pe_gamma": 0,
+            "ce_gex": 73.03,
+            "pe_gex": 0,
+            "net_gex": 73.03
+          },
+          {
+            "strike": 25700,
+            "ce_oi": 520000,
+            "pe_oi": 1127035,
+            "ce_gamma": 3e-06,
+            "pe_gamma": 0,
+            "ce_gex": 101.4,
+            "pe_gex": 0,
+            "net_gex": 101.4
+          },
+          {
+            "strike": 25750,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25800,
+            "ce_oi": 352105,
+            "pe_oi": 376610,
+            "ce_gamma": 3e-06,
+            "pe_gamma": 0,
+            "ce_gex": 68.66,
+            "pe_gex": 0,
+            "net_gex": 68.66
+          },
+          {
+            "strike": 25850,
+            "ce_oi": 1211080,
+            "pe_oi": 478595,
+            "ce_gamma": 3e-06,
+            "pe_gamma": 0,
+            "ce_gex": 236.16,
+            "pe_gex": 0,
+            "net_gex": 236.16
+          },
+          {
+            "strike": 25900,
+            "ce_oi": 0,
+            "pe_oi": 724165,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          },
+          {
+            "strike": 25950,
+            "ce_oi": 770055,
+            "pe_oi": 678860,
+            "ce_gamma": 2e-06,
+            "pe_gamma": 0,
+            "ce_gex": 100.11,
+            "pe_gex": 0,
+            "net_gex": 100.11
+          },
+          {
+            "strike": 26000,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "ce_gamma": 0,
+            "pe_gamma": 0,
+            "ce_gex": 0,
+            "pe_gex": 0,
+            "net_gex": 0
+          }
+        ]
+      }
+    },
+    "calculate_gamma_density": {
+      "status": 200,
+      "body": {
+        "status": "success",
+        "underlying": "NIFTY",
+        "exchange": "NFO",
+        "expiry_date": "01DEC26",
+        "spot_price": 23989.7,
+        "forward_price": 23989.7,
+        "atm_strike": 24000,
+        "atm_iv": 12.81,
+        "dte_days": 3.65,
+        "interest_rate": 0,
+        "peak_intraday_strike": 24050,
+        "peak_expiry_strike": 24250,
+        "sigma_move": 160.9,
+        "one_sigma_low": 23828.8,
+        "one_sigma_high": 24150.6,
+        "two_sigma_low": 23667.9,
+        "two_sigma_high": 24311.5,
+        "intraday_band": {
+          "sigma_move": 160.9,
+          "one_sigma_low": 23828.8,
+          "one_sigma_high": 24150.6,
+          "two_sigma_low": 23667.9,
+          "two_sigma_high": 24311.5
+        },
+        "expiry_band": {
+          "sigma_move": 307.2,
+          "one_sigma_low": 23682.5,
+          "one_sigma_high": 24296.9,
+          "two_sigma_low": 23375.3,
+          "two_sigma_high": 24604.1
+        },
+        "chain": [
+          {
+            "strike": 22850,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 22.47,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 22900,
+            "ce_oi": 85865,
+            "pe_oi": 1100450,
+            "iv": 21.63,
+            "density_intraday": 0.8412081675623587,
+            "density_expiry": 19.50556952434883
+          },
+          {
+            "strike": 22950,
+            "ce_oi": 992680,
+            "pe_oi": 776035,
+            "iv": 20.78,
+            "density_intraday": 11.085825919223968,
+            "density_expiry": 168.58825661540874
+          },
+          {
+            "strike": 23000,
+            "ce_oi": 0,
+            "pe_oi": 1271400,
+            "iv": 19.92,
+            "density_intraday": 1.602102917774504e-05,
+            "density_expiry": 8.51960215874193
+          },
+          {
+            "strike": 23050,
+            "ce_oi": 32370,
+            "pe_oi": 484185,
+            "iv": 19.06,
+            "density_intraday": 0.47772207560078755,
+            "density_expiry": 9.683337619002312
+          },
+          {
+            "strike": 23100,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 18.21,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 23150,
+            "ce_oi": 0,
+            "pe_oi": 996970,
+            "iv": 17.68,
+            "density_intraday": 0.00016358253836334835,
+            "density_expiry": 14.54173443746152
+          },
+          {
+            "strike": 23200,
+            "ce_oi": 703365,
+            "pe_oi": 914030,
+            "iv": 17.16,
+            "density_intraday": 16.85316448918569,
+            "density_expiry": 191.994036614846
+          },
+          {
+            "strike": 23250,
+            "ce_oi": 1308060,
+            "pe_oi": 1091415,
+            "iv": 16.59,
+            "density_intraday": 37.82180414065335,
+            "density_expiry": 387.1284701885976
+          },
+          {
+            "strike": 23300,
+            "ce_oi": 0,
+            "pe_oi": 510705,
+            "iv": 16.05,
+            "density_intraday": 0.018947548643627226,
+            "density_expiry": 33.09516440132305
+          },
+          {
+            "strike": 23350,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 15.54,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 23400,
+            "ce_oi": 252655,
+            "pe_oi": 161460,
+            "iv": 15.02,
+            "density_intraday": 14.92532187957613,
+            "density_expiry": 113.72835448366824
+          },
+          {
+            "strike": 23450,
+            "ce_oi": 0,
+            "pe_oi": 851565,
+            "iv": 14.55,
+            "density_intraday": 2.3557887286954604,
+            "density_expiry": 181.22796274746202
+          },
+          {
+            "strike": 23500,
+            "ce_oi": 594620,
+            "pe_oi": 377975,
+            "iv": 14.12,
+            "density_intraday": 69.74007323970051,
+            "density_expiry": 384.2596397471612
+          },
+          {
+            "strike": 23550,
+            "ce_oi": 1289925,
+            "pe_oi": 200590,
+            "iv": 13.74,
+            "density_intraday": 216.03384644731764,
+            "density_expiry": 758.3082543100368
+          },
+          {
+            "strike": 23600,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 13.4,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 23650,
+            "ce_oi": 950560,
+            "pe_oi": 1041755,
+            "iv": 13.12,
+            "density_intraday": 542.1642281981652,
+            "density_expiry": 1364.3154981073108
+          },
+          {
+            "strike": 23700,
+            "ce_oi": 977990,
+            "pe_oi": 1077245,
+            "iv": 12.88,
+            "density_intraday": 964.3814508201646,
+            "density_expiry": 1676.943811794009
+          },
+          {
+            "strike": 23750,
+            "ce_oi": 0,
+            "pe_oi": 387140,
+            "iv": 12.67,
+            "density_intraday": 266.8439947697633,
+            "density_expiry": 380.0742984933657
+          },
+          {
+            "strike": 23800,
+            "ce_oi": 523835,
+            "pe_oi": 432640,
+            "iv": 12.5,
+            "density_intraday": 1152.1888594777397,
+            "density_expiry": 1031.9076824929061
+          },
+          {
+            "strike": 23850,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 12.36,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 23900,
+            "ce_oi": 0,
+            "pe_oi": 45955,
+            "iv": 12.23,
+            "density_intraday": 105.12860499836681,
+            "density_expiry": 63.57286896804345
+          },
+          {
+            "strike": 23950,
+            "ce_oi": 133705,
+            "pe_oi": 158210,
+            "iv": 12.11,
+            "density_intraday": 746.2384305730418,
+            "density_expiry": 400.9877847529418
+          },
+          {
+            "strike": 24000,
+            "ce_oi": 365820,
+            "pe_oi": 149175,
+            "iv": 12.81,
+            "density_intraday": 1274.5465248264472,
+            "density_expiry": 668.5441028178956
+          },
+          {
+            "strike": 24050,
+            "ce_oi": 0,
+            "pe_oi": 1271790,
+            "iv": 11.88,
+            "density_intraday": 3331.8586952890923,
+            "density_expiry": 1868.5211430085037
+          },
+          {
+            "strike": 24100,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 11.76,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 24150,
+            "ce_oi": 357110,
+            "pe_oi": 148525,
+            "iv": 11.61,
+            "density_intraday": 760.3561766649632,
+            "density_expiry": 603.6565807068546
+          },
+          {
+            "strike": 24200,
+            "ce_oi": 0,
+            "pe_oi": 848445,
+            "iv": 11.42,
+            "density_intraday": 712.6139382219003,
+            "density_expiry": 960.1012679137599
+          },
+          {
+            "strike": 24250,
+            "ce_oi": 1241695,
+            "pe_oi": 984100,
+            "iv": 11.17,
+            "density_intraday": 1169.4873607348113,
+            "density_expiry": 2061.7831480861555
+          },
+          {
+            "strike": 24300,
+            "ce_oi": 1152385,
+            "pe_oi": 1176890,
+            "iv": 10.76,
+            "density_intraday": 528.906684387723,
+            "density_expiry": 1706.5850512088728
+          },
+          {
+            "strike": 24350,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 9.74,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 24400,
+            "ce_oi": 315120,
+            "pe_oi": 98475,
+            "iv": 12.37,
+            "density_intraday": 36.455877149407705,
+            "density_expiry": 220.44972035581202
+          },
+          {
+            "strike": 24450,
+            "ce_oi": 745745,
+            "pe_oi": 293930,
+            "iv": 12.34,
+            "density_intraday": 38.75028923703138,
+            "density_expiry": 437.5294209109135
+          },
+          {
+            "strike": 24500,
+            "ce_oi": 0,
+            "pe_oi": 1042600,
+            "iv": 12.33,
+            "density_intraday": 18.985909810572885,
+            "density_expiry": 354.39362093876656
+          },
+          {
+            "strike": 24550,
+            "ce_oi": 629330,
+            "pe_oi": 1081145,
+            "iv": 12.31,
+            "density_intraday": 9.918755531304884,
+            "density_expiry": 427.4142251261284
+          },
+          {
+            "strike": 24600,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 12.3,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 24650,
+            "ce_oi": 0,
+            "pe_oi": 790400,
+            "iv": 12.27,
+            "density_intraday": 0.5486751903232122,
+            "density_expiry": 109.8872696280267
+          },
+          {
+            "strike": 24700,
+            "ce_oi": 1300325,
+            "pe_oi": 685230,
+            "iv": 12.25,
+            "density_intraday": 0.24229255651808496,
+            "density_expiry": 171.8594975566138
+          },
+          {
+            "strike": 24750,
+            "ce_oi": 1079260,
+            "pe_oi": 862615,
+            "iv": 12.21,
+            "density_intraday": 0.06259780218099807,
+            "density_expiry": 115.3925165559049
+          },
+          {
+            "strike": 24800,
+            "ce_oi": 0,
+            "pe_oi": 38415,
+            "iv": 12.24,
+            "density_intraday": 0.0004563725969330265,
+            "density_expiry": 1.7535377406398915
+          },
+          {
+            "strike": 24850,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 12.08,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 24900,
+            "ce_oi": 1302535,
+            "pe_oi": 695500,
+            "iv": 12.27,
+            "density_intraday": 0.0005239829165049162,
+            "density_expiry": 31.223115586939755
+          },
+          {
+            "strike": 24950,
+            "ce_oi": 0,
+            "pe_oi": 925925,
+            "iv": 12.17,
+            "density_intraday": 8.575864617463833e-05,
+            "density_expiry": 11.184693249748957
+          },
+          {
+            "strike": 25000,
+            "ce_oi": 787345,
+            "pe_oi": 129610,
+            "iv": 12.74,
+            "density_intraday": 1.1968245410109482e-05,
+            "density_expiry": 6.4935300307587625
+          },
+          {
+            "strike": 25050,
+            "ce_oi": 142480,
+            "pe_oi": 1225835,
+            "iv": 13.31,
+            "density_intraday": 4.405615933329986e-06,
+            "density_expiry": 6.348004612263494
+          },
+          {
+            "strike": 25100,
+            "ce_oi": 0,
+            "pe_oi": 0,
+            "iv": 13.88,
+            "density_intraday": 0.0,
+            "density_expiry": 0.0
+          },
+          {
+            "strike": 25150,
+            "ce_oi": 429455,
+            "pe_oi": 338260,
+            "iv": 14.44,
+            "density_intraday": 3.2267461747270867e-06,
+            "density_expiry": 2.8916044488092303
+          }
+        ]
+      }
+    }
+  },
+  "legs": [
+    {
+      "symbol": "NIFTY01DEC2622750CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1255.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622750CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22750.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1255.25,
+        "interest_rate": 0,
+        "implied_volatility": 32.2,
+        "greeks": {
+          "delta": 0.952,
+          "gamma": 0.000129,
+          "theta": -10.5609,
+          "vega": 2.3913,
+          "rho": -0.125362
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622750PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622750PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22750.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 16.14,
+        "greeks": {
+          "delta": -0.0005,
+          "gamma": 4e-06,
+          "theta": -0.0923,
+          "vega": 0.0417,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622800CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1205.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622800CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22800.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1205.25,
+        "interest_rate": 0,
+        "implied_volatility": 31.12,
+        "greeks": {
+          "delta": 0.9506,
+          "gamma": 0.000137,
+          "theta": -10.453,
+          "vega": 2.4485,
+          "rho": -0.120369
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622800PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622800PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22800.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 15.52,
+        "greeks": {
+          "delta": -0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0919,
+          "vega": 0.0431,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622850CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1155.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622850CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22850.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1155.25,
+        "interest_rate": 0,
+        "implied_volatility": 30.05,
+        "greeks": {
+          "delta": 0.9491,
+          "gamma": 0.000145,
+          "theta": -10.341,
+          "vega": 2.509,
+          "rho": -0.115375
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622850PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622850PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22850.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 14.9,
+        "greeks": {
+          "delta": -0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0914,
+          "vega": 0.0447,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622900CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1105.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622900CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22900.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1105.3,
+        "interest_rate": 0,
+        "implied_volatility": 28.99,
+        "greeks": {
+          "delta": 0.9473,
+          "gamma": 0.000155,
+          "theta": -10.249,
+          "vega": 2.5778,
+          "rho": -0.110387
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622900PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622900PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22900.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 14.28,
+        "greeks": {
+          "delta": -0.0005,
+          "gamma": 6e-06,
+          "theta": -0.0909,
+          "vega": 0.0464,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622950CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1055.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622950CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22950.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1055.3,
+        "interest_rate": 0,
+        "implied_volatility": 27.9,
+        "greeks": {
+          "delta": 0.9455,
+          "gamma": 0.000165,
+          "theta": -10.1274,
+          "vega": 2.6464,
+          "rho": -0.105393
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2622950PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2622950PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 22950.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 13.66,
+        "greeks": {
+          "delta": -0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0903,
+          "vega": 0.0482,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623000CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1005.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623000CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23000.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1005.3,
+        "interest_rate": 0,
+        "implied_volatility": 26.81,
+        "greeks": {
+          "delta": 0.9436,
+          "gamma": 0.000176,
+          "theta": -10.0004,
+          "vega": 2.7196,
+          "rho": -0.1004
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623000PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623000PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23000.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 13.04,
+        "greeks": {
+          "delta": -0.0006,
+          "gamma": 7e-06,
+          "theta": -0.0898,
+          "vega": 0.0502,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623050CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 955.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623050CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23050.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 955.3,
+        "interest_rate": 0,
+        "implied_volatility": 25.71,
+        "greeks": {
+          "delta": 0.9415,
+          "gamma": 0.000189,
+          "theta": -9.8677,
+          "vega": 2.7979,
+          "rho": -0.095406
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623050PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623050PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23050.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 12.41,
+        "greeks": {
+          "delta": -0.0006,
+          "gamma": 7e-06,
+          "theta": -0.0892,
+          "vega": 0.0524,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623100CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 905.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623100CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23100.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 905.35,
+        "interest_rate": 0,
+        "implied_volatility": 24.63,
+        "greeks": {
+          "delta": 0.9392,
+          "gamma": 0.000204,
+          "theta": -9.7516,
+          "vega": 2.8868,
+          "rho": -0.090418
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623100PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623100PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23100.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 11.79,
+        "greeks": {
+          "delta": -0.0007,
+          "gamma": 8e-06,
+          "theta": -0.0886,
+          "vega": 0.0548,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623150CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 855.4,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623150CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23150.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 855.4,
+        "interest_rate": 0,
+        "implied_volatility": 23.54,
+        "greeks": {
+          "delta": 0.9366,
+          "gamma": 0.00022,
+          "theta": -9.6276,
+          "vega": 2.9824,
+          "rho": -0.085429
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623150PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.1,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623150PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23150.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.1,
+        "interest_rate": 0,
+        "implied_volatility": 11.82,
+        "greeks": {
+          "delta": -0.0013,
+          "gamma": 1.5e-05,
+          "theta": -0.1605,
+          "vega": 0.0991,
+          "rho": -1e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623200CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 805.45,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623200CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23200.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 805.45,
+        "interest_rate": 0,
+        "implied_volatility": 22.43,
+        "greeks": {
+          "delta": 0.9337,
+          "gamma": 0.000239,
+          "theta": -9.495,
+          "vega": 3.0856,
+          "rho": -0.080441
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623200PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.2,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623200PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23200.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.2,
+        "interest_rate": 0,
+        "implied_volatility": 11.88,
+        "greeks": {
+          "delta": -0.0024,
+          "gamma": 2.6e-05,
+          "theta": -0.2883,
+          "vega": 0.1769,
+          "rho": -2e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623250CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 755.6,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623250CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23250.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 755.6,
+        "interest_rate": 0,
+        "implied_volatility": 21.36,
+        "greeks": {
+          "delta": 0.9303,
+          "gamma": 0.000261,
+          "theta": -9.3959,
+          "vega": 3.2076,
+          "rho": -0.075462
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623250PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623250PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23250.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.35,
+        "interest_rate": 0,
+        "implied_volatility": 11.83,
+        "greeks": {
+          "delta": -0.004,
+          "gamma": 4.2e-05,
+          "theta": -0.4582,
+          "vega": 0.2823,
+          "rho": -3.5e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623300CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 705.9,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623300CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23300.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 705.9,
+        "interest_rate": 0,
+        "implied_volatility": 20.31,
+        "greeks": {
+          "delta": 0.9261,
+          "gamma": 0.000287,
+          "theta": -9.3471,
+          "vega": 3.3553,
+          "rho": -0.070498
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623300PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.6,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623300PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23300.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.6,
+        "interest_rate": 0,
+        "implied_volatility": 11.79,
+        "greeks": {
+          "delta": -0.0065,
+          "gamma": 6.5e-05,
+          "theta": -0.7097,
+          "vega": 0.439,
+          "rho": -6e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623350CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 656.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623350CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23350.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 656.3,
+        "interest_rate": 0,
+        "implied_volatility": 19.27,
+        "greeks": {
+          "delta": 0.9211,
+          "gamma": 0.000318,
+          "theta": -9.3209,
+          "vega": 3.5256,
+          "rho": -0.065545
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623350PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623350PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23350.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1.05,
+        "interest_rate": 0,
+        "implied_volatility": 11.81,
+        "greeks": {
+          "delta": -0.0108,
+          "gamma": 0.000101,
+          "theta": -1.1078,
+          "vega": 0.6841,
+          "rho": -0.000105
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623400CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 607,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623400CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23400.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 607,
+        "interest_rate": 0,
+        "implied_volatility": 18.3,
+        "greeks": {
+          "delta": 0.9147,
+          "gamma": 0.000356,
+          "theta": -9.3894,
+          "vega": 3.741,
+          "rho": -0.060621
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623400PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1.7,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623400PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23400.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1.7,
+        "interest_rate": 0,
+        "implied_volatility": 11.75,
+        "greeks": {
+          "delta": -0.0167,
+          "gamma": 0.000148,
+          "theta": -1.6071,
+          "vega": 0.9975,
+          "rho": -0.00017
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623450CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 558.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623450CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23450.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 558.05,
+        "interest_rate": 0,
+        "implied_volatility": 17.38,
+        "greeks": {
+          "delta": 0.9064,
+          "gamma": 0.000401,
+          "theta": -9.5539,
+          "vega": 4.0081,
+          "rho": -0.055733
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623450PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 2.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623450PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23450.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 2.75,
+        "interest_rate": 0,
+        "implied_volatility": 11.72,
+        "greeks": {
+          "delta": -0.0257,
+          "gamma": 0.000213,
+          "theta": -2.3056,
+          "vega": 1.4339,
+          "rho": -0.000275
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623500CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 509.65,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623500CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23500.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 509.65,
+        "interest_rate": 0,
+        "implied_volatility": 16.54,
+        "greeks": {
+          "delta": 0.8954,
+          "gamma": 0.000457,
+          "theta": -9.8609,
+          "vega": 4.3463,
+          "rho": -0.050899
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623500PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 4.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623500PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23500.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 4.35,
+        "interest_rate": 0,
+        "implied_volatility": 11.71,
+        "greeks": {
+          "delta": -0.0385,
+          "gamma": 0.000297,
+          "theta": -3.2129,
+          "vega": 2.001,
+          "rho": -0.000434
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623550CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 462,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623550CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23550.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 462,
+        "interest_rate": 0,
+        "implied_volatility": 15.8,
+        "greeks": {
+          "delta": 0.8809,
+          "gamma": 0.000525,
+          "theta": -10.3347,
+          "vega": 4.7695,
+          "rho": -0.04614
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623550PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 6.7,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623550PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23550.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 6.7,
+        "interest_rate": 0,
+        "implied_volatility": 11.69,
+        "greeks": {
+          "delta": -0.0559,
+          "gamma": 0.000402,
+          "theta": -4.3327,
+          "vega": 2.7029,
+          "rho": -0.000669
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623600CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 415.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623600CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23600.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 415.3,
+        "interest_rate": 0,
+        "implied_volatility": 15.15,
+        "greeks": {
+          "delta": 0.8621,
+          "gamma": 0.000607,
+          "theta": -10.9735,
+          "vega": 5.2823,
+          "rho": -0.041476
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623600PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 10.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623600PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23600.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 10.05,
+        "interest_rate": 0,
+        "implied_volatility": 11.66,
+        "greeks": {
+          "delta": -0.0791,
+          "gamma": 0.000527,
+          "theta": -5.6528,
+          "vega": 3.5339,
+          "rho": -0.001004
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623650CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 369.95,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623650CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23650.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 369.95,
+        "interest_rate": 0,
+        "implied_volatility": 14.61,
+        "greeks": {
+          "delta": 0.8375,
+          "gamma": 0.000702,
+          "theta": -11.8025,
+          "vega": 5.8915,
+          "rho": -0.036947
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623650PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 14.7,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623650PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23650.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 14.7,
+        "interest_rate": 0,
+        "implied_volatility": 11.63,
+        "greeks": {
+          "delta": -0.1089,
+          "gamma": 0.000669,
+          "theta": -7.1393,
+          "vega": 4.4744,
+          "rho": -0.001468
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623700CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 326.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623700CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23700.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 326.25,
+        "interest_rate": 0,
+        "implied_volatility": 14.16,
+        "greeks": {
+          "delta": 0.8066,
+          "gamma": 0.000808,
+          "theta": -12.7744,
+          "vega": 6.5762,
+          "rho": -0.032583
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623700PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 20.95,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623700PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23700.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 20.95,
+        "interest_rate": 0,
+        "implied_volatility": 11.59,
+        "greeks": {
+          "delta": -0.1458,
+          "gamma": 0.000823,
+          "theta": -8.7196,
+          "vega": 5.4844,
+          "rho": -0.002092
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623750CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 284.5,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623750CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23750.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 284.5,
+        "interest_rate": 0,
+        "implied_volatility": 13.8,
+        "greeks": {
+          "delta": 0.7689,
+          "gamma": 0.000921,
+          "theta": -13.8116,
+          "vega": 7.2989,
+          "rho": -0.028413
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623750PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 29.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623750PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23750.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 29.25,
+        "interest_rate": 0,
+        "implied_volatility": 11.55,
+        "greeks": {
+          "delta": -0.1907,
+          "gamma": 0.000982,
+          "theta": -10.3321,
+          "vega": 6.5195,
+          "rho": -0.002921
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623800CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 245.15,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623800CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23800.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 245.15,
+        "interest_rate": 0,
+        "implied_volatility": 13.51,
+        "greeks": {
+          "delta": 0.7241,
+          "gamma": 0.001032,
+          "theta": -14.8443,
+          "vega": 8.0129,
+          "rho": -0.024483
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623800PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 39.85,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623800PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23800.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 39.85,
+        "interest_rate": 0,
+        "implied_volatility": 11.5,
+        "greeks": {
+          "delta": -0.243,
+          "gamma": 0.001135,
+          "theta": -11.8367,
+          "vega": 7.5041,
+          "rho": -0.00398
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623850CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 208.5,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623850CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23850.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 208.5,
+        "interest_rate": 0,
+        "implied_volatility": 13.27,
+        "greeks": {
+          "delta": 0.6725,
+          "gamma": 0.001135,
+          "theta": -15.7573,
+          "vega": 8.6552,
+          "rho": -0.020823
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623850PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 53.2,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623850PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23850.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 53.2,
+        "interest_rate": 0,
+        "implied_volatility": 11.44,
+        "greeks": {
+          "delta": -0.3028,
+          "gamma": 0.001273,
+          "theta": -13.1368,
+          "vega": 8.3701,
+          "rho": -0.005313
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623900CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 174.85,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623900CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23900.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 174.85,
+        "interest_rate": 0,
+        "implied_volatility": 13.08,
+        "greeks": {
+          "delta": 0.6152,
+          "gamma": 0.001218,
+          "theta": -16.4439,
+          "vega": 9.1624,
+          "rho": -0.017462
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623900PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 69.55,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623900PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23900.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 69.55,
+        "interest_rate": 0,
+        "implied_volatility": 11.37,
+        "greeks": {
+          "delta": -0.3687,
+          "gamma": 0.001383,
+          "theta": -14.1022,
+          "vega": 9.0414,
+          "rho": -0.006946
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623950CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 144.45,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623950CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23950.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 144.45,
+        "interest_rate": 0,
+        "implied_volatility": 12.93,
+        "greeks": {
+          "delta": 0.5535,
+          "gamma": 0.001275,
+          "theta": -16.8128,
+          "vega": 9.478,
+          "rho": -0.014426
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2623950PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 89.2,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2623950PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 23950.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 89.2,
+        "interest_rate": 0,
+        "implied_volatility": 11.29,
+        "greeks": {
+          "delta": -0.4394,
+          "gamma": 0.001457,
+          "theta": -14.6398,
+          "vega": 9.4538,
+          "rho": -0.008908
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624000CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 117.5,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624000CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24000.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 117.5,
+        "interest_rate": 0,
+        "implied_volatility": 12.81,
+        "greeks": {
+          "delta": 0.4892,
+          "gamma": 0.001298,
+          "theta": -16.8041,
+          "vega": 9.5608,
+          "rho": -0.011735
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624050CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 93.95,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624050CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24050.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 93.95,
+        "interest_rate": 0,
+        "implied_volatility": 12.71,
+        "greeks": {
+          "delta": 0.4242,
+          "gamma": 0.001285,
+          "theta": -16.374,
+          "vega": 9.3909,
+          "rho": -0.009383
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624050PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 138.7,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624050PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24050.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 138.7,
+        "interest_rate": 0,
+        "implied_volatility": 11.05,
+        "greeks": {
+          "delta": -0.5878,
+          "gamma": 0.001469,
+          "theta": -14.1454,
+          "vega": 9.3319,
+          "rho": -0.013852
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624100CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 73.85,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624100CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24100.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 73.85,
+        "interest_rate": 0,
+        "implied_volatility": 12.63,
+        "greeks": {
+          "delta": 0.3605,
+          "gamma": 0.001236,
+          "theta": -15.548,
+          "vega": 8.9736,
+          "rho": -0.007375
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624100PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 168.6,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624100PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24100.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 168.6,
+        "interest_rate": 0,
+        "implied_volatility": 10.88,
+        "greeks": {
+          "delta": -0.6615,
+          "gamma": 0.001402,
+          "theta": -13.0884,
+          "vega": 8.7699,
+          "rho": -0.016838
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624150CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 57,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624150CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24150.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 57,
+        "interest_rate": 0,
+        "implied_volatility": 12.57,
+        "greeks": {
+          "delta": 0.3001,
+          "gamma": 0.001154,
+          "theta": -14.3689,
+          "vega": 8.337,
+          "rho": -0.005693
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624150PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 201.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624150PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24150.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 201.75,
+        "interest_rate": 0,
+        "implied_volatility": 10.65,
+        "greeks": {
+          "delta": -0.7325,
+          "gamma": 0.001289,
+          "theta": -11.5294,
+          "vega": 7.8906,
+          "rho": -0.020149
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624200CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 43.2,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624200CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24200.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 43.2,
+        "interest_rate": 0,
+        "implied_volatility": 12.51,
+        "greeks": {
+          "delta": 0.2446,
+          "gamma": 0.001047,
+          "theta": -12.9233,
+          "vega": 7.5294,
+          "rho": -0.004314
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624200PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 237.9,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624200PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24200.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 237.9,
+        "interest_rate": 0,
+        "implied_volatility": 10.33,
+        "greeks": {
+          "delta": -0.7996,
+          "gamma": 0.001132,
+          "theta": -9.5259,
+          "vega": 6.7208,
+          "rho": -0.023759
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624250CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 32.1,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624250CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24250.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 32.1,
+        "interest_rate": 0,
+        "implied_volatility": 12.47,
+        "greeks": {
+          "delta": 0.1949,
+          "gamma": 0.000922,
+          "theta": -11.3009,
+          "vega": 6.6081,
+          "rho": -0.003206
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624250PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 276.8,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624250PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24250.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 276.8,
+        "interest_rate": 0,
+        "implied_volatility": 9.87,
+        "greeks": {
+          "delta": -0.862,
+          "gamma": 0.000932,
+          "theta": -7.1502,
+          "vega": 5.2831,
+          "rho": -0.027644
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624300CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 23.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624300CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24300.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 23.35,
+        "interest_rate": 0,
+        "implied_volatility": 12.42,
+        "greeks": {
+          "delta": 0.1518,
+          "gamma": 0.000789,
+          "theta": -9.6001,
+          "vega": 5.6334,
+          "rho": -0.002332
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624300PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 318.1,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624300PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24300.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 318.1,
+        "interest_rate": 0,
+        "implied_volatility": 9.09,
+        "greeks": {
+          "delta": -0.9207,
+          "gamma": 0.000678,
+          "theta": -4.4182,
+          "vega": 3.5418,
+          "rho": -0.031769
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624350CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 16.65,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624350CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24350.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 16.65,
+        "interest_rate": 0,
+        "implied_volatility": 12.39,
+        "greeks": {
+          "delta": 0.1155,
+          "gamma": 0.000655,
+          "theta": -7.9319,
+          "vega": 4.6676,
+          "rho": -0.001663
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624350PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 361.4,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624350PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24350.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 361.4,
+        "interest_rate": 0,
+        "implied_volatility": 7.09,
+        "greeks": {
+          "delta": -0.9821,
+          "gamma": 0.000259,
+          "theta": -1.0278,
+          "vega": 1.0563,
+          "rho": -0.036093
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624400CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 11.65,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624400CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24400.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 11.65,
+        "interest_rate": 0,
+        "implied_volatility": 12.37,
+        "greeks": {
+          "delta": 0.086,
+          "gamma": 0.000529,
+          "theta": -6.3808,
+          "vega": 3.7619,
+          "rho": -0.001163
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624400PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 406.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624400PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24400.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 406.35,
+        "intrinsic_value": 410.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624450CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 7.95,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624450CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24450.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 7.95,
+        "interest_rate": 0,
+        "implied_volatility": 12.34,
+        "greeks": {
+          "delta": 0.0623,
+          "gamma": 0.000415,
+          "theta": -4.9775,
+          "vega": 2.9419,
+          "rho": -0.000794
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624450PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 452.7,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624450PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24450.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 452.7,
+        "intrinsic_value": 460.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624500CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 5.35,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624500CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24500.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 5.35,
+        "interest_rate": 0,
+        "implied_volatility": 12.33,
+        "greeks": {
+          "delta": 0.0443,
+          "gamma": 0.000317,
+          "theta": -3.7975,
+          "vega": 2.2458,
+          "rho": -0.000534
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624500PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 500.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624500PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24500.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 500.05,
+        "intrinsic_value": 510.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624550CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 3.5,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624550CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24550.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 3.5,
+        "interest_rate": 0,
+        "implied_volatility": 12.31,
+        "greeks": {
+          "delta": 0.0307,
+          "gamma": 0.000235,
+          "theta": -2.8045,
+          "vega": 1.6614,
+          "rho": -0.00035
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624550PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 548.2,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624550PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24550.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 548.2,
+        "intrinsic_value": 560.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624600CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 2.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624600CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24600.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 2.25,
+        "interest_rate": 0,
+        "implied_volatility": 12.3,
+        "greeks": {
+          "delta": 0.0208,
+          "gamma": 0.00017,
+          "theta": -2.0219,
+          "vega": 1.1987,
+          "rho": -0.000225
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624600PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 596.95,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624600PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24600.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 596.95,
+        "intrinsic_value": 610.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624650CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1.4,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624650CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24650.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1.4,
+        "interest_rate": 0,
+        "implied_volatility": 12.27,
+        "greeks": {
+          "delta": 0.0136,
+          "gamma": 0.000118,
+          "theta": -1.4066,
+          "vega": 0.8357,
+          "rho": -0.00014
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624650PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 646.15,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624650PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24650.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 646.15,
+        "intrinsic_value": 660.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624700CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.85,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624700CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24700.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.85,
+        "interest_rate": 0,
+        "implied_volatility": 12.25,
+        "greeks": {
+          "delta": 0.0087,
+          "gamma": 8e-05,
+          "theta": -0.9505,
+          "vega": 0.5658,
+          "rho": -8.5e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624700PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 695.6,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624700PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24700.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 695.6,
+        "intrinsic_value": 710.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624750CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.5,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624750CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24750.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.5,
+        "interest_rate": 0,
+        "implied_volatility": 12.21,
+        "greeks": {
+          "delta": 0.0054,
+          "gamma": 5.3e-05,
+          "theta": -0.6202,
+          "vega": 0.3702,
+          "rho": -5e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624750PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 745.25,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624750PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24750.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 745.25,
+        "intrinsic_value": 760.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624800CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.3,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624800CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24800.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.3,
+        "interest_rate": 0,
+        "implied_volatility": 12.24,
+        "greeks": {
+          "delta": 0.0034,
+          "gamma": 3.5e-05,
+          "theta": -0.4082,
+          "vega": 0.2432,
+          "rho": -3e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624800PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 795.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624800PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24800.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 795.05,
+        "intrinsic_value": 810.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624850CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.15,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624850CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24850.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.15,
+        "interest_rate": 0,
+        "implied_volatility": 12.08,
+        "greeks": {
+          "delta": 0.0018,
+          "gamma": 2e-05,
+          "theta": -0.2283,
+          "vega": 0.1378,
+          "rho": -1.5e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624850PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 844.9,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624850PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24850.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 844.9,
+        "intrinsic_value": 860.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624900CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.1,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624900CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24900.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.1,
+        "interest_rate": 0,
+        "implied_volatility": 12.27,
+        "greeks": {
+          "delta": 0.0012,
+          "gamma": 1.4e-05,
+          "theta": -0.1623,
+          "vega": 0.0965,
+          "rho": -1e-05
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624900PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 894.8,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624900PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24900.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 894.8,
+        "intrinsic_value": 910.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624950CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624950CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24950.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 12.17,
+        "greeks": {
+          "delta": 0.0006,
+          "gamma": 8e-06,
+          "theta": -0.0894,
+          "vega": 0.0536,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2624950PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 944.8,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2624950PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 24950.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 944.8,
+        "intrinsic_value": 960.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625000CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625000CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25000.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 12.74,
+        "greeks": {
+          "delta": 0.0006,
+          "gamma": 7e-06,
+          "theta": -0.09,
+          "vega": 0.0515,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625000PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 994.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625000PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25000.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 994.75,
+        "intrinsic_value": 1010.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625050CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625050CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25050.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 13.31,
+        "greeks": {
+          "delta": 0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0906,
+          "vega": 0.0496,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625050PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1044.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625050PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25050.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1044.75,
+        "intrinsic_value": 1060.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625100CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625100CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25100.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 13.88,
+        "greeks": {
+          "delta": 0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0911,
+          "vega": 0.0478,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625100PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1094.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625100PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25100.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1094.75,
+        "intrinsic_value": 1110.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625150CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625150CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25150.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 14.44,
+        "greeks": {
+          "delta": 0.0005,
+          "gamma": 6e-06,
+          "theta": -0.0916,
+          "vega": 0.0462,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625150PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1144.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625150PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25150.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1144.75,
+        "intrinsic_value": 1160.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625200CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625200CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25200.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 15.0,
+        "greeks": {
+          "delta": 0.0005,
+          "gamma": 5e-06,
+          "theta": -0.092,
+          "vega": 0.0447,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625200PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1194.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625200PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25200.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1194.75,
+        "intrinsic_value": 1210.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625250CE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 0.05,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625250CE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25250.0,
+        "option_type": "CE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 0.05,
+        "interest_rate": 0,
+        "implied_volatility": 15.56,
+        "greeks": {
+          "delta": 0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0925,
+          "vega": 0.0433,
+          "rho": -5e-06
+        }
+      }
+    },
+    {
+      "symbol": "NIFTY01DEC2625250PE",
+      "exchange": "NFO",
+      "spot": 23989.7,
+      "price": 1244.75,
+      "status": 200,
+      "body": {
+        "status": "success",
+        "symbol": "NIFTY01DEC2625250PE",
+        "exchange": "NFO",
+        "underlying": "NIFTY",
+        "strike": 25250.0,
+        "option_type": "PE",
+        "expiry_date": "01-Dec-2026",
+        "days_to_expiry": 3.6453,
+        "spot_price": 23989.7,
+        "option_price": 1244.75,
+        "intrinsic_value": 1260.3,
+        "time_value": 0,
+        "interest_rate": 0,
+        "implied_volatility": 0,
+        "greeks": {
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0,
+          "rho": 0
+        },
+        "note": "Deep ITM option with no time value - theoretical Greeks returned"
+      }
+    }
+  ],
+  "withGreeks": {
+    "forward": 23989.7,
+    "years": 0.00998703069507864,
+    "days": 3.6452662037037036,
+    "rows": [
+      {
+        "strike": 22750,
+        "ce": {
+          "iv": 32.2,
+          "delta": 0.952,
+          "gamma": 0.000129,
+          "theta": -10.5609,
+          "vega": 2.3913
+        },
+        "pe": {
+          "iv": 16.14,
+          "delta": -0.0005,
+          "gamma": 4e-06,
+          "theta": -0.0923,
+          "vega": 0.0417
+        }
+      },
+      {
+        "strike": 22800,
+        "ce": {
+          "iv": 31.12,
+          "delta": 0.9506,
+          "gamma": 0.000137,
+          "theta": -10.453,
+          "vega": 2.4485
+        },
+        "pe": {
+          "iv": 15.52,
+          "delta": -0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0919,
+          "vega": 0.0431
+        }
+      },
+      {
+        "strike": 22850,
+        "ce": {
+          "iv": 30.05,
+          "delta": 0.9491,
+          "gamma": 0.000145,
+          "theta": -10.341,
+          "vega": 2.509
+        },
+        "pe": {
+          "iv": 14.9,
+          "delta": -0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0914,
+          "vega": 0.0447
+        }
+      },
+      {
+        "strike": 22900,
+        "ce": {
+          "iv": 28.99,
+          "delta": 0.9473,
+          "gamma": 0.000155,
+          "theta": -10.249,
+          "vega": 2.5778
+        },
+        "pe": {
+          "iv": 14.28,
+          "delta": -0.0005,
+          "gamma": 6e-06,
+          "theta": -0.0909,
+          "vega": 0.0464
+        }
+      },
+      {
+        "strike": 22950,
+        "ce": {
+          "iv": 27.9,
+          "delta": 0.9455,
+          "gamma": 0.000165,
+          "theta": -10.1274,
+          "vega": 2.6464
+        },
+        "pe": {
+          "iv": 13.66,
+          "delta": -0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0903,
+          "vega": 0.0482
+        }
+      },
+      {
+        "strike": 23000,
+        "ce": {
+          "iv": 26.81,
+          "delta": 0.9436,
+          "gamma": 0.000176,
+          "theta": -10.0004,
+          "vega": 2.7196
+        },
+        "pe": {
+          "iv": 13.04,
+          "delta": -0.0006,
+          "gamma": 7e-06,
+          "theta": -0.0898,
+          "vega": 0.0502
+        }
+      },
+      {
+        "strike": 23050,
+        "ce": {
+          "iv": 25.71,
+          "delta": 0.9415,
+          "gamma": 0.000189,
+          "theta": -9.8677,
+          "vega": 2.7979
+        },
+        "pe": {
+          "iv": 12.41,
+          "delta": -0.0006,
+          "gamma": 7e-06,
+          "theta": -0.0892,
+          "vega": 0.0524
+        }
+      },
+      {
+        "strike": 23100,
+        "ce": {
+          "iv": 24.63,
+          "delta": 0.9392,
+          "gamma": 0.000204,
+          "theta": -9.7516,
+          "vega": 2.8868
+        },
+        "pe": {
+          "iv": 11.79,
+          "delta": -0.0007,
+          "gamma": 8e-06,
+          "theta": -0.0886,
+          "vega": 0.0548
+        }
+      },
+      {
+        "strike": 23150,
+        "ce": {
+          "iv": 23.54,
+          "delta": 0.9366,
+          "gamma": 0.00022,
+          "theta": -9.6276,
+          "vega": 2.9824
+        },
+        "pe": {
+          "iv": 11.82,
+          "delta": -0.0013,
+          "gamma": 1.5e-05,
+          "theta": -0.1605,
+          "vega": 0.0991
+        }
+      },
+      {
+        "strike": 23200,
+        "ce": {
+          "iv": 22.43,
+          "delta": 0.9337,
+          "gamma": 0.000239,
+          "theta": -9.495,
+          "vega": 3.0856
+        },
+        "pe": {
+          "iv": 11.88,
+          "delta": -0.0024,
+          "gamma": 2.6e-05,
+          "theta": -0.2883,
+          "vega": 0.1769
+        }
+      },
+      {
+        "strike": 23250,
+        "ce": {
+          "iv": 21.36,
+          "delta": 0.9303,
+          "gamma": 0.000261,
+          "theta": -9.3959,
+          "vega": 3.2076
+        },
+        "pe": {
+          "iv": 11.83,
+          "delta": -0.004,
+          "gamma": 4.2e-05,
+          "theta": -0.4582,
+          "vega": 0.2823
+        }
+      },
+      {
+        "strike": 23300,
+        "ce": {
+          "iv": 20.31,
+          "delta": 0.9261,
+          "gamma": 0.000287,
+          "theta": -9.3471,
+          "vega": 3.3553
+        },
+        "pe": {
+          "iv": 11.79,
+          "delta": -0.0065,
+          "gamma": 6.5e-05,
+          "theta": -0.7097,
+          "vega": 0.439
+        }
+      },
+      {
+        "strike": 23350,
+        "ce": {
+          "iv": 19.27,
+          "delta": 0.9211,
+          "gamma": 0.000318,
+          "theta": -9.3209,
+          "vega": 3.5256
+        },
+        "pe": {
+          "iv": 11.81,
+          "delta": -0.0108,
+          "gamma": 0.000101,
+          "theta": -1.1078,
+          "vega": 0.6841
+        }
+      },
+      {
+        "strike": 23400,
+        "ce": {
+          "iv": 18.3,
+          "delta": 0.9147,
+          "gamma": 0.000356,
+          "theta": -9.3894,
+          "vega": 3.741
+        },
+        "pe": {
+          "iv": 11.75,
+          "delta": -0.0167,
+          "gamma": 0.000148,
+          "theta": -1.6071,
+          "vega": 0.9975
+        }
+      },
+      {
+        "strike": 23450,
+        "ce": {
+          "iv": 17.38,
+          "delta": 0.9064,
+          "gamma": 0.000401,
+          "theta": -9.5539,
+          "vega": 4.0081
+        },
+        "pe": {
+          "iv": 11.72,
+          "delta": -0.0257,
+          "gamma": 0.000213,
+          "theta": -2.3056,
+          "vega": 1.4339
+        }
+      },
+      {
+        "strike": 23500,
+        "ce": {
+          "iv": 16.54,
+          "delta": 0.8954,
+          "gamma": 0.000457,
+          "theta": -9.8609,
+          "vega": 4.3463
+        },
+        "pe": {
+          "iv": 11.71,
+          "delta": -0.0385,
+          "gamma": 0.000297,
+          "theta": -3.2129,
+          "vega": 2.001
+        }
+      },
+      {
+        "strike": 23550,
+        "ce": {
+          "iv": 15.8,
+          "delta": 0.8809,
+          "gamma": 0.000525,
+          "theta": -10.3347,
+          "vega": 4.7695
+        },
+        "pe": {
+          "iv": 11.69,
+          "delta": -0.0559,
+          "gamma": 0.000402,
+          "theta": -4.3327,
+          "vega": 2.7029
+        }
+      },
+      {
+        "strike": 23600,
+        "ce": {
+          "iv": 15.15,
+          "delta": 0.8621,
+          "gamma": 0.000607,
+          "theta": -10.9735,
+          "vega": 5.2823
+        },
+        "pe": {
+          "iv": 11.66,
+          "delta": -0.0791,
+          "gamma": 0.000527,
+          "theta": -5.6528,
+          "vega": 3.5339
+        }
+      },
+      {
+        "strike": 23650,
+        "ce": {
+          "iv": 14.61,
+          "delta": 0.8375,
+          "gamma": 0.000702,
+          "theta": -11.8025,
+          "vega": 5.8915
+        },
+        "pe": {
+          "iv": 11.63,
+          "delta": -0.1089,
+          "gamma": 0.000669,
+          "theta": -7.1393,
+          "vega": 4.4744
+        }
+      },
+      {
+        "strike": 23700,
+        "ce": {
+          "iv": 14.16,
+          "delta": 0.8066,
+          "gamma": 0.000808,
+          "theta": -12.7744,
+          "vega": 6.5762
+        },
+        "pe": {
+          "iv": 11.59,
+          "delta": -0.1458,
+          "gamma": 0.000823,
+          "theta": -8.7196,
+          "vega": 5.4844
+        }
+      },
+      {
+        "strike": 23750,
+        "ce": {
+          "iv": 13.8,
+          "delta": 0.7689,
+          "gamma": 0.000921,
+          "theta": -13.8116,
+          "vega": 7.2989
+        },
+        "pe": {
+          "iv": 11.55,
+          "delta": -0.1907,
+          "gamma": 0.000982,
+          "theta": -10.3321,
+          "vega": 6.5195
+        }
+      },
+      {
+        "strike": 23800,
+        "ce": {
+          "iv": 13.51,
+          "delta": 0.7241,
+          "gamma": 0.001032,
+          "theta": -14.8443,
+          "vega": 8.0129
+        },
+        "pe": {
+          "iv": 11.5,
+          "delta": -0.243,
+          "gamma": 0.001135,
+          "theta": -11.8367,
+          "vega": 7.5041
+        }
+      },
+      {
+        "strike": 23850,
+        "ce": {
+          "iv": 13.27,
+          "delta": 0.6725,
+          "gamma": 0.001135,
+          "theta": -15.7573,
+          "vega": 8.6552
+        },
+        "pe": {
+          "iv": 11.44,
+          "delta": -0.3028,
+          "gamma": 0.001273,
+          "theta": -13.1368,
+          "vega": 8.3701
+        }
+      },
+      {
+        "strike": 23900,
+        "ce": {
+          "iv": 13.08,
+          "delta": 0.6152,
+          "gamma": 0.001218,
+          "theta": -16.4439,
+          "vega": 9.1624
+        },
+        "pe": {
+          "iv": 11.37,
+          "delta": -0.3687,
+          "gamma": 0.001383,
+          "theta": -14.1022,
+          "vega": 9.0414
+        }
+      },
+      {
+        "strike": 23950,
+        "ce": {
+          "iv": 12.93,
+          "delta": 0.5535,
+          "gamma": 0.001275,
+          "theta": -16.8128,
+          "vega": 9.478
+        },
+        "pe": {
+          "iv": 11.29,
+          "delta": -0.4394,
+          "gamma": 0.001457,
+          "theta": -14.6398,
+          "vega": 9.4538
+        }
+      },
+      {
+        "strike": 24000,
+        "ce": {
+          "iv": 12.81,
+          "delta": 0.4892,
+          "gamma": 0.001298,
+          "theta": -16.8041,
+          "vega": 9.5608
+        },
+        "pe": null
+      },
+      {
+        "strike": 24050,
+        "ce": {
+          "iv": 12.71,
+          "delta": 0.4242,
+          "gamma": 0.001285,
+          "theta": -16.374,
+          "vega": 9.3909
+        },
+        "pe": {
+          "iv": 11.05,
+          "delta": -0.5878,
+          "gamma": 0.001469,
+          "theta": -14.1454,
+          "vega": 9.3319
+        }
+      },
+      {
+        "strike": 24100,
+        "ce": {
+          "iv": 12.63,
+          "delta": 0.3605,
+          "gamma": 0.001236,
+          "theta": -15.548,
+          "vega": 8.9736
+        },
+        "pe": {
+          "iv": 10.88,
+          "delta": -0.6615,
+          "gamma": 0.001402,
+          "theta": -13.0884,
+          "vega": 8.7699
+        }
+      },
+      {
+        "strike": 24150,
+        "ce": {
+          "iv": 12.57,
+          "delta": 0.3001,
+          "gamma": 0.001154,
+          "theta": -14.3689,
+          "vega": 8.337
+        },
+        "pe": {
+          "iv": 10.65,
+          "delta": -0.7325,
+          "gamma": 0.001289,
+          "theta": -11.5294,
+          "vega": 7.8906
+        }
+      },
+      {
+        "strike": 24200,
+        "ce": {
+          "iv": 12.51,
+          "delta": 0.2446,
+          "gamma": 0.001047,
+          "theta": -12.9233,
+          "vega": 7.5294
+        },
+        "pe": {
+          "iv": 10.33,
+          "delta": -0.7996,
+          "gamma": 0.001132,
+          "theta": -9.5259,
+          "vega": 6.7208
+        }
+      },
+      {
+        "strike": 24250,
+        "ce": {
+          "iv": 12.47,
+          "delta": 0.1949,
+          "gamma": 0.000922,
+          "theta": -11.3009,
+          "vega": 6.6081
+        },
+        "pe": {
+          "iv": 9.87,
+          "delta": -0.862,
+          "gamma": 0.000932,
+          "theta": -7.1502,
+          "vega": 5.2831
+        }
+      },
+      {
+        "strike": 24300,
+        "ce": {
+          "iv": 12.42,
+          "delta": 0.1518,
+          "gamma": 0.000789,
+          "theta": -9.6001,
+          "vega": 5.6334
+        },
+        "pe": {
+          "iv": 9.09,
+          "delta": -0.9207,
+          "gamma": 0.000678,
+          "theta": -4.4182,
+          "vega": 3.5418
+        }
+      },
+      {
+        "strike": 24350,
+        "ce": {
+          "iv": 12.39,
+          "delta": 0.1155,
+          "gamma": 0.000655,
+          "theta": -7.9319,
+          "vega": 4.6676
+        },
+        "pe": {
+          "iv": 7.09,
+          "delta": -0.9821,
+          "gamma": 0.000259,
+          "theta": -1.0278,
+          "vega": 1.0563
+        }
+      },
+      {
+        "strike": 24400,
+        "ce": {
+          "iv": 12.37,
+          "delta": 0.086,
+          "gamma": 0.000529,
+          "theta": -6.3808,
+          "vega": 3.7619
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24450,
+        "ce": {
+          "iv": 12.34,
+          "delta": 0.0623,
+          "gamma": 0.000415,
+          "theta": -4.9775,
+          "vega": 2.9419
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24500,
+        "ce": {
+          "iv": 12.33,
+          "delta": 0.0443,
+          "gamma": 0.000317,
+          "theta": -3.7975,
+          "vega": 2.2458
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24550,
+        "ce": {
+          "iv": 12.31,
+          "delta": 0.0307,
+          "gamma": 0.000235,
+          "theta": -2.8045,
+          "vega": 1.6614
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24600,
+        "ce": {
+          "iv": 12.3,
+          "delta": 0.0208,
+          "gamma": 0.00017,
+          "theta": -2.0219,
+          "vega": 1.1987
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24650,
+        "ce": {
+          "iv": 12.27,
+          "delta": 0.0136,
+          "gamma": 0.000118,
+          "theta": -1.4066,
+          "vega": 0.8357
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24700,
+        "ce": {
+          "iv": 12.25,
+          "delta": 0.0087,
+          "gamma": 8e-05,
+          "theta": -0.9505,
+          "vega": 0.5658
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24750,
+        "ce": {
+          "iv": 12.21,
+          "delta": 0.0054,
+          "gamma": 5.3e-05,
+          "theta": -0.6202,
+          "vega": 0.3702
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24800,
+        "ce": {
+          "iv": 12.24,
+          "delta": 0.0034,
+          "gamma": 3.5e-05,
+          "theta": -0.4082,
+          "vega": 0.2432
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24850,
+        "ce": {
+          "iv": 12.08,
+          "delta": 0.0018,
+          "gamma": 2e-05,
+          "theta": -0.2283,
+          "vega": 0.1378
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24900,
+        "ce": {
+          "iv": 12.27,
+          "delta": 0.0012,
+          "gamma": 1.4e-05,
+          "theta": -0.1623,
+          "vega": 0.0965
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 24950,
+        "ce": {
+          "iv": 12.17,
+          "delta": 0.0006,
+          "gamma": 8e-06,
+          "theta": -0.0894,
+          "vega": 0.0536
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25000,
+        "ce": {
+          "iv": 12.74,
+          "delta": 0.0006,
+          "gamma": 7e-06,
+          "theta": -0.09,
+          "vega": 0.0515
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25050,
+        "ce": {
+          "iv": 13.31,
+          "delta": 0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0906,
+          "vega": 0.0496
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25100,
+        "ce": {
+          "iv": 13.88,
+          "delta": 0.0006,
+          "gamma": 6e-06,
+          "theta": -0.0911,
+          "vega": 0.0478
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25150,
+        "ce": {
+          "iv": 14.44,
+          "delta": 0.0005,
+          "gamma": 6e-06,
+          "theta": -0.0916,
+          "vega": 0.0462
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25200,
+        "ce": {
+          "iv": 15.0,
+          "delta": 0.0005,
+          "gamma": 5e-06,
+          "theta": -0.092,
+          "vega": 0.0447
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "strike": 25250,
+        "ce": {
+          "iv": 15.56,
+          "delta": 0.0005,
+          "gamma": 5e-06,
+          "theta": -0.0925,
+          "vega": 0.0433
+        },
+        "pe": {
+          "iv": 0,
+          "delta": -1.0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      }
+    ]
+  }
+}

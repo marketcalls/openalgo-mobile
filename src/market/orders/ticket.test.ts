@@ -1,8 +1,10 @@
 import type { InstrumentMeta } from '../instruments/meta'
 import {
+  fillsFromLtp,
   initialTicket,
   issueText,
   planOrder,
+  priceAtLtp,
   type TicketState,
   ticketSummary,
   ticketUnits,
@@ -361,6 +363,30 @@ describe('initial tickets', () => {
     expect(t.pricetype).toBe('LIMIT')
   })
 
+  test('a stop link opens as SL with the price and the trigger on the tick', () => {
+    const t = initialTicket(
+      { exchange: 'NSE', symbol: 'RELIANCE', action: 'SELL', price: 1419.93, trigger: 1421.03 },
+      RELIANCE,
+    )
+    expect(t).toMatchObject({ pricetype: 'SL', price: 1419.95, trigger: 1421.05 })
+    // a trigger alone is an SL with no price yet, which the ticket's own rules then ask for
+    const only = initialTicket(
+      { exchange: 'NSE', symbol: 'RELIANCE', action: 'SELL', trigger: 1400 },
+      RELIANCE,
+    )
+    expect(only).toMatchObject({ pricetype: 'SL', trigger: 1400 })
+    expect(only.price).toBeUndefined()
+    expect(validateTicket(only, RELIANCE, undefined, SPLIT)).toEqual(['price_required'])
+  })
+
+  test('a named type wins over the trigger default', () => {
+    const t = initialTicket(
+      { exchange: 'NSE', symbol: 'RELIANCE', action: 'SELL', pricetype: 'SL-M', trigger: 1400 },
+      RELIANCE,
+    )
+    expect(t).toMatchObject({ pricetype: 'SL-M', trigger: 1400 })
+  })
+
   test('a derivative quantity in units becomes lots', () => {
     const t = initialTicket(
       { exchange: 'NFO', symbol: 'NIFTY30DEC26FUT', action: 'BUY', quantity: 130 },
@@ -376,20 +402,68 @@ describe('initial tickets', () => {
     ).toBe(1)
   })
 
-  test('defaults: MARKET, one lot or one share, the segment default product', () => {
+  test('defaults: LIMIT at the LTP on the tick, one lot or one share, the segment default product', () => {
     expect(
-      initialTicket({ exchange: 'NFO', symbol: 'NIFTY30DEC26FUT', action: 'BUY' }, FUT),
+      initialTicket({ exchange: 'NFO', symbol: 'NIFTY30DEC26FUT', action: 'BUY' }, FUT, 24117.33),
     ).toEqual({
       exchange: 'NFO',
       symbol: 'NIFTY30DEC26FUT',
       action: 'BUY',
       product: 'NRML',
-      pricetype: 'MARKET',
+      pricetype: 'LIMIT',
+      price: 24117.3,
       qty: 1,
     })
-    expect(
-      initialTicket({ exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }, RELIANCE),
-    ).toMatchObject({ product: 'CNC', pricetype: 'MARKET', qty: 1 })
+    const t = initialTicket(
+      { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' },
+      RELIANCE,
+      1424.47,
+    )
+    expect(t).toMatchObject({ product: 'CNC', pricetype: 'LIMIT', price: 1424.45, qty: 1 })
+    expect(validateTicket(t, RELIANCE, 1424.47, SPLIT)).toEqual([])
+    expect(planOrder(t, RELIANCE).spec).toMatchObject({ pricetype: 'LIMIT', price: 1424.45 })
+  })
+
+  test('no LTP yet: LIMIT with no price, which the rules refuse until one is filled', () => {
+    for (const ltp of [undefined, 0, Number.NaN]) {
+      const t = initialTicket({ exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }, RELIANCE, ltp)
+      expect(t.pricetype).toBe('LIMIT')
+      expect(t.price).toBeUndefined()
+      expect(validateTicket(t, RELIANCE, ltp, SPLIT)).toEqual(['price_required'])
+    }
+  })
+
+  test("a link's own type, trigger or price wins: MARKET stays MARKET, a trigger is an SL, a price is not the LTP", () => {
+    const p = { exchange: 'NSE', symbol: 'RELIANCE', action: 'SELL' as const }
+    const market = initialTicket({ ...p, pricetype: 'MARKET' }, RELIANCE, 1424.5)
+    expect(market).toMatchObject({ pricetype: 'MARKET' })
+    expect(market.price).toBeUndefined()
+    const stop = initialTicket({ ...p, trigger: 1400 }, RELIANCE, 1424.5)
+    expect(stop).toMatchObject({ pricetype: 'SL', trigger: 1400 })
+    expect(stop.price).toBeUndefined()
+    expect(initialTicket({ ...p, price: 1410.02 }, RELIANCE, 1424.5)).toMatchObject({
+      pricetype: 'LIMIT',
+      price: 1410,
+    })
+    expect(initialTicket({ ...p, pricetype: 'LIMIT' }, RELIANCE, 1424.5).price).toBeUndefined()
+  })
+
+  test('fillsFromLtp: only a link that names no type, trigger or price takes the first quote', () => {
+    const p = { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' as const }
+    expect(fillsFromLtp(p)).toBe(true)
+    expect(fillsFromLtp({ ...p, quantity: 10, product: 'MIS', source: 'chart' })).toBe(true)
+    expect(fillsFromLtp({ ...p, pricetype: 'LIMIT' })).toBe(false)
+    expect(fillsFromLtp({ ...p, pricetype: 'MARKET' })).toBe(false)
+    expect(fillsFromLtp({ ...p, trigger: 1400 })).toBe(false)
+    expect(fillsFromLtp({ ...p, price: 1400 })).toBe(false)
+  })
+
+  test('priceAtLtp: on the tick, and nothing for an LTP that is not above 0', () => {
+    expect(priceAtLtp(1424.47, RELIANCE)).toBe(1424.45)
+    expect(priceAtLtp(24117.36, FUT)).toBe(24117.4)
+    for (const ltp of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(priceAtLtp(ltp, RELIANCE)).toBeUndefined()
+    }
   })
 
   test('a product the segment does not offer falls back to its default', () => {

@@ -1,9 +1,11 @@
-// Onboarding steps 4 and 5 (design 7.1): the live-feed address, derived and editable, its test,
-// then the save. The key goes only to a host the user confirmed; a failed test saves polling,
-// and a logged-out broker saves live with the broker message.
+// Onboarding steps 4 and 5 (design 7.1, device sign-in design 5.5): the live-feed address,
+// discovery's or derived, and editable; its test with the access token; then the save, which
+// hands the sign-in to the device kit. The token goes only to a host the user confirmed; a failed
+// test saves polling, and a logged-out broker saves live with the broker message.
 import { Redirect, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
+import { useDeviceKit } from '~/core/auth/contract'
 import { checkWsUrl, deriveWsUrl, sameHost } from '~/core/config/urlRules'
 import { log } from '~/core/log/logger'
 import { useSession } from '~/core/services/services'
@@ -13,8 +15,8 @@ import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { UrlField } from '../components/UrlField'
 import { useOnboarding } from '../context'
-import { COPY, urlErrorText, wsHostDiffers } from '../copy'
-import { type FeedStepResult, feedStep, saveOnboarding } from '../flow'
+import { COPY, DEVICE_COPY, urlErrorText, wsHostDiffers } from '../copy'
+import { deviceFeedStep, type FeedStepResult, saveOnboarding } from '../flow'
 
 type Tested = { url: string; result: FeedStepResult }
 
@@ -22,13 +24,16 @@ const outcomeOf = (r: FeedStepResult) => (r.mode === 'polling' ? 'polling' : (r.
 
 export function FeedScreen() {
   const { deps, draft } = useOnboarding()
+  const kit = useDeviceKit()
   const router = useRouter()
   const { c } = useTheme()
-  const { server, key, existing } = draft
+  const { server, signIn, existing } = draft
   const [input, setInput] = useState(() => {
     if (!server) return ''
     const kept = existing?.restOrigin === server.url ? existing.wsUrl : null
-    return kept ?? deriveWsUrl(server.url) ?? ''
+    // discovery's address passed the app's URL rules and carries the server's real port
+    const discovered = signIn?.signIn.endpoints.websocket.url ?? null
+    return discovered ?? kept ?? deriveWsUrl(server.url) ?? ''
   })
   const [confirm, setConfirm] = useState<{ url: string; text: string } | null>(null)
   const [confirmedUrl, setConfirmedUrl] = useState<string | null>(null)
@@ -37,16 +42,23 @@ export function FeedScreen() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!server || !key) return <Redirect href="/server" />
+  // a sign-in another server issued never goes on with this one (nor its token to its feed)
+  if (!server || !signIn || signIn.signIn.endpoints.origin !== server.url) {
+    return <Redirect href="/server" />
+  }
+  const device = signIn.signIn
   const outcome = tested ? outcomeOf(tested.result) : null
+  const viewOnly = !device.tokens.scopes.includes('write:orders')
+  const loopback = !device.endpoints.websocket.reachableFromNetwork
 
   const run = async (url: string) => {
     setTesting(true)
     try {
-      setTested({
-        url,
-        result: await feedStep(url, key.key, { WebSocketImpl: deps.WebSocketImpl }),
-      })
+      const result = await deviceFeedStep(url, device.tokens.accessToken, kit)
+      setTested({ url, result })
+    } catch {
+      log.warn('onboarding', 'the live-feed test failed')
+      setTested({ url, result: { mode: 'polling', reason: 'closed' } })
     } finally {
       setTesting(false)
     }
@@ -73,13 +85,13 @@ export function FeedScreen() {
         {
           url: server.url,
           caps: server.caps,
-          key: key.key,
-          broker: key.broker ?? (t.result.mode === 'live' ? t.result.broker : null),
+          broker: signIn.broker ?? (t.result.mode === 'live' ? t.result.broker : null),
           wsUrl: t.url,
           feedMode: t.result.mode,
           httpWarningAcked: draft.httpAcked,
+          signIn: device,
         },
-        deps,
+        { ...deps, kit },
       )
       useSession.getState().set({ status: 'ready', profileId: profile.id })
     } catch (e) {
@@ -94,6 +106,10 @@ export function FeedScreen() {
       <Text tone="muted">
         The live feed streams prices. Test it once; without it, prices refresh every few seconds.
       </Text>
+      {viewOnly ? (
+        <Banner testID="device-viewonly-note" tone="warning" text={DEVICE_COPY.viewOnly} />
+      ) : null}
+      {loopback ? <Text testID="feed-ws-hint">{DEVICE_COPY.wsLoopback}</Text> : null}
       <UrlField
         testID="feed-url"
         label="Live feed address"
@@ -145,7 +161,7 @@ export function FeedScreen() {
       )}
       {outcome === 'live' ? <Text testID="feed-live">{COPY.feedLive}</Text> : null}
       {outcome === 'broker_logged_out' ? (
-        <Banner testID="feed-broker" tone="warning" text={COPY.brokerLoggedOut} />
+        <Banner testID="feed-broker" tone="warning" text={DEVICE_COPY.brokerLoggedOut} />
       ) : null}
       {outcome === 'polling' ? (
         <>

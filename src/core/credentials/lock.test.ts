@@ -1,12 +1,26 @@
+// The app lock over the device session (P1 7.2; device-only design 5.1): the tokens are in memory
+// only between unlock and lock, and the unlock reads them from the secure store.
+import { createDeviceSession } from '~/core/auth/session'
+import { createTokenStore } from '~/core/auth/tokenStore'
 import { clearLogs, getLogLines } from '~/core/log/logger'
 import { memoryKV } from '../../../test/helpers/memoryKV'
-import { createKeyStore } from './keyStore'
-import { confirmLiveWrite, createLockController, type LockState } from './lock'
-import { createKeyVault, LockedError } from './vault'
+import { deviceEndpointsFor, signedIn } from '../../../test/helpers/signedIn'
+import { createLockController, type LockState } from './lock'
 
-const KEY = 'ab'.repeat(32)
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 const S = 1000
+const ORIGIN = 'https://algo.example.com'
+const PROFILE = {
+  id: 'p1',
+  restOrigin: ORIGIN,
+  wsUrl: null,
+  feedMode: 'polling' as const,
+  httpWarningAcked: false,
+  serverVersion: '2.0.3.7',
+  broker: null,
+  createdAt: T0,
+  lastFeedRetryAt: null,
+}
 
 function setup(
   o: {
@@ -22,9 +36,23 @@ function setup(
   /** The monotonic clock: it moves with `advance`, never with `setClock`. */
   let mono = 0
   const settings = { enabled: o.enabled ?? true, lockAfterMs: o.lockAfterMs ?? 300 * S }
-  const secure = memoryKV(o.stored === false ? {} : { 'oa.p1.apikey': KEY })
-  const kv = memoryKV({ 'oa.p1.hasKey': '1' })
-  const vault = createKeyVault(createKeyStore(secure, kv, 'p1'))
+  const seed = signedIn(PROFILE)
+  const secure = memoryKV(o.stored === false ? {} : seed.secure)
+  const kv = memoryKV(seed.kv)
+  const session = createDeviceSession({
+    store: createTokenStore(secure, kv, 'p1'),
+    wire: {
+      refresh: async () => {
+        throw new Error('the lock never refreshes')
+      },
+    },
+    endpoints: () => deviceEndpointsFor(ORIGIN),
+    scopes: () => seed.profile.auth?.scopes ?? [],
+    readDiscovery: async () => ({ kind: 'on', endpoints: deviceEndpointsFor(ORIGIN) }),
+    deviceName: () => 'Pixel 8',
+    signedOut: { halt: () => {}, notice: async () => {}, leave: () => {} },
+    now: () => t,
+  })
   const authenticate = jest.fn(async () => true)
   /** Stands in for canUseAppLock(): false when the phone has no passcode or biometrics. */
   const device = { usable: o.usable ?? true }
@@ -35,7 +63,7 @@ function setup(
     settings: () => settings,
     authenticate,
     available,
-    vault,
+    credential: session,
   })
   const states: LockState[] = []
   lock.subscribe((s) => states.push(s))
@@ -55,7 +83,7 @@ function setup(
   }
   return {
     lock,
-    vault,
+    session,
     secure,
     kv,
     authenticate,
@@ -72,30 +100,30 @@ function setup(
 afterEach(() => jest.restoreAllMocks())
 
 describe('start and unlock', () => {
-  test('locked at start, with the vault shut and no prompt yet', () => {
-    const { lock, vault, authenticate } = setup()
+  test('locked at start, with no token in memory and no prompt yet', () => {
+    const { lock, session, authenticate } = setup()
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
-    expect(() => vault.get()).toThrow(LockedError)
+    expect(session.has()).toBe(false)
+    expect(session.has()).toBe(false)
     expect(authenticate).not.toHaveBeenCalled()
   })
 
-  test('unlock() prompts, then reads the key into the vault', async () => {
-    const { lock, vault, authenticate, states } = setup()
+  test('unlock() prompts, then reads the sign-in into memory', async () => {
+    const { lock, session, authenticate, states } = setup()
     expect(await lock.unlock()).toBe(true)
     expect(authenticate).toHaveBeenCalledTimes(1)
     expect(lock.isLocked()).toBe(false)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
     expect(states).toEqual(['unlocked'])
   })
 
-  test('a refused prompt stays locked and never reads the key', async () => {
-    const { lock, vault, secure, authenticate, states } = setup()
+  test('a refused prompt stays locked and never reads the sign-in', async () => {
+    const { lock, session, secure, authenticate, states } = setup()
     const get = jest.spyOn(secure, 'get')
     authenticate.mockResolvedValueOnce(false)
     expect(await lock.unlock()).toBe(false)
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
+    expect(session.has()).toBe(false)
     expect(get).not.toHaveBeenCalled()
     expect(states).toEqual([])
   })
@@ -103,17 +131,17 @@ describe('start and unlock', () => {
   test('a prompt that throws stays locked and is logged', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     clearLogs()
-    const { lock, vault, authenticate } = setup()
+    const { lock, session, authenticate } = setup()
     authenticate.mockRejectedValueOnce(new Error('not_available'))
     expect(await lock.unlock()).toBe(false)
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
+    expect(session.has()).toBe(false)
     expect(getLogLines().filter((l) => l.includes('unlock failed'))).toHaveLength(1)
   })
 
   test('a failed secure read stays locked, and a later unlock() can still succeed', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {})
-    const { lock, vault, secure, states } = setup()
+    const { lock, session, secure, states } = setup()
     const get = secure.get
     secure.get = async () => {
       throw new Error('keystore unavailable')
@@ -122,11 +150,11 @@ describe('start and unlock', () => {
     expect(lock.isLocked()).toBe(true)
     secure.get = get
     expect(await lock.unlock()).toBe(true)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
     expect(states).toEqual(['unlocked'])
   })
 
-  test('two failed secure reads in a row make the key unreadable; a cancelled prompt does not count', async () => {
+  test('two failed secure reads in a row make the sign-in unreadable; a cancelled prompt does not count', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     const { lock, secure, authenticate } = setup()
     const get = secure.get
@@ -134,15 +162,15 @@ describe('start and unlock', () => {
       throw new Error('keystore unavailable')
     }
     expect(await lock.unlock()).toBe(false)
-    expect(lock.keyUnreadable()).toBe(false)
+    expect(lock.unreadable()).toBe(false)
     authenticate.mockResolvedValueOnce(false)
     expect(await lock.unlock()).toBe(false)
-    expect(lock.keyUnreadable()).toBe(false)
+    expect(lock.unreadable()).toBe(false)
     expect(await lock.unlock()).toBe(false)
-    expect(lock.keyUnreadable()).toBe(true)
+    expect(lock.unreadable()).toBe(true)
     secure.get = get
     expect(await lock.unlock()).toBe(true)
-    expect(lock.keyUnreadable()).toBe(false)
+    expect(lock.unreadable()).toBe(false)
   })
 
   test('concurrent unlock() calls share one prompt', async () => {
@@ -165,12 +193,12 @@ describe('start and unlock', () => {
     expect(authenticate).toHaveBeenCalledTimes(1)
   })
 
-  test('no stored key: unlock() is false, listeners hear no-key, and the marker is dropped', async () => {
+  test('no stored sign-in: unlock() is false, listeners hear none, and the marker is dropped', async () => {
     const { lock, kv, authenticate, states } = setup({ stored: false })
     expect(await lock.unlock()).toBe(false)
-    expect(states).toEqual(['no-key'])
+    expect(states).toEqual(['none'])
     expect(lock.isLocked()).toBe(true)
-    expect(kv.data.has('oa.p1.hasKey')).toBe(false)
+    expect(kv.data.has('oa.p1.hasDevice')).toBe(false)
     expect(await lock.unlock()).toBe(false)
     expect(authenticate).toHaveBeenCalledTimes(1)
   })
@@ -201,29 +229,29 @@ describe('start and unlock', () => {
 })
 
 describe('lock timing', () => {
-  test('still unlocked after 299 s in the background; locked, vault included, at 300 s', async () => {
-    const { lock, vault, awayFor, states } = setup()
+  test('still unlocked after 299 s in the background; locked, tokens dropped, at 300 s', async () => {
+    const { lock, session, awayFor, states } = setup()
     await lock.unlock()
 
     awayFor(299 * S)
     expect(lock.isLocked()).toBe(false)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
 
     awayFor(300 * S)
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
-    expect(() => vault.get()).toThrow(LockedError)
+    expect(session.has()).toBe(false)
+    expect(session.has()).toBe(false)
     expect(states).toEqual(['unlocked', 'locked'])
   })
 
   test('inactive never locks', async () => {
-    const { lock, vault, advance } = setup()
+    const { lock, session, advance } = setup()
     await lock.unlock()
     lock.handleAppState('inactive')
     advance(3600 * S)
     lock.handleAppState('active')
     expect(lock.isLocked()).toBe(false)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
   })
 
   test('inactive on the way back keeps the background clock running', async () => {
@@ -249,24 +277,24 @@ describe('lock timing', () => {
   })
 
   test('after locking, unlock() prompts again', async () => {
-    const { lock, vault, authenticate, awayFor, states } = setup()
+    const { lock, session, authenticate, awayFor, states } = setup()
     await lock.unlock()
     awayFor(300 * S)
     expect(await lock.unlock()).toBe(true)
     expect(authenticate).toHaveBeenCalledTimes(2)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
     expect(states).toEqual(['unlocked', 'locked', 'unlocked'])
   })
 
   test('a clock set back while away locks (fails closed)', async () => {
-    const { lock, vault, advance, setClock } = setup()
+    const { lock, session, advance, setClock } = setup()
     await lock.unlock()
     lock.handleAppState('background')
     advance(301 * S)
     setClock(-3600 * S)
     lock.handleAppState('active')
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
+    expect(session.has()).toBe(false)
   })
 
   test('a clock set back by exactly the time away is caught by the monotonic clock', async () => {
@@ -305,19 +333,19 @@ describe('lock timing', () => {
 })
 
 describe('app lock off or unusable', () => {
-  test('unlock() opens the vault with no prompt', async () => {
-    const { lock, vault, authenticate } = setup({ enabled: false })
+  test('unlock() opens the sign-in with no prompt', async () => {
+    const { lock, session, authenticate } = setup({ enabled: false })
     expect(await lock.unlock()).toBe(true)
     expect(authenticate).not.toHaveBeenCalled()
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
   })
 
   test('it never locks, however long in the background', async () => {
-    const { lock, vault, awayFor } = setup({ enabled: false })
+    const { lock, session, awayFor } = setup({ enabled: false })
     await lock.unlock()
     awayFor(24 * 3600 * S)
     expect(lock.isLocked()).toBe(false)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
   })
 
   test('switched on mid-session, the next long absence locks', async () => {
@@ -334,18 +362,18 @@ describe('app lock off or unusable', () => {
     expect(available).not.toHaveBeenCalled()
   })
 
-  test('enabled but unusable (no passcode or biometrics): unlock() opens the vault with no prompt', async () => {
-    const { lock, vault, authenticate, available, states } = setup({ usable: false })
+  test('enabled but unusable (no passcode or biometrics): unlock() opens the sign-in with no prompt', async () => {
+    const { lock, session, authenticate, available, states } = setup({ usable: false })
     expect(lock.isLocked()).toBe(true)
     expect(await lock.unlock()).toBe(true)
     expect(available).toHaveBeenCalledTimes(1)
     expect(authenticate).not.toHaveBeenCalled()
     expect(lock.isLocked()).toBe(false)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
     expect(states).toEqual(['unlocked'])
   })
 
-  test('enabled but unusable: concurrent unlock() calls share one check and open the vault', async () => {
+  test('enabled but unusable: concurrent unlock() calls share one check and open the sign-in', async () => {
     const { lock, authenticate, available } = setup({ usable: false })
     expect(await Promise.all([lock.unlock(), lock.unlock()])).toEqual([true, true])
     expect(available).toHaveBeenCalledTimes(1)
@@ -353,7 +381,7 @@ describe('app lock off or unusable', () => {
   })
 
   test('passcode removed mid-session: the next lock reopens with no prompt', async () => {
-    const { lock, vault, authenticate, device, awayFor, states } = setup()
+    const { lock, session, authenticate, device, awayFor, states } = setup()
     await lock.unlock()
     expect(authenticate).toHaveBeenCalledTimes(1)
     device.usable = false
@@ -361,7 +389,7 @@ describe('app lock off or unusable', () => {
     expect(lock.isLocked()).toBe(true)
     expect(await lock.unlock()).toBe(true)
     expect(authenticate).toHaveBeenCalledTimes(1)
-    expect(vault.get()).toBe(KEY)
+    expect(session.has()).toBe(true)
     expect(states).toEqual(['unlocked', 'locked', 'unlocked'])
   })
 
@@ -381,54 +409,13 @@ describe('app lock off or unusable', () => {
   test('an availability check that throws still prompts (fails closed), and is logged', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     clearLogs()
-    const { lock, vault, authenticate, available } = setup()
+    const { lock, session, authenticate, available } = setup()
     available.mockRejectedValueOnce(new Error('getEnrolledLevelAsync failed'))
     authenticate.mockResolvedValueOnce(false)
     expect(await lock.unlock()).toBe(false)
     expect(authenticate).toHaveBeenCalledTimes(1)
     expect(lock.isLocked()).toBe(true)
-    expect(vault.has()).toBe(false)
+    expect(session.has()).toBe(false)
     expect(getLogLines().filter((l) => l.includes('app lock check failed'))).toHaveLength(1)
-  })
-})
-
-describe('confirmLiveWrite', () => {
-  const available = async () => true
-
-  test('disabled: ok without a prompt', async () => {
-    const prompt = jest.fn(async () => 'failed' as const)
-    expect(await confirmLiveWrite({ enabled: false, available, prompt })).toBe('ok')
-    expect(prompt).not.toHaveBeenCalled()
-  })
-
-  test('enabled: the prompt decides', async () => {
-    for (const r of ['ok', 'cancelled', 'failed'] as const) {
-      expect(await confirmLiveWrite({ enabled: true, available, prompt: async () => r })).toBe(r)
-    }
-  })
-
-  test('enabled on a phone with no passcode or biometrics: ok without a prompt, as the app lock', async () => {
-    const prompt = jest.fn(async () => 'failed' as const)
-    const none = async () => false
-    expect(await confirmLiveWrite({ enabled: true, available: none, prompt })).toBe('ok')
-    expect(prompt).not.toHaveBeenCalled()
-  })
-
-  test('a device check that throws still prompts (fails closed)', async () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => {})
-    const prompt = jest.fn(async () => 'cancelled' as const)
-    const broken = async (): Promise<boolean> => {
-      throw new Error('getEnrolledLevelAsync failed')
-    }
-    expect(await confirmLiveWrite({ enabled: true, available: broken, prompt })).toBe('cancelled')
-    expect(prompt).toHaveBeenCalledTimes(1)
-  })
-
-  test('enabled: a prompt that throws refuses the write', async () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => {})
-    const prompt = async (): Promise<'ok'> => {
-      throw new Error('lockout')
-    }
-    expect(await confirmLiveWrite({ enabled: true, available, prompt })).toBe('failed')
   })
 })

@@ -7,5 +7,4 @@ export type FeedState =
   | 'reconnecting'
   | 'polling'
   | 'broker_logged_out'
-  | 'key_invalid'
   | 'stopped'

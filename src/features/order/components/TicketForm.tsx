@@ -1,7 +1,9 @@
 // The ticket's edit step (design 7.10): side, product, price type, quantity (lots on a
 // derivative), price and trigger snapped to the tick when the field is left, the LTP, the margin
-// and what stops the order going to review.
-import { useState } from 'react'
+// and what stops the order going to review. Where the server serves GTT for this contract, the
+// ticket gives way to the GTT ticket for the same side and quantity (design 17.3).
+import { type Href, useRouter } from 'expo-router'
+import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   Field,
@@ -12,10 +14,12 @@ import {
   Segments,
   snapPrice,
 } from '~/market/components/OrderFields'
+import { useGttSupport } from '~/market/gtt/queries'
 import { productOptionsFor } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
-import { type TicketIssue, type TicketState, ticketUnits } from '~/market/orders/ticket'
+import { gttHref } from '~/market/links'
+import { priceAtLtp, type TicketIssue, type TicketState, ticketUnits } from '~/market/orders/ticket'
 import { PRICE_TYPES, type PriceType } from '~/market/types'
 import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty } from '~/ui/format'
@@ -36,10 +40,17 @@ export function TicketForm(p: {
   /** Why the last send did not go through. */
   error?: string
   canReview: boolean
+  /**
+   * The ticket opened on LIMIT before any LTP was known: the first quote fills the price, on the
+   * tick. The screen turns it off once a price is filled or typed (any `price` patch).
+   */
+  fillPrice: boolean
   onChange: (patch: Partial<TicketState>) => void
   onReview: () => void
 }) {
   const { ticket: t, meta } = p
+  const router = useRouter()
+  const gtt = useGttSupport(t.exchange)
   const [qty, setQty] = useState(() => fieldText(t.qty))
   const [price, setPrice] = useState(() => fieldText(t.price))
   const [trigger, setTrigger] = useState(() => fieldText(t.trigger))
@@ -48,8 +59,18 @@ export function TicketForm(p: {
   const snapped = (field: 'price' | 'trigger', set: (s: string) => void) => () => {
     const n = snapPrice(t[field], meta)
     set(fieldText(n))
-    p.onChange({ [field]: n })
+    // a focus that typed nothing changes nothing (and leaves the first quote to fill the price)
+    if (n !== t[field]) p.onChange({ [field]: n })
   }
+
+  const { fillPrice, ltp, onChange } = p
+  useEffect(() => {
+    if (!fillPrice) return
+    const at = priceAtLtp(ltp, meta)
+    if (at === undefined) return
+    setPrice(fieldText(at))
+    onChange({ price: at })
+  }, [fillPrice, ltp, meta, onChange])
 
   return (
     <View style={styles.form}>
@@ -156,6 +177,23 @@ export function TicketForm(p: {
         disabled={!p.canReview}
         onPress={p.onReview}
       />
+      {gtt.state === 'yes' ? (
+        <Button
+          testID="ticket-gtt"
+          title="Create GTT"
+          variant="secondary"
+          onPress={() =>
+            router.replace(
+              gttHref({
+                exchange: t.exchange,
+                symbol: t.symbol,
+                action: t.action,
+                quantity: ticketUnits(t, meta),
+              }) as Href,
+            )
+          }
+        />
+      ) : null}
     </View>
   )
 }

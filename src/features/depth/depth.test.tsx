@@ -20,15 +20,22 @@ import { chartHref, ticketHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import DepthRoute from '../../app/(app)/depth/[key]'
+import { DepthPanel } from './components/DepthPanel'
 import { CONFIRM_SETTLE_MS, NO_BOOK_MS } from './model'
 import { DepthScreen } from './screens/DepthScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: jest.fn() }))
 const mockPush = jest.fn()
 let mockKey = 'NSE%3ARELIANCE'
+/** The stack the depth screen is on: by default it is the only screen. */
+const mockStack: { routes: { name: string; params?: object }[] } = { routes: [] }
+const mockBack = jest.fn()
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, back: mockBack }),
   useLocalSearchParams: () => ({ key: mockKey }),
+  useNavigation: () => ({
+    getState: () => ({ index: mockStack.routes.length - 1, routes: mockStack.routes }),
+  }),
 }))
 
 const FIVE_ONLY = 'This broker sends 5 levels here.'
@@ -101,7 +108,16 @@ const setup = (broker: string | null = 'dhan', o: SetupOptions = {}) => {
   // confirmedDepth is min(ack, the most levels any ws depth tick on the wire entry carried).
   const subs = createSubscriptionManager({ send: () => {} })
   subs.resendAll()
-  const acquire = jest.fn((r: SubRequest) => subs.acquire(r))
+  /** The holds not yet released: what the wire entry's consumers are asking for. */
+  const held = new Set<SubRequest>()
+  const acquire = jest.fn((r: SubRequest) => {
+    const release = subs.acquire(r)
+    held.add(r)
+    return () => {
+      held.delete(r)
+      release()
+    }
+  })
   const realtime = {
     acquire,
     isLive: jest.fn((ex: string, sym: string) => subs.isWired(ex, sym)),
@@ -161,7 +177,7 @@ const setup = (broker: string | null = 'dhan', o: SetupOptions = {}) => {
       </ServicesProvider>
     </SafeAreaInsetsContext.Provider>
   )
-  return { store, call, acquire, register, subs, tree }
+  return { store, call, acquire, held, register, subs, tree }
 }
 
 type Harness = ReturnType<typeof setup>
@@ -491,7 +507,8 @@ describe('confirming deeper levels (ruling 10)', () => {
     await h.tick({ depth: book(5) })
     expect(judge).toHaveBeenLastCalledWith(expect.objectContaining({ wsLevels: [5, 5] }))
     expect(screen.getByText(FIVE_ONLY)).toBeTruthy()
-  })
+    // 54 renders of a 20-level ladder: under a second alone, about 4 s in a full parallel run
+  }, 15_000)
 })
 
 describe('ladder', () => {
@@ -517,20 +534,23 @@ describe('ladder', () => {
         levels: 1,
       },
     })
-    expect(screen.getByTestId('depth-bid-0')).toHaveTextContent(/1,423\.90.*1,250.*7/)
+    expect(screen.getByTestId('depth-bid-0')).toHaveTextContent(/1,423\.90.*7.*1,250/)
     expect(screen.getByTestId('depth-ask-0')).toHaveTextContent(/1,424\.00.*40/)
   })
 
-  test('BUY and SELL open a MARKET ticket', async () => {
+  test('the ladder heads read Bid, Orders, Qty and Offer, Orders, Qty', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5) })
+    const head = screen.getByTestId('depth-ladder').children[0]
+    expect(JSON.stringify(head)).toMatch(/Bid.*Orders.*Qty.*Offer.*Orders.*Qty/)
+  })
+
+  test('BUY and SELL open a ticket with no type: LIMIT at the LTP (controller ruling 2026-11-28)', async () => {
     await open('NSE', 'RELIANCE')
     await fireEvent.press(screen.getByTestId('depth-buy'))
-    expect(mockPush).toHaveBeenLastCalledWith(
-      ticketHref({ ...RELIANCE, action: 'BUY', pricetype: 'MARKET' }),
-    )
+    expect(mockPush).toHaveBeenLastCalledWith(ticketHref({ ...RELIANCE, action: 'BUY' }))
     await fireEvent.press(screen.getByTestId('depth-sell'))
-    expect(mockPush).toHaveBeenLastCalledWith(
-      ticketHref({ ...RELIANCE, action: 'SELL', pricetype: 'MARKET' }),
-    )
+    expect(mockPush).toHaveBeenLastCalledWith(ticketHref({ ...RELIANCE, action: 'SELL' }))
   })
 
   test('logged out: the broker banner; BUY, SELL and level taps open nothing', async () => {
@@ -726,6 +746,29 @@ describe('quote-only and unknown', () => {
     expect(mockPush).toHaveBeenLastCalledWith(chartHref('NSE', 'RELIANCE'))
   })
 
+  test("from the instrument's own chart, Chart goes back to it rather than stacking another", async () => {
+    // the chart's own symbol change set its param encoded (setParams)
+    mockStack.routes = [
+      { name: '(tabs)' },
+      { name: 'chart/[key]', params: { key: 'NSE%3ARELIANCE' } },
+      { name: 'depth/[key]', params: { key: 'NSE:RELIANCE' } },
+    ]
+    try {
+      const a = await open('NSE', 'RELIANCE')
+      await fireEvent.press(screen.getByTestId('depth-chart'))
+      expect(mockBack).toHaveBeenCalledTimes(1)
+      expect(mockPush).not.toHaveBeenCalled()
+      await a.unmount()
+      // another instrument's chart beneath: a chart of this one is pushed
+      await open('NSE', 'INFY')
+      await fireEvent.press(screen.getByTestId('depth-chart'))
+      expect(mockPush).toHaveBeenLastCalledWith(chartHref('NSE', 'INFY'))
+      expect(mockBack).toHaveBeenCalledTimes(1)
+    } finally {
+      mockStack.routes = []
+    }
+  })
+
   test('an expired contract: "Expired or unknown", and no feed slot or poll', async () => {
     const h = await open('NFO', 'GONE')
     expect(screen.getByTestId('depth-unknown')).toHaveTextContent('Expired or unknown')
@@ -750,5 +793,36 @@ describe('depth route', () => {
     mockKey = 'RELIANCE'
     await render(<DepthRoute />)
     expect(screen.getByText('This link is incomplete.')).toBeTruthy()
+  })
+})
+
+describe('DepthPanel on its own', () => {
+  test('dhan, NSE, live: the level switch, and a bid tap reports a SELL LIMIT at its price', async () => {
+    const h = setup()
+    const onLevel = jest.fn()
+    await render(h.tree(<DepthPanel exchange="NSE" symbol="RELIANCE" onLevel={onLevel} />))
+    await pass(10)
+    expect(screen.getByTestId('depth-levels-20')).toBeTruthy()
+    await act(async () => {
+      jest.advanceTimersByTime(5)
+      h.store.put('NSE:RELIANCE', { depth: book(5), totalBuyQty: 5000, totalSellQty: 6000 }, 'ws')
+    })
+    expect(screen.getByTestId('depth-total-buy')).toHaveTextContent('5,000')
+    await fireEvent.press(screen.getByTestId('depth-bid-0'))
+    expect(onLevel).toHaveBeenLastCalledWith({
+      ...RELIANCE,
+      action: 'SELL',
+      pricetype: 'LIMIT',
+      price: 1423.9,
+    })
+  })
+
+  test('choosing 20 leaves no depth-5 hold behind (one book consumer)', async () => {
+    const h = setup()
+    await render(h.tree(<DepthPanel exchange="NSE" symbol="RELIANCE" onLevel={jest.fn()} />))
+    await pass(10)
+    await fireEvent.press(screen.getByTestId('depth-levels-20'))
+    const depth = [...h.held].filter((r) => r.mode === 3).map((r) => r.depth)
+    expect(depth).toEqual([20])
   })
 })

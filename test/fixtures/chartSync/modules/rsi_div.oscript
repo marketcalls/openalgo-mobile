@@ -1,0 +1,8 @@
+// The chart sync fixture's OpenScript study (design 13): an RSI in its own pane.
+version 1
+
+study("RSI fixture", overlay = false, precision = 2)
+
+len = input(14, "Length", min = 1, max = 500)
+r = rsi(close, len)
+plot(r, "RSI", orange, width = 2)

@@ -1,5 +1,6 @@
 // Exchange rules: the accepted set per server version (C2) and the ticket rules (C9,
 // frontend/src/lib/trading/terminal.ts:891-905).
+import type { ServerProduct } from '~/core/config/product'
 import { atLeast } from '~/core/config/version'
 import type { Product } from '../types'
 
@@ -24,6 +25,8 @@ export const DERIVATIVE_EXCHANGES: ReadonlySet<string> = new Set([
 ])
 
 export const isQuoteOnly = (ex: string): boolean => QUOTE_ONLY.has(ex)
+/** The section label for an exchange: the index exchanges share one. */
+export const exchangeLabel = (ex: string): string => (isQuoteOnly(ex) ? 'INDICES' : ex)
 export const usesLots = (ex: string): boolean => DERIVATIVE_EXCHANGES.has(ex)
 
 export const productOptionsFor = (ex: string): Product[] =>
@@ -43,10 +46,21 @@ export const ALL_EXCHANGES: readonly string[] = [
   'GLOBAL_INDEX',
 ]
 
-/** The exchanges a server accepts: 2.0.0.1 adds CRYPTO, 2.0.1.0 adds NCO and two indices. */
-export function searchExchanges(version: string | null): string[] {
+/**
+ * The versions that add exchanges, per product: on OpenAlgo web 2.0.0.1 adds CRYPTO and 2.0.1.0
+ * NCO and two indices; OpenAlgo Desktop (owner 2026-11-30) has them all from 1.0.0, to be checked
+ * when it ships device sign-in, as core/capabilities/gates.ts's DESKTOP_VERSION_GATES.
+ */
+const EXCHANGE_FLOORS: Readonly<Record<ServerProduct, { crypto: string; nco: string }>> = {
+  web: { crypto: '2.0.0.1', nco: '2.0.1.0' },
+  desktop: { crypto: '1.0.0', nco: '1.0.0' },
+}
+
+/** The exchanges a server of `product` at `version` accepts. */
+export function searchExchanges(version: string | null, product: ServerProduct): string[] {
+  const floors = EXCHANGE_FLOORS[product]
   const out = [...BASE]
-  if (atLeast(version, '2.0.0.1')) out.push('CRYPTO')
-  if (atLeast(version, '2.0.1.0')) out.push('NCO', 'MCX_INDEX', 'GLOBAL_INDEX')
+  if (atLeast(version, floors.crypto)) out.push('CRYPTO')
+  if (atLeast(version, floors.nco)) out.push('NCO', 'MCX_INDEX', 'GLOBAL_INDEX')
   return out
 }

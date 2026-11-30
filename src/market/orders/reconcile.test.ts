@@ -6,11 +6,14 @@ import {
   type Positionbook,
   PositionbookSchema,
 } from '../books/schemas'
+import type { BasketLeg } from './basket'
 import {
   findWorkingExit,
   NO_REPLY_DELAYS_MS,
   noReplyDelays,
+  poll,
   RECONCILE_DELAYS_MS,
+  reconcileBasket,
   reconcileCancelAll,
   reconcileClose,
   reconcilePlacement,
@@ -91,6 +94,35 @@ describe('the delays', () => {
     expect(sum(noReplyDelays(100))).toBe(sum(NO_REPLY_DELAYS_MS) + 4 * 30_000)
     // 100 children at 1 s each, after the 120 s a broker request may take
     expect(sum(noReplyDelays(100))).toBeGreaterThan(120_000 + 100 * 1_000)
+  })
+})
+
+describe('poll', () => {
+  const read = (n: number) => ({ found: n, checked: n >= 0 })
+  const done = (n: number) => n > 1
+
+  test('reads after each delay, skips a failed fetch, and stops at the first sure read that is done', async () => {
+    const fetch = answers<number>([1, new Error('offline'), -5, 2, 3])
+    expect(await poll({ sleep, delaysMs: [1, 2, 3, 4, 5] }, fetch, read, done, 0)).toEqual({
+      found: 2,
+      checked: true,
+    })
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1, 2, 3, 4])
+  })
+
+  test('a done read that is not sure goes on; the answer is the last read that worked', async () => {
+    const fetch = answers<number>([-2, new Error('offline')])
+    expect(await poll({ sleep }, fetch, (n) => ({ found: n, checked: false }), done, 0)).toEqual({
+      found: -2,
+      checked: false,
+    })
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([...RECONCILE_DELAYS_MS])
+  })
+
+  test('no fetch worked: `none`, not checked', async () => {
+    const fetch = answers<number>([new Error('offline')])
+    expect(await poll({ sleep }, fetch, read, done, 7)).toEqual({ found: 7, checked: false })
   })
 })
 
@@ -395,6 +427,95 @@ describe('reconcileSplit and unreadable rows', () => {
       ),
     )
     expect((await reconcileSplit({ fetchOrders: all, ...args })).checked).toBe(true)
+  })
+})
+
+describe('reconcileBasket', () => {
+  const CE = 'NIFTY01DEC2624500CE'
+  const PE = 'NIFTY01DEC2624500PE'
+  const leg = (o: Partial<BasketLeg> = {}): BasketLeg => ({
+    symbol: CE,
+    exchange: 'NFO',
+    action: 'BUY',
+    quantity: 75,
+    pricetype: 'LIMIT',
+    product: 'NRML',
+    price: 120.5,
+    trigger_price: 0,
+    disclosed_quantity: 0,
+    ...o,
+  })
+  const row = (o: Record<string, unknown>) =>
+    raw({ exchange: 'NFO', symbol: CE, product: 'NRML', quantity: '75', ...o })
+  const args = { sentAt: SENT_AT, sleep }
+
+  test('reconcileBasket finds each leg once, ignores known ids, and reports a leg still absent as null (RF 1)', async () => {
+    // two like legs and a short put; one CE row was in the book before the send
+    const legs = [leg(), leg(), leg({ symbol: PE, action: 'SELL' })]
+    const fetchOrders = fetches(
+      book(row({ orderid: 'OLD' }), row({ orderid: 'C1' })),
+      book(
+        row({ orderid: 'OLD' }),
+        row({ orderid: 'C1' }),
+        row({ orderid: 'P1', symbol: PE, action: 'SELL' }),
+      ),
+    )
+    const out = await reconcileBasket({ fetchOrders, legs, knownIds: new Set(['OLD']), ...args })
+    expect(out.found.map((r) => r?.orderid ?? null)).toEqual(['C1', null, 'P1'])
+    expect(out.checked).toBe(true)
+    // a leg still absent: every delay is read
+    expect(fetchOrders).toHaveBeenCalledTimes(3)
+  })
+
+  test('each leg is its own candidate: contract, side, product and quantity; it stops once every leg is found', async () => {
+    const legs = [leg(), leg({ symbol: PE, action: 'SELL', quantity: 150 })]
+    const fetchOrders = fetches(
+      book(
+        row({ orderid: 'SIDE', action: 'SELL' }),
+        row({ orderid: 'PROD', product: 'MIS' }),
+        row({ orderid: 'QTY', symbol: PE, action: 'SELL', quantity: '75' }),
+        row({ orderid: 'EXCH', exchange: 'BFO' }),
+        row({ orderid: 'STALE', timestamp: '25-Nov-2026 09:27:59' }),
+      ),
+      book(
+        row({ orderid: 'C1' }),
+        row({ orderid: 'P1', symbol: PE, action: 'SELL', quantity: '150' }),
+      ),
+    )
+    const out = await reconcileBasket({
+      fetchOrders,
+      legs,
+      knownIds: NONE,
+      ...args,
+      delaysMs: noReplyDelays(),
+    })
+    expect(out.found.map((r) => r?.orderid)).toEqual(['C1', 'P1'])
+    expect(out.checked).toBe(true)
+    expect(fetchOrders).toHaveBeenCalledTimes(2)
+  })
+
+  test('a leg missing while a row could not be read is not checked; no read working is all null', async () => {
+    const legs = [leg(), leg({ symbol: PE, action: 'SELL' })]
+    const some = fetches(book(row({ orderid: 'C1' }), unreadable()))
+    expect(
+      await reconcileBasket({ fetchOrders: some, legs, knownIds: NONE, ...args }),
+    ).toMatchObject({
+      found: [{ orderid: 'C1' }, null],
+      checked: false,
+    })
+    const all = fetches(
+      book(
+        row({ orderid: 'C1' }),
+        row({ orderid: 'P1', symbol: PE, action: 'SELL' }),
+        unreadable(),
+      ),
+    )
+    expect(
+      (await reconcileBasket({ fetchOrders: all, legs, knownIds: NONE, ...args })).checked,
+    ).toBe(true)
+    expect(
+      await reconcileBasket({ fetchOrders: fetches(network()), legs, knownIds: NONE, ...args }),
+    ).toEqual({ found: [null, null], checked: false })
   })
 })
 

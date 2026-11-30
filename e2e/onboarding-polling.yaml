@@ -1,12 +1,17 @@
-# The same onboarding with the mock's WS proxy off (WS_PORT=off): the feed test fails three
-# times, the profile is saved in polling mode, and prices still arrive by REST.
+# The same onboarding with the mock's WS proxy off (WS_PORT=off; device-only design 8.4): device
+# sign-in as in onboarding-live.yaml, then the feed test fails three times, the profile is saved
+# in polling mode, and prices still arrive by REST.
 appId: in.openalgo.mobile
 env:
   SERVER_URL: http://10.0.2.2:5000
-  API_KEY: abababababababababababababababababababababababababababababababab
 ---
 - launchApp:
     clearState: true
+# a new install shows the disclosure once, before the server step
+- assertVisible:
+    id: disclosure
+- tapOn:
+    id: disclosure-ack
 - tapOn:
     id: server-url
 - inputText: ${SERVER_URL}
@@ -15,12 +20,21 @@ env:
     id: server-continue
 - tapOn:
     id: http-ack
-- tapOn:
-    id: key-input
-- inputText: ${API_KEY}
-- hideKeyboard
-- tapOn:
-    id: key-continue
+- extendedWaitUntil:
+    visible:
+      id: device-code
+      text: "[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"
+    timeout: 20000
+# the approval the trader gives on the web, with every permission the app asked for
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"deviceApprove":true}'
+- extendedWaitUntil:
+    visible:
+      id: feed-test
+    timeout: 30000
+# discovery names no feed (the proxy is off): the address is the server's own, ws://10.0.2.2:8765
 - tapOn:
     id: feed-test
 # three handshakes, 1 s and 2 s apart, then the Save button appears with the polling help

@@ -3,8 +3,6 @@
 # PORT=5000 WS_PORT=8765 and reset before the flow.
 appId: in.openalgo.mobile
 ---
-- launchApp:
-    clearState: true
 - runFlow: onboarding-live.yaml
 - runScript:
     file: scripts/mock.js
@@ -13,7 +11,7 @@ appId: in.openalgo.mobile
 
 # add ITC to the watchlist: add mode stays open after a pick and ticks the row
 - tapOn:
-    id: wl-add
+    id: wl-search-add
 - tapOn:
     id: search-input
 - inputText: ITC
@@ -41,13 +39,18 @@ appId: in.openalgo.mobile
     direction: DOWN
     timeout: 15000
 
-# a LIMIT buy, reviewed as ANALYZE
+# a LIMIT buy from ITC's instrument sheet, reviewed as ANALYZE: the ticket opens on LIMIT at the
+# LTP, and 100 is typed over it (below the market, so the order rests for the modify)
 - tapOn:
-    id: watch-buy-NSE-ITC
+    id: watch-row-NSE-ITC
 - tapOn:
+    id: inst-buy
+- assertVisible:
     id: ticket-type-LIMIT
+    selected: true
 - tapOn:
     id: ticket-price
+- eraseText
 - inputText: "100"
 - hideKeyboard
 - tapOn:
@@ -97,7 +100,7 @@ appId: in.openalgo.mobile
     visible: No open orders
     timeout: 15000
 
-# depth: a tapped level fills the ticket as a LIMIT
+# depth: a tapped level in the instrument sheet fills the ticket as a LIMIT
 - tapOn: Watchlist
 - scrollUntilVisible:
     element:
@@ -106,8 +109,6 @@ appId: in.openalgo.mobile
     timeout: 15000
 - tapOn:
     id: watch-row-NSE-ITC
-- tapOn:
-    id: inst-depth
 - tapOn:
     id: depth-ask-0
 - assertVisible:
@@ -128,10 +129,9 @@ appId: in.openalgo.mobile
     timeout: 15000
 - assertVisible:
     id: order-result
+# the ticket replaced the sheet, so Done returns to the watchlist
 - tapOn:
     id: ticket-done
-# Done returns to the depth screen, a full-screen card over the tabs: leave it
-- back
 
 # Portfolio: close the position, then sell a holding
 - tapOn: Portfolio
@@ -173,4 +173,7 @@ appId: in.openalgo.mobile
     selected: true
 - assertVisible:
     id: ticket-product-CNC
+    selected: true
+- assertVisible:
+    id: ticket-type-LIMIT
     selected: true

@@ -1,8 +1,10 @@
-// What works on which OpenAlgo setup, and the lines that fix the common ones (design 7.1).
-// Onboarding and the app's polling banner both open it.
+// What works on which OpenAlgo setup, and the lines that fix the common ones (design 7.1), then
+// what the app is (About: the disclosure's three lines, always shown). Onboarding and the app's
+// polling banner both open it.
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { DisclosureLines } from '../components/DisclosureLines'
 import { ENV_LINES, HELP } from '../copy'
 
 export function SetupHelpScreen() {
@@ -29,12 +31,26 @@ export function SetupHelpScreen() {
       ))}
       <Text>{HELP.dockerRun}</Text>
 
+      <View testID="help-device" style={styles.section}>
+        <Text variant="heading">{HELP.device.title}</Text>
+        {HELP.device.lines.map((line) => (
+          <Text key={line}>{line}</Text>
+        ))}
+      </View>
+
       <Text variant="heading">Tunnels</Text>
       <Text>{HELP.tunnels}</Text>
       <Text>{HELP.cloudflaredIntro}</Text>
       <Text variant="mono" style={code}>
         {HELP.cloudflaredRule}
       </Text>
+
+      <View testID="help-disclosure" style={styles.about}>
+        <Text variant="heading" accessibilityRole="header">
+          About
+        </Text>
+        <DisclosureLines />
+      </View>
     </ScrollView>
   )
 }
@@ -44,4 +60,6 @@ const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 12, gap: 2 },
   setup: { fontWeight: '600' },
   code: { borderRadius: 6, padding: 8 },
+  section: { gap: 12 },
+  about: { gap: 12, marginTop: 8 },
 })

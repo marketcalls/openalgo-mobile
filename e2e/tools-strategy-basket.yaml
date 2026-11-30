@@ -1,0 +1,166 @@
+# Strategy Builder's basket in analyzer mode (CI job e2e-android; ux-bar T16F-01, T16F-03): the
+# web page runs on the device with live ticks through the shim (tool-net counts them), its layout
+# and CSP probes read 0, Short Straddle (a Neutral template) is found by its search and added
+# through its dialog, its two legs go to the native basket review as ANALYZE with the legging
+# warning and Confirm in view with no scroll (BR-1), Confirm places both in the sandbox, and a
+# swipe that starts on the payoff scrolls the page past the plot (F11-03). The CI
+# phone pass runs it again at 360 dp, dark, font 1.3. Needs the mock started with PORT=5000
+# WS_PORT=8765 and reset before the flow. If the WebView text is not found, read
+# e2e-debug-<PROFILE> first. The page text it taps is the pinned page's (openalgo.ref):
+# TemplateGrid.tsx (the "Neutral" chip with its count, "Search strategy...", the card),
+# TemplateDialog.tsx ("Add Strategy"), PositionsPanel.tsx ("Execute"), ExecuteBasketDialog.tsx
+# ("Execute (2)"), SymbolHeader.tsx (the feed state, "Prices: " by strategy.phone.css),
+# PayoffChart.tsx ("Profit / Loss", the y title phoneFigure keeps, and "Maximum profit").
+appId: in.openalgo.mobile
+---
+# Analyzer mode before onboarding, so the first mode the app reads is ANALYZE. No app launch
+# before it: onboarding-live launches with a cleared state, and a second clear-state launch lets
+# Android kill the relaunched app (the CI run clears the app before each flow).
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"analyzer":true}'
+- runFlow: onboarding-live.yaml
+
+# The watchlist and the builder keep ticking (the mock streams 10 ticks a second): every tap and
+# scroll waits at most 500 ms for the screen to settle (README).
+- tapOn:
+    text: "Tools"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: tool-tile-STRATEGYBUILDER
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: tool-tile-STRATEGYBUILDER
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: tool-ready
+    timeout: 20000
+# live ticks reach the page through the shim
+- extendedWaitUntil:
+    visible:
+      id: tool-net
+      text: "ticks [1-9]\\d*.*"
+    timeout: 20000
+# the chain has loaded (a template needs it: "Option chain not loaded yet" otherwise), and its
+# feed state reads as data, never a second LIVE beside the badge (SB-8, G16)
+- extendedWaitUntil:
+    visible: "Prices: (Live|Stale)"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: tool-layout
+      text: "overflow 0"
+    timeout: 10000
+- assertVisible:
+    id: tool-csp
+    text: "violations 0"
+- takeScreenshot: tools-strategy-builder
+
+# The builder opens on Bullish templates: Short Straddle is a Neutral one. The chip's text
+# carries its count ("Neutral 20"), so it is matched by its start (SB-2). At 360 dp and font 1.3
+# the chips are below the fold (run 46239801260).
+- scrollUntilVisible:
+    element:
+      text: "Neutral.*"
+    direction: DOWN
+    timeout: 20000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: "Neutral.*"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: "Search strategy.*"
+    waitToSettleTimeoutMs: 500
+- inputText: Short Straddle
+- hideKeyboard
+# The card, whose text runs on past the name ("2 legs"), never the search field that now holds
+# the same words; it opens the template's dialog, whose Add Strategy adds the legs.
+- tapOn:
+    text: ".*Short Straddle.+"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: "Add Strategy"
+    enabled: true
+    waitToSettleTimeoutMs: 500
+# The Positions panel's Execute is below the fold on a phone. Only the panel's button reads
+# "Execute" exactly ("Execute (2)" is the dialog's, which is not open yet).
+- scrollUntilVisible:
+    element:
+      text: "Execute"
+    direction: DOWN
+    timeout: 20000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: "Execute"
+    enabled: true
+    waitToSettleTimeoutMs: 500
+# On the CI emulator the WebView can read this press as a long press, which clicks nothing: in
+# run 46239801260 the app's main thread stalled 1.2 s across a 100 ms tap and the review never
+# opened. A press that opens no review is made once more (retry runs the block again only when
+# it failed). The review asks for Confirm, so a press places nothing by itself.
+- retry:
+    maxRetries: 1
+    commands:
+      - tapOn:
+          text: "Execute \\(2\\)"
+          enabled: true
+          waitToSettleTimeoutMs: 500
+      - extendedWaitUntil:
+          visible:
+            id: basket-review
+          timeout: 15000
+# BR-1: Confirm is pinned in the footer, in view with no scroll
+- assertVisible:
+    id: basket-confirm
+- assertVisible:
+    id: basket-mode-badge
+    text: ANALYZE
+- assertVisible:
+    id: basket-legging
+- takeScreenshot: basket-review
+# Confirm stays disabled until the review has read the mode and the order book
+- tapOn:
+    id: basket-confirm
+    enabled: true
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: basket-result-text
+      text: "Sandbox · 2 of 2 legs placed"
+    timeout: 20000
+- takeScreenshot: basket-placed
+- tapOn:
+    id: basket-done
+    waitToSettleTimeoutMs: 500
+
+# F11-03: a vertical swipe that starts on the payoff's centre scrolls the page instead of
+# zooming the plot. Its y title sits at the plot's mid-height, so once that is centred on the
+# screen, the screen's centre is the plot's. A zoom would leave the title where it was; the
+# scroll takes it above the page's top edge, at any font size. The swipe starts just below the
+# centre, still on the plot at font 1 and 1.3, and runs to the top: one swipe scrolled 740 to 960
+# px across runs, and at 740 the title's top was still in view (run 46352695950). What is below the payoff is then
+# on screen: its Maximum profit and loss cards, then its table of representative values. The
+# fling's length varies, and one landed past both cards at font 1 and 1.3 with the table in view
+# (run 46405913913), so any of the three counts; only the payoff draws them. The What-If
+# Simulator is further down, out of one swipe's reach at 1.3 (run 46342091798).
+- scrollUntilVisible:
+    element:
+      text: "Profit / Loss"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+    waitToSettleTimeoutMs: 500
+- swipe:
+    start: 50%, 57%
+    end: 50%, 5%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible: "Profit / Loss"
+    timeout: 5000
+- assertVisible: "Maximum (profit|loss)|Representative payoff values"
+- takeScreenshot: builder-payoff-swipe

@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, Text } from 'react-native'
+import type { Capabilities } from '~/core/capabilities/gates'
+import { createCapabilityStore } from '~/core/capabilities/store'
 import { profileStorage } from '~/core/config/storage'
 import type { Api } from '~/core/http/api'
 import { ApiError } from '~/core/http/errors'
@@ -13,6 +15,8 @@ import orderbookFixture from '../../test/fixtures/openalgo-docs/orderbook.json'
 import { memoryKV } from '../../test/helpers/memoryKV'
 import { SymbolSchema } from './instruments/meta'
 import { useInstrument } from './instruments/useInstrument'
+import type { MasterDb } from './master/db'
+import { createMemoryMasterDb } from './master/memoryDb'
 import {
   createTrading,
   TENTATIVE_TTL_MS,
@@ -26,13 +30,29 @@ import {
 
 const NOW = Date.UTC(2026, 10, 24, 5, 0)
 
+const CAPS: Capabilities = {
+  host: 'https://algo.example.com',
+  version: '2.0.3.5',
+  versionSource: 'app-info',
+  endpoints: null,
+  probed: {},
+  fields: {},
+  features: {},
+  ws: { orderStream: true, ping: true, close1012: true, authDeadline: true },
+  probedAt: NOW,
+}
+
 function fakeServices() {
   const calls: unknown[] = []
+  /** The broker the feed's auth reply named. */
+  let feedBroker: string | null = null
   const api: Api = {
     async call(id, body, schema) {
       if (id === 'analyzer') return schema.parse(analyzeFixture)
       if (id === 'orderbook') return schema.parse(orderbookFixture)
       calls.push(body)
+      if (id === 'gttorderbook')
+        return schema.parse({ status: 'success', data: [], mode: 'analyze' })
       if (body.symbol === 'GONE') {
         throw new ApiError({
           kind: 'Unsupported',
@@ -50,13 +70,18 @@ function fakeServices() {
   const s = {
     api,
     storage: profileStorage(memoryKV(), 'p1'),
+    caps: createCapabilityStore(profileStorage(memoryKV(), 'p1')),
     profile: { get: () => ({ id: 'p1' }) },
+    realtime: { status: () => ({ broker: feedBroker }) },
     queryClient: new QueryClient({
       defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
     }),
     orderEvents: createOrderEventBus(),
   } as unknown as Services
-  return { s, calls }
+  const setFeedBroker = (b: string | null) => {
+    feedBroker = b
+  }
+  return { s, calls, setFeedBroker }
 }
 
 const Probe = ({ ex, sym }: { ex: string; sym: string }) => {
@@ -66,17 +91,33 @@ const Probe = ({ ex, sym }: { ex: string; sym: string }) => {
   )
 }
 
-const mount = async (ui: React.ReactElement, s: Services) => {
+const NOW_FN = () => NOW
+
+const mount = async (ui: React.ReactElement, s: Services, masterDb?: Promise<MasterDb>) => {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Number.POSITIVE_INFINITY } },
   })
   return await render(
     <ServicesProvider value={s}>
       <QueryClientProvider client={qc}>
-        <TradingProvider now={() => NOW}>{ui}</TradingProvider>
+        <TradingProvider now={NOW_FN} masterDb={masterDb}>
+          {ui}
+        </TradingProvider>
       </QueryClientProvider>
     </ServicesProvider>,
   )
+}
+
+const NIFTY_CE = {
+  symbol: 'NIFTY30DEC2624000CE',
+  name: 'NIFTY',
+  exchange: 'NFO',
+  expiry: '30-DEC-26',
+  strike: 24000,
+  lotsize: 65,
+  tick: 0.05,
+  itype: 'CE',
+  underlying: 'NIFTY',
 }
 
 const Bad = () => {
@@ -108,6 +149,39 @@ describe('Trading', () => {
     // the query the header badge reads (useAnalyzer), so the two never disagree
     expect(s.queryClient.getQueryData(qk.analyzer('p1'))).toMatchObject({ mode: 'analyze' })
     s.queryClient.clear()
+  })
+
+  test('createTrading holds the GTT api: the book asks for every status', async () => {
+    const { s, calls } = fakeServices()
+    const t = createTrading(s, { now: () => NOW })
+    await expect(t.gtt.book()).resolves.toEqual({ rows: [], dropped: 0, analyze: true })
+    expect(calls).toEqual([{ status: 'all' }])
+  })
+
+  test("a GTT reply's evidence goes to the caps, under the broker named at that moment and the reply's mode", async () => {
+    const { s, setFeedBroker } = fakeServices()
+    await s.caps.save(CAPS)
+    const t = createTrading(s, { now: () => NOW })
+    // no broker named yet: nothing to record it under
+    await t.gtt.book()
+    expect(s.caps.get()?.features).toEqual({})
+    setFeedBroker('dhan')
+    await t.gtt.book()
+    expect(s.caps.get()?.features).toEqual({ 'gtt:dhan:analyze': true })
+  })
+
+  test('createTrading holds the symbol master on the given database, and the options data', async () => {
+    const { s } = fakeServices()
+    const db = createMemoryMasterDb()
+    await db.write('p1', 'NFO', '2026-11-24', async (add) => {
+      await add([NIFTY_CE])
+      return 1
+    })
+    const t = createTrading(s, { now: () => NOW, masterDb: Promise.resolve(db) })
+    expect(await t.master.hasOptions('NFO', 'NIFTY')).toBe(true)
+    expect(typeof t.options.chain).toBe('function')
+    // without one, the master lives in memory: nothing is stored yet
+    expect(await createTrading(s, { now: () => NOW }).master.hasOptions('NFO', 'NIFTY')).toBeNull()
   })
 
   test('useTrading outside the provider throws', async () => {
@@ -274,6 +348,27 @@ const GrabTrading = () => {
   trading = useTrading()
   return null
 }
+
+describe('Trading.master', () => {
+  test('the provider builds one container for its database, which mounting never waits for', async () => {
+    const { s } = fakeServices()
+    const opening = new Promise<MasterDb>(() => {})
+    const view = await mount(<GrabTrading />, s, opening)
+    const first = trading
+    expect(first).toBeDefined()
+    await view.rerender(
+      <ServicesProvider value={s}>
+        <QueryClientProvider client={new QueryClient()}>
+          <TradingProvider now={NOW_FN} masterDb={opening}>
+            <GrabTrading />
+          </TradingProvider>
+        </QueryClientProvider>
+      </ServicesProvider>,
+    )
+    expect(trading).toBe(first)
+    trading = undefined
+  })
+})
 
 describe('Trading.eventWatch', () => {
   beforeEach(() => jest.useFakeTimers({ now: NOW }))

@@ -1,6 +1,8 @@
 // One order write, sent at most once (design 7.10): the analyzer mode is read again and must
-// match the badge the user confirmed (Review Focus 2), a live write may ask for biometrics,
-// and the request goes out once, never retried. A reply that may hide a placed order is
+// match the badge the user confirmed (Review Focus 2), the first live write that can open or
+// change a position shows the one-time notice (liveRisk.ts; then the mode is read afresh), a live
+// write's `confirmLive` hook no longer prompts (owner, 2026-11-28; the hook goes in 0.3.0), and the
+// request goes out once, never retried. A reply that may hide a placed order is
 // `maybe`, which the caller reconciles against the books; it never re-sends. A reply that shows
 // the server went LIVE after an ANALYZE review is `done` with `liveSurprise`, which the caller
 // must show as a danger notice.
@@ -9,6 +11,7 @@ import { ApiError, isRecord, userMessage } from '~/core/http/errors'
 import { log } from '~/core/log/logger'
 import type { BookInvalidator } from '~/core/query/invalidate'
 import type { AnalyzerGate, AnalyzerMode } from './analyzerGate'
+import type { RiskNotice } from './liveRisk'
 
 const TAG = 'orders'
 
@@ -20,6 +23,10 @@ export type ActionKind =
   | 'cancelAll'
   | 'closeOne'
   | 'closeAll'
+  | 'gttPlace'
+  | 'gttModify'
+  | 'gttCancel'
+  | 'basket'
 
 export type Outcome<R> =
   /**
@@ -46,6 +53,21 @@ export const READ_DEADLINE_MS = 5_000
 /** The account screen's copy for a biometric check that failed (ruling 4). */
 export const CONFIRM_FAILED = 'Could not confirm with biometrics. Try again.'
 
+/**
+ * The writes that can open or change a position at the broker: the first one in LIVE shows the
+ * one-time notice (liveRisk.ts). A cancellation only takes an order back, so it never asks.
+ */
+export const RISK_KINDS: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  'place',
+  'split',
+  'modify',
+  'closeOne',
+  'closeAll',
+  'gttPlace',
+  'gttModify',
+  'basket',
+])
+
 /** What went to the broker, by the write's kind, for the LIVE notice. */
 const SENT_LIVE: Record<ActionKind, string> = {
   place: 'This order was placed',
@@ -55,6 +77,10 @@ const SENT_LIVE: Record<ActionKind, string> = {
   cancel: 'This cancellation was sent',
   cancelAll: 'Cancel all was sent',
   closeAll: 'Close all was sent',
+  gttPlace: 'This GTT was placed',
+  gttModify: 'This GTT change was sent',
+  gttCancel: 'This GTT cancellation was sent',
+  basket: 'This basket was placed',
 }
 
 /** The danger notice for a `liveSurprise` outcome of a `kind` write. */
@@ -71,6 +97,8 @@ export type SubmitArgs<R> = {
   /** Sends the write; called at most once. */
   send: () => Promise<R>
   gate: Pick<AnalyzerGate, 'read' | 'noteReply' | 'invalidate'>
+  /** The one-time notice before the first live write of a RISK_KINDS kind (`liveRiskNotice`). */
+  riskNotice: () => Promise<RiskNotice>
   /** The biometric check for a live write (`confirmLiveOrder`). */
   confirmLive: () => Promise<PromptResult>
   books: Pick<BookInvalidator, 'poke'>
@@ -89,15 +117,12 @@ export async function readMode(gate: Pick<AnalyzerGate, 'read'>): Promise<Analyz
   }
 }
 
-export async function submitOrderAction<R>({
-  kind,
-  shownMode,
-  send,
-  gate,
-  confirmLive,
-  books,
-  onSemiAuto,
-}: SubmitArgs<R>): Promise<Outcome<R>> {
+/** The mode as the server reads it now, checked against the badge the user confirmed. */
+async function checkMode<R>(
+  kind: ActionKind,
+  shownMode: AnalyzerMode,
+  gate: Pick<AnalyzerGate, 'read'>,
+): Promise<Outcome<R> | null> {
   let mode: AnalyzerMode
   try {
     mode = await readMode(gate)
@@ -109,6 +134,37 @@ export async function submitOrderAction<R>({
   if (mode !== shownMode) {
     log.info(TAG, `${kind}: the server is now in ${mode} mode, not sent`)
     return { kind: 'mode_changed', now: mode }
+  }
+  return null
+}
+
+export async function submitOrderAction<R>({
+  kind,
+  shownMode,
+  send,
+  gate,
+  riskNotice,
+  confirmLive,
+  books,
+  onSemiAuto,
+}: SubmitArgs<R>): Promise<Outcome<R>> {
+  const changed = await checkMode<R>(kind, shownMode, gate)
+  if (changed) return changed
+  const mode = shownMode
+
+  if (mode === 'live' && RISK_KINDS.has(kind)) {
+    const notice = await riskNotice().catch((e: unknown) => {
+      log.warn(TAG, `${kind}: the live notice failed`, e)
+      return 'cancelled' as const
+    })
+    if (notice === 'cancelled') return { kind: 'cancelled' }
+    if (notice === 'acked') {
+      // It was open for as long as the trader read it: the server's mode is read again, afresh
+      // (not the reading from before it), so a switch to ANALYZE meanwhile sends nothing.
+      gate.invalidate()
+      const after = await checkMode<R>(kind, shownMode, gate)
+      if (after) return after
+    }
   }
 
   if (mode === 'live') {

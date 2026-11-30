@@ -3,17 +3,26 @@ import type { FeedState } from '~/core/realtime/types'
 import type { BrokerSession } from '~/core/services/connection'
 import { Badge } from './Badge'
 
-/** The connection badges, in a fixed order: transport, feed, broker session, then the mode. */
+/**
+ * The connection badges, in a fixed order: transport, feed, broker session, a view-only sign-in,
+ * then the mode. A screen whose header already shows the mode (the chart, a tool) passes
+ * `mode={false}`, so the screen shows one LIVE or ANALYZE badge, not two. `viewOnly` is a device
+ * signed in without Trading (device sign-in design 8.5): every order it sends is refused unsent.
+ */
 export function StatusBadges({
   transport,
   feed,
   brokerSession,
   analyzer,
+  mode = true,
+  viewOnly = false,
 }: {
   transport: 'https' | 'http'
   feed: FeedState
   brokerSession: BrokerSession
   analyzer: 'live' | 'analyze' | 'unknown'
+  mode?: boolean
+  viewOnly?: boolean
 }) {
   return (
     <View style={styles.row}>
@@ -24,7 +33,8 @@ export function StatusBadges({
       {brokerSession === 'logged_out' ? (
         <Badge testID="badge-broker" label="Broker logged out" tone="danger" />
       ) : null}
-      {analyzer === 'live' ? (
+      {viewOnly ? <Badge testID="badge-view-only" label="View only" tone="warning" /> : null}
+      {!mode ? null : analyzer === 'live' ? (
         <Badge testID="mode-badge" label="LIVE" tone="danger" />
       ) : analyzer === 'analyze' ? (
         <Badge testID="mode-badge" label="ANALYZE" tone="analyze" />

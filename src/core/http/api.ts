@@ -23,19 +23,46 @@ export type Api = {
   ): Promise<T>
 }
 
+/** `Api` plus the GET-only routes: a read-lane call that is shared per query and never self-heals. */
+export type KeyedApi = Api & {
+  get<T>(
+    id: EndpointId,
+    query: Record<string, string>,
+    schema: z.ZodType<T>,
+    o?: RequestOptions & { authed?: boolean },
+  ): Promise<T>
+}
+
 export type ApiDeps = {
-  http: Pick<HttpClient, 'request'>
+  /** A fake that only sends POSTs may leave `get` out; `KeyedApi.get` then throws. */
+  http: Pick<HttpClient, 'request'> & Partial<Pick<HttpClient, 'get'>>
   scheduler: Pick<Scheduler, 'run'>
   fields: FieldGate
 }
 
 /** JSON with object keys sorted at every depth, so equal bodies give equal strings. */
-function stableJson(v: unknown): string {
+export function stableJson(v: unknown): string {
   return JSON.stringify(v, (_k, x: unknown) =>
     isRecord(x)
       ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : x,
   )
+}
+
+/** Each schema object's own number. Callers share a request only when they parse it with the
+ *  same schema: a shared promise carries one parse, so a page's raw pass-through and a native
+ *  read of the same body must never swap replies (optionchain: PassThroughSchema beside
+ *  OptionChainSchema). */
+const schemaIds = new WeakMap<object, number>()
+let lastSchemaId = 0
+function schemaKey(schema: object): number {
+  let n = schemaIds.get(schema)
+  if (n === undefined) {
+    lastSchemaId += 1
+    n = lastSchemaId
+    schemaIds.set(schema, n)
+  }
+  return n
 }
 
 /** The fields to drop when `e` is a read refusing only optional fields that were sent. */
@@ -47,7 +74,7 @@ function healable(def: EndpointDef, sent: Record<string, unknown>, e: unknown) {
   return all ? e.unknownFields : undefined
 }
 
-export function createApi({ http, scheduler, fields }: ApiDeps): Api {
+export function createApi({ http, scheduler, fields }: ApiDeps): KeyedApi {
   function send<T>(
     id: EndpointId,
     body: Record<string, unknown>,
@@ -57,9 +84,9 @@ export function createApi({ http, scheduler, fields }: ApiDeps): Api {
     return scheduler.run({
       endpoint: id,
       lane: ENDPOINTS[id].lane,
-      // The body never holds the key: the client adds it. The scheduler skips orders, and a
-      // fresh read is never shared.
-      dedupeKey: o?.fresh ? undefined : `${id} ${stableJson(body)}`,
+      // The body never holds the sign-in: the client adds it. The scheduler skips orders, and a
+      // fresh read is never shared; a read parsed with another schema is another read.
+      dedupeKey: o?.fresh ? undefined : `${id} s${schemaKey(schema)} ${stableJson(body)}`,
       // The caller's abort rejects only this call; the request itself aborts on the
       // scheduler's signal, once every caller sharing it has aborted.
       signal: o?.signal,
@@ -68,6 +95,18 @@ export function createApi({ http, scheduler, fields }: ApiDeps): Api {
   }
 
   return {
+    get(id, query, schema, o) {
+      const get = http.get
+      if (!get) throw new Error('this client sends no GET routes')
+      return scheduler.run({
+        endpoint: id,
+        lane: ENDPOINTS[id].lane,
+        dedupeKey: o?.fresh ? undefined : `${id} s${schemaKey(schema)} ${stableJson(query)}`,
+        signal: o?.signal,
+        exec: (signal) => get(id, query, schema, { ...o, signal }),
+      })
+    },
+
     async call(id, body, schema, o) {
       const sent = fields.adapt(id, body)
       try {

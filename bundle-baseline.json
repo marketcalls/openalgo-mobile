@@ -1,15 +1,32 @@
 {
   "growth": 0.05,
   "limits": {
-    "android": 4340000,
-    "ios": 4340000,
+    "android": 7000000,
+    "ios": 7000000,
     "chartDom": 2330000,
-    "toolDom": 1900000
+    "toolDom": 1900000,
+    "chartRuntime": 1655288,
+    "toolDomPages": {
+      "OptionToolsDom": 2200000,
+      "SeriesToolsDom": 2200000,
+      "StrategyBuilderDom": 4347344,
+      "VolSurfaceDom": 2529065
+    }
   },
   "baseline": {
-    "android": 4205603,
-    "ios": 4106890,
-    "chartDom": null,
-    "toolDom": null
+    "android": 6716201,
+    "ios": 6611762,
+    "chartDom": 2140872,
+    "toolDom": 4152122,
+    "toolDomPages": {
+      "OptionToolsDom": 1962403,
+      "PortfolioToolsDom": 1663007,
+      "SectorRotationDom": 1328970,
+      "SeriesToolsDom": 1232796,
+      "StrategyBuilderDom": 4152122,
+      "StrategyPortfolioDom": 926566,
+      "VolSurfaceDom": 2413003
+    },
+    "chartRuntime": 1576465
   }
 }

@@ -1,11 +1,14 @@
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { DeviceKitContext } from '~/core/auth/contract'
 import { usePrefs } from '~/core/config/prefs'
 import { applyPrivacy } from '~/core/platform/privacy'
-import { defaultDeps } from '~/core/services/deps'
+import { defaultDeps, defaultDeviceKit } from '~/core/services/deps'
 import { bootSession, useSession } from '~/core/services/services'
+import { ThemedStatusBar } from '~/ui/ThemedStatusBar'
 import { ThemeProvider, useTheme } from '~/ui/theme'
 
 // Held until boot decides where to go; the app group releases it after its first unlock.
@@ -29,18 +32,22 @@ export default function RootLayout() {
 
   if (status === 'loading') return null
 
-  // No GestureHandlerRootView yet: nothing in M1 uses a gesture, and gesture-handler bundles
-  // Reanimated, about 1.3 MB of Hermes bytecode, which breaks the 4.34 MB budget (design 12).
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <RootStack />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          {/* Onboarding and the in-app switch sign in with the kit (useDeviceKit). */}
+          <DeviceKitContext.Provider value={defaultDeviceKit}>
+            <ThemedStatusBar />
+            <RootStack />
+          </DeviceKitContext.Provider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   )
 }
 
-/** Exactly one group is reachable: the app once a key is saved, onboarding until then. */
+/** Exactly one group is reachable: the app once a sign-in is saved, onboarding until then. */
 function RootStack() {
   const status = useSession((s) => s.status)
   const { c } = useTheme()

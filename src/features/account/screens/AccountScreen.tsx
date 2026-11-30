@@ -1,30 +1,40 @@
-// The Account tab (design 7.2): the connection, the analyzer mode, the broker, settings and the
-// way to the other account screens.
+// The Account tab (design 7.2): the connection, this phone's device sign-in (device sign-in design
+// 12.1), the analyzer mode (read, never switched here: design 8.5), the broker, settings, the way
+// to the other account screens, and the app's name and version.
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { usePrefs } from '~/core/config/prefs'
+import { PRODUCT_NAMES } from '~/core/config/product'
+import { profileProduct } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
 import { backupHref } from '~/market/links'
+import { BrandMark } from '~/ui/BrandMark'
 import { Button } from '~/ui/Button'
 import { ListRow } from '~/ui/ListRow'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
-import { useAnalyzer, useToggleAnalyzer } from '../api'
+import { useAnalyzer } from '../api'
+import { SignInGroup } from '../components/SignInGroup'
+import { SIGN_IN_COPY } from '../signIn'
+import { useStoredUpdate } from '../update'
 
 export const ACCOUNT_COPY = {
-  versionUnknown: 'unknown, 2.0.0.0 or later',
+  /** After "OpenAlgo ": no floor is claimed, since discovery, not the version, let it in. */
+  versionUnknown: 'version unknown',
   semiAuto:
     'Mode switching is off because this account uses Semi-Auto orders. Change the mode on the web.',
   noPasscode: 'Set a device passcode to use app lock',
-  noPasscodeConfirm: 'Set a device passcode to confirm live actions',
   login: 'Log in to your broker',
   hideContent: 'Hide content in screenshots and recent apps',
-  confirmLive: 'Confirm live actions with biometrics',
+  updateCheck: 'Check for app updates',
+  updateCaption:
+    'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
+  oneTap: 'One-tap trading',
+  help: 'Help & about',
 } as const
 
 const LOCK_AFTER = [
@@ -44,11 +54,10 @@ const BROKER_TEXT = {
 export function AccountScreen() {
   const s = useServices()
   const router = useRouter()
-  const { c } = useTheme()
   const conn = useConnection()
   const prefs = usePrefs()
   const mode = useAnalyzer()
-  const { toggle, pending, error } = useToggleAnalyzer()
+  const update = useStoredUpdate()
   const [lockAvailable, setLockAvailable] = useState(true)
 
   useEffect(() => {
@@ -78,7 +87,7 @@ export function AccountScreen() {
         <Text variant="heading">Server</Text>
         <Text testID="account-url">{profile.restOrigin}</Text>
         <Text variant="caption" tone="muted" testID="account-version">
-          {`OpenAlgo ${profile.serverVersion ?? ACCOUNT_COPY.versionUnknown}`}
+          {`${PRODUCT_NAMES[profileProduct(profile)]} ${profile.serverVersion ?? ACCOUNT_COPY.versionUnknown}`}
         </Text>
         <Text variant="caption" tone="muted">{`Broker: ${broker ?? 'unknown'}`}</Text>
         <Text variant="caption" tone="muted" testID="account-feed">
@@ -91,12 +100,9 @@ export function AccountScreen() {
           title="Server settings"
           onPress={() => router.push('/account/server')}
         />
-        <ListRow
-          testID="link-key"
-          title="Change API key"
-          onPress={() => router.push('/account/key')}
-        />
       </View>
+
+      <SignInGroup />
 
       <View style={styles.group}>
         <Text variant="heading">Trading mode</Text>
@@ -105,22 +111,14 @@ export function AccountScreen() {
             {ACCOUNT_COPY.semiAuto}
           </Text>
         ) : (
-          <View style={styles.rowBetween}>
+          <>
             <Text>{mode === 'analyze' ? 'ANALYZE (sandbox)' : 'LIVE'}</Text>
-            <Switch
-              testID="analyzer-toggle"
-              accessibilityLabel="Analyzer (sandbox) mode"
-              value={mode === 'analyze'}
-              disabled={mode === 'unknown' || pending}
-              onValueChange={(on) => void toggle(on ? 'analyze' : 'live')}
-            />
-          </View>
+            {/* the switch changes every surface of the install: not for a device (design 8.5) */}
+            <Text testID="analyzer-device" variant="caption" tone="muted">
+              {SIGN_IN_COPY.analyzerDevice}
+            </Text>
+          </>
         )}
-        {error ? (
-          <Text testID="analyzer-error" style={{ color: c.destructive }}>
-            {error}
-          </Text>
-        ) : null}
       </View>
 
       <View style={styles.group}>
@@ -181,20 +179,20 @@ export function AccountScreen() {
         ) : null}
 
         <View style={styles.rowBetween}>
-          <Text style={styles.fill}>{ACCOUNT_COPY.confirmLive}</Text>
+          <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
           <Switch
-            testID="pref-confirm-live"
-            accessibilityLabel={ACCOUNT_COPY.confirmLive}
-            value={prefs.confirmLiveWrites && lockAvailable}
-            disabled={!lockAvailable}
-            onValueChange={(v) => prefs.setPrefs({ confirmLiveWrites: v })}
+            testID="pref-update-check"
+            accessibilityLabel={ACCOUNT_COPY.updateCheck}
+            value={prefs.updateCheck}
+            onValueChange={(v) => prefs.setPrefs({ updateCheck: v })}
           />
         </View>
-        {lockAvailable ? null : (
-          <Text variant="caption" tone="muted" testID="confirm-live-unavailable">
-            {ACCOUNT_COPY.noPasscodeConfirm}
-          </Text>
-        )}
+        <Text variant="caption" tone="muted">
+          {ACCOUNT_COPY.updateCaption}
+        </Text>
+        {update && prefs.updateCheck ? (
+          <Text testID="account-update">{`Version ${update.version} is available`}</Text>
+        ) : null}
         {Platform.OS === 'android' ? (
           <View style={styles.rowBetween}>
             <Text style={styles.fill}>{ACCOUNT_COPY.hideContent}</Text>
@@ -209,6 +207,17 @@ export function AccountScreen() {
       </View>
 
       <View>
+        {/* the chart's one-tap switch and its defaults: its own screen (owner, 2026-11-28) */}
+        <ListRow
+          testID="link-one-tap"
+          title={ACCOUNT_COPY.oneTap}
+          right={
+            <Text tone="muted" testID="link-one-tap-state">
+              {prefs.chartOneTap ? 'On' : 'Off'}
+            </Text>
+          }
+          onPress={() => router.push('/account/one-tap')}
+        />
         <ListRow
           testID="link-diagnostics"
           title="Diagnostics"
@@ -224,15 +233,26 @@ export function AccountScreen() {
           title="Lost phone"
           onPress={() => router.push('/account/lost-phone')}
         />
+        {/* Help, whose About keeps the disclosure reachable after onboarding (controller ruling) */}
         <ListRow
-          testID="sign-out"
-          title="Sign out"
-          onPress={() => router.push('/account/sign-out')}
+          testID="link-help"
+          title={ACCOUNT_COPY.help}
+          onPress={() => router.push('/help')}
         />
       </View>
-      <Text variant="caption" tone="muted" testID="app-version">
-        {`OpenAlgo app ${Constants.expoConfig?.version ?? 'unknown'}`}
-      </Text>
+      <View style={styles.group} testID="account-about">
+        <Text variant="heading">About</Text>
+        <View style={styles.about}>
+          {/* Decorative: the app name beside it says OpenAlgo. */}
+          <BrandMark testID="about-mark" size={40} decorative />
+          <View style={styles.fill}>
+            <Text testID="app-name">{Constants.expoConfig?.name ?? 'OpenAlgo'}</Text>
+            <Text variant="caption" tone="muted" testID="app-version">
+              {`Version ${Constants.expoConfig?.version ?? 'unknown'}`}
+            </Text>
+          </View>
+        </View>
+      </View>
     </ScrollView>
   )
 }
@@ -248,4 +268,5 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   fill: { flex: 1 },
+  about: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })

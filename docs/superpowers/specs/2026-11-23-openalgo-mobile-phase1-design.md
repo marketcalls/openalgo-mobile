@@ -40,7 +40,7 @@ The product owner wants a complete rebuild:
 **Goals (phase 1)**
 1. **One codebase** for Android and iOS: React Native + Expo.
 2. **Works with the servers people already run.**
-   - Any OpenAlgo **2.0.0.0 or later** (released 2026-01-22).
+   - Any OpenAlgo **2.0.3.0 or later** (released 2026-10-29; 2.0.0.0 until the owner raised it on 2026-11-28, section 17).
    - Connected with a server URL and the user's API key, using only `/api/v1` and the WebSocket.
    - Features newer than the server switch off cleanly.
    - Setups without a reachable WebSocket fall back to polling.
@@ -77,10 +77,10 @@ The product owner wants a complete rebuild:
 - Push notifications.
 - Over-the-air JS updates.
 - Offline trading.
-- GTT orders.
+- ~~GTT orders.~~ Moved into scope for 0.2.0 (section 17).
 - Web pages outside `/tools`: Scalping, Historify, Flow, strategies and admin.
 - Public Play Store and App Store listings. They come after phase 1; phase 1 ships through GitHub Releases and TestFlight.
-- Servers older than 2.0.0.0. The app shows "Update OpenAlgo" and how to do it.
+- Servers older than 2.0.3.0. The app shows "Update OpenAlgo" and how to do it.
 
 **Anti-goals (this would count as a failure even if it "works")**
 - The app only works after the user changes their server.
@@ -105,12 +105,15 @@ The product owner wants a complete rebuild:
 | **The product owner runs the M0 phone test** with the spike APK; chart and tools work waits for the results | 2026-11-23 |
 | **Build on the API existing servers already expose** (`/api/v1` + WebSocket, API key), as the Flutter app did. No server changes. *Supersedes Approach A (OAuth device tokens and server changes) from 2026-11-23* | 2026-11-23 |
 | **http is allowed for home-network addresses only**, with a visible warning; everything else must be https. *Supersedes "https only" from 2026-11-23* | 2026-11-24 |
-| **Minimum server: OpenAlgo 2.0.0.0** (2026-01-22); older servers see "Update OpenAlgo" | 2026-11-24 |
+| **Minimum server: OpenAlgo 2.0.3.0** (2026-10-29); older servers see "Update OpenAlgo". *Supersedes 2.0.0.0 (2026-01-22) from 2026-11-24* | 2026-11-28 |
 | *Withdrawn:* Action Center approvals in phase 1 (approved 2026-11-23). The stock API cannot list or approve queued orders | 2026-11-24 |
 | **User content stays on the phone** (watchlists, saved strategies, drawings), with backup and restore | 2026-11-24 |
 | **Real-data testing uses a local test server** on the development Mac, in analyzer mode, logged in to the owner's broker; never the live trading server | 2026-11-24 |
 | **Market depth:** tap a level to prefill a limit order; 20/30 levels where the broker supports them | 2026-11-24 |
 | **Design approved; implement** ("implement the plan with market depth") | 2026-11-24 |
+| **No app stores.** Android ships as a signed APK on GitHub Releases. The iPhone route is still open | 2026-11-25 |
+| **v0.1.0 released** (M0–M2), signed with a new release key | 2026-11-26 |
+| **0.2.0 scope:** Zerodha (Kite)-style watchlist and instrument sheet, GTT, the chart with standard indicators, Option Chain and all remaining tools, plus the pending items (section 17). BUY stays **green**, as on the OpenAlgo web. No price alerts or notes | 2026-11-26 |
 
 ## 4. Approaches
 
@@ -235,7 +238,7 @@ These facts shape the design. Each was checked in code, and two reviewers re-che
 └────────────────┬───────────────────────────────┬─────────────────────────┘
       HTTPS (or LAN http) + apikey in body     WSS /ws or ws://host:8765
 ┌────────────────▼───────────────────────────────▼─────────────────────────┐
-│ The user's OpenAlgo server, unchanged (2.0.0.0+)                          │
+│ The user's OpenAlgo server, unchanged (2.0.3.0+)                          │
 │  /api/v1/*  ·  /api/v1/swagger.json  ·  /auth/app-info  ·  WebSocket proxy│
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -268,9 +271,9 @@ These facts shape the design. Each was checked in code, and two reviewers re-che
    - **ngrok.** Requests send `ngrok-skip-browser-warning: 1`, so ngrok's interstitial HTML is never mistaken for a missing endpoint.
 2. **Version check.** `GET /auth/app-info`, accepted only if the reply is JSON with a `version`.
    - Versions are compared segment-wise, treating the mistaken `2.0.1.17` as `2.0.1.7`.
-   - If app-info is missing or not JSON, the app looks for a 2.0.0.0 marker: `multioptiongreeks` in `GET /api/v1/swagger.json`, or a 400 JSON reply to `POST /api/v1/multioptiongreeks {}`.
+   - If app-info is missing or not JSON, the app looks for a 2.0.3.0 marker: `sectorrotation` in `GET /api/v1/swagger.json`, or a 400 JSON reply to `POST /api/v1/sectorrotation {}` (until 2026-11-28 the 2.0.0.0 marker, `multioptiongreeks`).
    - A server that shows a marker is accepted even without app-info, because app-info is not an official API.
-     - The marker is not exact: `main` builds from the week before the 2.0.0.0 bump also pass it. That risk is accepted, because probes cover the gaps.
+     - The marker is not exact: `main` builds from the two days before the 2.0.3.0 bump also pass it (Sector Rotation landed on 2026-10-27). That risk is accepted, because probes cover the gaps.
    - A server with no marker gets "Update OpenAlgo" with the steps for `install/update.sh` or the Docker image.
 3. **API key.** A masked paste field with a show toggle and "Where do I find this?" (the web `/apikey` page).
    - The keyboard's scan-text feature (iOS Live Text, Gboard) works in the field.
@@ -332,7 +335,7 @@ In polling mode, the app retries the live feed on foreground, at most once every
   - It is shown masked, with no length hint.
   - Screenshots are blocked on the screen that shows it.
 - **App lock.** Biometrics or the device passcode on cold start, and after 5 minutes in the background (configurable).
-  - **Optional:** confirm with biometrics before live writes: orders, close, cancel-all, analyzer toggle. Off by default; the setting explains why it exists.
+  - *Removed 2026-11-28 (owner, section 17):* the optional biometric confirm before live writes. The app lock is unchanged.
 - **Privacy.** App content is hidden in the app switcher (iOS blur; on Android, off by default, because the only way to hide it also blocks screenshots). Screenshot blocking is optional and off by default.
 - **Logging.** One redacting logger strips `apikey` and `api_key` everywhere: request bodies, WebSocket frames, errors, the diagnostics export. Request bodies are never logged.
 - **Key only in bodies.** The app uses POST wherever the API offers it. A few routes are GET-only and take `?apikey=`, which puts the key in the user's own server access log; the help text says so. The app sends only these:
@@ -610,13 +613,15 @@ No change to the web frontend is required. A fix that would also help the mobile
 | Strike Profile | DOM | `/strikeprofile/api/*` | N × `optionchain` with Greeks, serial (default 6–7 expiries); about 250 lines of GEX, DEX, walls and flip | M |
 | Vol Surface | DOM (Plotly 3D unchanged) | `/volsurface/api/*` | ≤ 8 × `optionchain` 40, serial, manual refresh | M |
 | Option Greeks | DOM | `/ivchart/api/*` | `intervals`, `expiry`, `optionchain` 1 (ATM legs), 3 × `history`; per-candle IV and Greeks with F = underlying close | M |
-| OI Profile | DOM | `/oiprofile/api/*` | `optionchain` + up to 82 daily `history` calls through the history lane. The first load of the day takes about 30–60 s, with progressive rendering; then a day cache makes refreshes 2 calls | M |
+| ~~OI Profile~~ | ~~DOM~~ | ~~`/oiprofile/api/*`~~ | ~~`optionchain` + up to 82 daily `history` calls through the history lane. The first load of the day takes about 30–60 s, with progressive rendering; then a day cache makes refreshes 2 calls~~ | ~~M~~ |
 | Straddle Chart | DOM | `/straddle/api/*` | `intervals`, `expiry`, `optionchain` (strike grid), `history` for the underlying, then CE and PE per unique ATM strike, trimming to N days first | S |
-| Straddle PnL | DOM | `/straddlepnl/api/*` | as Straddle Chart, up to about 81 `history` calls; lot size from the master | M |
+| ~~Straddle PnL~~ | ~~DOM~~ | ~~`/straddlepnl/api/*`~~ | ~~as Straddle Chart, up to about 81 `history` calls; lot size from the master~~ | ~~M~~ |
 | Arbitrage | Native | `/arbitrage/api/universe` | Universe from the symbol master (3 nearest FUT per name). WS Depth on the **visible** rows' legs only (symbol budget, section 7.6). `basketorder` through native review | M |
 | Strategy Builder | DOM | `/search/api/underlyings`, `/scalping/api/futures`. Plus its Strategy Chart and Multi-strike OI tabs: `/strategybuilder/api/strategy-chart`, `/multi-strike-oi` and `/intervals` (`blueprints/strategy_chart.py:32,107,182`; about 180 lines of service code). Save and load go to the device-local `/api/strategy-portfolio` | Already `/api/v1`: `optionchain` 20 with `withGreeks:true` always (the on-device `with_greeks` mode before 2.0.2.0), `expiry`, `margin`, `multiquotes`, `quotes`; WS Depth; `basketorder` held for native review | M |
 | Strategy Portfolio | DOM | `/api/strategy-portfolio[/<id>]` → device-local store | Live LTP through the WS shim. A note says strategies saved on the web do not appear here | S |
 | Portfolio Backtester, SIP Backtester, Portfolio Analyzer, Sector Rotation | DOM, pass-through | Their symbol pickers' session search → `/api/v1/search` | `/api/v1/portfolio/*`, `/sip/*`, `/sectorrotation*` with `source='api'`, 120 s timeouts; limits 10/min, 5/min (tearsheet) and 30/min; need 2.0.1.8+ (Sector Rotation 2.0.3.0+). The tearsheet HTML opens natively (section 7.7) | S |
+
+OI Profile and Straddle PnL: removed from 0.2.0 by the owner (load time on phones); the web keeps them (section 17).
 
 Each on-device route module:
 - declares the web route it replaces;
@@ -665,8 +670,8 @@ Each on-device route module:
 - **Margin preview.** `/api/v1/margin`, debounced and optional. It is hidden for the session after a 501.
 - **Confirmation.**
   - Every order shows a review step with the LIVE/ANALYZE badge, by default.
-  - If enabled, biometrics are required for live orders.
-  - Chart BUY/SELL can enable a **one-tap mode** in settings. It is off by default and shows a warning, like the web terminal's One-Click mode.
+  - No biometric prompt before a live order (owner, 2026-11-28; it was optional until then).
+  - Chart BUY/SELL can enable a **one-tap mode** in settings. It is off by default and shows a warning, like the web terminal's One-Click mode. Since 2026-11-28 it has its own screen, Account > One-tap trading, with a default product and quantity per segment (section 17).
 - **No duplicate sends.**
   - The submit button is disabled while a request is in flight, with a 120 ms cooldown after it.
   - The mutation never retries.
@@ -684,7 +689,7 @@ Each on-device route module:
 - **Strategy tags:** `strategy:"mobile"` for tickets and `"mobile-chart"` for chart actions.
 - **Baskets from tools** (Strategy Builder Execute, Arbitrage).
   - The gateway holds the `basketorder` request.
-  - Native shows a multi-leg review: each leg, net premium, the LIVE/ANALYZE badge, and biometrics if enabled. The two Arbitrage legs can fill in either order, so the review warns about legging risk.
+  - Native shows a multi-leg review: each leg, net premium and the LIVE/ANALYZE badge. The two Arbitrage legs can fill in either order, so the review warns about legging risk.
   - On confirm, the app sends the request once, with no retry. It reports the per-leg `results[]`, including partial success, and offers "view in order book" rather than resending failed legs.
   - Results come back in completion order, not request order, so they are matched to legs by symbol and action.
 
@@ -707,7 +712,7 @@ Each on-device route module:
 
 | Threat | Mitigation |
 |---|---|
-| A stolen or lost phone | App lock; the key in this-device-only hardware-backed storage; optional biometrics before live orders; lost-phone steps: regenerate the key, then log out of the broker or restart OpenAlgo |
+| A stolen or lost phone | App lock; the key in this-device-only hardware-backed storage; lost-phone steps: regenerate the key, then log out of the broker or restart OpenAlgo |
 | Key capture on the network | https and wss for every public host. http and ws only on home-network addresses, with a persistent warning. A live-feed host that differs from the REST host needs confirmation. The key only in POST bodies, except the few GET-only routes listed in section 7.2 |
 | Malicious or compromised web code inside the app | The DOM never holds the key, the server URL or a socket. Per-tool allowlist gateway. Order writes held for native review. A strict CSP. Typed, validated bridge; no navigation |
 | Key leakage in logs or backups | Redacting logger; no request bodies logged; secure store excluded from backups; screenshots blocked on the key screen |
@@ -794,7 +799,7 @@ Each on-device route module:
   - Android: a new release keystore, kept so every APK update installs over the previous one;
   - Apple: the distribution certificate and profile (or fastlane match), plus the App Store Connect API key.
 - **TestFlight.** Internal testers (up to 100 App Store Connect users) need no review. External testers go through Apple's beta review, which needs a reachable demo OpenAlgo server in analyzer mode and its login details.
-- **Versioning.** Semver marketing version; the build number comes from the CI run number via `app.config.ts`; the app declares its minimum server version, 2.0.0.0.
+- **Versioning.** Semver marketing version; the build number comes from the CI run number via `app.config.ts`; the app declares its minimum server version, 2.0.3.0.
 - **Renovate** updates dependencies weekly, with Expo SDK packages grouped and checked by `npx expo install --check`.
 
 ### 9.4 Docs
@@ -874,12 +879,12 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 | DOM chart or tools are too slow on budget phones (unmeasured) | The M0 gate comes before any DOM-dependent work. Fallback: native rewrites of the worst pages |
 | On-device routes drift from the server's maths | Golden tests from the server's Python on every ref bump; route outputs typed by the web's own API types |
 | Version quirks on older servers | Capability probe, field gating, read-only self-heal, and a compatibility suite at four versions |
-| `/auth/app-info` or `swagger.json` disappears in a future release (neither is official) | Marker probes; never refuse a server that passes the 2.0.0.0 marker; nothing depends on them beyond detection |
+| `/auth/app-info` or `swagger.json` disappears in a future release (neither is official) | Marker probes; never refuse a server that passes the 2.0.3.0 marker; nothing depends on them beyond detection |
 | The live feed is unreachable on many home and tunnel setups | Polling mode with honest badges; setup help with the exact `.env` lines and the cloudflared rule |
-| The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, optional biometrics, lost-phone steps; stated plainly in the app and README |
+| The API key on the phone has full power and can't be revoked per device | Secure storage, app lock, lost-phone steps; stated plainly in the app and README |
 | Shared rate limits or auto-ban hurt the user's other tools | Scheduler budgets, serial history, no retries on 403/404, few probes, ban detection |
 | The instruments download is large (tens of MB of JSON for NFO; unmeasured) | CSV, lazy, F&O exchanges only, daily, off the UI thread, fallback to defaults plus search. Measure in M4 |
-| OI Profile and Straddle PnL are slow on first load (server-wide history pacing; 30–60 s) | Progress UI, 2–3 calls in flight, day caches, trimming to N days before fetching strikes |
+| ~~OI Profile and Straddle PnL are slow on first load (server-wide history pacing; 30–60 s)~~ | ~~Progress UI, 2–3 calls in flight, day caches, trimming to N days before fetching strikes~~ (both removed from 0.2.0, section 17) |
 | OpenAlgo Desktop behaves differently from the Flask server | Marked unverified; tested in M1 if a build is available |
 | Vol Surface's WebGL (Plotly 3D) fails on budget Android WebViews | Checked at the start of M4; 2D heatmap fallback |
 | Licence: the app bundles AGPL code (the openalgo frontend, with outside contributors) and ships through Apple | The product owner's decision, needed before the TestFlight or App Store track (section 15). It does not change M0–M5 |
@@ -897,11 +902,11 @@ These carry over from the spike (`spike/app/src/core/results.ts:27-36`). They ar
 4. **Strategy Portfolio is device-local**, with a note that web-saved strategies don't appear. It is included in the backup.
 5. **A daily symbol master from `/api/v1/instruments` (CSV)**, even though it puts the key in the user's own server access log once a day. It is the only complete source for underlyings, futures and the Arbitrage universe.
 6. **The chart uses the openalgo-charts widget directly**, with about 400 lines of ported trading glue. Drawings and preferences stay on the phone, with no `/api/v1/chart` sync in phase 1.
-7. **Version detection** uses `/auth/app-info`, then the swagger path list, then marker probes. Minimum 2.0.0.0, as decided.
+7. **Version detection** uses `/auth/app-info`, then the swagger path list, then marker probes. Minimum 2.0.3.0, as decided (2.0.0.0 until 2026-11-28).
 8. **Broker-logout detection** with a single `/api/v1/search` check after a 403.
 9. **Scheduler budgets:** about 5 req/s app-wide, history one at a time, polling 2 s on LAN and 5 s on tunnels.
 10. **The analyzer toggle is hidden once Semi-Auto is seen**, and its confirm says the switch is install-wide.
-11. **A review step before every order by default.** One-tap chart trading and biometrics are opt-in.
+11. **A review step before every order by default.** One-tap chart trading is opt-in (the opt-in biometric confirm was removed on 2026-11-28).
 12. **Native vs DOM split:** Option Chain and Arbitrage native, the other 18 tools in DOM.
 13. **App id `in.openalgo.mobile`, display name "OpenAlgo".** Users of the old app must install the new one; its device-only watchlist does not migrate.
 14. **BUY green and SELL red**, as the web order ticket renders (not the blue and orange of the earlier draft).
@@ -922,7 +927,7 @@ All answered and folded into the sections above:
 | Who runs the M0 phone test? | The product owner, with the spike APK from GitHub Actions (2026-11-23) |
 | Change the server, or work with what people run? | Work with the existing API, as the Flutter app did (2026-11-23) |
 | https only, or also home-network http? | http allowed for home-network addresses only, with a warning (2026-11-24) |
-| Oldest supported server? | 2.0.0.0 (2026-11-24) |
+| Oldest supported server? | 2.0.3.0 (2026-11-28; 2.0.0.0 from 2026-11-24) |
 | Where do watchlists, saved strategies and drawings live? | On the phone only, with backup and restore (2026-11-24) |
 | What does testing against real data use? | A local test server on the development Mac, in analyzer mode, logged in to the owner's broker (2026-11-24) |
 
@@ -940,3 +945,115 @@ All answered and folded into the sections above:
 - How the mock server records and replays per-version behaviour.
 - Maestro flow details.
 - Storage engine choices for device data (SQLite for the symbol master; key-value storage for the rest).
+
+## 17. Release 0.2.0 (added 2026-11-26)
+
+The product owner tested v0.1.0 and asked for 0.2.0 to contain:
+- a Zerodha (Kite)-style watchlist and instrument sheet, based on a Kite screenshot the owner supplied;
+- GTT;
+- the chart with all standard indicators;
+- Option Chain and every remaining tool;
+- the rest of the pending items.
+
+0.2.0 therefore delivers M3, M4 and M5, the Kite-style UI, GTT and the in-app update check from M6.
+
+**2026-11-28, owner:** OI Profile and Straddle PnL are removed from 0.2.0. On the owner's server their cold loads at the page defaults took 8.6 s (27 requests) and 12.9 s (42 requests), too long on a phone. The web keeps them; the app's Tools tab lists the other 18 tools (7.8), and an old link to either opens the "This tool link is incomplete." screen. Straddle Chart stays.
+
+**2026-11-28, owner:** the minimum server is OpenAlgo 2.0.3.0 ("openalgo latest version 2.0.3.0 onwards it should support. no need to support older versions"). Onboarding and Server settings show "Update OpenAlgo" below it; with no readable app-info the marker is `sectorrotation` (7.1 step 2). The version gates for older servers stay, harmless, and the compat suite still reads the mock's older profiles at a lower floor; the Android e2e job runs the 2.0.3.5 profile only. An install already set up on an older server keeps working until its server is changed (a re-probe that is not ok keeps the stored caps).
+
+**2026-11-28, owner:** "live action doesnt requires biometrics". The Account row "Confirm live actions with biometrics" is gone, and no order, cancel, close, GTT, basket, held tool order or switch to LIVE asks for biometrics; a stored setting from an older install is dropped on read. The review, the mode re-read and the one-time live notice stay, and the app lock is unchanged (on by default, lock after 1, 5 or 15 min). The order paths keep their unused `confirmLive` hook until 0.3.0.
+
+**2026-11-28, owner:** "let the user sets the default like in /trading may be in a seperate page". Account > One-tap trading is its own screen: the one-tap switch (moved from Account; same setting, off by default, MARKET at once), then per segment the broker trades (Equity NSE·BSE, F&O NFO·BFO, Currency CDS·BCD, Commodity MCX·NCO·NCDEX, Crypto) a product, CNC or MIS for equity and NRML or MIS elsewhere (CNC and NRML by default), and a quantity, shares for equity and lots elsewhere (1 to 9,999, 1 by default). A one-tap order goes in its segment's product, always one the exchange takes (`productOptionsFor`), and the chart's lots chip starts at the segment's quantity, one-tap on or off; − and + still change it for that chart, and a new default starts the chip again. The web keeps one product and one lots chip (`terminal.ts` setProduct, setQty); a quantity per segment keeps 50 shares of equity from starting a NIFTY chart at 50 lots. The settings live with the other app settings on the phone (`oa.prefs.v1`); like them, they are not in a backup.
+
+**2026-11-28, owner:** "the user freshly login at 8a.m then mobile app should start functioning normally". Besides the foreground, the unlock, the feed's broker events and "Check again", the app now checks the broker by itself: while the session is logged out and the app is in front, unlocked, not banned and with a good key, `broker.check()` runs once a minute (one `funds` call; its 403 is split by the cached `search`). A check that finds the broker logged in clears the banner, starts the feed and resumes price polling. The checks stop in the background, while locked, banned or with a bad key, and as soon as the session is anything but logged out.
+
+### 17.1 Kite-style watchlist (replaces the watchlist layout in 7.3)
+- **List tabs.** The lists appear as a horizontally scrolling tab strip across the top (Watchlist 1, 2, 3 …, or each list's name), with the active list underlined. A trailing button manages lists: add, rename, delete, reorder.
+- **Search bar.** Below the tabs is a "Search & add" bar that shows the active list's count (for example "18/250") and has a sort/filter button. Sort options: as added, A–Z, % change, LTP, exchange.
+- **Groups.** "+ New group" adds a named section header inside the active list. Items belong to a group, or to no group (shown first). Edit mode moves items between groups and reorders them. Groups are part of the device-local watchlist model and the backup format, which gets a version bump so older backups still restore.
+- **Rows.** Rows are plain, with no buttons:
+  - left: the symbol, with the exchange below (indices show "INDICES");
+  - beside the exchange: a holdings marker (a briefcase icon and the quantity) when the symbol is in holdings or open positions;
+  - right: the LTP, coloured by the sign of the day's change;
+  - below the LTP: the change and % change, as "+11.80 (+2.85%)".
+
+  Tapping a row opens the instrument sheet. Swipe-to-remove stays.
+- **Index strip.** It stays above the tabs and is collapsible, so the list keeps the space.
+
+### 17.2 Kite-style instrument sheet (replaces the instrument sheet in 7.3)
+A draggable bottom sheet. It opens at about half height and drags up to full height.
+1. **Header:** symbol; exchange, LTP and change, coloured.
+2. **Large BUY (green) and SELL (red) buttons.** Both open the order ticket. They are hidden for indices.
+3. **Action row:**
+   - **View chart**;
+   - **Option chain**, for any underlying that has options, and for derivatives (opens their underlying's chain);
+   - **Create GTT**, shown only when the server and broker support GTT (17.3).
+4. **Inline market depth:** Bid / Orders / Qty | Offer / Orders / Qty, with totals and the 5/20 switch (7.3 depth rules). Tapping a level opens the ticket at that price.
+5. **Quote details, revealed when expanded:** open, high, low, prev close, volume, average price, last traded quantity and time, OI for F&O, and lower and upper circuit where the quote provides them.
+
+The standalone depth screen remains for deep links and for the chart's depth button. The sheet uses `@gorhom/bottom-sheet` or an equivalent built on react-native-gesture-handler and Reanimated, which are now allowed (17.6).
+
+### 17.3 GTT
+**API.** OpenAlgo GTT endpoints `placegttorder`, `modifygttorder`, `cancelgttorder` and `gttorderbook`.
+- They exist from server 2.0.0.8, and `gttorderbook.status` from 2.0.2.4.
+- Broker support: Zerodha and Dhan from 2.0.0.8; Angel One, Fyers and Upstox from 2.0.2.2. Other brokers answer 501, and the app then hides GTT for that server.
+- In the sandbox, GTT is simulated from 2.0.1.9.
+
+**UI.**
+- **Create GTT** (from the sheet or the order ticket): single trigger, or OCO (target and stop-loss) where the API supports it, with a review step showing the LIVE/ANALYZE badge.
+- **Orders tab:** a "GTT" segment lists GTTs with their status, and allows modify and cancel.
+
+**Safety.** GTT writes follow every rule in 7.10: one send per tap, never retried, MaybePlaced reconciled against the GTT book, live confirm when enabled, and the mode re-read before sending.
+
+### 17.4 Chart (M3), tools (M4, M5) and Option Chain
+These follow sections 7.7–7.9 unchanged.
+- **Chart:** the openalgo-charts widget with all its built-in standard indicators, drawings, intervals and chart types, plus on-chart trading.
+- **Native Option Chain:** a chain with Greek columns and BUY/SELL from any strike.
+- **Tools:** all 20 but the two removed on 2026-11-28 (above), built through the DOM gateway and on-device routes, with golden parity tests.
+- **Golden test data:** recorded from the owner's local test server (OpenAlgo 2.0.3.5, Zerodha, analyzer mode) during market hours.
+
+### 17.5 In-app update check (from M6)
+Users install from GitHub, so the app checks the GitHub Releases API for this repository's latest release.
+- When: on cold start, at most once a day.
+- What it shows: "Version X is available", with a link to the release page.
+- Privacy: no personal data is sent. The request is a plain unauthenticated GET.
+- Users can turn it off in Account.
+
+### 17.6 Budget and gate changes (designer's calls, 2026-11-26)
+- **Hermes limit raised to 6,000,000 bytes** on Android and iOS, from 4,340,000.
+  - The old number came from the spike. M2 used 97.5% of it before any M3–M5 native code.
+  - The real gate is the section 12 cold start (≤ 3.5 s on a budget phone), measured at the 0.2.0 device test.
+  - The 5% growth rule per PR stays, with a recorded rebaseline at each milestone.
+  - The chart DOM and tool DOM budgets are unchanged.
+- **Hermes limit raised again to 7,000,000 bytes** on Android and iOS (2026-11-27, before M4).
+  - After M3 the Android bundle is 5,877,429 B, 122,571 B under 6,000,000. That is less than one 5% PR, while M4 and M5 still add native routes, the symbol master, Black-76, the Option Chain, baskets and Arbitrage.
+  - Hermes bytes cost APK size and a little cold start. The section 12 cold start (≤ 3.5 s) stays the real gate, measured at the 0.2.0 device test.
+  - The 5% growth rule per PR and the milestone rebaselines are unchanged.
+- **Strategy Builder gets its own tool DOM limit** (2026-11-27, M5). Its payoff chart (Plotly) and strategy chart (openalgo-charts) cannot fit 1,900,000 bytes, split or not.
+  - Its limit is the M5 measurement plus 5%, at most 4,000,000 bytes (the cap was dropped on 2026-11-28, below).
+  - Strategy Portfolio gets its own entry under 1,900,000. Every other tool DOM entry keeps 1,900,000, except the Plotly entries below.
+  - Section 12's open time (≤ 2.5 s) is the real gate. If Strategy Builder misses it on the owner's phone, it gets the post-0.2.0 native rewrite.
+- **Tool DOM entries that load Plotly get their own limit of 2,200,000 bytes** (2026-11-27, M4).
+  - Plotly's core is about 1.02 MB. With React DOM, axios, sonner and Expo's DOM runtime, one Plotly page measures at least 1,855,816 B tree-shaken, so 1,900,000 fits only a one-page entry with about 40 KB of room. A six-way split of the option family would add about 8.9 MB of JavaScript to the APK.
+  - The option family stays one entry (OptionToolsDom) and drops the router and query providers its pages never use: 367,518 B less, 1,924,812 B in all.
+  - The Plotly entries (OptionToolsDom; in M5 SeriesToolsDom and VolSurfaceDom) each have a 2,200,000-byte limit, under the chart DOM's 2,330,000. Strategy Builder keeps its own limit; every other entry keeps 1,900,000.
+  - The 5% growth rule per PR and the milestone rebaselines are unchanged. Section 12's open time is the real gate, measured at the 0.2.0 device test.
+- **Strategy Builder's cap dropped and Vol Surface's own limit** (2026-11-28, M5).
+  - Strategy Builder measures 4,140,328 B on a router-only shell with no query client, 140,328 B over the 4,000,000 cap. Its limit is now the measurement plus 5%: 4,347,344 B.
+  - Vol Surface measures 2,408,633 B on the bare shell; 3D (stackgl and gl3d) is 564,304 B of it. Its limit is the measurement plus 5%, 2,529,065 B, so the approved Map | 3D switch stays. Map is the phone default.
+  - The other entries keep their limits. The 5% growth rule per PR and the milestone rebaselines are unchanged.
+  - Trims left for after 0.2.0: react-router's server modules, which the tree shaker keeps (244,776 B in each router entry), and a scatter-only Plotly for the payoff chart (about 66 KB).
+  - Section 12's open time (≤ 2.5 s) stays the real gate. If either page misses it on the owner's phone, the trims come first, then 3D on phones goes.
+- **react-native-gesture-handler and react-native-reanimated are allowed** for the sheet and for gestures.
+- **The M0 device gate is replaced by the 0.2.0 device test.** The owner chose to proceed without a separate spike measurement. If a DOM page misses the section 12 bars on the owner's phone, that page gets a native rewrite after 0.2.0.
+
+### 17.7 Device sign-in only (added 2026-11-29)
+
+**Owner, 29 Nov 2026** (`.superpowers/sdd/device-auth/decisions.md` item 13): "there are NO existing 0.1.0 users", 0.2.0 is the full launch, and "yes require 2.0.3.7 or higher to use the latest device sign in". The design is `2026-11-29-device-only-design.md`; it changes this document as follows.
+
+- **Floor.** The minimum server is OpenAlgo **2.0.3.7** (was 2.0.3.0, 17's note of 2026-11-28). Onboarding's update screen and Server settings say "Update OpenAlgo to 2.0.3.7 or later". A server that names no version and has no device sign-in discovery is too old (device-only design 3). **As built (owner, 29 Nov evening):** discovery is the gate, not the version: any OpenAlgo whose discovery says device sign-in is on is signed in to (the 2.0.3.6 candidate among them), and only a server without discovery that names no version of 2.0.3.7 or later gets the update screen, which still names 2.0.3.7.
+- **One way in: device sign-in** (`2026-11-28-device-signin-design.md`). It replaces the API key wherever this document has one: 1's and 2's "connected with … the user's API key", 3's and 4.2's API key decision, 6's "API key in SecureStore", 7.1's key step (step 3), its 403 check, the key saved in step 5 and "Change API key" under "Changing it later", 7.2's key storage and vault (the lock now opens the device's sign-in) and its lost-phone steps (regenerate the key: now the web's Connected devices page signs the device out at once), 7.3's Account row (change key, and the LIVE/ANALYZE toggle: a device reads and badges the mode, switched on the web), 7.5's key in bodies and keyed GET queries (every request carries `Authorization: Bearer`, none an `apikey`), 7.6's key frame (the live feed authenticates with `access_token` only), 8's lost-phone row, 10's "All server calls use the API key" and 13's risk of a key that cannot be revoked per device.
+- **A server with device sign-in off.** A server whose discovery says off (switched off in OpenAlgo web's Admin → Device sign-in, as every install starts, or an `API_KEY_PEPPER` under 32 characters) or a 2.0.3.7 server that does not answer it gets the "Device sign-in is turned off on this server" screen with what to change (for the switch, a button to `{server}/admin/device-sign-in`; no `.env` key and no restart, owner 29 Nov evening), and never a key field.
+- **No upgrade paths from 0.1.0.** The migration offer, "a saved profile counts as acked", the API key profile, the v1 watchlist document and schema 1 backups are gone (device-only design 6).
+- **What stays.** The account's API key exists on the server (TradingView, scripts; the gate puts it in for a device's call), so the logger's key redaction, the backup leak check, gitleaks and the bundle key check stay, and the DOM pages' `apikey` placeholder is still dropped (7.7). App Lock (7.2), the broker-logged-out banner and its 60 s funds re-check (17's note of 2026-11-28; with no key, the funds call's "Invalid openalgo apikey" on a Bearer request is the broker's logout), every order rule (7.10) and chart sync are unchanged.
+- **Tests.** Every unit, compat and Maestro flow signs in with a code on the mock (`deviceApprove`); the mock defaults to 2.0.3.7 (2.0.3.6 is the candidate with device sign-in) and keeps its older profiles for the update screen's tests only; CI's e2e runs 2.0.3.7 only (17's "runs the 2.0.3.5 profile only" is superseded). The real-server check signs in with a code approved on the web.

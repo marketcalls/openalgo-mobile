@@ -7,10 +7,12 @@ import { createScheduler } from '~/core/http/scheduler'
 import { createQueryClient } from '~/core/query/queryClient'
 import analyzeFixture from '../../../test/fixtures/openalgo-docs/analyzer-analyze.json'
 import liveFixture from '../../../test/fixtures/openalgo-docs/analyzer-live.json'
+import { fixedTokenAuth } from '../../../test/helpers/fakeDeviceAuth'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import type { OrderRow } from '../books/schemas'
 import { createAnalyzerGate } from './analyzerGate'
 import { createOrderApi } from './api'
+import type { RiskNotice } from './liveRisk'
 import type { OrderSpec } from './schemas'
 import {
   type ActionKind,
@@ -18,10 +20,10 @@ import {
   LIVE_SURPRISE,
   liveSurpriseText,
   type Outcome,
+  RISK_KINDS,
   submitOrderAction,
 } from './submit'
 
-const KEY = 'ab'.repeat(32)
 const SPEC: OrderSpec = {
   exchange: 'NSE',
   symbol: 'RELIANCE',
@@ -88,9 +90,8 @@ function setup(routes: Record<string, Route>, o: { backoffStartMs?: number } = {
   const fetch = scriptedFetch(routes)
   const http = createHttpClient({
     origin: 'https://algo.example.com',
-    getKey: () => KEY,
+    auth: fixedTokenAuth(),
     fetch,
-    resolveAuth403: async () => 'broker_logged_out',
   })
   const scheduler = createScheduler({ backoffStartMs: o.backoffStartMs })
   const api = createApi({ http, scheduler, fields: { adapt: (_id, b) => b, markUnsupported() {} } })
@@ -99,12 +100,23 @@ function setup(routes: Record<string, Route>, o: { backoffStartMs?: number } = {
   const orders = createOrderApi(api)
   const books = { poke: jest.fn() }
   const confirmLive = jest.fn(async (): Promise<PromptResult> => 'ok')
+  // acked on an earlier order: nothing to show (the notice's own tests set it)
+  const riskNotice = jest.fn(async (): Promise<RiskNotice> => 'seen')
   const onSemiAuto = jest.fn()
   const requests = (id: string) => fetch.calls.filter((c) => c.url.endsWith(`/api/v1/${id}`))
   function submit<R>(kind: ActionKind, shownMode: 'live' | 'analyze', send: () => Promise<R>) {
-    return submitOrderAction({ kind, shownMode, send, gate, confirmLive, books, onSemiAuto })
+    return submitOrderAction({
+      kind,
+      shownMode,
+      send,
+      gate,
+      riskNotice,
+      confirmLive,
+      books,
+      onSemiAuto,
+    })
   }
-  return { gate, orders, books, confirmLive, onSemiAuto, requests, submit }
+  return { gate, orders, books, confirmLive, riskNotice, onSemiAuto, requests, submit }
 }
 
 describe('submitOrderAction: the analyzer read (RF 2)', () => {
@@ -241,6 +253,112 @@ describe('submitOrderAction: the live confirm', () => {
     })
     expect(events).toEqual(['read', 'confirm', 'send', 'poke'])
     expect(t.requests('placeorder')[0]?.body).toMatchObject({ strategy: 'mobile' })
+  })
+})
+
+describe('submitOrderAction: the one-time live notice (controller follow-up 2)', () => {
+  test('LIVE: after the mode read and before the live confirm; acked, the mode is read afresh, then one send', async () => {
+    const t = setup({ 'POST /api/v1/analyzer': LIVE, 'POST /api/v1/placeorder': PLACED })
+    const steps: string[] = []
+    t.riskNotice.mockImplementation(async () => {
+      steps.push(`notice after ${t.requests('analyzer').length} read`)
+      return 'acked'
+    })
+    t.confirmLive.mockImplementation(async () => {
+      steps.push(`confirm after ${t.requests('analyzer').length} reads`)
+      return 'ok'
+    })
+    const send = jest.fn(() => {
+      steps.push('send')
+      return t.orders.place(SPEC)
+    })
+    expect((await t.submit('place', 'live', send)).kind).toBe('done')
+    expect(steps).toEqual(['notice after 1 read', 'confirm after 2 reads', 'send'])
+    expect(t.riskNotice).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(t.requests('placeorder')).toHaveLength(1)
+  })
+
+  test('already acked on an earlier order (seen): no second read, straight on', async () => {
+    const t = setup({ 'POST /api/v1/analyzer': LIVE, 'POST /api/v1/placeorder': PLACED })
+    expect((await t.submit('place', 'live', () => t.orders.place(SPEC))).kind).toBe('done')
+    expect(t.riskNotice).toHaveBeenCalledTimes(1)
+    expect(t.requests('analyzer')).toHaveLength(1)
+    expect(t.requests('placeorder')).toHaveLength(1)
+  })
+
+  test('Cancel: cancelled as a declined live confirm is, with no live confirm and nothing sent', async () => {
+    const t = setup({ 'POST /api/v1/analyzer': LIVE, 'POST /api/v1/placeorder': PLACED })
+    t.riskNotice.mockResolvedValueOnce('cancelled')
+    const send = jest.fn(() => t.orders.place(SPEC))
+    expect(await t.submit('place', 'live', send)).toEqual({ kind: 'cancelled' })
+    expect(send).not.toHaveBeenCalled()
+    expect(t.confirmLive).not.toHaveBeenCalled()
+    expect(t.requests('placeorder')).toHaveLength(0)
+    expect(t.books.poke).not.toHaveBeenCalled()
+  })
+
+  test('ANALYZE never asks, for any kind', async () => {
+    const t = setup({ 'POST /api/v1/analyzer': ANALYZE, 'POST /api/v1/placeorder': PLACED })
+    expect((await t.submit('place', 'analyze', () => t.orders.place(SPEC))).kind).toBe('done')
+    expect(t.riskNotice).not.toHaveBeenCalled()
+    // shown LIVE, but the server is in ANALYZE: nothing is asked or sent
+    const send = jest.fn(() => t.orders.place(SPEC))
+    expect(await t.submit('place', 'live', send)).toEqual({ kind: 'mode_changed', now: 'analyze' })
+    expect(t.riskNotice).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('the server leaves LIVE while it is open: mode_changed, and nothing is sent', async () => {
+    let mode: ScriptedReply = LIVE
+    const t = setup({ 'POST /api/v1/analyzer': () => mode, 'POST /api/v1/placeorder': PLACED })
+    t.riskNotice.mockImplementationOnce(async () => {
+      // the trader reads the notice; meanwhile the web turns analyzer mode on
+      mode = ANALYZE
+      return 'acked'
+    })
+    const send = jest.fn(() => t.orders.place(SPEC))
+    expect(await t.submit('place', 'live', send)).toEqual({ kind: 'mode_changed', now: 'analyze' })
+    expect(send).not.toHaveBeenCalled()
+    expect(t.confirmLive).not.toHaveBeenCalled()
+    expect(t.requests('placeorder')).toHaveLength(0)
+  })
+
+  test('the fresh read after it fails: an error, and nothing is sent', async () => {
+    let reads = 0
+    const t = setup({
+      'POST /api/v1/analyzer': () => (++reads === 1 ? LIVE : 'throw'),
+      'POST /api/v1/placeorder': PLACED,
+    })
+    t.riskNotice.mockResolvedValueOnce('acked')
+    const send = jest.fn(() => t.orders.place(SPEC))
+    expect((await t.submit('place', 'live', send)).kind).toBe('error')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('every write that can open or change a position asks; a cancellation does not', async () => {
+    expect([...RISK_KINDS].sort()).toEqual(
+      [
+        'basket',
+        'closeAll',
+        'closeOne',
+        'gttModify',
+        'gttPlace',
+        'modify',
+        'place',
+        'split',
+      ].sort(),
+    )
+    for (const kind of ['cancel', 'cancelAll', 'gttCancel'] as const) {
+      const t = setup({ 'POST /api/v1/analyzer': LIVE })
+      expect((await t.submit(kind, 'live', async () => ({ kind: 'no_id' }))).kind).toBe('done')
+      expect(t.riskNotice).not.toHaveBeenCalled()
+    }
+    for (const kind of RISK_KINDS) {
+      const t = setup({ 'POST /api/v1/analyzer': LIVE })
+      await t.submit(kind, 'live', async () => ({ kind: 'no_id' }))
+      expect(t.riskNotice).toHaveBeenCalledTimes(1)
+    }
   })
 })
 
@@ -528,6 +646,21 @@ describe('submitOrderAction: ANALYZE shown, the server answered LIVE', () => {
     )
     expect(liveSurpriseText('modify')).toBe(
       'This change was sent in LIVE mode. The server switched to LIVE after your review.',
+    )
+    expect(liveSurpriseText('gttPlace')).toBe(
+      'This GTT was placed in LIVE mode. The server switched to LIVE after your review.',
+    )
+    expect(liveSurpriseText('gttModify')).toBe(
+      'This GTT change was sent in LIVE mode. The server switched to LIVE after your review.',
+    )
+    expect(liveSurpriseText('gttCancel')).toBe(
+      'This GTT cancellation was sent in LIVE mode. The server switched to LIVE after your review.',
+    )
+  })
+
+  test("liveSurpriseText('basket') names the basket", () => {
+    expect(liveSurpriseText('basket')).toBe(
+      'This basket was placed in LIVE mode. The server switched to LIVE after your review.',
     )
   })
 })

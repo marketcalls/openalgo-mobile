@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { BackHandler, Linking } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import NewOrderRoute from '~/app/(app)/order/new'
@@ -18,9 +18,12 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { ticketHref } from '~/market/links'
+import { LIVE_RISK_COPY } from '~/market/orders/liveRisk'
 import { LIVE_SURPRISE } from '~/market/orders/submit'
 import { HOLD_COPY } from '~/market/orders/useHoldSheet'
+import { BOOK_WAIT_MS } from '~/market/orders/useReviewBook'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import type { TicketParams } from '~/market/types'
 import { ToastHost } from '~/ui/Toast'
@@ -36,8 +39,8 @@ import {
 } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { earlierOutcome, OTHER_OUT } from './components/ReviewStep'
-import { BOOK_WAIT_MS } from './hooks/useReviewBook'
 import { STILL_SENDING } from './screens/TicketScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
@@ -61,7 +64,6 @@ const auth: { authenticateAsync: jest.Mock; getEnrolledLevelAsync: jest.Mock } =
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE and NFO are open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
@@ -85,13 +87,17 @@ const CAPS: Capabilities = {
   endpoints: null,
   probed: {},
   fields: {},
+  features: {},
   ws: { orderStream: true, ping: true, close1012: true, authDeadline: true },
   probedAt: T0,
 }
 
 const FUT = 'NIFTY30DEC26FUT'
-const RELIANCE: TicketParams = { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }
-const NIFTY_FUT: TicketParams = { exchange: 'NFO', symbol: FUT, action: 'BUY' }
+/** A link that names no type: LIMIT at the LTP (controller follow-up 4, 'the LIMIT default'). */
+const RELIANCE_LINK: TicketParams = { exchange: 'NSE', symbol: 'RELIANCE', action: 'BUY' }
+// The order-safety tests send what these links name, MARKET, so they need no price or quote.
+const RELIANCE: TicketParams = { ...RELIANCE_LINK, pricetype: 'MARKET' }
+const NIFTY_FUT: TicketParams = { exchange: 'NFO', symbol: FUT, action: 'BUY', pricetype: 'MARKET' }
 
 const ok = (body: unknown): ScriptedReply => ({ status: 200, body })
 const analyzer = (mode: 'live' | 'analyze') =>
@@ -166,22 +172,33 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 let trading: Trading | undefined
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
-/** The real container over a scripted server; `live` opens the feed for a zerodha server. */
-async function setup(routes: Record<string, Route> = {}, o: { live?: boolean } = {}) {
+/**
+ * The real container over a scripted server; `live` opens the feed for a zerodha server, and
+ * `caps` replaces the stored capabilities.
+ */
+async function setup(
+  routes: Record<string, Route> = {},
+  o: { live?: boolean; caps?: Capabilities } = {},
+) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const sockets = fakeSockets()
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
-    [`oa.${PID}.caps`]: JSON.stringify(CAPS),
+    [`oa.${PID}.hasDevice`]: '1',
+    [`oa.${PID}.caps`]: JSON.stringify(o.caps ?? CAPS),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: sockets.WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -193,7 +210,7 @@ async function setup(routes: Record<string, Route> = {}, o: { live?: boolean } =
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -225,6 +242,8 @@ const tree = (s: Services, n: number, sheet = true) => (
               {/* one screen per open, as the stack gives each pushed ticket its own */}
               {sheet ? <NewOrderRoute key={n} /> : null}
               <ToastHost />
+              {/* the app shell's (app/(app)/_layout.tsx) */}
+              <LiveRiskNoticeHost locked={false} />
             </LiveContext.Provider>
           </TickStoreContext.Provider>
         </QueryClientProvider>
@@ -302,12 +321,26 @@ const HARNESS_LOGS = {
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order; the notice's own tests below clear it
+  usePrefs.setState({ liveRiskAck: true })
   mockParams = {}
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -428,6 +461,101 @@ describe('edit', () => {
   })
 })
 
+describe('the LIMIT default (controller follow-up 4)', () => {
+  const quote = (ltp: number) =>
+    act(async () => {
+      services?.store.put('NSE:RELIANCE', { ltp }, 'poll')
+      await jest.advanceTimersByTimeAsync(20)
+    })
+  const price = () => screen.getByTestId('ticket-price').props.value
+
+  test('a link with no type opens on LIMIT at the LTP on the tick, and sends that', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE_LINK)
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    expect(selected('ticket-type-MARKET')).toBe(false)
+    expect(price()).toBe('1424.45')
+    expect(disabled('ticket-review')).toBe(false)
+    await toReview()
+    expect(screen.getByText('BUY LIMIT 1 RELIANCE @ 1,424.45 · CNC')).toBeTruthy()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'LIMIT', price: 1424.45 })
+  })
+
+  test('no LTP yet: review waits with the price message, and the first quote fills the price', async () => {
+    await setup()
+    await open(RELIANCE_LINK)
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    expect(price()).toBe('')
+    expect(screen.getByText('Enter a price above 0.')).toBeTruthy()
+    expect(disabled('ticket-review')).toBe(true)
+    // a focus that types nothing is not a price
+    await fireEvent(screen.getByTestId('ticket-price'), 'blur')
+
+    await quote(1424.47)
+    expect(price()).toBe('1424.45')
+    expect(screen.queryByText('Enter a price above 0.')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+    // only the first: the price is the trader's from then on
+    await quote(1430)
+    expect(price()).toBe('1424.45')
+    await toReview()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'LIMIT', price: 1424.45 })
+  })
+
+  test('a price the trader typed before the first quote stays, even one cleared again', async () => {
+    await setup()
+    await open(RELIANCE_LINK)
+    await type('ticket-price', '1410')
+    await quote(1424.47)
+    expect(price()).toBe('1410')
+
+    await open({ ...RELIANCE_LINK, action: 'SELL' })
+    await type('ticket-price', '1')
+    await type('ticket-price', '')
+    await quote(1424.5)
+    expect(price()).toBe('')
+    expect(disabled('ticket-review')).toBe(true)
+  })
+
+  test('MARKET is one tap away, and sends no price', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE_LINK)
+    await press('ticket-type-MARKET')
+    expect(selected('ticket-type-MARKET')).toBe(true)
+    expect(screen.queryByTestId('ticket-price')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+    await toReview()
+    expect(screen.getByText('BUY MARKET 1 RELIANCE · CNC')).toBeTruthy()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({ pricetype: 'MARKET', price: 0 })
+  })
+
+  test("an unpriced option leg's link (LIMIT, no price) stays empty, quote or not: Review waits for a typed price", async () => {
+    await setup()
+    await open({ ...RELIANCE_LINK, pricetype: 'LIMIT' })
+    expect(selected('ticket-type-LIMIT')).toBe(true)
+    await quote(1424.47)
+    expect(price()).toBe('')
+    expect(screen.getByText('Enter a price above 0.')).toBeTruthy()
+    expect(disabled('ticket-review')).toBe(true)
+    await type('ticket-price', '1400')
+    expect(disabled('ticket-review')).toBe(false)
+  })
+
+  test('a link that names MARKET keeps it, quote or not', async () => {
+    await setup()
+    await quote(1424.47)
+    await open(RELIANCE)
+    expect(selected('ticket-type-MARKET')).toBe(true)
+    expect(screen.queryByTestId('ticket-price')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+  })
+})
+
 describe('margin preview', () => {
   test('debounced: three edits within 600 ms make one call, shown as "Margin ≈ ₹x"', async () => {
     await setup()
@@ -498,7 +626,6 @@ describe('review and send', () => {
     await confirm()
     expect(requests('placeorder')).toHaveLength(1)
     expect(bodyOf('placeorder')).toEqual({
-      apikey: KEY,
       strategy: 'mobile',
       exchange: 'NSE',
       symbol: 'RELIANCE',
@@ -517,6 +644,63 @@ describe('review and send', () => {
 
     await press('ticket-done')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  test('a chart ticket places with strategy mobile-chart, and nothing else changes', async () => {
+    await setup()
+    await open({ ...RELIANCE, source: 'chart' })
+    await toReview()
+    await confirm()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(bodyOf('placeorder')).toEqual({
+      strategy: 'mobile-chart',
+      exchange: 'NSE',
+      symbol: 'RELIANCE',
+      action: 'BUY',
+      quantity: 1,
+      pricetype: 'MARKET',
+      product: 'CNC',
+      price: 0,
+      trigger_price: 0,
+      disclosed_quantity: 0,
+    })
+  })
+
+  test('a chart ticket above the freeze limit splits with mobile-chart too', async () => {
+    await setup({
+      'POST /api/v1/splitorder': ok({
+        status: 'success',
+        total_quantity: 1820,
+        split_size: 1755,
+        results: [
+          { order_num: 1, quantity: 1755, status: 'success', orderid: 'S1' },
+          { order_num: 2, quantity: 65, status: 'success', orderid: 'S2' },
+        ],
+      }),
+    })
+    await open({ ...NIFTY_FUT, source: 'chart' })
+    await type('ticket-qty', '28')
+    await toReview()
+    await confirm()
+    expect(bodyOf('splitorder')).toMatchObject({ strategy: 'mobile-chart', splitsize: 1755 })
+  })
+
+  test('a stop link opens as SL with price and trigger set', async () => {
+    await setup()
+    await open({ ...RELIANCE_LINK, action: 'SELL', price: 1400, trigger: 1405, source: 'chart' })
+    expect(selected('ticket-type-SL')).toBe(true)
+    expect(screen.getByTestId('ticket-price').props.value).toBe('1400')
+    expect(screen.getByTestId('ticket-trigger').props.value).toBe('1405')
+    expect(disabled('ticket-review')).toBe(false)
+    await toReview()
+    await confirm()
+    expect(bodyOf('placeorder')).toMatchObject({
+      strategy: 'mobile-chart',
+      action: 'SELL',
+      pricetype: 'SL',
+      price: 1400,
+      trigger_price: 1405,
+    })
   })
 
   test('after "Order placed" the book says what became of it: a broker rejection in danger', async () => {
@@ -760,35 +944,19 @@ describe('review and send', () => {
 })
 
 describe('biometrics', () => {
-  test('live with confirmLiveWrites on asks "Confirm live order"; a failure sends nothing', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
+  test('owner 2026-11-28: a live order asks no biometrics, with biometrics enrolled, and goes once', async () => {
     auth.getEnrolledLevelAsync.mockResolvedValue(3)
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'user_cancel' })
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' })
     await setup()
     await open(RELIANCE)
     await toReview()
     await confirm()
-    expect(auth.authenticateAsync).toHaveBeenCalledWith({
-      promptMessage: 'Confirm live order',
-      disableDeviceFallback: false,
-    })
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.getByTestId('ticket-confirm')).toBeTruthy()
-
-    auth.authenticateAsync.mockResolvedValueOnce({ success: false, error: 'lockout' })
-    await pass(200)
-    await confirm()
-    expect(requests('placeorder')).toHaveLength(0)
-    expect(screen.getByText('Could not confirm with biometrics. Try again.')).toBeTruthy()
-
-    auth.authenticateAsync.mockResolvedValueOnce({ success: true })
-    await pass(200)
-    await confirm()
+    expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.queryByText('Could not confirm with biometrics. Try again.')).toBeNull()
   })
 
   test('in analyzer mode there is no prompt', async () => {
-    usePrefs.setState({ confirmLiveWrites: true })
     await setup({
       'POST /api/v1/analyzer': analyzer('analyze'),
       // the sandbox's reply (C4)
@@ -799,6 +967,126 @@ describe('biometrics', () => {
     await confirm()
     expect(auth.authenticateAsync).not.toHaveBeenCalled()
     expect(requests('placeorder')).toHaveLength(1)
+  })
+})
+
+describe('the one-time live notice (controller follow-up 2)', () => {
+  const MARKET_BUY: TicketParams = { ...RELIANCE, pricetype: 'MARKET' }
+  beforeEach(() => usePrefs.setState({ liveRiskAck: false }))
+
+  test('shown once: the first LIVE order waits for "I understand", then goes once; the next is not asked', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    const notice = screen.getByTestId('live-risk-notice')
+    expect(within(notice).getByText(LIVE_RISK_COPY.title)).toBeTruthy()
+    expect(within(notice).getByText(LIVE_RISK_COPY.body)).toBeTruthy()
+    expect(text('live-risk-ack')).toBe('I understand')
+    expect(text('live-risk-cancel')).toBe('Cancel')
+    expect(requests('placeorder')).toHaveLength(0)
+
+    await press('live-risk-ack')
+    await pass(10)
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.getByText('Order placed')).toBeTruthy()
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+
+    await press('ticket-done')
+    await open(MARKET_BUY)
+    await toReview()
+    // the first order's reads used the scheduler's 5-a-second tokens: the fresh book read waits
+    await pass(1_000)
+    expect(disabled('ticket-confirm')).toBe(false)
+    await confirm()
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(2)
+  })
+
+  test('never in ANALYZE', async () => {
+    await setup({
+      'POST /api/v1/analyzer': analyzer('analyze'),
+      'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'A1', mode: 'analyze' }),
+    })
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+  })
+
+  test('Cancel sends nothing, and the ticket stays on its review as it was', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await type('ticket-qty', '3')
+    await toReview()
+    await confirm()
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(text('review-mode-badge')).toBe('LIVE')
+    expect(screen.getByText('BUY MARKET 3 RELIANCE · CNC')).toBeTruthy()
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+    // never acked, so the next confirm asks again
+    await pass(200)
+    await confirm()
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(bodyOf('placeorder').quantity).toBe(3)
+  })
+
+  test('a double tap during the notice sends once', async () => {
+    await setup()
+    await open(MARKET_BUY)
+    await toReview()
+    // two taps on confirm in one act, as in the single-flight test above
+    const tap = screen.getByTestId('ticket-confirm').props.onClick as (e: object) => void
+    await act(async () => {
+      tap({})
+      tap({})
+    })
+    await pass(10)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    // a tap under the open notice does nothing
+    await act(async () => tap({}))
+    await pass(10)
+    expect(screen.getAllByTestId('live-risk-notice')).toHaveLength(1)
+    // and two taps on "I understand"
+    const ack = screen.getByTestId('live-risk-ack').props.onClick as (e: object) => void
+    await act(async () => {
+      ack({})
+      ack({})
+    })
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(1)
+    await pass(1_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(screen.getByText('Order placed')).toBeTruthy()
+  })
+
+  test('a mode change while it is open sends nothing, and the review shows the new mode', async () => {
+    const notSent = expectLog(
+      'info',
+      /\[orders\] place: the server is now in analyze mode, not sent$/,
+    )
+    let mode: 'live' | 'analyze' = 'live'
+    await setup({ 'POST /api/v1/analyzer': () => analyzer(mode) })
+    await open(MARKET_BUY)
+    await toReview()
+    await confirm()
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    // the web turns analyzer mode on while the trader reads; the ack reads the mode afresh
+    mode = 'analyze'
+    await press('live-risk-ack')
+    await pass(10)
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(notSent).toHaveLength(1)
+    expect(screen.getByText('The server is now in ANALYZE mode. Review again.')).toBeTruthy()
+    expect(text('review-mode-badge')).toBe('ANALYZE')
   })
 })
 
@@ -917,6 +1205,38 @@ describe('status unknown', () => {
     await open(RELIANCE)
     await toReview()
     await confirm()
+    await pass(NO_REPLY_CHECK_MS)
+    expect(screen.queryByText(/Found in the order book/)).toBeNull()
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy()
+    expect(requests('placeorder')).toHaveLength(1)
+  })
+
+  test("the mode changed at confirm: the review reads the new mode's book, so an order already in it is not taken for this one", async () => {
+    const notSent = expectLog('info', /\[orders\] place: the server is now in live mode, not sent$/)
+    let mode: 'live' | 'analyze' = 'analyze'
+    await setup({
+      'POST /api/v1/analyzer': () => analyzer(mode),
+      'POST /api/v1/placeorder': BAD_GATEWAY,
+      // a strategy's LIVE order 30 s before, the same contract, side, product and quantity
+      'POST /api/v1/orderbook': () =>
+        book(mode === 'analyze' ? [] : [row({ orderid: 'LIVE1', quantity: 1, sec: -30 })]),
+    })
+    await open(RELIANCE)
+    await toReview()
+    expect(text('review-mode-badge')).toBe('ANALYZE')
+    expect(requests('orderbook')).toHaveLength(1)
+    mode = 'live'
+    // the gate's reading is older than 5 s
+    await pass(6_000)
+    await confirm()
+    expect(notSent).toHaveLength(1)
+    expect(screen.getByText('The server is now in LIVE mode. Review again.')).toBeTruthy()
+    // the sandbox's book is not the LIVE one: the review reads it again, and confirm waits
+    expect(requests('orderbook')).toHaveLength(2)
+    await pass(200)
+    expect(disabled('ticket-confirm')).toBe(false)
+    await confirm()
+    expect(requests('placeorder')).toHaveLength(1)
     await pass(NO_REPLY_CHECK_MS)
     expect(screen.queryByText(/Found in the order book/)).toBeNull()
     expect(screen.getByText(NOT_FOUND)).toBeTruthy()
@@ -1427,6 +1747,38 @@ describe('Semi-Auto', () => {
     expect(useConnection.getState().semiAutoSeen).toBe(true)
     await press('open-action-center')
     expect(Linking.openURL).toHaveBeenCalledWith(`${ORIGIN}/action-center`)
+  })
+})
+
+describe('Create GTT', () => {
+  test('shown when the server serves GTT here; it replaces the ticket with the GTT ticket', async () => {
+    await setup({}, { caps: { ...CAPS, features: { 'gtt:zerodha:live': true } } })
+    useConnection.getState().set({ analyzer: 'live' })
+    await open({ ...NIFTY_FUT, action: 'SELL' })
+    await type('ticket-qty', '3')
+    expect(text('ticket-gtt')).toBe('Create GTT')
+    await press('ticket-gtt')
+    // the side and the quantity in units, as the GTT ticket's link takes them
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      `/gtt/new?exchange=NFO&symbol=${FUT}&action=SELL&quantity=195`,
+    )
+    expect(requests('gttorderbook')).toHaveLength(0)
+  })
+
+  test('hidden while support is not known, and where the broker has no GTT', async () => {
+    await setup()
+    await open(RELIANCE)
+    expect(screen.queryByTestId('ticket-gtt')).toBeNull()
+
+    await cleanup()
+    if (services) disposeServices(services)
+    view = null
+    await setup({}, { caps: { ...CAPS, features: { 'gtt:zerodha:live': false } } })
+    useConnection.getState().set({ analyzer: 'live' })
+    await open(RELIANCE)
+    expect(screen.getByTestId('ticket-review')).toBeTruthy()
+    expect(screen.queryByTestId('ticket-gtt')).toBeNull()
+    expect(requests('gttorderbook')).toHaveLength(0)
   })
 })
 

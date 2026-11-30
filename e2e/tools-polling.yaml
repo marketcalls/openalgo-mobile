@@ -1,0 +1,38 @@
+# A tool with the mock's WS proxy off (CI job e2e-android, mock started with PORT=5000
+# WS_PORT=off): the profile saves in polling mode, Strategy Builder opens, and its prices arrive
+# as multiquotes the gateway passes through, with no tick (tool-net reads `ticks 0 polls {n}`,
+# RF 6). tool-net counts the native replies, not what the page drew, so the page's own feed state
+# ("Prices: Stale" and so on, SB-8) must still show once two polled replies are in: a page that
+# threw on a polled price would show neither it nor the rest of the page. If the WebView text is
+# not found, read e2e-debug-<PROFILE> first.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-polling.yaml
+
+# A polling screen does not tick, so these settle; the field costs nothing there (README).
+- tapOn:
+    text: "Tools"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: tool-tile-STRATEGYBUILDER
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: tool-tile-STRATEGYBUILDER
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: tool-ready
+    timeout: 20000
+# the second reply: by then the page has drawn the first
+- extendedWaitUntil:
+    visible:
+      id: tool-net
+      text: "ticks 0 polls ([2-9]|[1-9]\\d+)"
+    timeout: 40000
+- extendedWaitUntil:
+    visible: "Prices: (Live|Refreshing|Stale)"
+    timeout: 10000
+- takeScreenshot: tools-polling

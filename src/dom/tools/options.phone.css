@@ -1,0 +1,428 @@
+/* The seven option tools on a phone (ux-bar T11-07, T11-08, T11-10 and OT, MP, OR, IV, GX, GD;
+   plan F's F11-04, F11-06 and SK rules for Strike Profile), after phone.css. Shared terms and
+   conventions are in phone.css. */
+
+/* A backstop for adaptPlotly: no mode bar over a 2D chart, whatever its config (T11-04). A 3D
+   scene (.gl-container, plan F's Vol Surface) may keep the buttons its page chose. */
+/* @pages none */
+#oa-tool .js-plotly-plot:not(:has(.gl-container)) .modebar-container {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  /* Steady chart heights: the Plot's inline 500/450/420 px (hence !important) and the loading
+     placeholder's, from --oa-plot-h, which the keyboard never changes (T11-07, G11). */
+  /* @pages oitracker oirange maxpain ivsmile */
+  #oa-tool
+    [data-slot="card-content"]
+    > div:is([style*="height: 500px"], [style*="height: 450px"], [style*="height: 420px"]),
+  #oa-tool :is([class~="h-[500px]"], [class~="h-[450px]"], [class~="h-[420px]"]) {
+    /* biome-ignore lint/complexity/noImportantStyles: the Plot's inline height */
+    height: var(--oa-plot-h) !important;
+  }
+  /* Two charts on the page: each a little shorter. */
+  /* @pages gex gammadensity */
+  html:is([data-oa-tool="gex"], [data-oa-tool="gammadensity"])
+    #oa-tool
+    [data-slot="card-content"]
+    > div:is([style*="height: 450px"], [style*="height: 420px"]),
+  html:is([data-oa-tool="gex"], [data-oa-tool="gammadensity"])
+    #oa-tool
+    :is([class~="h-[450px]"], [class~="h-[420px]"]) {
+    /* biome-ignore lint/complexity/noImportantStyles: the Plot's inline height */
+    height: var(--oa-plot-h2) !important;
+  }
+
+  /* Quiet chrome: flat cards, a hairline between them, content to the gutter (T11-08). */
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  #oa-tool [data-slot="card"] {
+    gap: 0;
+    padding-block: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  /* @pages gex gammadensity */
+  #oa-tool [data-slot="card"] + [data-slot="card"] {
+    border-top: 1px solid var(--border);
+  }
+  /* @pages oitracker oirange maxpain ivsmile gex gammadensity */
+  #oa-tool [data-slot="card-content"] {
+    padding-inline: 0;
+  }
+
+  /* The stat badges read as a dense grid, two or more across, ellipsized at large font (T11-10,
+     OT-1). */
+  /* @pages oitracker oirange maxpain ivsmile gex */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
+    gap: 6px;
+  }
+  /* @pages oitracker oirange maxpain ivsmile gex */
+  #oa-tool > [data-oa-route] > * > .flex.flex-wrap.gap-2 > [data-slot="badge"] {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Max Pain is the hero number, first and full width (MP-1). */
+  /* @pages maxpain */
+  html[data-oa-tool="maxpain"]
+    #oa-tool
+    > [data-oa-route]
+    > *
+    > .flex.flex-wrap.gap-2
+    > [data-slot="badge"][class~="font-semibold"] {
+    order: -1;
+    grid-column: 1 / -1;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  /* OI Range: "Last updated" takes a full row at 12 px (OR-2). */
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    > [data-oa-route]
+    > *
+    > .flex.flex-wrap.gap-2
+    > [class~="ml-auto"] {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    font-size: 12px;
+  }
+  /* OI Range's range card: a two-column grid, the presets four across, Show All and Reset two
+     each, 40x44 steppers (OR-1). */
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-end.gap-4 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-end.gap-4
+    > :last-child {
+    grid-column: 1 / -1;
+  }
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-end.gap-4
+    > :last-child
+    > .flex {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-end.gap-4
+    > :last-child
+    > .flex
+    > [data-slot="button"]:nth-last-child(-n + 2) {
+    grid-column: span 2;
+  }
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    :is([aria-label$="min strike"], [aria-label$="max strike"]) {
+    width: 40px;
+    min-height: 44px;
+  }
+  /* Its 12 px side padding left 44 px of a 70 px field for a 49 px strike ("2350(" for 23500):
+     4 px a side, centred, holds six digits (OR-1). */
+  /* @pages oirange */
+  html[data-oa-tool="oirange"]
+    #oa-tool
+    [data-slot="card-content"]
+    [data-slot="input"][type="number"] {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    padding-inline: 4px;
+    text-align: center;
+  }
+  /* The auto-refresh switch's label is a 44 px row (OR-2). */
+  /* @pages oirange */
+  html[data-oa-tool="oirange"] #oa-tool label[for="auto-refresh"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* IV Smile's near-ATM table: its header pins to the page as it scrolls (IV-1). */
+  /* @pages ivsmile */
+  html[data-oa-tool="ivsmile"] #oa-tool [data-slot="card-content"] > .overflow-x-auto:has(> table) {
+    overflow: visible;
+  }
+  /* @pages ivsmile */
+  html[data-oa-tool="ivsmile"] #oa-tool table {
+    font-size: 13px;
+  }
+  /* @pages ivsmile */
+  html[data-oa-tool="ivsmile"] #oa-tool table :is(th, td) {
+    padding: 6px 8px;
+  }
+  /* @pages ivsmile */
+  html[data-oa-tool="ivsmile"] #oa-tool table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--background);
+  }
+
+  /* GEX's table: a box no taller than the chart, its Strike column, head and total pinned (GX-1). */
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] {
+    max-height: var(--oa-plot-h);
+  }
+  /* 12 px and 4 px sides: the four columns fit 328 px with room to spare (12.5 px and 6 px made
+     340 and cut Net GEX, the most-read column, at 360) (GX-1). */
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] table {
+    font-size: 12px;
+  }
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] table :is(th, td) {
+    padding: 5px 4px;
+    white-space: nowrap;
+  }
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] table :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--background);
+  }
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] thead th:first-child {
+    z-index: 2;
+  }
+  /* Net GEX pinned at the right edge too, the call and put columns sliding under its edge: at
+     font 1.3 the four columns overflow, and the scroller cut -11294.46 to "-1129", a figure that
+     read whole and was wrong (UI audit, tools-gex-table-360-dark-1.3x). */
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] table :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--background);
+    box-shadow: -1px 0 0 var(--border);
+  }
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool [class~="max-h-[500px]"] thead th:last-child {
+    z-index: 2;
+  }
+  /* @pages gex */
+  html[data-oa-tool="gex"]
+    #oa-tool
+    [class~="max-h-[500px]"]
+    tr[class~="bg-yellow-500/10"]
+    > td:is(:first-child, :last-child) {
+    background: color-mix(in oklab, var(--color-yellow-500) 10%, var(--background));
+  }
+  /* Resistance and support side by side, net GEX below them (GX-3). */
+  /* @pages gex */
+  html[data-oa-tool="gex"] #oa-tool .grid[class~="md:grid-cols-3"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  /* @pages gex */
+  /* biome-ignore lint/style/noDescendingSpecificity: GEX's last level card, not OI Range's */
+  html[data-oa-tool="gex"] #oa-tool .grid[class~="md:grid-cols-3"] > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Gamma Density's eight stats in two compact rows of four (GD-1): at 360 px a card holds 68 px
+     of value, so the value scales with its card (15 px at most, 12 px at least), which fits a
+     9-character spot such as 52,123.45; 5.6em columns gave three rows of three. */
+  /* @pages gammadensity */
+  html[data-oa-tool="gammadensity"] #oa-tool [class~="xl:grid-cols-8"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  /* @pages gammadensity */
+  html[data-oa-tool="gammadensity"] #oa-tool [class~="xl:grid-cols-8"] > [data-slot="card"] {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  /* @pages gammadensity */
+  html[data-oa-tool="gammadensity"] #oa-tool [class~="xl:grid-cols-8"] [data-slot="card-content"] {
+    padding: 6px 4px;
+    container-type: inline-size;
+  }
+  /* @pages gammadensity */
+  html[data-oa-tool="gammadensity"] #oa-tool [class~="xl:grid-cols-8"] [class~="text-lg"] {
+    font-size: 15px;
+    /* biome-ignore lint/suspicious/noDuplicateProperties: 15 px where a WebView has no container units */
+    font-size: clamp(12px, 18cqi, 15px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Gamma Density's Live/Snapshot badge is about the data, not the trading mode: neutral, and
+   prefixed so it never reads as a second LIVE badge (GD-4, G16). */
+/* @pages gammadensity */
+html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"] {
+  border-color: transparent;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  text-transform: none;
+}
+/* @pages gammadensity */
+html[data-oa-tool="gammadensity"] #oa-tool h1 + [data-slot="badge"]::before {
+  content: "Data: ";
+}
+
+@media (max-width: 767.98px) {
+  /* Strike Profile: the pickers as one two-column grid, every control full width (F11-04). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Strike Profile: one pane on a phone, so the second and the Panes switch go (SK-1). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool .grid > [data-slot="card"] + [data-slot="card"],
+  html[data-oa-tool="strikeprofile"] #oa-tool div:has(> [data-slot="select-trigger"]) > fieldset {
+    display: none;
+  }
+  /* Its toolbar in three rows, Expiries on one of its own (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    div:has(> [data-slot="select-trigger"])
+    > [class~="w-[170px]"] {
+    grid-column: 1 / -1;
+  }
+  /* The pane's controls as one row that scrolls sideways (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-center:has(> fieldset):not(.justify-between) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    > .flex.flex-wrap.items-center:has(> fieldset):not(.justify-between)
+    > fieldset {
+    flex: none;
+  }
+  /* Net exposure, Flip and the two walls as a 2x2 block of 15 px values, GEX/DEX colours kept
+     (SK-4). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    .flex.flex-wrap.items-baseline.uppercase {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    flex: 1 1 100%;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    #oa-tool
+    [data-slot="card-content"]
+    .flex.flex-wrap.items-baseline.uppercase
+    > span
+    > .text-sm {
+    font-size: 15px;
+  }
+  /* The copy button copies for a desktop clipboard (SK-5). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [aria-label="Copy table"] {
+    display: none;
+  }
+  /* The strike table: a box no taller than the chart, 12 px, the strike column and head pinned
+     inside it (G3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [class~="max-h-[70vh]"] {
+    max-height: var(--oa-plot-h);
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool [class~="max-h-[70vh]"] table :is(th, td) {
+    padding: 6px;
+    font-size: 12px;
+  }
+
+  /* The expiry sheet: 44 px rows, 40 px quick picks, a full-width Apply (SK-3). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]
+    label[for^="strike-profile-expiry-"] {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-b
+    > [data-slot="button"] {
+    min-height: 40px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-t {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"]
+    [data-slot="popover-content"]:has(label[for^="strike-profile-expiry-"])
+    > .border-t
+    > [data-slot="button"] {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Strike Profile's small switches at 36 px, with a 44 px hit (F11-04). */
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool fieldset button {
+    position: relative;
+    min-height: 36px;
+    min-width: 36px;
+  }
+  /* @pages strikeprofile */
+  html[data-oa-tool="strikeprofile"] #oa-tool fieldset button::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+}

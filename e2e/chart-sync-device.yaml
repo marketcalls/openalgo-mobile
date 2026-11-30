@@ -1,0 +1,48 @@
+# Chart sync on a device signed in with Charts (CI job e2e-android; chart sync design 14.6,
+# device-only design 8.4): the mock's chart sync with the shared example setup is on before
+# onboarding, so discovery offers Charts and the app asks for it; onboarding-live.yaml's approval
+# grants what the app asked for. The chart opened from the watchlist says "Chart setup comes from
+# OpenAlgo web", and its tap shows the sheet. The mock control is the only step before the shared
+# onboarding, which launches with clearState (rulings 15). The watchlist and the chart tick: each
+# tap after onboarding settles within 500 ms.
+appId: in.openalgo.mobile
+---
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"chartSync":true,"chartSyncDoc":"fixture"}'
+- runFlow: onboarding-live.yaml
+
+# the app group's first open fetched the web's setup: RELIANCE's chart opens with it
+- tapOn:
+    id: watch-row-NSE-RELIANCE
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: inst-chart
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-ready
+    timeout: 20000
+# the line under the header (it may read the four-second "changes made here" hint first)
+- extendedWaitUntil:
+    visible:
+      id: chart-setup-note
+      text: "Chart setup comes from OpenAlgo web"
+    timeout: 10000
+- takeScreenshot: chart-setup-note
+- tapOn:
+    id: chart-setup-note
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-setup-sheet
+- assertVisible: "Studies, drawings and chart settings come from OpenAlgo web each time the app opens.*"
+- takeScreenshot: chart-setup-sheet
+- tapOn:
+    id: chart-setup-sheet-close
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    id: chart-setup-sheet
+- tapOn:
+    id: chart-back
+    waitToSettleTimeoutMs: 500

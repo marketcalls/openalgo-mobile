@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
-import { Alert, type AlertButton, Linking } from 'react-native'
+import { Alert, type AlertButton, Linking, Pressable } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import PortfolioTab from '~/app/(app)/(tabs)/portfolio'
 import type { Capabilities } from '~/core/capabilities/gates'
@@ -17,6 +17,8 @@ import {
   type Services,
   ServicesProvider,
 } from '~/core/services/services'
+import type { PositionRow } from '~/market/books/schemas'
+import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { chartHref, ticketHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
@@ -26,6 +28,8 @@ import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
+import { CLOSE_ALL_OUT, CLOSE_OUT, usePositionWrites } from './index'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -41,7 +45,6 @@ jest.mock('expo-local-authentication', () => ({
 
 const ORIGIN = 'https://algo.example.com'
 const PID = 'p0123456789ab'
-const KEY = 'ab'.repeat(32)
 // A Tuesday, 09:30 IST: NSE is open.
 const T0 = Date.UTC(2026, 10, 24, 4, 0)
 
@@ -64,6 +67,7 @@ const CAPS: Capabilities = {
   endpoints: null,
   probed: {},
   fields: {},
+  features: {},
   ws: { orderStream: true, ping: true, close1012: true, authDeadline: true },
   probedAt: T0,
 }
@@ -115,19 +119,24 @@ const BASE_ROUTES: Record<string, Route> = {
 
 let services: Services | null = null
 let fetchFake = scriptedFetch({})
+/** The access token the last setup signed in with. */
+let bearer = ''
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
 async function setup(routes: Record<string, Route> = {}) {
+  // The device's sign-in, as onboarding leaves it (device-only design 8.1).
+  const seed = signedIn(PROFILE)
+  bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const kv = memoryKV({
-    [`oa.${PID}.hasKey`]: '1',
+    [`oa.${PID}.hasDevice`]: '1',
     [`oa.${PID}.caps`]: JSON.stringify(CAPS),
   })
-  await createProfileRepo(kv).save(PROFILE)
+  await createProfileRepo(kv).save(seed.profile)
   const deps: AppDeps = {
     fetch: fetchFake,
     WebSocketImpl: fakeSockets().WebSocketImpl,
-    secureKV: memoryKV({ [`oa.${PID}.apikey`]: KEY }),
+    secureKV: memoryKV(seed.secure),
     kv,
     now: () => Date.now(),
     uuid: () => 'u',
@@ -139,7 +148,7 @@ async function setup(routes: Record<string, Route> = {}) {
       confirm: async () => 'ok',
     },
   }
-  const s = createServices(PROFILE, deps)
+  const s = createServices(seed.profile, deps)
   services = s
   await s.caps.load()
   await s.lock.unlock()
@@ -153,7 +162,23 @@ const pass = (ms: number) =>
     await jest.advanceTimersByTimeAsync(ms)
   })
 
-async function show() {
+/** What the chart does: a close of its own, through the feature's index, tagged 'mobile-chart'. */
+/** Another screen's position writes (the chart's): its own submit guard and session owner. */
+function ChartClose() {
+  const w = usePositionWrites()
+  const row = { symbol: 'RELIANCE', exchange: 'NSE', product: 'CNC', quantity: 10 } as PositionRow
+  return (
+    <>
+      <Pressable
+        testID="chart-close"
+        onPress={() => w.closeOne(row, { strategy: 'mobile-chart' })}
+      />
+      <Pressable testID="other-close-all" onPress={() => w.closeAll(1)} />
+    </>
+  )
+}
+
+async function show(o: { chart?: boolean } = {}) {
   if (!services) throw new Error('setup first')
   await render(
     <SafeAreaInsetsContext.Provider value={INSETS}>
@@ -169,7 +194,10 @@ async function show() {
                 }}
               >
                 <PortfolioTab />
+                {o.chart ? <ChartClose /> : null}
                 <ToastHost />
+                {/* the app shell's (app/(app)/_layout.tsx) */}
+                <LiveRiskNoticeHost locked={false} />
               </LiveContext.Provider>
             </TickStoreContext.Provider>
           </QueryClientProvider>
@@ -204,7 +232,8 @@ let asked: { title: string; body?: string; ok?: string; keep?: string }[] = []
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 })
   useConnection.getState().reset()
-  usePrefs.setState({ confirmLiveWrites: false })
+  // acked on an earlier order (the notice's own tests: market/orders/liveRisk.test.ts, ticket)
+  usePrefs.setState({ liveRiskAck: true })
   asked = []
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   jest.spyOn(Alert, 'alert').mockImplementation((title, body, buttons?: AlertButton[]) => {
@@ -219,6 +248,19 @@ beforeEach(() => {
   keepExpectedLogs(HARNESS_LOGS)
 })
 afterEach(async () => {
+  // Device-only design 8.1: every request the server got carried the sign-in, never a key; a
+  // keyless one (app-info, swagger, a probe's POST {}, the keyless GETs) carried nothing.
+  for (const c of fetchFake.calls) {
+    expect(c.url).not.toMatch(/api_?key/i)
+    expect(JSON.stringify(c.body ?? null)).not.toMatch(/"api_?key"/i)
+    const keyless =
+      !c.url.includes('/api/v1/') ||
+      c.url.endsWith('/swagger.json') ||
+      /\/api\/v1\/(sip\/frequencies|sectorrotation\/options)(\?|$)/.test(c.url)
+    if (keyless) expect(c.headers.authorization).toBeUndefined()
+    else if (c.headers.authorization === undefined) expect(c.body).toEqual({})
+    else expect(bearerOf(c)).toBe(bearer)
+  }
   await cleanup()
   if (services) disposeServices(services)
   services = null
@@ -287,10 +329,11 @@ describe('positions', () => {
 describe('close one', () => {
   const placed = ok({ status: 'success', orderid: '250408000989443' })
 
-  test('the confirm names the position; the body follows C3 with the row product', async () => {
+  test('the confirm names the position; the body follows C3 with the row product, at market; it goes once', async () => {
     await setup({ 'POST /api/v1/placesmartorder': placed })
     await show()
     await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
     expect(asked).toEqual([
       {
         title: 'LIVE · Close RELIANCE CNC?',
@@ -299,8 +342,8 @@ describe('close one', () => {
         keep: 'Keep position',
       },
     ])
+    expect(requests('placesmartorder')).toHaveLength(1)
     expect(bodyOf('placesmartorder')).toEqual({
-      apikey: KEY,
       strategy: 'mobile',
       exchange: 'NSE',
       symbol: 'RELIANCE',
@@ -314,6 +357,183 @@ describe('close one', () => {
       disclosed_quantity: '0',
     })
     expect(text('toast')).toBe('Close order sent')
+  })
+
+  // The guard before the confirm (controller rulings 2026-11-28; review I-1, O-2): an order
+  // already working on the closing side would close the position too, and the two would reverse
+  // it. A book that cannot be read cannot rule one out, so Close fails closed; close all stays
+  // the emergency exit.
+  test('an order working on the closing side: no confirm and nothing sent; the line names that order', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([order({ pricetype: 'LIMIT', price: 102 })]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe(
+      'A SELL LIMIT order for 10 RELIANCE is working (#X1, open). Check it in the order book before closing this position.',
+    )
+  })
+
+  test('a protective stop on the closing side holds it too', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([
+        order({
+          orderid: 'S1',
+          pricetype: 'SL-M',
+          trigger_price: 95,
+          order_status: 'trigger pending',
+        }),
+      ]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe(
+      'A SELL SL-M order for 10 RELIANCE is working (#S1, trigger pending). Check it in the order book before closing this position.',
+    )
+  })
+
+  test('the order book cannot be read: no confirm and nothing sent, "Can\'t check your open orders right now. Try again."', async () => {
+    await setup({
+      'POST /api/v1/orderbook': { status: 500, body: { status: 'error', message: 'x' } },
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(10_000)
+    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe("Can't check your open orders right now. Try again.")
+  })
+
+  test('a book with an unreadable row and no working exit cannot rule one out either: refused the same way', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([
+        order({ orderid: 'X1', action: 'BUY' }),
+        order({ symbol: undefined }),
+      ]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked).toHaveLength(0)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('write-outcome-text')).toBe("Can't check your open orders right now. Try again.")
+  })
+
+  test('orders that do not close it (the other side, another product, a filled one) do not hold it: one smart close at market', async () => {
+    await setup({
+      'POST /api/v1/orderbook': orderBook([
+        order({ orderid: 'X1', action: 'BUY' }),
+        order({ orderid: 'X2', product: 'MIS' }),
+        order({ orderid: 'X3', order_status: 'complete' }),
+      ]),
+      'POST /api/v1/placesmartorder': placed,
+    })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    await pass(1_000)
+    expect(asked).toHaveLength(1)
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(bodyOf('placesmartorder')).toMatchObject({
+      pricetype: 'MARKET',
+      price: '0',
+      position_size: '0',
+      quantity: '0',
+    })
+  })
+
+  test('the first LIVE close asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    await setup({ 'POST /api/v1/placesmartorder': placed })
+    await show()
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    // the mode is read afresh after the ack, behind the close's own book and symbol reads
+    await pass(1_000)
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(text('toast')).toBe('Close order sent')
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+  })
+
+  test('a chart close sends mobile-chart, behind the same confirm', async () => {
+    await setup({ 'POST /api/v1/placesmartorder': placed })
+    await show({ chart: true })
+    await press('chart-close')
+    expect(asked.map((a) => a.title)).toEqual(['LIVE · Close RELIANCE CNC?'])
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(bodyOf('placesmartorder')).toMatchObject({ strategy: 'mobile-chart', product: 'CNC' })
+  })
+
+  // The duplicate close that reverses a position (rulings 5): the session's hold, not the buttons.
+  test("the tab's close still out: a chart close of that position sends nothing and asks nothing", async () => {
+    let reply: (r: ScriptedReply) => void = () => {}
+    await setup({
+      'POST /api/v1/placesmartorder': () =>
+        new Promise<ScriptedReply>((resolve) => {
+          reply = resolve
+        }),
+    })
+    await show({ chart: true })
+    await press('pos-close-NSE-RELIANCE-CNC')
+    expect(asked).toHaveLength(1)
+    expect(requests('placesmartorder')).toHaveLength(1)
+
+    await press('chart-close')
+    expect(asked).toHaveLength(1)
+    expect(requests('placesmartorder')).toHaveLength(1)
+    expect(text('toast')).toBe(CLOSE_OUT)
+    // close all from another screen waits for it too
+    await pass(200)
+    await press('other-close-all')
+    expect(asked).toHaveLength(1)
+    expect(requests('closeposition')).toHaveLength(0)
+    expect(text('toast')).toBe(CLOSE_ALL_OUT)
+
+    // its outcome known once the check after it ends, the chart's close may go
+    await act(async () => reply(placed))
+    await pass(30_000)
+    await press('chart-close')
+    expect(asked).toHaveLength(2)
+    expect(requests('placesmartorder')).toHaveLength(2)
+  })
+
+  test("a close all still out: the chart's close sends nothing", async () => {
+    let reply: (r: ScriptedReply) => void = () => {}
+    await setup({
+      'POST /api/v1/closeposition': () =>
+        new Promise<ScriptedReply>((resolve) => {
+          reply = resolve
+        }),
+    })
+    await show({ chart: true })
+    await press('pf-close-all')
+    expect(requests('closeposition')).toHaveLength(1)
+    await press('chart-close')
+    expect(asked).toHaveLength(1)
+    expect(requests('placesmartorder')).toHaveLength(0)
+    expect(text('toast')).toBe(CLOSE_OUT)
+    await act(async () =>
+      reply(ok({ status: 'success', message: 'All Open Positions Squared Off' })),
+    )
   })
 
   test('a flat reply says "Already flat"', async () => {
@@ -603,7 +823,7 @@ describe('close all', () => {
         keep: 'Keep positions',
       },
     ])
-    expect(bodyOf('closeposition')).toEqual({ apikey: KEY, strategy: 'mobile' })
+    expect(bodyOf('closeposition')).toEqual({ strategy: 'mobile' })
     expect(text('toast')).toBe('All Open Positions Squared Off')
   })
 
@@ -651,6 +871,29 @@ describe('close all', () => {
     await pass(2_500)
     expect(text('write-outcome-text')).toBe('All positions are closed')
   })
+
+  test('the first LIVE close all asks the one-time notice after the confirm: Cancel sends nothing; "I understand" sends once', async () => {
+    usePrefs.setState({ liveRiskAck: false })
+    const closed = ok({ status: 'success', message: 'All Open Positions Squared Off' })
+    await setup({ 'POST /api/v1/closeposition': closed })
+    await show()
+    await press('pf-close-all')
+    expect(asked).toHaveLength(1)
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    expect(requests('closeposition')).toHaveLength(0)
+    await press('live-risk-cancel')
+    expect(screen.queryByTestId('live-risk-notice')).toBeNull()
+    expect(requests('closeposition')).toHaveLength(0)
+    expect(usePrefs.getState().liveRiskAck).toBe(false)
+
+    await pass(200)
+    await press('pf-close-all')
+    expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
+    await press('live-risk-ack')
+    await pass(1_000)
+    expect(requests('closeposition')).toHaveLength(1)
+    expect(usePrefs.getState().liveRiskAck).toBe(true)
+  })
 })
 
 describe('holdings', () => {
@@ -671,7 +914,6 @@ describe('holdings', () => {
         symbol: 'CANBK',
         action: 'SELL',
         product: 'CNC',
-        pricetype: 'MARKET',
         quantity: 5,
       }),
     )

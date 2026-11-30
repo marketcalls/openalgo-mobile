@@ -1,20 +1,13 @@
-// What other features may use of onboarding (ruling 9): Account's change-key and server
-// settings screens rerun these steps with this copy.
-export { KeyField } from './components/KeyField'
+// What other features may use of onboarding (ruling 9): Account's server settings rerun the server
+// step with this copy and field.
 export { UrlField } from './components/UrlField'
 export {
   COPY,
-  keyErrorText,
+  DISCLOSURE_LINES,
+  desktopNotYetLines,
   serverErrorLines,
   urlErrorText,
   usingUrl,
   wsHostDiffers,
 } from './copy'
-export {
-  type FeedStepResult,
-  feedStep,
-  type KeyStepResult,
-  keyStep,
-  type ServerStepResult,
-  serverStep,
-} from './flow'
+export { type ServerStepResult, serverStep } from './flow'

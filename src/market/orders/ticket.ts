@@ -32,6 +32,10 @@ export type TicketIssue =
   | 'split_too_large'
   | 'split_unavailable'
 
+/** Why a quote-only (index) instrument has no order: the ticket's words, one-tap's too. */
+export const QUOTE_ONLY_COPY =
+  "Indices can't be traded. Open the futures or options contract instead."
+
 /**
  * How the order goes out. A split names the child size the server is asked for and the
  * children it will make; `orders` counts them. Above 100 the server refuses the split, and
@@ -52,23 +56,42 @@ const hasTrigger = (pt: PriceType) => pt === 'SL' || pt === 'SL-M'
 const positive = (n: number | undefined): n is number =>
   n !== undefined && Number.isFinite(n) && n > 0
 
+/** What sizing and pricing an order reads of its contract; the chart's metadata carries it too. */
+type PlanMeta = Pick<InstrumentMeta, 'tick' | 'lotsize' | 'freezeQty'>
+
 /** On the tick, with the price itself as the reference for the tick's 1% guard. */
-const snap = (n: number, meta: InstrumentMeta) => snapTick(n, meta.tick, n)
+const snap = (n: number, meta: PlanMeta) => snapTick(n, meta.tick, n)
 
 /**
  * A price or trigger as the order sends it: on the tick, or 0 when there is none. A value
  * below half a tick (0.02 on tick 0.05) is sent as 0, so validation reads this, not the input.
  */
-const sent = (n: number | undefined, meta: InstrumentMeta) => (positive(n) ? snap(n, meta) : 0)
+const sent = (n: number | undefined, meta: PlanMeta) => (positive(n) ? snap(n, meta) : 0)
 
 /** Whole lots (or shares), at least one, as the web sizes them (:955-958). */
 const wholeQty = (qty: number) => Math.max(1, Math.floor(qty || 1))
 
+/** The price a new ticket opens on: the LTP on the tick, or none for an LTP not above 0. */
+export function priceAtLtp(ltp: number | undefined, meta: PlanMeta): number | undefined {
+  return positive(ltp) ? snap(ltp, meta) : undefined
+}
+
 /**
- * A ticket from link presets. A product the segment doesn't offer becomes its default; a
- * derivative's quantity, given in units, becomes the nearest whole number of lots.
+ * A link that names no type, trigger or price opens on LIMIT at the LTP (controller follow-up 4:
+ * NSE does not permit market orders from an algo, so a broker may refuse or convert one). It
+ * alone takes its price from the LTP, or, when none is known yet, from the first quote.
  */
-export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketState {
+export function fillsFromLtp(p: TicketParams): boolean {
+  return p.pricetype === undefined && p.trigger === undefined && p.price === undefined
+}
+
+/**
+ * A ticket from link presets. With no type it is a LIMIT (an SL when it names a trigger), at the
+ * link's price or, failing that, at `ltp` on the tick (`fillsFromLtp`). A product the segment
+ * doesn't offer becomes its default; a derivative's quantity, given in units, becomes the
+ * nearest whole number of lots.
+ */
+export function initialTicket(p: TicketParams, meta: InstrumentMeta, ltp?: number): TicketState {
   const t: TicketState = {
     exchange: p.exchange,
     symbol: p.symbol,
@@ -77,7 +100,8 @@ export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketStat
       p.product && productOptionsFor(p.exchange).includes(p.product)
         ? p.product
         : defaultProduct(p.exchange),
-    pricetype: p.pricetype ?? 'MARKET',
+    // a stop link names a trigger and no type: it is an SL
+    pricetype: p.pricetype ?? (p.trigger === undefined ? 'LIMIT' : 'SL'),
     qty:
       p.quantity === undefined
         ? 1
@@ -85,12 +109,19 @@ export function initialTicket(p: TicketParams, meta: InstrumentMeta): TicketStat
           ? Math.max(1, Math.round(p.quantity / meta.lotsize))
           : p.quantity,
   }
-  if (p.price !== undefined) t.price = snap(p.price, meta)
+  const price =
+    p.price !== undefined
+      ? snap(p.price, meta)
+      : fillsFromLtp(p)
+        ? priceAtLtp(ltp, meta)
+        : undefined
+  if (price !== undefined) t.price = price
+  if (p.trigger !== undefined) t.trigger = snap(p.trigger, meta)
   return t
 }
 
 /** The quantity the order carries, in units: lots × lot size on a derivative. */
-export function ticketUnits(t: TicketState, meta: InstrumentMeta): number {
+export function ticketUnits(t: TicketState, meta: PlanMeta): number {
   const n = wholeQty(t.qty)
   return usesLots(t.exchange) ? n * meta.lotsize : n
 }
@@ -100,7 +131,7 @@ export function ticketUnits(t: TicketState, meta: InstrumentMeta): number {
  * Above a freeze limit over 1 (:7080, :2223) it is split into children of the largest whole
  * number of lots within the limit, the last child taking the rest.
  */
-export function planOrder(t: TicketState, meta: InstrumentMeta): OrderPlan {
+export function planOrder(t: TicketState, meta: PlanMeta): OrderPlan {
   const spec: OrderSpec = {
     exchange: t.exchange,
     symbol: t.symbol,
@@ -172,7 +203,7 @@ export type IssueContext = { ticket: TicketState; meta: InstrumentMeta | 'unknow
 export function issueText(issue: TicketIssue, { ticket, meta, ltp }: IssueContext): string {
   switch (issue) {
     case 'quote_only':
-      return "Indices can't be traded. Open the futures or options contract instead."
+      return QUOTE_ONLY_COPY
     case 'unknown_instrument':
       return "This symbol isn't on the server's list (expired or misspelt)."
     case 'qty':

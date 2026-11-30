@@ -1,7 +1,9 @@
 // The error model (design 7.5) for the stock server's replies (contract S3-S7).
+// Relative, not '~/': scripts/golden.test.mjs loads api.ts and this file with Node's own resolver.
+import { MIN_SERVER_VERSION } from '../config/constants'
+import type { ServerProduct } from '../config/product'
 
 export type ApiErrorKind =
-  | 'KeyInvalid'
   | 'BrokerLoggedOut'
   | 'IpBanned'
   | 'Unsupported'
@@ -11,9 +13,21 @@ export type ApiErrorKind =
   | 'Server'
   | 'Network'
   | 'MaybePlaced'
+  // Device sign-in (design 8.3): none of them is ever a reply from an order's own endpoint.
+  /** The server ended this device's sign-in (a refresh answered `invalid_grant`). */
+  | 'SignedOut'
+  /** Device sign-in is turned off, no longer offered, or refusing this phone (`signIn` says which). */
+  | 'SignInUnavailable'
+  /** The device may not do this: a 403 `insufficient_scope`, or refused unsent (view only). */
+  | 'NotPermitted'
+  /** An order the gate refused with 401 `invalid_token`: nothing reached the broker; review and send again. */
+  | 'AuthRetry'
 
 /** Which of the two ban replies the server sent (S4). */
 export type BanForm = 'text' | 'json'
+
+/** Why a device profile's sign-in does not work now (design 10.2); the tokens stay. */
+export type SignInProblem = 'turned_off' | 'not_offered' | 'refused'
 
 /** One contract a request named. */
 export type SymbolRef = { exchange: string; symbol: string }
@@ -36,6 +50,10 @@ export type ApiErrorInit = {
   banForm?: BanForm
   /** A RateLimited order the scheduler refused unsent: the seconds until its 429 gate opens. */
   retryInSec?: number
+  /** SignInUnavailable: which of the three statuses. */
+  signIn?: SignInProblem
+  /** SignInUnavailable: the server's product, whose sentence it reads (owner 2026-11-30). */
+  product?: ServerProduct
 }
 
 export class ApiError extends Error {
@@ -48,6 +66,8 @@ export class ApiError extends Error {
   readonly refusedAt?: number[]
   readonly banForm?: BanForm
   readonly retryInSec?: number
+  readonly signIn?: SignInProblem
+  readonly product?: ServerProduct
 
   constructor(init: ApiErrorInit) {
     super(`${init.endpoint}: ${init.kind} (${init.status})`)
@@ -61,6 +81,8 @@ export class ApiError extends Error {
     this.refusedAt = init.refusedAt
     this.banForm = init.banForm
     this.retryInSec = init.retryInSec
+    this.signIn = init.signIn
+    this.product = init.product
   }
 }
 
@@ -130,7 +152,6 @@ const FIXED: Record<ApiErrorKind, string> = {
   MaybePlaced: 'Status unknown: checking order book',
   IpBanned:
     "This server has banned your IP address. Unban it in OpenAlgo's Security page from another network, then try again.",
-  KeyInvalid: 'Your API key no longer works on this server. Enter it again.',
   BrokerLoggedOut: 'Your broker session has ended. Log in to your broker on the OpenAlgo web.',
   Unsupported: "This server's version of OpenAlgo does not support this.",
   RateLimited: 'The server is busy. Wait a few seconds and try again.',
@@ -139,16 +160,52 @@ const FIXED: Record<ApiErrorKind, string> = {
   // Used only when the server sent no message:
   SemiAutoBlocked: 'This server uses Semi-Auto mode, so the web Action Center must approve this.',
   Validation: 'The server did not accept this request.',
+  SignedOut: 'This device was signed out. Sign in again.',
+  SignInUnavailable: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
+  NotPermitted:
+    'This phone was signed in without Trading. To trade here, sign out of this device and sign in again with Trading ticked.',
+  AuthRetry: 'Not sent: this phone was renewing its sign-in. Review and send again.',
+}
+
+/** The banner sentence for each sign-in status that keeps the tokens (design 6, 10.2). */
+export const SIGN_IN_COPY: Record<SignInProblem, string> = {
+  turned_off:
+    'Device sign-in is turned off on this server. An admin turns it on in OpenAlgo web under Admin → Device sign-in; then tap Try again.',
+  not_offered: `This server no longer offers device sign-in. Update OpenAlgo to ${MIN_SERVER_VERSION} or later.`,
+  refused: "OpenAlgo is refusing this phone's sign-in. Try again, or sign in again.",
 }
 
 /**
- * The text to show for `e`. SemiAutoBlocked and Validation show the server's reason; an order
- * refused behind a 429 gate says when to try again.
+ * The same on OpenAlgo Desktop (owner 2026-11-30): web's floor and web's Admin page mean nothing
+ * there, and device sign-in comes to Desktop in a Desktop update.
+ */
+export const DESKTOP_SIGN_IN_COPY: Record<SignInProblem, string> = {
+  turned_off:
+    "Device sign-in is turned off on this OpenAlgo Desktop. An admin turns it on in OpenAlgo Desktop's Admin page; then tap Try again.",
+  not_offered:
+    'Device sign-in is not offered by this OpenAlgo Desktop. It comes in an OpenAlgo Desktop update.',
+  refused: SIGN_IN_COPY.refused,
+}
+
+/** A sign-in status's sentence on the server's product. */
+export const signInCopy = (p: SignInProblem, product: ServerProduct): string =>
+  (product === 'desktop' ? DESKTOP_SIGN_IN_COPY : SIGN_IN_COPY)[p]
+
+/**
+ * The text to show for `e`. SemiAutoBlocked, Validation, NotPermitted and SignInUnavailable show
+ * the server's reason when it sent one; an order refused behind a 429 gate says when to try again.
  */
 export function userMessage(e: ApiError): string {
-  if ((e.kind === 'SemiAutoBlocked' || e.kind === 'Validation') && e.serverMessage) {
+  if (
+    (e.kind === 'SemiAutoBlocked' ||
+      e.kind === 'Validation' ||
+      e.kind === 'NotPermitted' ||
+      e.kind === 'SignInUnavailable') &&
+    e.serverMessage
+  ) {
     return e.serverMessage
   }
+  if (e.kind === 'SignInUnavailable') return signInCopy(e.signIn ?? 'refused', e.product ?? 'web')
   if (e.kind === 'RateLimited' && e.retryInSec !== undefined) {
     return `The server is busy. Try again in ${e.retryInSec} s.`
   }

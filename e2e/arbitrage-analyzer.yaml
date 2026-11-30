@@ -1,0 +1,85 @@
+# Arbitrage's calendar-spread basket in analyzer mode (CI job e2e-android; ux-bar T16F-02,
+# T16F-03): the NIFTY near-next row, found by the search, opens its trade sheet, whose Review is
+# pinned in its footer and tapped with no scroll (ARB-T1); the native basket review shows as
+# ANALYZE with Confirm in view (BR-1), and Confirm places both legs in the sandbox. The CI phone
+# pass runs it again at 360 dp, dark, font 1.3 (the list and the sheet at font 1.3: ARB-L2).
+# Needs the mock started with PORT=5000 WS_PORT=8765 and reset before the flow. If a row or text
+# is not found, read e2e-debug-<PROFILE> first.
+appId: in.openalgo.mobile
+---
+# Analyzer mode before onboarding (no app launch before it: see tools-strategy-basket.yaml)
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"analyzer":true}'
+- runFlow: onboarding-live.yaml
+
+# The watchlist and the ranked list keep ticking: every tap and scroll waits at most 500 ms for
+# the screen to settle (README).
+- tapOn:
+    text: "Tools"
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: tool-tile-ARBITRAGE
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: tool-tile-ARBITRAGE
+    waitToSettleTimeoutMs: 500
+# the ranked list may not mount the row below the fold: search for it
+- extendedWaitUntil:
+    visible:
+      id: arb-search
+    timeout: 30000
+# From 15:30 to 23:30 IST on a weekday NFO is closed and MCX open, so the screen opens on MCX
+# ("NFO closed · showing MCX") and the NIFTY pair is not in it (run 46389016463, 16:09 IST). All
+# keeps it in the list at any hour; order placement is not gated by market hours, and with both
+# exchanges closed (run 46287343383, Sunday night) the flow passed on All.
+- tapOn:
+    id: arb-ex-ALL
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: arb-search
+    waitToSettleTimeoutMs: 500
+- inputText: NIFTY
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: arb-row-NFO-NIFTY-NEAR-NEXT
+    timeout: 60000
+- takeScreenshot: arb-list
+- tapOn:
+    id: arb-row-NFO-NIFTY-NEAR-NEXT
+    waitToSettleTimeoutMs: 500
+# ARB-T1: Review is in the sheet's footer, in view with no scroll
+- extendedWaitUntil:
+    visible:
+      id: arb-review
+    timeout: 10000
+- takeScreenshot: arb-trade-sheet
+- tapOn:
+    id: arb-review
+    enabled: true
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: basket-review
+    timeout: 15000
+- assertVisible:
+    id: basket-confirm
+- assertVisible:
+    id: basket-mode-badge
+    text: ANALYZE
+- takeScreenshot: arb-basket-review
+- tapOn:
+    id: basket-confirm
+    enabled: true
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: basket-result-text
+      text: "Sandbox · 2 of 2 legs placed"
+    timeout: 20000
+- takeScreenshot: arb-basket-placed

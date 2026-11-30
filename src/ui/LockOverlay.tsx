@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { FullWindowOverlay } from 'react-native-screens'
 import type { LockController } from '~/core/credentials/lock'
+import { BrandMark } from './BrandMark'
 import { tokens } from './tokens'
 
 /**
@@ -18,21 +19,25 @@ export function LockLayer({ children }: { children: ReactNode }) {
   )
 }
 
+/** The way out when the stored sign-in cannot be read (device-only design 4.2). */
+export const FORGET_LABEL = 'Forget the saved sign-in and set up again'
+
 /**
  * An opaque full-screen cover, rendered as the last sibling over the app while it is locked. It
- * prompts once on mount; after a cancelled prompt the button tries again. When the stored key
- * cannot be read even after a retry, it offers `onForgetKey`.
+ * prompts once on mount; after a cancelled prompt the button tries again. When the stored sign-in
+ * cannot be read even after a retry, it offers `onForget`.
  *
- * While an attempt runs (the prompt is up, or the key is being read) the cover is blank: the
- * title and the button appear only once an attempt has failed, so "locked" never flashes behind
- * the first prompt, a re-lock's prompt, or an unlock that needs no prompt (ruling 5).
+ * While an attempt runs (the prompt is up, or the sign-in is being read) the cover is blank: the
+ * mark, the title and the button appear only once an attempt has failed, so "locked" never
+ * flashes behind the first prompt, a re-lock's prompt, or an unlock that needs no prompt
+ * (ruling 5).
  */
 export function LockOverlay({
   controller,
-  onForgetKey,
+  onForget,
 }: {
   controller: LockController
-  onForgetKey?: () => void
+  onForget?: () => void
 }) {
   const t = useColorScheme() === 'dark' ? tokens.dark : tokens.light
   const [unreadable, setUnreadable] = useState(false)
@@ -44,7 +49,7 @@ export function LockOverlay({
     void controller.unlock().then((ok) => {
       // On success the shell drops the cover; showing the button first would flash it.
       if (ok) return
-      if (controller.keyUnreadable()) setUnreadable(true)
+      if (controller.unreadable()) setUnreadable(true)
       setPending(false)
     })
   }, [controller])
@@ -61,7 +66,11 @@ export function LockOverlay({
     >
       {pending ? null : (
         <>
-          <Text style={[styles.title, { color: t.foreground }]}>OpenAlgo is locked</Text>
+          <View style={styles.brand}>
+            {/* Decorative: the title beside it says OpenAlgo. */}
+            <BrandMark testID="lock-mark" size={64} color={t.foreground} decorative />
+            <Text style={[styles.title, { color: t.foreground }]}>OpenAlgo is locked</Text>
+          </View>
           <Pressable
             testID="lock-unlock"
             accessibilityRole="button"
@@ -70,16 +79,14 @@ export function LockOverlay({
           >
             <Text style={[styles.label, { color: t.primaryForeground }]}>Unlock</Text>
           </Pressable>
-          {unreadable && onForgetKey ? (
+          {unreadable && onForget ? (
             <Pressable
               testID="lock-forget"
               accessibilityRole="button"
-              onPress={onForgetKey}
+              onPress={onForget}
               hitSlop={8}
             >
-              <Text style={[styles.link, { color: t.foreground }]}>
-                Forget key and set up again
-              </Text>
+              <Text style={[styles.link, { color: t.foreground }]}>{FORGET_LABEL}</Text>
             </Pressable>
           ) : null}
         </>
@@ -90,6 +97,7 @@ export function LockOverlay({
 
 const styles = StyleSheet.create({
   cover: { alignItems: 'center', justifyContent: 'center', gap: 24, padding: 24, zIndex: 1000 },
+  brand: { alignItems: 'center', gap: 16 },
   title: { fontSize: 20, fontWeight: '600' },
   button: {
     minWidth: 160,

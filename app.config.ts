@@ -36,10 +36,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       versionCode: build,
       allowBackup: false,
       predictiveBackGestureEnabled: false,
+      // Added by the template, expo-file-system or expo-screen-capture, and used by nothing: files
+      // stay in the app's cache, no screenshot listener is added, nothing draws over other apps.
+      // DETECT_SCREEN_CAPTURE stays (expo-screen-capture needs it on Android 14+); the list is
+      // pinned in test/app.config.test.ts, from scripts/android-permissions.mjs.
+      blockedPermissions: [
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.SYSTEM_ALERT_WINDOW',
+      ],
+      // The white OpenAlgo mark on black; assets/brand/README.md says how the images are made.
       adaptiveIcon: {
-        backgroundColor: '#E6F4FE',
+        backgroundColor: '#000000',
         foregroundImage: './assets/images/android-icon-foreground.png',
-        backgroundImage: './assets/images/android-icon-background.png',
         monochromeImage: './assets/images/android-icon-monochrome.png',
       },
     },
@@ -47,10 +57,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-router',
       [
         'expo-splash-screen',
+        // The white logo (mark and wordmark) on black, the same in light and dark mode.
         {
-          backgroundColor: '#0a0a0a',
+          backgroundColor: '#000000',
           image: './assets/images/splash-icon.png',
-          imageWidth: 76,
+          imageWidth: 200,
         },
       ],
       [
@@ -58,9 +69,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         { faceIDPermission: 'OpenAlgo uses Face ID to unlock the app.' },
       ],
       './plugins/withReleaseSigning',
+      // GWP-ASan off: its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js)
+      './plugins/withGwpAsanNever',
       ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     ],
+    web: { favicon: './assets/images/favicon.png' },
     experiments: { typedRoutes: true, reactCompiler: true },
-    extra: { minServerVersion: '2.0.0.0' },
+    extra: { minServerVersion: '2.0.3.0' },
   }
 }
