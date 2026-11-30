@@ -25,6 +25,8 @@ dist/
 /openalgo/
 .expo/
 dist-export/
+# scripts/release-check.mjs writes the checked release APK and its .sha256 here
+dist-release/
 coverage/
 *.tgz
 !.env.test.example

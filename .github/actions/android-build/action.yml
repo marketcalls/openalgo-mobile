@@ -28,6 +28,10 @@ inputs:
     description: Release key password
     required: false
     default: ""
+  expect-cert-sha256:
+    description: SHA-256 of the release signing certificate (colons or none, any case); with has-keystore "true" the APK must be signed by exactly this certificate
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -73,15 +77,34 @@ runs:
       shell: bash
       env:
         KEYSTORE: ${{ inputs.has-keystore }}
+        EXPECT_CERT_SHA256: ${{ inputs.expect-cert-sha256 }}
       run: |
         VERSION=$(node -p "require('./package.json').version")
         APK=android/app/build/outputs/apk/release/app-release.apk
         TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
         CERTS=$("$TOOLS/apksigner" verify --print-certs "$APK")
         SHA=$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+        CHECK=
         if [ "$KEYSTORE" = "true" ]; then
+          if [ -z "$EXPECT_CERT_SHA256" ]; then
+            echo "::error::expect-cert-sha256 is not set: a release-keystore build must name its certificate"
+            exit 1
+          fi
+          # Exactly one signer, and it is the expected certificate, compared normalized
+          # (scripts/lib/release.mjs reads apksigner 36's "Signer #1" and 37's "V2 Signer:" lines).
+          if ! SHA=$(printf '%s\n' "$CERTS" | node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            import { normalizeSha, signerSha } from "./scripts/lib/release.mjs"
+            const got = signerSha(readFileSync(0, "utf8"))
+            const want = normalizeSha(process.env.EXPECT_CERT_SHA256)
+            if (got !== want) throw new Error(`signed with ${got}, expected ${want}`)
+            console.log(got)'); then
+            echo "::error::The APK is not signed with the release certificate (expect-cert-sha256)"
+            exit 1
+          fi
           SUFFIX=release
           NOTE="Signed with the release key."
+          CHECK="Certificate check: matches \`expect-cert-sha256\`."
         else
           SUFFIX=debugkey
           NOTE="Release keystore secrets not set: APK signed with the debug key; it will not update a release-signed install."
@@ -91,6 +114,7 @@ runs:
           echo "$NOTE"
           echo
           echo "Certificate SHA-256: \`$SHA\`"
+          if [ -n "$CHECK" ]; then echo; echo "$CHECK"; fi
         } >> "$GITHUB_STEP_SUMMARY"
         mkdir -p dist
         cp "$APK" "dist/openalgo-${VERSION}-b${BUILD_NUMBER}-${GITHUB_SHA::7}-${SUFFIX}.apk"
