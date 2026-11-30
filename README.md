@@ -32,6 +32,24 @@ entered.
 | `spike/` | The earlier performance spike, kept for reference; it has its own README |
 | `docs/superpowers/` | The design and plans |
 
+## Setup
+
+What the server and the phone need (`docs/releases/v0.2.0.md` gives the same steps for users):
+
+- **OpenAlgo 2.0.3.7 or later**, and **2.0.3.8** recommended: it closes a sign-in gap over HTTPS
+  and shows device sign-in events on OpenAlgo web's Diagnostics.
+- **Device sign-in turned on** in OpenAlgo web under **Admin → Device sign-in**. It is off on every
+  install; turning it on needs no restart and nothing in `.env`.
+- **An API key on the OpenAlgo account** (the web's API Key page). Signed-in devices use it on the
+  server and never see it.
+- **A server the phone can reach.** On a home network, set `FLASK_HOST_IP='0.0.0.0'` and
+  `WEBSOCKET_HOST='0.0.0.0'` in `.env`, restart OpenAlgo and use `http://<PC address>:5000`. From
+  the internet, https only: the app allows http only for home-network addresses, with a "Not
+  encrypted" warning. A proxy in front of OpenAlgo lets `/.well-known/openalgo-device` and
+  `/oauth/device/` through. ngrok, cloudflared quick tunnels and Dev Tunnels carry only the web
+  port, so prices refresh every few seconds instead of streaming.
+- **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
+
 ## Signing in
 
 1. Enter the address you open OpenAlgo with in a browser. The app reads the server's version and
@@ -60,11 +78,73 @@ Key page): signed-in devices use it on the server and never see it.
 
 ## Features (0.2.0)
 
-- **Watchlist**: Kite-style lists with groups and sort.
+- **Watchlist**: Kite-style list tabs, a Search & add bar with the list's count, sort (as added,
+  A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
+  index strip above it collapses.
+- **Instrument sheet**: a draggable sheet with BUY and SELL, View chart, Option chain, Create GTT,
+  inline market depth and the quote details.
 - **GTT**: single and OCO triggers, where the broker supports them, with a GTT segment in Orders.
+- **Chart**: the openalgo-charts widget with its standard indicators, drawings, intervals and
+  chart types; open orders and positions drawn on it, a long press to start an order at a price,
+  and one-tap chart trading (Account → One-tap trading, off by default).
 - **Chart sync**: the chart opens with the setup made on OpenAlgo web (below).
+- **Option Chain**: native, with live prices, a Greeks view and BUY or SELL from any strike.
+- **Tools**: 18 tools in the Tools tab (below), with baskets and tool orders through the app's
+  review.
+- **Strategy Portfolio in Backup**: a backup holds the watchlists, the chart drawings and the
+  strategies saved on the phone, never the sign-in or the server address.
 - **Update check**: once a day the app asks GitHub Releases for a newer version. Turn it off
   with the **Check for app updates** switch on the Account screen.
+
+## What changed since 0.1.0
+
+- **Sign-in**: device sign-in replaces the API key, so the app needs OpenAlgo 2.0.3.7 or later
+  with device sign-in on, where 0.1.0 took 2.0.0.0 (Setup, above). LIVE and ANALYZE are switched
+  on the OpenAlgo web; the app shows the mode on every review and reads it again before sending.
+- **New**: the Kite-style watchlist and instrument sheet, GTT, the chart and chart sync, the
+  Option Chain and the tools, one-tap chart trading, the update check, the "Before you start"
+  screen (also in Help), and the OpenAlgo icon and splash.
+- **Orders**: the ticket opens on LIMIT at the LTP, a one-time notice comes before the first LIVE
+  order, and live actions no longer ask for biometrics (the app lock is unchanged).
+- **Backup**: schema 2, with groups, chart drawings and strategies. 0.1.0's schema 1 files are not
+  read ("This isn't an OpenAlgo Mobile backup file.").
+- **Over a 0.1.0 install**: 0.2.0 installs over it (same package and certificate) and keeps only
+  the server address and the app settings (theme, app lock). It opens on "Before you start", then
+  the server step with that address filled in, to sign in with a code; 0.1.0's watchlists (a
+  version 1 document) are not read, so it starts with the default list; and 0.1.0's API key stays
+  in the secure store, never read nor deleted (uninstalling 0.1.0 first removes it).
+
+## Tools
+
+The Tools tab lists 18 tools:
+
+- **Option chain & trading**: Option Chain, Arbitrage, Strategy Builder, Strategy Portfolio.
+- **Options analytics**: OI Tracker, OI Range, Max Pain, IV Smile, GEX Dashboard, Gamma Density,
+  Strike Profile, Vol Surface, Option Greeks, Straddle Chart.
+- **Portfolio & research**: Portfolio Backtester, SIP Backtester, Portfolio Analyzer, Sector
+  Rotation.
+
+Option Chain and Arbitrage are native screens. The others are OpenAlgo web's own pages, unchanged,
+in a WebView. Their figures come from web routes (`/gex/api/gex-data` and the like) that a signed-in
+device cannot call, so **the phone computes them** from the server's `/api/v1` data (option chains,
+quotes, history, expiries and the symbol master), each route a port of the server service it
+replaces (`src/dom/routes/`).
+
+- **Portfolio & research** run on the server: the pages call `/api/v1/portfolio/*`,
+  `/api/v1/sip/backtest` and `/api/v1/sectorrotation`, which can take up to two minutes. They
+  need OpenAlgo 2.0.1.8 or later (Sector Rotation 2.0.3.0) and a server that lists their
+  endpoints; otherwise the tile says what it needs.
+- **History.** Option Greeks, Straddle Chart and Strategy Builder's chart tab read candle history
+  at most three requests at a time, so their first open takes longer. Strike Profile and Vol
+  Surface read one option chain per expiry, one after another.
+- **Vol Surface** opens as the map (a strike × expiry heatmap) on a phone; the header's Map | 3D
+  switch draws the 3D surface where the WebView has WebGL, and the map otherwise.
+- **Strategy Portfolio** is kept on the phone and goes into Backup. Strategies saved on the
+  OpenAlgo web do not appear in it.
+- **Orders from a tool** (a Strategy Builder or Arbitrage basket, an order a page sends) wait for
+  the app's review, one send per tap.
+- **OI Profile and Straddle PnL** stay on the OpenAlgo web: their first loads were too slow for a
+  phone (owner, 2026-11-28). An old link to either opens "This tool link is incomplete."
 
 ## Chart sync
 
@@ -91,6 +171,20 @@ interval favourites and the drawings. The phone follows the first chart of the w
   ticket even with one-tap on and links from the chart are off.
 - A server without chart sync, or a device signed in without Charts, keeps its own chart as
   before. Backup offers the chart setup the phone had before its first sync.
+
+## Verify your download
+
+Each release has `openalgo-mobile-<version>.apk` and `openalgo-mobile-<version>.apk.sha256`.
+
+- **The APK's SHA-256**: with both files in one folder,
+  `shasum -a 256 -c openalgo-mobile-0.2.0.apk.sha256` (macOS) or
+  `sha256sum -c openalgo-mobile-0.2.0.apk.sha256` (Linux). GitHub also shows the digest beside
+  the APK.
+- **The signing certificate's SHA-256**, the same for every release since 0.1.0:
+  `FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55`.
+  `apksigner verify --print-certs openalgo-mobile-0.2.0.apk` prints it in lower case without the
+  colons. An APK signed with another certificate is not a release, and it does not install over
+  one.
 
 ## Mock server
 
@@ -158,13 +252,20 @@ job gates the builds. Open the run under the **Actions** tab and download from
 - **`android-apk`**: a release APK for arm64 and armv7, to sideload
   (`adb install -r <file>.apk`). It is not suitable for the Play Store. With the release
   keystore secrets set (below) it is `openalgo-<version>-b<run>-<sha7>-release.apk`, and
-  the job summary shows the signing certificate's SHA-256. Without them (and on pull
-  requests from forks) it is signed with the debug key and named `...-debugkey.apk`; that
-  build will not update a release-signed install.
+  the job summary shows the signing certificate's SHA-256; the job fails unless it is the
+  release certificate (`expect-cert-sha256`, `RELEASE_CERT_SHA256` in `scripts/lib/release.mjs`).
+  Without them (and on pull requests from forks) it is signed with the debug key and named
+  `...-debugkey.apk`; that build will not update a release-signed install.
 - **`ios-simulator-app`**: the app for the iOS Simulator on an Apple Silicon Mac. Unzip it,
   then `xcrun simctl install booted <name>.app`.
 - **`ios-ipa-unsigned`** (not built for pull requests): an unsigned iPhone build. Re-sign it
   with your own Apple ID (for example Sideloadly or AltStore) to install it.
+
+Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-version-code <n>`
+checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
+signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
+release's (v0.1.0's is 8). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
+its `.sha256`, in the release asset's format; it exits 1 on any mismatch.
 
 The **Android e2e** job (`e2e-android`, not on pull requests) runs every Maestro flow on the
 mock's 2.0.3.7 profile, each signing in with a code the mock approves, then again at 360 dp, dark,
