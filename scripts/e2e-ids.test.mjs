@@ -337,8 +337,13 @@ test('tools-strategy-basket swipes from the payoff and the page scrolls its cent
   assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
   // a zoom would leave the title where it was; a scroll takes it off the screen
   assert.match(steps[centred + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
-  // what is below the payoff, on screen at font 1 and 1.3 (What-If is not at 1.3: run 46342091798)
-  assert.match(steps[centred + 3], /^- assertVisible: "Maximum profit"/)
+  // what is below the payoff: its Maximum profit and loss cards, then its table. The fling's
+  // length varies, and one landed past both cards at font 1 and 1.3 (run 46405913913), so any of
+  // the three counts. What-If is not reached at 1.3 (run 46342091798).
+  assert.equal(
+    steps[centred + 3],
+    '- assertVisible: "Maximum (profit|loss)|Representative payoff values"'
+  )
   assert.ok(!steps.some((s) => s.includes('What-If Simulator')))
   assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
 })
