@@ -345,10 +345,13 @@ test('tools-strategy-basket swipes from the payoff and the page scrolls its cent
 
 // ux-bar T16F-02: the ranked list may not mount the row, so the search finds it; Review is pinned
 // in the trade sheet's footer, so nothing scrolls before it is tapped.
-test('arbitrage-analyzer searches for its row, shoots the list and the sheet, and taps Review with no scroll (T16F-02)', () => {
+test('arbitrage-analyzer picks All, searches for its row, shoots the list and the sheet, and taps Review with no scroll (T16F-02)', () => {
   const steps = stepsOf('arbitrage-analyzer')
   const search = stepAt(steps, ['- tapOn:', 'id: arb-search'])
   assert.equal(steps[search + 1], '- inputText: NIFTY')
+  // From 15:30 to 23:30 IST on a weekday NFO is closed and MCX open, and the screen opens on MCX;
+  // All keeps the NIFTY pair in the list at any hour (run 46389016463)
+  assert.match(steps[search - 1] ?? '', /^- tapOn:\n\s+id: arb-ex-ALL/)
   const list = stepAt(steps, ['- takeScreenshot: arb-list'], search)
   const row = stepAt(steps, ['- tapOn:', 'id: arb-row-NFO-NIFTY-NEAR-NEXT'], list)
   const sheet = stepAt(steps, ['- takeScreenshot: arb-trade-sheet'], row)

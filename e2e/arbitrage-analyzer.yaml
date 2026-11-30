@@ -33,6 +33,13 @@ appId: in.openalgo.mobile
     visible:
       id: arb-search
     timeout: 30000
+# From 15:30 to 23:30 IST on a weekday NFO is closed and MCX open, so the screen opens on MCX
+# ("NFO closed · showing MCX") and the NIFTY pair is not in it (run 46389016463, 16:09 IST). All
+# keeps it in the list at any hour; order placement is not gated by market hours, and with both
+# exchanges closed (run 46287343383, Sunday night) the flow passed on All.
+- tapOn:
+    id: arb-ex-ALL
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: arb-search
     waitToSettleTimeoutMs: 500
