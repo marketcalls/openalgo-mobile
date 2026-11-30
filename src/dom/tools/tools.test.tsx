@@ -1860,6 +1860,37 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     )
   })
 
+  test("Execute Basket's count and Cancel | Execute stay at the sheet's foot while the legs scroll under them (SB-7)", () => {
+    // ExecuteBasketDialog.tsx: DialogFooter after the legs table. At 360 dp and font 1.3 the
+    // footer was below the sheet's fold and Execute (2) was not on screen (CI run 46287343383).
+    asPhone(
+      'strategybuilder',
+      ['strategy.phone.css'],
+      '',
+      (_, portal) => {
+        const basket = portal.querySelector('[data-basket]') as Element
+        const footer = basket.querySelector('[data-slot="dialog-footer"]') as Element
+        const css = getComputedStyle(footer)
+        expect([css.position, css.bottom]).toEqual(['sticky', '0px'])
+        // opaque over the legs it covers, above them, edge to edge across the sheet's padding
+        expect(phoneRule(footer, 'background')?.value).toBe('var(--background)')
+        expect(Number(css.zIndex)).toBeGreaterThan(0)
+        expect(phoneRule(footer, 'margin-inline')?.value).toBe('-24px')
+        // the sheet's bottom padding moves into the footer, so it sits on the sheet's edge
+        expect(getComputedStyle(basket).paddingBottom).toBe('0px')
+        expect(phoneRule(footer, 'padding-bottom')?.value).toBe(
+          'calc(16px + env(safe-area-inset-bottom))',
+        )
+        // other dialogs keep their footer in the flow
+        const template = portal.querySelector('[data-template]') as Element
+        const plain = template.querySelector('[data-slot="dialog-footer"]') as Element
+        expect(getComputedStyle(plain).position).not.toBe('sticky')
+      },
+      '<div data-slot="dialog-content" data-basket><div class="overflow-hidden rounded-lg border"><div class="max-h-[40vh] overflow-y-auto"><div class="grid grid-cols-[32px_1fr_72px_104px] items-center gap-2"><div></div><div></div><input data-slot="input"><input data-slot="input"></div></div></div><div data-slot="dialog-footer" class="flex-row items-center justify-between sm:justify-between"><div class="text-xs text-muted-foreground">2 of 2 legs selected</div><div class="flex items-center gap-2"><button data-slot="button">Cancel</button><button data-slot="button">Execute (2)</button></div></div></div>' +
+        '<div data-slot="dialog-content" data-template><div data-slot="dialog-footer" class="flex-row justify-end gap-2"><button data-slot="button">Cancel</button><button data-slot="button">Add Strategy</button></div></div>',
+    )
+  })
+
   test('no text in a dialog, alert dialog or popover is under 12 px either (G6)', () => {
     asPhone(
       'strategybuilder',

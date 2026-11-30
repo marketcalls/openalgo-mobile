@@ -647,6 +647,28 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     [data-slot="button"] {
     min-height: 44px;
   }
+  /* The count and Cancel | Execute stay at the sheet's foot, opaque over the legs that scroll
+     under them: at 360 dp and font 1.3 they were below the fold (CI run 46287343383). The
+     sheet's bottom padding moves into the footer so it sits on the sheet's edge, and the footer
+     runs across the sheet's 24 px side padding (SB-7). */
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"]) {
+    padding-bottom: 0;
+  }
+  /* @pages strategybuilder */
+  html[data-oa-tool="strategybuilder"]
+    [data-slot="dialog-content"]:has([class~="grid-cols-[32px_1fr_72px_104px]"])
+    [data-slot="dialog-footer"] {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-inline: -24px;
+    padding: 12px 24px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
 
   /* Leg dialogs a finger cannot mis-tap: Edit Leg's Delete far left of a wide Modify, 44 px
      footer buttons and Buy/Sell; the template dialog's rows wrap, its price on its own line, its
