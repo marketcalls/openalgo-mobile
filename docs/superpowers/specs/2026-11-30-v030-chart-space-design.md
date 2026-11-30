@@ -98,6 +98,32 @@ The owner hands over the how (2026-11-30: "i go by your recommendations"); A is 
 - Whether the floating bar hides after a few seconds without touch in landscape (Claude's call: no; it stays).
 - The drawing-tools mechanism under `mobile: 'never'` (section 4).
 
+## 8. Answers to the builder check (Claude's calls, 2026-11-30)
+
+1. **Draw stays on openalgo-charts 2.7.5's published API.** The rail's fold is its `collapsed` preference, read from
+   `widget.getState().rail` and set through `widget.restoreState({ rail })` (`widget-persist.ts:353` applies `rail`
+   when present). Draw sets `collapsed` that way, and a test proves a restore carrying only `rail` leaves the symbol,
+   interval, studies and drawings untouched. If it does not, Draw is left out of the bar and the library's own rail tab
+   (bottom left) stays the way in. No openalgo-charts release is part of 0.3.0.
+2. **Date ranges are actions, not a mode:** no range is shown as selected (the widget has no range event).
+3. **Categories filter one search on the phone**, by the result's `exchange` and `instrumenttype`: Stocks = NSE or BSE
+   with type EQ or none; Futures = any `FUT*` type; Options = CE/PE or any `OPT*` type; Indices = NSE_INDEX or BSE_INDEX;
+   Commodities = MCX (any type); Currency = CDS or BCD (any type). All shows everything. An instrument can be in two
+   tabs (an MCX future is in Futures and Commodities).
+4. **The toggle acts on the watchlist the Watchlist tab showed last** (the store's current list), from any entry
+   point; the tick means "in that list". A full list (the 0.2.0 limit) disables the plus and says "This list is full".
+5. **From the chart's symbol button, a picked row replaces this chart's instrument in place** (no new screen); from
+   anywhere else a row does what it does in 0.2.0.
+6. **Favourites are one row per signed-in profile:** the web's interval favourites from chart sync plus the phone's
+   stars; a star or unstar lasts until the next app open (chart sync's rule for every phone change).
+7. **The One-tap chip only shows;** One-tap is still switched on and off where 0.2.0 does it (Account, One-tap).
+   Chart type is a list in More.
+8. **Fit:** under 400 dp wide or above font scale 1.0, Draw, Indicators and More show icons only (with accessibility
+   labels); BUY and SELL keep their words; the symbol in the first pill truncates; nothing scrolls sideways.
+   Landscape uses the same bar.
+9. **Release:** the owner asked for the 0.3.0 release; the plan runs the written release process to the published
+   GitHub release, as 0.2.0 did.
+
 ## 7. Owner decisions (2026-11-30)
 
 1. Use the screen like the TradingView app (screenshots); release 0.3.0.
