@@ -7,9 +7,13 @@ device sign-in discovery answers is accepted, whatever version it names (OpenAlg
 the 2.0.3.6 candidate); a server without it gets "Update OpenAlgo to 2.0.3.7 or later" and the
 steps to update. The app never asks for, holds or sends your API key.
 
-**OpenAlgo Desktop** (the Rust/Tauri engine) is not supported yet: it was not tested in M1,
-and it may lack `/auth/app-info` and `swagger.json` or number its versions differently from
-the Flask server the app's feature gates follow.
+**OpenAlgo Desktop** (the Rust/Tauri engine) is recognised: it answers `/auth/app-info` as
+OpenAlgo does but numbers its releases 1.0.x, so the app tells it apart (its `product`, once it
+names one, else its three-part version) and reads its features from a Desktop version table of
+their own. Signing in needs an OpenAlgo Desktop release with device sign-in, which is coming.
+Until then the app says "OpenAlgo Desktop does not offer device sign-in yet", never the web's
+update steps, and points to the full OpenAlgo screens in the phone's browser at the address you
+entered.
 
 > The previous Flutter app is preserved, unchanged, on the
 > [`backup/flutter-main-2026-11-23`](https://github.com/marketcalls/openalgo-mobile/tree/backup/flutter-main-2026-11-23)

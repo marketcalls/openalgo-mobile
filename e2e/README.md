@@ -16,8 +16,8 @@ stack of each failed flow.
 Writing a flow:
 - Do not launch the app before `runFlow: onboarding-live.yaml` (or `onboarding-polling.yaml`): it
   launches with `clearState` itself, and the job clears the app before each flow. A flow that
-  carries its own server step (`device-off.yaml`) launches once, with `clearState`, as its first
-  launch, after only the mock's controls. A second
+  carries its own server step (`device-off.yaml`, `desktop-not-yet.yaml`) launches once, with
+  `clearState`, as its first launch, after only the mock's controls. A second
   `clearState` launch kills the app the first one showed, and Android kills that task's processes
   again about 1 s later ("Destroy timeout of remove-task" in the device log), the relaunched app
   among them: the flow then fails at `server-url` on the home screen. Mock controls a flow needs
@@ -62,6 +62,7 @@ Writing a flow:
 | `device-signedout.yaml` | `PORT=5000 WS_PORT=8765` | after `onboarding-live.yaml`, control `deviceRevoke`: `signedout-screen` within 20 s with `signedout-reason`; `signedout-signin` shows `device-code` again |
 | `device-account.yaml` | the same | Account shows `account-signin-method` "This device", `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading", and no "API key" anywhere; `device-sign-out`, then `sign-out-confirm`: the grant is revoked on the mock and the app is back on the server step (`server-url`), with no `signedout-screen` |
 | `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch: a real OpenAlgo starts with device sign-in off until an admin turns it on in OpenAlgo web's Admin → Device sign-in) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-admin` "Open Device sign-in admin" (not tapped: it opens the browser) and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}` (the admin turned it on; no restart), then `device-off-check` shows `device-code` |
+| `desktop-not-yet.yaml` | the same, control `{"profile":"desktop-1.0.11"}` (set before its one launch: OpenAlgo Desktop 1.0.11, whose app-info names 1.0.11 and no product, with no device sign-in discovery; the next `reset_mock` puts 2.0.3.7 back) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `desktop-not-yet` with `desktop-not-yet-reason` "OpenAlgo Desktop does not offer device sign-in yet", `desktop-not-yet-browser` naming `http://10.0.2.2:5000` (the address as typed), `desktop-not-yet-open` "Open in browser" (not tapped: it opens the browser) and `desktop-not-yet-check` in view with no scroll (`takeScreenshot: desktop-not-yet`); no `update-floor` and no "API key" anywhere |
 | `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
 `onboarding-device.yaml` and `trading-device.yaml` are gone (device-only design 8.4): the first
@@ -71,8 +72,10 @@ sign-in is `trading-analyzer.yaml`'s.
 The job runs every flow for `PROFILE` 2.0.3.7 only, the mock's default with device sign-in. The
 mock's 2.0.3.6 profile (the candidate, with device sign-in) signs in as 2.0.3.7 does, and an older
 profile, which has no discovery, stops at "Update OpenAlgo to 2.0.3.7 or later"; the compat suite
-holds both. The mock keeps device sign-in on so every flow signs in; a real OpenAlgo starts with it
-off (`device-off.yaml`). Every flow starts from a reset mock
+holds both. Its `desktop-1.0.11` profile is OpenAlgo Desktop without device sign-in, which goes
+to its own not-yet screen, never the update screen: `desktop-not-yet.yaml` switches the running
+mock to it with the `profile` control. The mock keeps device sign-in on so every flow signs in; a
+real OpenAlgo starts with it off (`device-off.yaml`). Every flow starts from a reset mock
 (`POST /__mock/reset`), on the mock restarted with `PORT=5000 WS_PORT=8765`, or `WS_PORT=off` for
 `onboarding-polling.yaml` and `tools-polling.yaml`; `depth-levels.yaml` needs the mock started
 with `BROKER=dhan` as well. A flow sets the mock's controls with `scripts/mock.js` (env `CONTROL`,
@@ -81,8 +84,8 @@ default), then `maestro test e2e/onboarding-live.yaml` against an emulator with 
 installed.
 
 The phone pass (ux-bar T16-02, T16F-03) runs `tools-maxpain`, `optionchain-analyzer`,
-`tools-strategy-basket`, `arbitrage-analyzer`, `account-onetap`, `device-off` and
-`chart-sync-device` again at 360 dp (`wm density 480`), dark, font scale 1.3, each from a reset
+`tools-strategy-basket`, `arbitrage-analyzer`, `account-onetap`, `device-off`, `desktop-not-yet`
+and `chart-sync-device` again at 360 dp (`wm density 480`), dark, font scale 1.3, each from a reset
 mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass being `default` or
 `360-dark-1.3x`: the ux-bar's `basket-review-360` is `basket-review-360-dark-1.3x.png`,
 `arb-list-360-fs13` is `arb-list-360-dark-1.3x.png`, `arb-trade-sheet-360-fs13` is
@@ -90,7 +93,9 @@ mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass being `defaul
 `onetap-360-dark-1.3x.png`. Device sign-in's: `device-code-360-dark-1.3x.png` comes from
 `onboarding-live.yaml` in that pass (the code on one line, the QR and "Open approval page" in view
 with no scroll), `device-off-360-dark-1.3x.png` from `device-off.yaml` (the reason, the .env line
-and "Check again" in view with no scroll), and `chart-setup-note-360-dark-1.3x.png` and
+and "Check again" in view with no scroll), `desktop-not-yet-360-dark-1.3x.png` from
+`desktop-not-yet.yaml` (the reason, the browser line, "Open in browser" and "Check again" in view
+with no scroll), and `chart-setup-note-360-dark-1.3x.png` and
 `chart-setup-sheet-360-dark-1.3x.png` from `chart-sync-device.yaml`.
 
 ## Test IDs
@@ -111,17 +116,29 @@ Onboarding
   turned off on this server", or its kin: not ready, off, did not answer the device sign-in check,
   newer than this app, links to another address, no Market data or Account), `device-off-fix` (on
   the turned-off and off screens: an admin turns it on in OpenAlgo web under Admin → Device
-  sign-in, then Check again, no restart), `device-off-admin` * ("Open Device sign-in admin": opens
-  {server}/admin/device-sign-in in the browser, on the turned-off and off screens only),
+  sign-in, then Check again, no restart; on OpenAlgo Desktop, in its Admin page),
+  `device-off-admin` * ("Open Device sign-in admin": opens {server}/admin/device-sign-in in the
+  browser, on the turned-off and off screens only; on OpenAlgo Desktop "Open OpenAlgo Desktop
+  admin", {server}/admin),
   `device-off-check` * ("Check again": the server step at the same address, then `device-screen`
   once it is on), `device-off-back` ("Change address"), `device-off-help` ("Setup help")
+- OpenAlgo Desktop's not-yet screen (`/desktop-not-yet`, header "OpenAlgo Desktop": a Desktop
+  with no device sign-in discovery, owner 2026-11-30; it never names web's 2.0.3.7 or its update
+  steps): `desktop-not-yet` *, `desktop-not-yet-reason` * ("OpenAlgo Desktop does not offer device
+  sign-in yet"), `desktop-not-yet-fix` (the Desktop version, and that device sign-in is coming in
+  an OpenAlgo Desktop update), `desktop-not-yet-browser` * ("Until then, open {server} in this
+  phone's browser for the full OpenAlgo screens.", the address as typed), `desktop-not-yet-open` *
+  ("Open in browser": opens {server}/ in the browser), `desktop-not-yet-check` * ("Check again":
+  the server step at the same address, then `device-screen` once Desktop offers device sign-in, or
+  `device-off-screen` while it is off), `desktop-not-yet-back` ("Change address"),
+  `desktop-not-yet-help` ("Setup help")
 - `feed-url`, `feed-test` *, `feed-live` *, `feed-broker`, `feed-error`, `feed-help` *,
   `feed-host-cancel`, `feed-host-continue`, `onboarding-save` *
 - after the sign-in: `feed-ws-hint` (the server's live feed listens only on its own computer),
   `device-viewonly-note` ("View only: Trading was not ticked. …")
-- the update screen (`/update`, a server with no device sign-in discovery that names no version
-  of 2.0.3.7 or later): `update-floor` ("Update OpenAlgo to
-  2.0.3.7 or later"), `update-version` ("This server runs OpenAlgo 2.0.3.5." or "This server does
+- the update screen (`/update`, an OpenAlgo web with no device sign-in discovery that names no
+  version of 2.0.3.7 or later; never OpenAlgo Desktop): `update-floor` * ("Update OpenAlgo to
+  2.0.3.7 or later"; `desktop-not-yet.yaml` checks it is not shown), `update-version` ("This server runs OpenAlgo 2.0.3.5." or "This server does
   not say which OpenAlgo it runs."), `update-back`; `start-retry`, `start-forget`
 - `help-device` (Setup help's "Device sign-in" item: OpenAlgo 2.0.3.7, the account's API key the
   phone never holds, Admin → Device sign-in where it is turned on, the approval page, Connected

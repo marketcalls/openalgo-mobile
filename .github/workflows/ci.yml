@@ -555,14 +555,17 @@ jobs:
           reset_mock
           run_flow account-onetap
           # device sign-in's own: the server signing the device out, Account's "This device" and
-          # its sign-out, a server with device sign-in turned off, and chart sync on a device
-          # signed in with Charts (chart sync design 14.6)
+          # its sign-out, a server with device sign-in turned off, OpenAlgo Desktop without it (the
+          # flow switches the mock's profile; the reset puts 2.0.3.7 back), and chart sync on a
+          # device signed in with Charts (chart sync design 14.6)
           reset_mock
           run_flow device-signedout
           reset_mock
           run_flow device-account
           reset_mock
           run_flow device-off
+          reset_mock
+          run_flow desktop-not-yet
           reset_mock
           run_flow chart-sync-device
           stop_mock
@@ -572,9 +575,10 @@ jobs:
           run_flow tools-polling
           stop_mock
           # The phone pass (ux-bar T16-02, T16F-03): the tool flows, One-tap trading, the
-          # turned-off screen and chart sync again at 360 dp, dark, font scale 1.3. Each runs
-          # onboarding-live but device-off: device-code-360-dark-1.3x.png is its code screen (the
-          # code on one line, the QR and "Open approval page" in view with no scroll).
+          # turned-off and Desktop not-yet screens and chart sync again at 360 dp, dark, font
+          # scale 1.3. Each runs onboarding-live but device-off and desktop-not-yet:
+          # device-code-360-dark-1.3x.png is its code screen (the code on one line, the QR and
+          # "Open approval page" in view with no scroll).
           trap phone_reset EXIT
           adb shell wm density 480
           adb shell cmd uimode night yes
@@ -598,6 +602,10 @@ jobs:
           # the turned-off screen with its primary action in view (device-off-360-dark-1.3x.png)
           reset_mock
           run_flow device-off
+          # OpenAlgo Desktop's not-yet screen with Open in browser and Check again in view
+          # (desktop-not-yet-360-dark-1.3x.png)
+          reset_mock
+          run_flow desktop-not-yet
           # the chart sync line and its sheet at 360 dp and font 1.3 (chart-setup-note-360-dark-1.3x.png,
           # chart-setup-sheet-360-dark-1.3x.png)
           reset_mock

@@ -440,7 +440,7 @@ test('every other flow runs onboarding first, with only mock controls before it'
   const offending = []
   for (const n of readdirSync(e2e).filter((x) => x.endsWith('.yaml'))) {
     const f = n.replace(/\.yaml$/, '')
-    if (ONBOARDING_FLOWS.includes(f) || f === 'device-off') continue
+    if (ONBOARDING_FLOWS.includes(f) || f === 'device-off' || f === 'desktop-not-yet') continue
     const steps = allStepsOf(f)
     const first = steps.findIndex((s) => /^- runFlow: onboarding-(?:live|polling)\.yaml$/.test(s))
     if (first < 0 || !steps.slice(0, first).every(isControl)) offending.push(f)
@@ -583,6 +583,52 @@ test('device-off: turned off before its one launch, the reason, the admin page b
   )
 })
 
+// Owner 2026-11-30: OpenAlgo Desktop without device sign-in. Only the mock's control (its
+// desktop-1.0.11 profile) comes before the flow's one launch (rulings 15).
+test('desktop-not-yet: the Desktop profile before its one launch, the reason, the browser line, Open and Check again in view, never the update screen or a key', () => {
+  const steps = allStepsOf('desktop-not-yet')
+  assert.ok(isControl(steps[0]))
+  assert.match(steps[0], /CONTROL: '\{"profile":"desktop-1\.0\.11"\}'/)
+  assert.match(steps[1], /^- launchApp:\n\s+clearState: true$/)
+  assert.equal(steps.filter((s) => /^- launchApp\b/.test(s)).length, 1)
+  assert.ok(!steps.some((s) => /runFlow: onboarding-/.test(s)), 'its own server step')
+  const ack = stepAt(steps, ['- tapOn:', 'id: http-ack'])
+  const screen = stepAt(steps, ['- extendedWaitUntil:', 'id: desktop-not-yet'], ack)
+  const reason = stepAt(
+    steps,
+    [
+      '- assertVisible:',
+      'id: desktop-not-yet-reason',
+      'text: "OpenAlgo Desktop does not offer device sign-in yet"',
+    ],
+    screen,
+  )
+  // the address as typed, its port included
+  const browser = stepAt(
+    steps,
+    ['- assertVisible:', 'id: desktop-not-yet-browser', '10\\\\.0\\\\.2\\\\.2:5000'],
+    screen,
+  )
+  const open = stepAt(
+    steps,
+    ['- assertVisible:', 'id: desktop-not-yet-open', 'text: "Open in browser"'],
+    screen,
+  )
+  const check = stepAt(steps, ['- assertVisible:', 'id: desktop-not-yet-check'], screen)
+  const shot = stepAt(
+    steps,
+    ['- takeScreenshot: desktop-not-yet'],
+    Math.max(reason, browser, open, check),
+  )
+  // the phone pass's desktop-not-yet-360-dark-1.3x.png: all of it in view with no scroll
+  assert.ok(!steps.slice(screen, shot).some((s) => /^- (scrollUntilVisible|swipe)/.test(s)))
+  // the open button opens the browser: no flow taps it
+  assert.ok(!steps.some((s) => /^- tapOn:\n\s+id: desktop-not-yet-open/.test(s)))
+  stepAt(steps, ['- assertNotVisible:', 'id: update-floor'], screen)
+  stepAt(steps, ['- assertNotVisible:', 'text: ".*API key.*"'], screen)
+  assert.ok(!steps.some((s) => /2\.0\.3\.7|update\.sh|docker pull/.test(s)))
+})
+
 // Chart sync (its design 14.6): the flow turns the mock's chart sync on, its only step before the
 // shared onboarding, whose approval grants what the app asked for (Charts among it), then checks
 // the line and its sheet on a chart.
@@ -652,6 +698,7 @@ const DEFAULT_PASS = [
   'device-signedout',
   'device-account',
   'device-off',
+  'desktop-not-yet',
   'chart-sync-device',
   'tools-polling',
 ]
@@ -662,6 +709,7 @@ const PHONE_PASS = [
   'arbitrage-analyzer',
   'account-onetap',
   'device-off',
+  'desktop-not-yet',
   'chart-sync-device',
 ]
 
@@ -702,9 +750,10 @@ test('CI runs every flow on PROFILE 2.0.3.7 in one block, each from a reset mock
     const off = f === 'onboarding-polling' || f === 'tools-polling'
     assert.match(started, off ? /^start_mock off$/ : /^start_mock 8765( dhan)?$/, f)
   }
-  // device-off and chart-sync-device run in the phone pass before the screen is put back
+  // device-off, desktop-not-yet and chart-sync-device run in the phone pass before the screen is
+  // put back
   const reset = script.indexOf('phone_reset\n          trap - EXIT', pass)
-  for (const f of ['device-off', 'chart-sync-device']) {
+  for (const f of ['device-off', 'desktop-not-yet', 'chart-sync-device']) {
     const at = script.indexOf(`reset_mock\n          run_flow ${f}`, pass)
     assert.ok(at > pass && at < reset, `${f} in the phone pass`)
   }

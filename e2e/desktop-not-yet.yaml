@@ -1,0 +1,51 @@
+# OpenAlgo Desktop without device sign-in (CI job e2e-android; owner 2026-11-30): the control
+# switches the mock to its desktop-1.0.11 profile (app-info names 1.0.11 and no product; no device
+# sign-in discovery), the only step before the flow's one launch, with clearState (rulings 15).
+# The server step opens "OpenAlgo Desktop does not offer device sign-in yet", never "Update
+# OpenAlgo to 2.0.3.7 or later" and never a key field. "Open in browser" opens the browser, which
+# no flow taps. The CI script's reset_mock puts the 2.0.3.7 profile back for the next flow.
+appId: in.openalgo.mobile
+env:
+  SERVER_URL: http://10.0.2.2:5000
+---
+- runScript:
+    file: scripts/mock.js
+    env:
+      CONTROL: '{"profile":"desktop-1.0.11"}'
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: disclosure
+- tapOn:
+    id: disclosure-ack
+- tapOn:
+    id: server-url
+- inputText: ${SERVER_URL}
+- hideKeyboard
+- tapOn:
+    id: server-continue
+- tapOn:
+    id: http-ack
+- extendedWaitUntil:
+    visible:
+      id: desktop-not-yet
+    timeout: 20000
+# the reason, the browser line at the address as typed, and both buttons, in view with no scroll
+# (at 360 dp and font 1.3 in the phone pass: desktop-not-yet-360-dark-1.3x.png)
+- assertVisible:
+    id: desktop-not-yet-reason
+    text: "OpenAlgo Desktop does not offer device sign-in yet"
+- assertVisible:
+    id: desktop-not-yet-browser
+    text: ".*http://10\\.0\\.2\\.2:5000 in this phone's browser.*"
+- assertVisible:
+    id: desktop-not-yet-open
+    text: "Open in browser"
+- assertVisible:
+    id: desktop-not-yet-check
+- takeScreenshot: desktop-not-yet
+# never web's update screen, and no way in with a key
+- assertNotVisible:
+    id: update-floor
+- assertNotVisible:
+    text: ".*API key.*"
