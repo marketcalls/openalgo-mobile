@@ -1510,6 +1510,34 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     }
   })
 
+  test("GEX's table pins Net GEX at its right edge, so the scroller never cuts it mid-number (UI audit)", () => {
+    // tools-gex-table-360-dark-1.3x: at font 1.3 the four columns overflow the scroller, which
+    // cut -11294.46 to "-1129" and the head to "Net", a figure that reads whole and is wrong
+    removeCss = phoneCss('phone.css', 'options.phone.css')
+    document.documentElement.dataset.oaTool = 'gex'
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    // GEXDashboard.tsx:736-780, as rendered
+    main.innerHTML =
+      '<div class="overflow-x-auto max-h-[500px] overflow-y-auto"><table class="w-full text-sm"><thead><tr><th>Strike</th><th>Call GEX</th><th>Put GEX</th><th>Net GEX</th></tr></thead><tbody><tr><td>23750</td><td>11403.56</td><td>22698.02</td><td>-11294.46</td></tr></tbody></table></div>'
+    document.body.append(main)
+    try {
+      for (const net of main.querySelectorAll('tr > :last-child')) {
+        expect(phoneRule(net, 'position')?.value).toBe('sticky')
+        expect(phoneRule(net, 'right')?.value).toBe('0')
+        expect(phoneRule(net, 'background')?.value).toBe('var(--background)')
+        // the edge the middle columns slide under shows
+        expect(phoneRule(net, 'box-shadow')?.value).toBe('-1px 0 0 var(--border)')
+      }
+      expect(
+        phoneRule(main.querySelector('thead th:last-child') as Element, 'z-index')?.value,
+      ).toBe('2')
+    } finally {
+      main.remove()
+      delete document.documentElement.dataset.oaTool
+    }
+  })
+
   test("Vol Surface's plot leaves the page room to scroll, against its inline 700 px (V1)", () => {
     const plotIn = (tool: string, files: string[]) => {
       removeCss = phoneCss('phone.css', ...files)
