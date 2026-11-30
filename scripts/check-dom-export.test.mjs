@@ -457,7 +457,12 @@ test('seven toolDom pages are found by their marker, and each is checked against
   assert.equal(limitOf('StrategyPortfolioDom'), 1900000)
   assert.equal(limitOf('PortfolioToolsDom'), 1900000)
   assert.equal(limitOf('SeriesToolsDom'), 2200000)
-  const cfgNoBase = { ...cfg, baseline: { ...cfg.baseline, toolDomPages: null, toolDom: null } }
+  // the tool pages alone: a baseline for parts this fake export does not build (chartRuntime,
+  // added by the 0.2.0 rebaseline) would read as "baseline exists but nothing was built"
+  const cfgNoBase = {
+    ...cfg,
+    baseline: { ...cfg.baseline, toolDomPages: null, toolDom: null, chartRuntime: null },
+  }
   for (const e of ENTRIES) {
     const at = (n) => compare({ ...ok, toolDom: n, toolPages: { [e]: n } }, cfgNoBase)
     assert.equal(at(limitOf(e)).ok, true, `${e} at its limit`)
