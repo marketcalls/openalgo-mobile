@@ -1460,8 +1460,51 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
       '<div id="radix-:r1:-content-payoff" role="tabpanel"><table class="w-full table-fixed border-collapse text-left"><thead><tr><th scope="col">Underlying</th><th scope="col">At expiry</th></tr></thead><tbody><tr><th scope="row">₹24,500.00</th><td>₹18,000.00</td></tr></tbody></table></div>'
     document.body.append(main)
     try {
+      // the figures sit right; a row's underlying, on its own line above them, reads from the left
       for (const cell of main.querySelectorAll('th, td'))
-        expect(getComputedStyle(cell).textAlign).toBe('right')
+        expect(getComputedStyle(cell).textAlign).toBe(
+          cell === cell.parentElement?.firstElementChild ? 'left' : 'right',
+        )
+    } finally {
+      main.remove()
+    }
+  })
+
+  test("Strategy Builder keeps a trader's numbers whole at 360 dp and font 1.3: the payoff table, the scenario line and the expiry picker (UI audit)", () => {
+    // builder-payoff-swipe-360-dark-1.3x broke -₹1,47,513.28 over three lines in a fixed
+    // three-column table, the default pass left T+0's "-" at a line's end and "₹13.00" on the
+    // next, and tools-strategy-builder-360-dark-1.3x cut the expiry to "01DEC2" and NFO's O
+    removeCss = phoneCss('phone.css', 'strategy.phone.css')
+    const main = document.createElement('main')
+    main.id = 'oa-tool'
+    // PayoffChart.tsx:482-581 and SymbolHeader.tsx:125-190, as rendered
+    main.innerHTML =
+      '<div data-testid="symbol-selectors" class="grid"><button aria-label="Derivative exchange">NFO</button><button aria-label="Underlying">NIFTY</button><button aria-label="Expiry">01DEC26</button></div>' +
+      '<div id="radix-:r1:-content-payoff" role="tabpanel"><output>Scenario spot <strong>₹23,957.15</strong>. At Expiry <strong>₹5,310.50</strong> and T+0 <strong>-₹13.00</strong>.</output>' +
+      '<table class="w-full table-fixed border-collapse text-left"><thead><tr><th scope="col">Underlying</th><th scope="col">At Expiry</th><th scope="col">T+0</th></tr></thead><tbody><tr><th scope="row">₹21,606.61</th><td>-₹1,47,513.28</td><td>-₹1,47,682.92</td></tr></tbody></table></div>'
+    document.body.append(main)
+    try {
+      // each row: the underlying on its own line, then At Expiry and T+0 side by side, unbroken
+      const table = main.querySelector('table') as Element
+      for (const part of [table, ...table.querySelectorAll('thead, tbody')])
+        expect(phoneRule(part, 'display')?.value).toBe('block')
+      for (const row of table.querySelectorAll('tr')) {
+        expect(phoneRule(row, 'display')?.value).toBe('grid')
+        expect(phoneRule(row, 'grid-template-columns')?.value).toBe('repeat(2, minmax(0, 1fr))')
+        expect(phoneRule(row.children[0] as Element, 'grid-column')?.value).toBe('1 / -1')
+        expect(phoneRule(row.children[0] as Element, 'text-align')?.value).toBe('left')
+      }
+      for (const cell of table.querySelectorAll('th, td'))
+        expect(phoneRule(cell, 'white-space')?.value).toBe('nowrap')
+      for (const figure of main.querySelectorAll('output strong'))
+        expect(phoneRule(figure, 'white-space')?.value).toBe('nowrap')
+      // the pickers: exchange and underlying on one row, the expiry its own row below
+      const pickers = main.querySelector('[data-testid="symbol-selectors"]') as Element
+      expect(phoneRule(pickers, 'grid-template-columns')?.value).toBe('auto minmax(0, 1fr)')
+      const expiry = pickers.children[2] as Element
+      expect(phoneRule(expiry, 'grid-column')?.value).toBe('1 / -1')
+      expect(phoneRule(expiry, 'border-left-width')?.value).toBe('0')
+      expect(phoneRule(expiry, 'border-top')?.value).toBe('1px solid var(--border)')
     } finally {
       main.remove()
     }

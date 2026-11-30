@@ -50,9 +50,11 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   #oa-tool [data-testid="strategy-builder-page"] > .space-y-1\.5 > :first-child {
     display: none;
   }
+  /* The exchange as wide as it reads and the underlying beside it, the expiry its own row below:
+     on one row at 360 dp and font 1.3 the expiry read "01DEC2" and NFO lost its O (UI audit). */
   /* @pages strategybuilder */
   #oa-tool [data-testid="symbol-selectors"] {
-    grid-template-columns: 4.75rem minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
   /* @pages strategybuilder */
   #oa-tool [data-testid="symbol-selectors"] > * {
@@ -61,6 +63,12 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   /* @pages strategybuilder */
   #oa-tool [data-testid="symbol-selectors"] > * + * {
     border-left: 1px solid var(--border);
+  }
+  /* @pages strategybuilder */
+  #oa-tool [data-testid="symbol-selectors"] > :nth-child(3) {
+    grid-column: 1 / -1;
+    border-left-width: 0;
+    border-top: 1px solid var(--border);
   }
   /* @pages strategybuilder */
   #oa-tool [data-testid="symbol-metrics"] {
@@ -511,6 +519,30 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
   /* @pages strategybuilder */
   #oa-tool [id$="-content-payoff"] table :is(th, td) {
     text-align: right;
+    white-space: nowrap;
+  }
+  /* The payoff table's rows: the underlying on its own line, then At Expiry and T+0 side by side,
+     each figure on one line (three fixed columns broke -₹1,47,513.28 over three lines at 360 dp
+     and font 1.3), and the scenario line's figures whole, never "-" at one line's end and
+     "₹13.00" on the next (UI audit). */
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] :is(table, thead, tbody) {
+    display: block;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: the payoff rows' underlying, not the page's breadcrumb */
+  #oa-tool [id$="-content-payoff"] table tr > :first-child {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  /* @pages strategybuilder */
+  #oa-tool [id$="-content-payoff"] output strong {
+    white-space: nowrap;
   }
   /* @pages strategybuilder */
   #oa-tool [data-testid="strategy-tabs-scroller"] {
@@ -557,6 +589,7 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     margin-bottom: 6px;
   }
   /* @pages strategybuilder */
+  /* biome-ignore lint/style/noDescendingSpecificity: Execute Basket's Lots, not the pickers' expiry */
   html[data-oa-tool="strategybuilder"]
     [data-slot="dialog-content"]
     [class~="grid-cols-[32px_1fr_72px_104px]"]:has(> div)
