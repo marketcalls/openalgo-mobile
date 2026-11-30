@@ -21,7 +21,8 @@ description = "OpenAlgo device sign-in refresh token (oadr_ plus 43 url-safe cha
 regex = '''oadr_[A-Za-z0-9_-]{43}'''
 keywords = ["oadr_"]
 
-[allowlist]
+# A path or a secret that matches either list is allowed (condition OR, as the old [allowlist]).
+[[allowlists]]
 description = "Fixtures and the placeholder keys used by tests"
 paths = ['''^test/fixtures/''', '''^dev/mock-server/fixtures/''']
 # The second is RFC 6455's public sample nonce, which commit 462599c used as a test's
@@ -29,3 +30,15 @@ paths = ['''^test/fixtures/''', '''^dev/mock-server/fixtures/''']
 regexes = ['''^(ab){32}$|^(cd){32}$''', '''^dGhlIHNhbXBsZSBub25jZQ==$''',
   # openalgo-charts' keyboard shortcut table (Mod+Shift+KeyT), which gitleaks reads as a generic key
   '''^Mod\+(?:(?:Shift|Alt)\+)*Key[A-Z]$''']
+
+# Hermes bytecode packs every string of the bundle into one table, so React's error text
+# "... appears to not be a ReactComponent. Keys: " can sit right before an unrelated string, and
+# the generic rule reads the pair as a key assignment (run 46365537664). Only that rule, only in
+# .hbc files, and only a match that starts with React's literal "Keys: ".
+[[allowlists]]
+description = "React's 'Keys: ' text followed by an unrelated string in Hermes bytecode"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''\.hbc$''']
+regexTarget = "match"
+regexes = ['''^Keys: ''']
