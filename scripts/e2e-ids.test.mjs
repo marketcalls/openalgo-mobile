@@ -342,7 +342,7 @@ test('tools-strategy-basket swipes from the payoff and the page scrolls its cent
   // the three counts. What-If is not reached at 1.3 (run 46342091798).
   assert.equal(
     steps[centred + 3],
-    '- assertVisible: "Maximum (profit|loss)|Representative payoff values"'
+    '- assertVisible: "Maximum (profit|loss)|Representative payoff values"',
   )
   assert.ok(!steps.some((s) => s.includes('What-If Simulator')))
   assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
