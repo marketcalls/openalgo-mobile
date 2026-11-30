@@ -2,7 +2,7 @@
 // (startup routes, the page's allowlist routes, the held order writes, one request router), so
 // compat runs the gateway without a screen. The seed is the broker the profile names.
 
-import { gate } from '~/core/capabilities/gates'
+import { gate, productOf } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import type { DomReply, DomRequest, JSONValue, ToolPageId } from '~/dom/bridge/protocol'
 import {
@@ -80,7 +80,11 @@ export function toolGateway(
     ...createStartupRoutes({
       seed: () => ({
         broker: 'zerodha',
-        capabilities: brokerCaps('zerodha', app.caps.get()?.version ?? null),
+        capabilities: brokerCaps(
+          'zerodha',
+          app.caps.get()?.version ?? null,
+          productOf(app.caps.get()),
+        ),
       }),
       analyzer: () => analyzer.read(),
     }),

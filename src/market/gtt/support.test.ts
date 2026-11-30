@@ -1,5 +1,5 @@
 import type { Capabilities } from '~/core/capabilities/gates'
-import { GTT_GATES, gttFeatureKey, gttSupport } from './support'
+import { DESKTOP_GTT_GATES, GTT_GATES, gttFeatureKey, gttSupport } from './support'
 
 const BASE = ['ping', 'search', 'funds', 'multioptiongreeks']
 const GTT = ['placegttorder', 'modifygttorder', 'cancelgttorder', 'gttorderbook']
@@ -160,6 +160,43 @@ describe('gates', () => {
   test('broker not known: unknown, not detected', () => {
     expect(gttSupport(caps(), { mode: 'live', broker: null })).toMatchObject({
       state: 'unknown',
+      detect: false,
+    })
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop numbers its releases 1.0.x; GTT's floors are its own (1.0.0,
+// to be checked when Desktop ships device sign-in), and a Desktop's version is named so.
+describe('OpenAlgo Desktop', () => {
+  const desktop = (over: Partial<Capabilities> = {}) =>
+    caps({ version: '1.0.11', product: 'desktop', ...over })
+
+  test('DESKTOP_GTT_GATES: every part from 1.0.0', () => {
+    expect(DESKTOP_GTT_GATES).toEqual({ endpoints: '1.0.0', sandbox: '1.0.0', status: '1.0.0' })
+  })
+
+  test('1.0.11 without the GTT endpoints: no, and no version fixes it', () => {
+    expect(gttSupport(desktop({ endpoints: BASE }), LIVE)).toEqual({
+      state: 'no',
+      reason: 'This server does not list the GTT endpoints',
+      detect: false,
+    })
+  })
+
+  test("a Desktop below the floor names Desktop's version, never web's", () => {
+    expect(gttSupport(desktop({ version: '0.9.0', endpoints: BASE }), LIVE)).toEqual({
+      state: 'no',
+      reason: 'GTT needs OpenAlgo Desktop 1.0.0',
+      needs: '1.0.0',
+      detect: false,
+    })
+  })
+
+  test('ANALYZE refused on 1.0.11 is the broker, not a web sandbox version', () => {
+    const c = desktop({ features: { 'gtt:zerodha:analyze': false } })
+    expect(gttSupport(c, ANALYZE)).toEqual({
+      state: 'no',
+      reason: 'This broker has no GTT on this server',
       detect: false,
     })
   })

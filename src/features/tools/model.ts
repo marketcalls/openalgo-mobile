@@ -2,7 +2,15 @@
 // lists them in, whether a tile opens on this server, and the tool screen's copy. A held order a
 // tool page sends is read here too, strictly: only an order the review can show as it will go.
 import { z } from 'zod'
-import { type Capabilities, type FeatureId, gate, VERSION_GATES } from '~/core/capabilities/gates'
+import {
+  type Capabilities,
+  type FeatureId,
+  gate,
+  productOf,
+  type VersionFeature,
+  versionGates,
+} from '~/core/capabilities/gates'
+import { namedVersion, type ServerProduct, serverName } from '~/core/config/product'
 import { atLeast } from '~/core/config/version'
 import { TOOL_PAGE_IDS, type ToolPageId } from '~/dom/bridge/protocol'
 import { TOOL_SEARCH } from '~/dom/bridge/schemas'
@@ -12,7 +20,8 @@ import { TOOLS, type ToolEntry } from '~/market/tools/registry'
 
 export type TileState =
   | { kind: 'open' }
-  | { kind: 'needs'; version: string; reason: string }
+  /** `version` is `product`'s (owner 2026-11-30: OpenAlgo Desktop numbers its own releases). */
+  | { kind: 'needs'; version: string; product: ServerProduct; reason: string }
   | { kind: 'later' }
 
 /**
@@ -98,32 +107,39 @@ export function pageForPath(path: string): ToolPageId | 'optionchain' | 'arbitra
 
 /**
  * Whether a tile opens on this server. A gated tool with no capabilities read yet needs its
- * version, as `gate` says of a server whose version is unknown.
+ * version, as `gate` says of a server whose version is unknown. The version is the server
+ * product's: web's table, or OpenAlgo Desktop's.
  */
 export function tileState(id: string, caps: Capabilities | null): TileState {
   const b = TOOL_BUILD[id]
   if (!b || b.build === 'later') return { kind: 'later' }
   if (!b.feature) return { kind: 'open' }
-  const min = VERSION_GATES[b.feature as keyof typeof VERSION_GATES]
-  if (!caps) return { kind: 'needs', version: min, reason: 'server version unknown' }
+  const product = productOf(caps)
+  const min = versionGates(product)[b.feature as VersionFeature]
+  if (!caps) return { kind: 'needs', version: min, product, reason: 'server version unknown' }
   const g = gate(caps, b.feature)
-  return g.on ? { kind: 'open' } : { kind: 'needs', version: g.needs ?? min, reason: g.reason }
+  return g.on
+    ? { kind: 'open' }
+    : { kind: 'needs', version: g.needs ?? min, product, reason: g.reason }
 }
 
 export const LATER_NOTE = 'Not in this build yet'
-export const needsNote = (version: string) => `Needs OpenAlgo ${version}`
+/** "Needs OpenAlgo 2.0.1.8", "Needs OpenAlgo Desktop 1.0.0". */
+export const needsNote = (version: string, product: ServerProduct) =>
+  `Needs ${serverName(product, version)}`
 
 /**
  * What a tap on a tile that does not open says: both versions, and why when the server is new
- * enough yet lacks the tool (a main-branch build, design 5.8).
+ * enough yet lacks the tool (a main-branch build, design 5.8). A Desktop's are named so.
  */
 export function gatedToast(state: Exclude<TileState, { kind: 'open' }>, server: string | null) {
   if (state.kind === 'later') return `${LATER_NOTE}. It arrives in the next update.`
-  const head = `${needsNote(state.version)}.`
+  const head = `${needsNote(state.version, state.product)}.`
   if (server === null) return `${head} This server's version is unknown.`
+  const named = namedVersion(state.product, server)
   return atLeast(server, state.version)
-    ? `${head} This server is ${server}, but ${state.reason}.`
-    : `${head} This server is ${server}.`
+    ? `${head} This server is ${named}, but ${state.reason}.`
+    : `${head} This server is ${named}.`
 }
 
 /** Whether `s` is a query string a tool page may get (ToolInit.search, checked before init). */

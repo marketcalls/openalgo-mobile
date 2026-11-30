@@ -152,7 +152,7 @@ test.each(Object.keys(ENTRY_OF) as Page[])(
     expect(events.map((e) => e.name)).toContain('loaded')
     const init: ToolInit = {
       page,
-      seed: { broker: 'zerodha', capabilities: brokerCaps('zerodha', '2.0.3.7') },
+      seed: { broker: 'zerodha', capabilities: brokerCaps('zerodha', '2.0.3.7', 'web') },
     }
     const pushes: unknown[] = [{ kind: 'push', topic: TOOL_TOPICS.init, payload: init }]
     if (page === 'volsurface')

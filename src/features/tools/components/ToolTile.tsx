@@ -27,7 +27,11 @@ export function ToolTile({
   const { c } = useTheme()
   const id = tileId(tool.id)
   const note =
-    state.kind === 'needs' ? needsNote(state.version) : state.kind === 'later' ? LATER_NOTE : null
+    state.kind === 'needs'
+      ? needsNote(state.version, state.product)
+      : state.kind === 'later'
+        ? LATER_NOTE
+        : null
   return (
     <Pressable
       testID={id}

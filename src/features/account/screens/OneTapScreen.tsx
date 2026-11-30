@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { productOf } from '~/core/capabilities/gates'
 import { type OneTapSegment, usePrefs } from '~/core/config/prefs'
 import { useConnection } from '~/core/services/connection'
 import { useServices } from '~/core/services/services'
@@ -65,7 +66,7 @@ export function OneTapScreen() {
   const end = keyboard > 0 ? { marginBottom: keyboard + insets.bottom } : null
   const broker = conn.broker ?? s.profile.get().broker
   const segments = segmentsFor(
-    brokerCaps(broker, s.caps.get()?.version ?? null).supported_exchanges,
+    brokerCaps(broker, s.caps.get()?.version ?? null, productOf(s.caps.get())).supported_exchanges,
   )
 
   /** On only once the user has read what it does and said yes; off at once. */

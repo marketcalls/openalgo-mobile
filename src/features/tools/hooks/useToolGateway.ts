@@ -24,7 +24,7 @@
 //   the tool is in front; one from a tool behind another screen is dropped and logged.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import { gate } from '~/core/capabilities/gates'
+import { gate, productOf } from '~/core/capabilities/gates'
 import { stableJson } from '~/core/http/api'
 import { log } from '~/core/log/logger'
 import { useConnection } from '~/core/services/connection'
@@ -375,7 +375,14 @@ export function useToolGateway(o: {
       ...createStartupRoutes({
         seed: () => {
           const broker = currentBroker(s)
-          return { broker, capabilities: brokerCaps(broker, s.caps.get()?.version ?? null) }
+          return {
+            broker,
+            capabilities: brokerCaps(
+              broker,
+              s.caps.get()?.version ?? null,
+              productOf(s.caps.get()),
+            ),
+          }
         },
         analyzer: () => trading.analyzer.read(),
         onErrorReport: () => {

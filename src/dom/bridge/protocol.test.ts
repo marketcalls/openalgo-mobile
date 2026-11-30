@@ -41,7 +41,7 @@ test('every tool page is a tool of the pinned frontend, once', () => {
 
 test("the seed's broker capabilities are the protocol's BrokerCapsJson, both ways", () => {
   // protocol.ts imports nothing from market, so the two declarations are held together here
-  const caps: BrokerCapsJson = brokerCaps('zerodha', '2.0.3.5')
+  const caps: BrokerCapsJson = brokerCaps('zerodha', '2.0.3.5', 'web')
   const back: BrokerCaps = caps
   expect(Object.keys(back).sort()).toEqual([
     'broker_name',

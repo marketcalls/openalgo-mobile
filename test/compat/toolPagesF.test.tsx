@@ -11,6 +11,7 @@
 import { TextDecoder, TextEncoder } from 'node:util'
 import { act, createElement, type ReactElement } from 'react'
 import { DEVICE_PATHS, DISCOVERY_PATH } from '~/core/auth/contract'
+import { productOf } from '~/core/capabilities/gates'
 import { useConnection } from '~/core/services/connection'
 import {
   type DomReply,
@@ -246,7 +247,11 @@ async function mountOver(page: FPage, o: { search?: string } = {}) {
     page,
     seed: {
       broker: 'zerodha',
-      capabilities: brokerCaps('zerodha', app.caps.get()?.version ?? null),
+      capabilities: brokerCaps(
+        'zerodha',
+        app.caps.get()?.version ?? null,
+        productOf(app.caps.get()),
+      ),
     },
     ...(o.search === undefined ? {} : { search: o.search }),
   }

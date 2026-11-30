@@ -4,6 +4,7 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { productOf } from '~/core/capabilities/gates'
 import { useServices } from '~/core/services/services'
 import { searchExchanges } from '~/market/instruments/exchanges'
 import { instrumentHref } from '~/market/links'
@@ -40,7 +41,7 @@ export function SearchScreen({ addTo }: { addTo?: string }) {
     },
     [],
   )
-  const chips = ['ALL', ...searchExchanges(caps.get()?.version ?? null)]
+  const chips = ['ALL', ...searchExchanges(caps.get()?.version ?? null, productOf(caps.get()))]
   const search = useSymbolSearch(text, chip === 'ALL' ? undefined : chip)
 
   // The store is shared with the watchlist tab; adding to unloaded defaults would overwrite it.

@@ -637,11 +637,13 @@ describe('the Tools tab', () => {
     expect(tileState('portfolio-backtester', OLD_CAPS)).toEqual({
       kind: 'needs',
       version: '2.0.1.8',
+      product: 'web',
       reason: 'needs 2.0.1.8; the server is 2.0.0.0',
     })
     expect(tileState('sector-rotation', null)).toEqual({
       kind: 'needs',
       version: '2.0.3.0',
+      product: 'web',
       reason: 'server version unknown',
     })
     expect(tileState('volsurface', CAPS)).toEqual({ kind: 'open' })
@@ -708,6 +710,43 @@ describe('the Tools tab', () => {
     await press('tool-tile-SECTOR-ROTATION')
     expect(text('toast')).toBe(
       'Needs OpenAlgo 2.0.3.0. This server is 2.0.3.5, but swagger.json does not list sectorrotation.',
+    )
+  })
+})
+
+// Owner 2026-11-30: OpenAlgo Desktop's tools follow its own version table (all on from 1.0.0), and
+// a tile that does not open names Desktop's version, never a web one.
+describe('the Tools tab on OpenAlgo Desktop', () => {
+  const DESKTOP: Capabilities = { ...CAPS, version: '1.0.11', product: 'desktop' }
+
+  test('Desktop 1.0.11 opens every gated tool', () => {
+    for (const id of [
+      'portfolio-backtester',
+      'sip-backtester',
+      'portfolio-analyzer',
+      'sector-rotation',
+    ]) {
+      expect([id, tileState(id, DESKTOP)]).toEqual([id, { kind: 'open' }])
+    }
+    // a web 2.0.0.0 still does not
+    expect(tileState('portfolio-backtester', OLD_CAPS).kind).toBe('needs')
+  })
+
+  test("a Desktop missing the endpoint: Desktop's version on the tile and in the toast", async () => {
+    const caps = { ...DESKTOP, endpoints: ['portfolio/backtest', 'sip/backtest'] }
+    expect(tileState('sector-rotation', caps)).toEqual({
+      kind: 'needs',
+      version: '1.0.0',
+      product: 'desktop',
+      reason: 'swagger.json does not list sectorrotation',
+    })
+    await setup({}, { caps })
+    await show(<ToolsTab />)
+    expect(text('tool-tile-note-SECTOR-ROTATION')).toBe('Needs OpenAlgo Desktop 1.0.0')
+    await press('tool-tile-SECTOR-ROTATION')
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(text('toast')).toBe(
+      'Needs OpenAlgo Desktop 1.0.0. This server is OpenAlgo Desktop 1.0.11, but swagger.json does not list sectorrotation.',
     )
   })
 })
@@ -806,7 +845,7 @@ describe('the tool screen', () => {
     expect(host().props).toEqual({ scheme: 'dark', page: 'maxpain', reduceMotion: false })
     expect(pushes('tool.init')).toEqual([])
     await load()
-    const caps = brokerCaps('zerodha', '2.0.3.5')
+    const caps = brokerCaps('zerodha', '2.0.3.5', 'web')
     expect(caps.supported_exchanges).toContain('NFO')
     expect(pushes('tool.init')).toEqual([
       { page: 'maxpain', seed: { broker: 'zerodha', capabilities: caps } },
@@ -1209,7 +1248,7 @@ describe('the gateway', () => {
     await pass(100)
     expect(caps.reply).toEqual({
       status: 200,
-      body: { status: 'success', data: brokerCaps('zerodha', '2.0.3.5') },
+      body: { status: 'success', data: brokerCaps('zerodha', '2.0.3.5', 'web') },
     })
     expect(mode.reply?.body).toEqual({
       status: 'success',

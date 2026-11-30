@@ -45,6 +45,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useStore } from 'zustand'
 import type { StoreApi } from 'zustand/vanilla'
+import { productOf } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { log } from '~/core/log/logger'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
@@ -267,7 +268,14 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
         const broker = currentBroker(s)
         const init: ToolInit = {
           page,
-          seed: { broker, capabilities: brokerCaps(broker, s.caps.get()?.version ?? null) },
+          seed: {
+            broker,
+            capabilities: brokerCaps(
+              broker,
+              s.caps.get()?.version ?? null,
+              productOf(s.caps.get()),
+            ),
+          },
           // checked here as well as by the route: only a query a page may take reaches it
           ...(search !== undefined && isToolSearch(search) ? { search } : {}),
         }

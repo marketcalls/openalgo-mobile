@@ -5,6 +5,7 @@
 // underlyings of what it finds.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { productOf } from '~/core/capabilities/gates'
 import { useServices } from '~/core/services/services'
 import { useSymbolSearch } from '~/features/search'
 import { brokerCaps } from '~/market/brokers/seed'
@@ -30,7 +31,7 @@ export function UnderlyingPicker(p: {
   const broker = useBroker()
   const caps = useSyncExternalStore(s.caps.subscribe, s.caps.get)
   const exchanges = useMemo(() => {
-    const own = brokerCaps(broker, caps?.version ?? null).supported_exchanges
+    const own = brokerCaps(broker, caps?.version ?? null, productOf(caps)).supported_exchanges
     const fo = own.filter((e) => (MASTER_EXCHANGES as readonly string[]).includes(e))
     return fo.includes(p.target.optionsExchange) ? fo : [p.target.optionsExchange, ...fo]
   }, [broker, caps, p.target.optionsExchange])
