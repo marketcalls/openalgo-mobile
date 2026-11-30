@@ -1,6 +1,7 @@
 // npm run mock. Env: PORT (5000), WS_PORT (8765; 0 = ephemeral, off = no WS), HOST (0.0.0.0),
-// PROFILE (2.0.3.7, the release with device sign-in; 2.0.3.6 is the candidate with it too, and the
-// older profiles in profiles.mjs, with no discovery, serve the update screen's tests), MOCK_API_KEY ('ab' x 32: the account's key, which
+// PROFILE (2.0.3.7, the release with device sign-in; 2.0.3.6 is the candidate with it too, the
+// older profiles in profiles.mjs, with no discovery, serve the update screen's tests, and
+// desktop-1.0.11 is OpenAlgo Desktop without it), MOCK_API_KEY ('ab' x 32: the account's key, which
 // the gate substitutes for a device's token as OpenAlgo does), RATE
 // (10 ticks/s per connection), AUTH_GRACE_MS (15000) and BROKER (zerodha: the ping and WS auth
 // broker, kept across /__mock/reset). Prints `MOCK_READY rest=<origin> ws=<url|off>` once

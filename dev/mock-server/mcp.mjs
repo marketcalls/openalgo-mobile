@@ -10,6 +10,7 @@
 // routes never know a device token.
 import { createHash, randomBytes } from 'node:crypto'
 import { parseHost, requestIsTls } from './deviceAuth.mjs'
+import { appVersionOf } from './profiles.mjs'
 import { USER_ID } from './state.mjs'
 
 export const MCP_PATHS = Object.freeze([
@@ -154,7 +155,7 @@ export function createMcp({ state, now = Date.now }) {
     if (body?.method === 'initialize') {
       return rpc({
         protocolVersion: '2025-06-18',
-        serverInfo: { name: 'openalgo', version: state.current.profile },
+        serverInfo: { name: 'openalgo', version: appVersionOf(state.current.profile) },
         capabilities: { tools: { listChanged: false } },
       })
     }

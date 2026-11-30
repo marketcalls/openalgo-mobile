@@ -60,6 +60,11 @@ export const FLOOR_PROFILES = ['1.0.0.41', '2.0.0.0', '2.0.1.6', '2.0.2.0', '2.0
  * has device sign-in, so the app signs in there (owner 2026-11-29: discovery is the gate).
  */
 export const CANDIDATE = '2.0.3.6'
+/**
+ * OpenAlgo Desktop 1.0.11 (owner 2026-11-30): app-info in web's shape naming 1.0.11, no product
+ * field, no device sign-in discovery. The app sends it to /desktop-not-yet, never to /update.
+ */
+export const DESKTOP = 'desktop-1.0.11'
 const PID = 'p0123456789ab'
 const UUID = '00000000-0000-4000-8000-000000000000'
 const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' }

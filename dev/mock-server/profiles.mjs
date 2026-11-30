@@ -15,6 +15,14 @@
 // | 2.0.3.5  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   -    |
 // | 2.0.3.6  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   ✓    |
 // | 2.0.3.7  |    ✓     | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   ✓    |
+// | desktop-1.0.11 | ✓  | 404 json |  ✓   |      ✓      |  ✓   |     ✓      |      ✓      |       ✓       |       ✓        |   -    |
+//
+// desktop-1.0.11 is OpenAlgo Desktop (the Rust/Tauri engine; openalgo-desktop, owner 2026-11-30):
+// it mirrors web's /api/v1 and WebSocket on the same ports and answers app-info in web's shape,
+// {"status": "success", "version": "1.0.11", "name": "OpenAlgo"}, with no `product` field
+// (src-tauri/src/server/routes/auth.rs), and it has no device sign-in discovery yet. Its
+// /api/v1 and feed here are 2.0.3.5's: what Desktop really does there is checked when it ships
+// device sign-in. Its id is not a version, so `appVersion` is what its app-info names.
 //
 // device (deviceAuth) is device sign-in (openalgo-deviceauth docs/prd/device-auth.md at c17a4c263;
 // the app's design section 16): discovery at /.well-known/openalgo-device, /oauth/device/code,
@@ -152,6 +160,7 @@ const V2_0_3_5 = {
 }
 const V2_0_3_6 = { ...V2_0_3_5, deviceAuth: true }
 const V2_0_3_7 = { ...V2_0_3_5, deviceAuth: true }
+const DESKTOP_1_0_11 = { ...V2_0_3_5, appVersion: '1.0.11' }
 
 export const PROFILES = Object.freeze({
   '1.0.0.41': Object.freeze(V1),
@@ -161,7 +170,11 @@ export const PROFILES = Object.freeze({
   '2.0.3.5': Object.freeze(V2_0_3_5),
   '2.0.3.6': Object.freeze(V2_0_3_6),
   '2.0.3.7': Object.freeze(V2_0_3_7),
+  'desktop-1.0.11': Object.freeze(DESKTOP_1_0_11),
 })
+
+/** The version a profile's app-info names: its id, unless the id is not one (`appVersion`). */
+export const appVersionOf = (id) => PROFILES[id]?.appVersion ?? id
 
 const BASE_ENDPOINTS = [
   'ping',

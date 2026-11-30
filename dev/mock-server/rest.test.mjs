@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SCOPE_MAP } from './deviceAuth.mjs'
 import { optionExpiries } from './options.mjs'
-import { endpointsOf, GET_ROUTES, PROFILES } from './profiles.mjs'
+import { appVersionOf, endpointsOf, GET_ROUTES, PROFILES } from './profiles.mjs'
 import { startMockServer } from './server.mjs'
 import { bearer, postForm, runMain, signIn } from './test-helpers.mjs'
 
@@ -15,8 +15,9 @@ const UNEXPECTED = { status: 'error', message: 'An unexpected error occurred' }
 const INVALID_KEY = { status: 'error', message: 'Invalid openalgo apikey' }
 const MISSING = ['Missing data for required field.']
 const UNKNOWN = ['Unknown field.']
-// 2.0.3.6 and 2.0.3.7 are 2.0.3.5 plus device sign-in (deviceAuth.test.mjs).
-const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7']
+// 2.0.3.6 and 2.0.3.7 are 2.0.3.5 plus device sign-in (deviceAuth.test.mjs); OpenAlgo Desktop's
+// profile is 2.0.3.5's surface under its own app-info version.
+const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7', 'desktop-1.0.11']
 const FROM_2020 = ['2.0.2.0', ...FROM_2035]
 
 const ORDER = {
@@ -162,7 +163,7 @@ function assertMissing(r, profile, path) {
 
 // --- Profile table: one test per column, ✓ and – rows alike ------------------
 
-test('profiles are exactly the seven table rows', () => {
+test('profiles are exactly the eight table rows', () => {
   assert.deepEqual(Object.keys(PROFILES), [
     '1.0.0.41',
     '2.0.0.0',
@@ -171,7 +172,29 @@ test('profiles are exactly the seven table rows', () => {
     '2.0.3.5',
     '2.0.3.6',
     '2.0.3.7',
+    'desktop-1.0.11',
   ])
+})
+
+test('desktop-1.0.11: OpenAlgo Desktop, 2.0.3.5 under its own version, without device sign-in', async (t) => {
+  const { appVersion, ...flags } = PROFILES['desktop-1.0.11']
+  assert.equal(appVersion, '1.0.11')
+  assert.deepEqual(flags, PROFILES['2.0.3.5'])
+  assert.equal(appVersionOf('desktop-1.0.11'), '1.0.11')
+  assert.equal(appVersionOf('2.0.3.7'), '2.0.3.7')
+  const m = await mock(t, { profile: 'desktop-1.0.11' })
+  // web's shape, Desktop's version, and no product field (src-tauri/src/server/routes/auth.rs)
+  const info = await call(m, 'GET', '/auth/app-info')
+  assert.deepEqual(info.json, { status: 'success', version: '1.0.11', name: 'OpenAlgo' })
+  const discovery = await call(m, 'GET', '/.well-known/openalgo-device')
+  assert.equal(discovery.status, 404)
+  assert.ok(!('device_sign_in' in (discovery.json ?? {})))
+  // the e2e flow switches a running 2.0.3.7 mock to it with a control, and a reset puts it back
+  const live = await mock(t)
+  await control(live, { profile: 'desktop-1.0.11' })
+  assert.equal((await call(live, 'GET', '/auth/app-info')).json.version, '1.0.11')
+  await call(live, 'POST', '/__mock/reset')
+  assert.equal((await call(live, 'GET', '/auth/app-info')).json.version, '2.0.3.7')
 })
 
 test('column device: deviceAuth on 2.0.3.6 (the candidate) and 2.0.3.7 only, otherwise 2.0.3.5', () => {
@@ -191,7 +214,11 @@ test('column app-info: 404 html on 1.0.0.41, the version JSON from 2.0.0.0', asy
     if (profile === '1.0.0.41') assertHtml(r, 404)
     else {
       assert.equal(r.status, 200)
-      assert.deepEqual(r.json, { status: 'success', version: profile, name: 'OpenAlgo' })
+      assert.deepEqual(r.json, {
+        status: 'success',
+        version: appVersionOf(profile),
+        name: 'OpenAlgo',
+      })
     }
   }
 })

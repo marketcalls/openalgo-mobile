@@ -1,12 +1,23 @@
 // Onboarding's steps (flow.ts) against the stock-server mock, with Node fetch and ws (device-only
 // design 3, 8.2): device sign-in end to end on 2.0.3.7 and on 2.0.3.6 (the OpenAlgo candidate:
 // discovery, not the version, is the gate, owner 2026-11-29), the update screen's servers without
-// discovery, and a server whose device sign-in is switched off or not ready. No step holds an API
-// key.
+// discovery, OpenAlgo Desktop without it (owner 2026-11-30), and a server whose device sign-in is
+// switched off or not ready. No step holds an API key.
+import { gate, productOf, VERSION_GATES } from '~/core/capabilities/gates'
+import { probeServer } from '~/core/capabilities/probe'
 import { MIN_SERVER_VERSION } from '~/core/config/constants'
 import { atLeast } from '~/core/config/version'
-import { deviceFeedStep, saveOnboarding, serverStep } from '~/features/onboarding/flow'
-import { CANDIDATE, compatKit, FLOOR_PROFILES, PROFILE, signInDevice } from '../helpers/compatApp'
+import { keylessClient } from '~/core/http/clients'
+import { desktopNotYetLines } from '~/features/onboarding/copy'
+import { deviceFeedStep, saveOnboarding, serverRoute, serverStep } from '~/features/onboarding/flow'
+import {
+  CANDIDATE,
+  compatKit,
+  DESKTOP,
+  FLOOR_PROFILES,
+  PROFILE,
+  signInDevice,
+} from '../helpers/compatApp'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
 
 const UUID = '0123abcd-4567-4890-a123-456789abcdef'
@@ -151,6 +162,42 @@ describe(`${PROFILE} with device sign-in unavailable`, () => {
       expect(stats.device.codeRequests).toBe(0)
     },
   )
+})
+
+describe('OpenAlgo Desktop without device sign-in (owner 2026-11-30)', () => {
+  test(`${DESKTOP}: desktop_not_yet at the address, for /desktop-not-yet, never too_old; no code asked`, async () => {
+    mock = await startMockServerProcess({ PROFILE: DESKTOP })
+    const server = await step(mock)
+    expect(server).toEqual({ kind: 'desktop_not_yet', url: mock.origin, version: '1.0.11' })
+    expect(serverRoute(server)).toBe('/desktop-not-yet')
+    // discovery decides, read once; nothing signed in
+    const stats = await mock.stats()
+    expect(stats.requests[DISCOVERY]).toBe(1)
+    expect(stats.device.codeRequests).toBe(0)
+    expect(Object.values(stats.device.lastAuth)).not.toContain('bearer')
+    // what the screen says there: the mock's own address (its port), never web's floor
+    if (server.kind !== 'desktop_not_yet') throw new Error(server.kind)
+    const lines = desktopNotYetLines(server.url, server.version).join('\n')
+    expect(lines).toContain(`open ${mock.origin} in this phone's browser`)
+    expect(lines).not.toContain(MIN_SERVER_VERSION)
+    expect(lines).not.toMatch(/install\/update\.sh|docker pull/)
+  })
+
+  test(`${DESKTOP}: its caps are Desktop's, every feature on by Desktop's table`, async () => {
+    mock = await startMockServerProcess({ PROFILE: DESKTOP })
+    const out = await probeServer({
+      http: keylessClient(mock.origin, fetch),
+      host: mock.origin,
+      now: 0,
+    })
+    if (out.kind !== 'ok') throw new Error(out.kind)
+    expect(out.caps).toMatchObject({ version: '1.0.11', product: 'desktop' })
+    expect(productOf(out.caps)).toBe('desktop')
+    expect(out.caps.ws).toMatchObject({ close1012: true, authDeadline: true })
+    for (const f of Object.keys(VERSION_GATES) as (keyof typeof VERSION_GATES)[]) {
+      expect([f, gate(out.caps, f).on]).toEqual([f, true])
+    }
+  })
 })
 
 describe('the first run on a server that starts with device sign-in off (owner 2026-11-29)', () => {

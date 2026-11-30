@@ -24,7 +24,7 @@ import {
 import { chainBody, futureExpiries, OPTION_UNDERLYINGS, optionExpiries } from './options.mjs'
 import { TRADING_SCHEMAS } from './orders.mjs'
 import { depthLevels, quote } from './prices.mjs'
-import { endpointsOf, GET_ROUTES, swaggerKey } from './profiles.mjs'
+import { appVersionOf, endpointsOf, GET_ROUTES, swaggerKey } from './profiles.mjs'
 import { pathKey } from './state.mjs'
 import {
   BENCHMARKS,
@@ -717,7 +717,11 @@ export function createRest({ state, prices, apiKey, orders, gtt, device, mcp, ch
     }
     if (limited) return RATE_LIMITED[s.rateLimited]
     if (req.method === 'GET' && pathname === '/auth/app-info' && version.appInfo && s.appInfo) {
-      return jsonReply(200, { status: 'success', version: s.profile, name: 'OpenAlgo' })
+      return jsonReply(200, {
+        status: 'success',
+        version: appVersionOf(s.profile),
+        name: 'OpenAlgo',
+      })
     }
     if (req.method === 'GET' && id === 'swagger.json' && api && s.swagger) {
       const paths = Object.fromEntries(

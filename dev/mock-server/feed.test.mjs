@@ -13,7 +13,7 @@ const HTML =
 const RELIANCE = { symbol: 'RELIANCE', exchange: 'NSE' }
 const ALL = Object.keys(PROFILES)
 // 2.0.3.6 and 2.0.3.7 are 2.0.3.5 plus device sign-in (the device tests below).
-const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7']
+const FROM_2035 = ['2.0.3.5', '2.0.3.6', '2.0.3.7', 'desktop-1.0.11']
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
