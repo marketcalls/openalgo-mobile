@@ -42,6 +42,11 @@ export function showsTrade(ready: boolean, meta: ChartMeta | null): boolean {
   return ready && meta !== null && !meta.quoteOnly
 }
 
+/** Market depth is offered where the instrument has one: not for an index, nor before its metadata is in. */
+export function showsDepth(meta: ChartMeta | null): boolean {
+  return meta !== null && !meta.quoteOnly
+}
+
 /** The legend's top, in dp from the plot's top edge: under the overlay line, at most 240. */
 export function legendTopOf(overlayHeight: number | null): number {
   if (overlayHeight === null || !Number.isFinite(overlayHeight) || overlayHeight < 0) {

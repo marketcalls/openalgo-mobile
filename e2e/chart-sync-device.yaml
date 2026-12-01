@@ -1,10 +1,10 @@
 # Chart sync on a device signed in with Charts (CI job e2e-android; chart sync design 14.6,
 # device-only design 8.4): the mock's chart sync with the shared example setup is on before
 # onboarding, so discovery offers Charts and the app asks for it; onboarding-live.yaml's approval
-# grants what the app asked for. The chart opened from the watchlist says "Chart setup comes from
-# OpenAlgo web", and its tap shows the sheet. The mock control is the only step before the shared
-# onboarding, which launches with clearState (rulings 15). The watchlist and the chart tick: each
-# tap after onboarding settles within 500 ms.
+# grants what the app asked for. The chart opened from the watchlist has More's chart setup row
+# reading "Chart setup comes from OpenAlgo web", and its tap shows the sheet. The mock control is
+# the only step before the shared onboarding, which launches with clearState (rulings 15). The
+# watchlist and the chart tick: each tap after onboarding settles within 500 ms.
 appId: in.openalgo.mobile
 ---
 - runScript:
@@ -24,7 +24,10 @@ appId: in.openalgo.mobile
     visible:
       id: chart-ready
     timeout: 20000
-# the line under the header (it may read the four-second "changes made here" hint first)
+# More holds the line (it may read the four-second "changes made here" hint first)
+- tapOn:
+    id: chart-bar-more
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
       id: chart-setup-note

@@ -63,7 +63,7 @@ Writing a flow:
 | `device-account.yaml` | the same | Account shows `account-signin-method` "This device", `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading", and no "API key" anywhere; `device-sign-out`, then `sign-out-confirm`: the grant is revoked on the mock and the app is back on the server step (`server-url`), with no `signedout-screen` |
 | `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch: a real OpenAlgo starts with device sign-in off until an admin turns it on in OpenAlgo web's Admin → Device sign-in) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-admin` "Open Device sign-in admin" (not tapped: it opens the browser) and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}` (the admin turned it on; no restart), then `device-off-check` shows `device-code` |
 | `desktop-not-yet.yaml` | the same, control `{"profile":"desktop-1.0.11"}` (set before its one launch: OpenAlgo Desktop 1.0.11, whose app-info names 1.0.11 and no product, with no device sign-in discovery; the next `reset_mock` puts 2.0.3.7 back) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `desktop-not-yet` with `desktop-not-yet-reason` "OpenAlgo Desktop does not offer device sign-in yet", `desktop-not-yet-browser` naming `http://10.0.2.2:5000` (the address as typed), `desktop-not-yet-open` "Open in browser" (not tapped: it opens the browser) and `desktop-not-yet-check` in view with no scroll (`takeScreenshot: desktop-not-yet`); no `update-floor` and no "API key" anywhere |
-| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
+| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`), once `chart-bar-more` is tapped, shows More's `chart-setup-note` row reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
 `onboarding-device.yaml` and `trading-device.yaml` are gone (device-only design 8.4): the first
 became `onboarding-live.yaml`, which every flow runs, and an analyzer order over the device's
@@ -310,7 +310,13 @@ Chart
   finished drawing leaves them out until Draw is pressed again), `chart-bar-indicators` (an icon named Indicators under
   400 dp or above font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *,
   `chart-bar-sell` (words always; only on a ready chart of an instrument that takes orders: the
-  0.2.0 ticket or one-tap order, with One-tap trading's quantity)
+  0.2.0 ticket or one-tap order, with One-tap trading's quantity), `chart-bar-more` (an icon
+  named More under 400 dp or above font scale 1.0; opens More)
+- the More sheet: `chart-more-sheet`, `chart-more-type-{TYPE}` (the page's chart types in its
+  order, the type upper-cased: `CANDLESTICK`, `HEIKIN-ASHI`; marked on the page's current one),
+  `chart-more-settings`, `chart-more-objects`, `chart-more-goto` (the widget's Settings, Objects
+  and Go to date; each closes More, then the widget's dialog opens), `chart-more-depth` (Market
+  depth: only for an instrument that has one, never an index), and `chart-setup-note` below
 - the interval sheet (the bar's interval button opens it): `interval-sheet`, `interval-range-{ID}`
   (1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y, ALL; a tap asks the page for the range and closes the sheet),
   `interval-fav-{KEY}` (the favourites: the web's, or 1m 5m 15m 1h D, with this phone's stars,
@@ -318,8 +324,8 @@ Chart
   Months; selected on the page's current one), `interval-star-{KEY}` (a checkbox on each row; kept
   until the app opens again). `{KEY}` is the code through `intervalKey`: `5m` is `5MIN`, `1h` `1H`,
   `30s` `30S`, and `D`, `W`, `M`
-- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
-  among the notices under the chart: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
+- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (More's
+  last row, the chart setup line: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
   the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
   the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
   Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a

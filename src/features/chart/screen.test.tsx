@@ -26,6 +26,7 @@ import {
   type ChartDomProps,
   type ChartInit,
   type ChartIntent,
+  type ChartReady,
   DOM_WS_URL,
   type DomEvent,
   type DomReply,
@@ -436,9 +437,9 @@ async function event(e: EventBody) {
   await pass(20)
 }
 /** The widget has painted its first load; the screen logs the open time. */
-async function ready(bars = 120) {
+async function ready(bars = 120, more: Partial<ChartReady> = {}) {
   const opened = expectLog('info', /\[chart\] open \d+ ms, bars \d+, csp (on|off)$/)
-  await event({ name: 'ready', info: { bars, indicators: 112, mobile: true, csp: true } })
+  await event({ name: 'ready', info: { bars, indicators: 112, mobile: true, csp: true, ...more } })
   return opened
 }
 /** The OS killed the page's render process: the host detaches, then says so. */
@@ -1310,6 +1311,7 @@ describe('the bar', () => {
       'chart-bar-indicators',
       'chart-bar-buy',
       'chart-bar-sell',
+      'chart-bar-more',
     ])
     await pass(1_000)
   })
@@ -1429,6 +1431,105 @@ describe('the bar', () => {
     })
     expect(pushes(CHART_TOPICS.command)).toHaveLength(1)
     expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  const TYPES = [
+    { id: 'candlestick', label: 'Candles' },
+    { id: 'heikin-ashi', label: 'Heikin Ashi' },
+    { id: 'line', label: 'Line' },
+  ]
+  const stateWith = (chartType: string) => ({ interval: '5m', chartType, drawing: false })
+
+  test("a chart type from More posts it and closes More; the mark follows the page's state", async () => {
+    await setup()
+    await open()
+    await load()
+    await ready(120, { chartTypes: TYPES })
+    await event({ name: 'chartState', state: stateWith('candlestick') })
+    await press('chart-bar-more')
+    const selected = (id: string) => screen.getByTestId(id).props.accessibilityState.selected
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(true)
+    await press('chart-more-type-HEIKIN-ASHI')
+    await settle()
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'chartType', id: 'heikin-ashi' }])
+    // asked, not yet said: the mark moves when the page says so
+    await press('chart-bar-more')
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(true)
+    expect(selected('chart-more-type-HEIKIN-ASHI')).toBe(false)
+    await event({ name: 'chartState', state: stateWith('heikin-ashi') })
+    expect(selected('chart-more-type-HEIKIN-ASHI')).toBe(true)
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(false)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  test('Settings, Objects and Go to date close More, then ask the page to open their panels', async () => {
+    await setup()
+    await open()
+    await load()
+    await ready()
+    for (const [id, panel] of [
+      ['chart-more-settings', 'settings'],
+      ['chart-more-objects', 'objects'],
+      ['chart-more-goto', 'dateNavigation'],
+    ] as const) {
+      await press('chart-bar-more')
+      await press(id)
+      await settle()
+      expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+      expect(pushes(CHART_TOPICS.command).at(-1)).toEqual({ cmd: 'open', panel })
+    }
+    expect(pushes(CHART_TOPICS.command)).toEqual([
+      { cmd: 'open', panel: 'settings' },
+      { cmd: 'open', panel: 'objects' },
+      { cmd: 'open', panel: 'dateNavigation' },
+    ])
+  })
+
+  test('Market depth from More opens depth, or goes back to the depth the chart was opened from', async () => {
+    await setup()
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-more')
+    await press('chart-more-depth')
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
+    mockRouter.push.mockClear()
+    await view?.unmount()
+
+    mockStack.routes = [
+      { name: '(tabs)' },
+      { name: 'depth/[key]', params: { key: 'NSE:RELIANCE' } },
+      { name: 'chart/[key]', params: { key: 'NSE:RELIANCE' } },
+    ]
+    try {
+      await open()
+      await load()
+      await ready()
+      await press('chart-bar-more')
+      await press('chart-more-depth')
+      expect(mockRouter.back).toHaveBeenCalledTimes(1)
+      expect(mockRouter.push).not.toHaveBeenCalled()
+      // another instrument's depth beneath: this one's is pushed
+      mockStack.routes[1] = { name: 'depth/[key]', params: { key: 'NSE:INFY' } }
+      await press('chart-bar-more')
+      await press('chart-more-depth')
+      expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
+    } finally {
+      mockStack.routes = []
+    }
+    await pass(1_000)
+    await view?.unmount()
+
+    // an index has no depth
+    await open(<ChartScreen initial={NIFTY_INDEX} />)
+    await load()
+    await ready()
+    await press('chart-bar-more')
+    expect(screen.getByTestId('chart-more-settings')).toBeTruthy()
+    expect(screen.queryByTestId('chart-more-depth')).toBeNull()
+    await pass(1_000)
   })
 
   test("BUY from the bar opens the ticket the page's BUY opened: no type, lots in units, source chart (RF 3)", async () => {
@@ -1594,7 +1695,9 @@ describe('the bar', () => {
     expect(order).toEqual(['chart-dom', 'chart-notices', 'chart-bar-strip'])
     const notices = screen.getByTestId('chart-notices')
     expect(within(notices).getByTestId('chart-polling-note')).toBeTruthy()
-    expect(within(notices).getByTestId('chart-setup-note')).toBeTruthy()
+    // the chart setup line is More's now, not a notice
+    expect(within(notices).queryByTestId('chart-setup-note')).toBeNull()
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
     // the connection badges ride in the overlay line, their words bound as its own (ux-bar G9)
     const polling = within(screen.getByTestId('chart-overlay-info')).getByTestId('badge-polling')
     expect(within(polling).getByText('Polling').props.maxFontSizeMultiplier).toBe(1.3)
@@ -1827,7 +1930,10 @@ describe('chart sync', () => {
     const [init] = pushes(CHART_TOPICS.init) as ChartInit[]
     expect(init).toBeDefined()
     expect(init && 'setup' in init).toBe(false)
+    await press('chart-bar-more')
+    expect(screen.getByTestId('chart-more-settings')).toBeTruthy()
     expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    await press('chart-more-settings')
     // the chart's own store: a preference by its widget key, in this profile's storage
     expect(await store('set', 'oac-widget:chart:state')).toEqual({ status: 204, body: null })
     expect(await services?.storage.names('chartPrefs:')).toEqual([
@@ -1963,6 +2069,8 @@ describe('chart sync', () => {
     chartSync.answer = fakeSetup({ customIds: { oi_feed: 'oi_feed.js', ema: 'my_ema.js' } })
     await setup()
     await open()
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    await press('chart-bar-more')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
     await load()
     // a write before ready is the page building itself: no hint
@@ -1998,7 +2106,9 @@ describe('chart sync', () => {
     await store('remove', 'oac-widget:chart:drawings:NSE:RELIANCE')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
 
+    // the tap closes More, then opens the sheet
     await press('chart-setup-note')
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
     expect(screen.getByTestId('chart-setup-sheet')).toBeTruthy()
     expect(screen.getAllByTestId('chart-setup-dropped').map((n) => textOf(n))).toEqual([
       'oi_feed (holds one of your saved keys or tokens, so OpenAlgo did not send it)',
@@ -2028,6 +2138,7 @@ describe('chart sync', () => {
     await setup()
     await open()
     await load()
+    await press('chart-bar-more')
     /** A set of the page's state, as it comes; the function it returns lands it. */
     const write = () => {
       const reply = host().handlers.storage?.({
@@ -2060,9 +2171,12 @@ describe('chart sync', () => {
     chartSync.answer = null
     await setup()
     await open()
+    await press('chart-bar-more')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.noScope)
     mockRouter.push.mockClear()
     await press('chart-setup-note')
+    // a line without a sheet leaves More as it was
+    expect(screen.getByTestId('chart-more-sheet')).toBeTruthy()
     expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
     expect(mockRouter.push).not.toHaveBeenCalled()
     // the API key offer and its "Not now" are gone

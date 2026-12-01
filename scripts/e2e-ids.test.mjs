@@ -653,10 +653,11 @@ test('chart-sync-device: chart sync on, then the shared onboarding; the line and
     }
   }
   const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], 2)
+  const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ready)
   const line = stepAt(
     steps,
     ['- extendedWaitUntil:', 'id: chart-setup-note', 'text: "Chart setup comes from OpenAlgo web"'],
-    ready,
+    more,
   )
   const shot = stepAt(steps, ['- takeScreenshot: chart-setup-note'], line)
   const tap = stepAt(steps, ['- tapOn:', 'id: chart-setup-note'], shot)

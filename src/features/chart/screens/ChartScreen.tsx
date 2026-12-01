@@ -14,6 +14,10 @@
 //   commands go to the page as chart.command pushes. Draw is selected while the page says its
 //   drawing rail is out, and asks for the opposite (design 8.1). The page's legend starts under
 //   the overlay line (chart.init's legendTop).
+// - More (the bar's last control) holds the chart type, the widget's Settings, Objects and Go to
+//   date, market depth (for an instrument that has one) and the chart setup line. A pick closes
+//   the sheet first, then acts: the widget's dialogs open inside the WebView. The page's chart
+//   types are read when the sheet opens, as the interval sheet reads the favourites.
 // - The page gets chart.init once it has loaded, from the route's instrument, the interval list,
 //   the session calendar and the instrument's metadata. A source still out 3 s after the load
 //   goes as its fallback, and the calendar and metadata are pushed when they come. The books'
@@ -34,7 +38,7 @@
 //   was posted under, so the one apply that may land while a chart is on screen starts a new page.
 //   A page is marked "custom code" before its init when the setup lists an indicator module, and
 //   by the module route; while marked, BUY and SELL open the ticket and links are refused. A line
-//   among the notices says where the setup comes from. Without a provider, all of this is
+//   in More's sheet says where the setup comes from. Without a provider, all of this is
 //   today's code path.
 import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -77,8 +81,9 @@ import {
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { useInstrument } from '~/market/instruments/useInstrument'
-import { ordersHref } from '~/market/links'
+import { depthHref, ordersHref } from '~/market/links'
 import { oneTapDefaultsFor } from '~/market/orders/oneTap'
+import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { Skeleton } from '~/ui/Skeleton'
@@ -86,9 +91,9 @@ import { StatusBadges } from '~/ui/StatusBadges'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { ChartBar } from '../components/ChartBar'
+import { ChartMoreSheet } from '../components/ChartMoreSheet'
 import { ChartNotices } from '../components/ChartNotices'
 import { ChartOverlay, OVERLAY_MAX_SCALE } from '../components/ChartOverlay'
-import { ChartSetupNote } from '../components/ChartSetupNote'
 import { ChartSetupSheet } from '../components/ChartSetupSheet'
 import { IntervalSheet } from '../components/IntervalSheet'
 import { ChartDom } from '../entry'
@@ -97,7 +102,7 @@ import { type ChartPageSync, useChartGateway } from '../hooks/useChartGateway'
 import { useChartIntents } from '../hooks/useChartIntents'
 import { NO_PAGE_REPORT, type PageReport, useChartSetupNote } from '../hooks/useChartSetupNote'
 import { useIntervalStars } from '../hooks/useIntervalStars'
-import { barLots, legendTopOf, showsTrade } from '../model/bar'
+import { barLots, legendTopOf, showsDepth, showsTrade } from '../model/bar'
 
 export const CHART_READY_TIMEOUT_MS = 20_000
 export const POLLING_NOTE = 'Polling: the last candle updates every few seconds.'
@@ -225,6 +230,7 @@ function Chart({ opening }: { opening: Inst }) {
   const epochRef = useRef(epoch)
   epochRef.current = epoch
   const router = useRouter()
+  const openOrBack = useOpenOrBack()
   const { scheme, c } = useTheme()
   const active = useScreenActive()
   const conn = useConnection()
@@ -256,6 +262,8 @@ function Chart({ opening }: { opening: Inst }) {
   const [setupSheet, setSetupSheet] = useState(false)
   /** The interval sheet is open, with the page's facts as they were when it opened. */
   const [intervalSheet, setIntervalSheet] = useState<{ favourites: string[] | null } | null>(null)
+  /** The More sheet is open, with the page's chart types as they were when it opened. */
+  const [moreSheet, setMoreSheet] = useState<{ chartTypes: ChartTypeChoice[] } | null>(null)
   const { stars, star } = useIntervalStars(s.profile.get().id, epoch)
   const note = useChartSetupNote(report)
   const [phase, setPhase] = useState<Phase>(LOADING)
@@ -663,7 +671,6 @@ function Chart({ opening }: { opening: Inst }) {
               onViewOrderbook={() => router.dismissTo(ordersHref({ segment: 'all' }) as Href)}
             />
           ) : null}
-          <ChartSetupNote line={note.line} onSheet={() => setSetupSheet(true)} />
         </ChartNotices>
         <View testID="chart-bar-strip" pointerEvents="box-none" style={styles.strip}>
           <ChartBar
@@ -676,6 +683,7 @@ function Chart({ opening }: { opening: Inst }) {
             onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
             onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
             onTrade={onTrade}
+            onMore={() => setMoreSheet({ chartTypes: readyFacts.current.chartTypes })}
           />
         </View>
       </Frame>
@@ -693,6 +701,25 @@ function Chart({ opening }: { opening: Inst }) {
           onInterval={(code) => command({ cmd: 'interval', code })}
           onStar={star}
           onClose={() => setIntervalSheet(null)}
+        />
+      ) : null}
+      {moreSheet !== null ? (
+        <ChartMoreSheet
+          chartTypes={moreSheet.chartTypes}
+          chartType={barState?.chartType ?? null}
+          depth={showsDepth(meta)}
+          setupLine={note.line}
+          onChartType={(id) => command({ cmd: 'chartType', id })}
+          onPanel={(panel) => command({ cmd: 'open', panel })}
+          onDepth={() =>
+            openOrBack(
+              'depth/[key]',
+              current.current,
+              depthHref(current.current.exchange, current.current.symbol),
+            )
+          }
+          onSetupLine={() => setSetupSheet(true)}
+          onClose={() => setMoreSheet(null)}
         />
       ) : null}
       {setupSheet && note.line ? (
