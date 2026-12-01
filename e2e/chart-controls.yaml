@@ -55,7 +55,10 @@ appId: in.openalgo.mobile
     id: chart-price-cancel
     waitToSettleTimeoutMs: 500
 
-# the interval sheet: its row for 15 minutes sits below the fold
+# the interval sheet: its row for 15 minutes sits below the fold. The sheet opens at its snap
+# point, so the first swipe expands it, and each look waits for the chart behind it to settle:
+# run 46582022224 took 12.7 s and 20 s to have the row in view, past a 10 s timeout. Every
+# scroll in the sheet has 30 s, and a row it taps is centred, never a sliver at the edge.
 - tapOn:
     id: chart-bar-interval
     waitToSettleTimeoutMs: 500
@@ -66,7 +69,8 @@ appId: in.openalgo.mobile
     element:
       id: interval-row-15MIN
     direction: DOWN
-    timeout: 10000
+    centerElement: true
+    timeout: 30000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-row-15MIN
@@ -86,7 +90,8 @@ appId: in.openalgo.mobile
     element:
       id: interval-star-1H
     direction: DOWN
-    timeout: 10000
+    centerElement: true
+    timeout: 30000
     waitToSettleTimeoutMs: 500
 - runFlow:
     when:
@@ -101,7 +106,8 @@ appId: in.openalgo.mobile
     element:
       id: interval-star-1H
     direction: DOWN
-    timeout: 10000
+    centerElement: true
+    timeout: 30000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-star-1H
@@ -110,13 +116,14 @@ appId: in.openalgo.mobile
     element:
       id: interval-fav-1H
     direction: UP
-    timeout: 10000
+    timeout: 30000
     waitToSettleTimeoutMs: 500
 - scrollUntilVisible:
     element:
       id: interval-star-1H
     direction: DOWN
-    timeout: 10000
+    centerElement: true
+    timeout: 30000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-star-1H
@@ -164,22 +171,44 @@ appId: in.openalgo.mobile
     text: "Close"
     waitToSettleTimeoutMs: 500
 
-# More: the sheet, then Heikin Ashi, which More shows as the selected type when reopened
+# More: the sheet, then Heikin Ashi, which More shows as the selected type when reopened. Heikin
+# Ashi is the twelfth type, below the fold of the sheet's first snap point (run 46582022224's
+# hierarchy ends at the tenth); Candles is the first
 - tapOn:
     id: chart-bar-more
     waitToSettleTimeoutMs: 500
 - assertVisible:
     id: chart-more-sheet
 - takeScreenshot: chart-more
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-HEIKIN-ASHI
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-more-type-HEIKIN-ASHI
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-bar-more
     waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-HEIKIN-ASHI
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: chart-more-type-HEIKIN-ASHI
     selected: true
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-CANDLESTICK
+    direction: UP
+    timeout: 30000
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-more-type-CANDLESTICK
     waitToSettleTimeoutMs: 500

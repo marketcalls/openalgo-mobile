@@ -24,9 +24,22 @@ appId: in.openalgo.mobile
     visible:
       id: chart-ready
     timeout: 20000
-# More holds the line (it may read the four-second "changes made here" hint first)
+# More holds the line as its last row, below the fold of the sheet's first snap point (run
+# 46582022224's hierarchy ends at Step line). It may read the four-second "changes made here" hint
+# first. Once the line is in view, a swipe takes the sheet to its end, so the line is whole there
+# and never a sliver at the edge.
 - tapOn:
     id: chart-bar-more
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: chart-setup-note
+    direction: DOWN
+    timeout: 30000
+    waitToSettleTimeoutMs: 500
+- swipe:
+    start: 50%, 80%
+    end: 50%, 40%
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
