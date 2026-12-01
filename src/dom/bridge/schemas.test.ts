@@ -355,7 +355,7 @@ test('ready may name 32 chart types and 128 favourites; more, a 41-character lab
   expect(ok(readyEvent({ chartTypes: types(33) }))).toBe(false)
   expect(ok(readyEvent({ favourites: favs(129) }))).toBe(false)
   expect(ok(readyEvent({ chartTypes: [{ id: 'bars', label: 'L'.repeat(41) }] }))).toBe(false)
-  expect(ok(readyEvent({ favourites: ['1'.repeat(16) + 'm'] }))).toBe(false)
+  expect(ok(readyEvent({ favourites: [`${'1'.repeat(16)}m`] }))).toBe(false)
 })
 
 test('a ready without the new facts still parses', () => {
