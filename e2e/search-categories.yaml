@@ -1,0 +1,96 @@
+# Search's category tabs and the toggle on each row, then the chart's own search: a pick there
+# changes the chart in place (CI job e2e-android). A future from the mock's master contract keeps
+# it independent of the hour: nothing asserts a price or a market state. The chart ticks, so every
+# tap and scroll after onboarding waits at most 500 ms to settle. Needs the mock started with
+# PORT=5000 WS_PORT=8765 and reset before the flow.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-live.yaml
+
+# search from the watchlist, in add mode
+- tapOn:
+    id: wl-search-add
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: search-input
+    waitToSettleTimeoutMs: 500
+- inputText: "NIFTY30DEC26"
+
+# Futures keeps the future and drops the call option, which the All tab also lists
+- tapOn:
+    id: search-tab-FUTURES
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: search-row-NFO-NIFTY30DEC26FUT
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    id: search-row-NFO-NIFTY30DEC2624000CE
+- takeScreenshot: search-categories
+
+# the toggle adds the row to the list and a second tap takes it off
+- tapOn:
+    id: search-toggle-NFO-NIFTY30DEC26FUT
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: search-added-NFO-NIFTY30DEC26FUT
+    timeout: 10000
+- tapOn:
+    id: search-toggle-NFO-NIFTY30DEC26FUT
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible:
+      id: search-added-NFO-NIFTY30DEC26FUT
+    timeout: 10000
+
+# Leave search with Back, as trading-analyzer does: on Android hideKeyboard is itself a Back
+# press, so Back goes only while the field is on screen, once to drop the keyboard if it is up
+# and once to close.
+- repeat:
+    while:
+      visible:
+        id: search-input
+    times: 2
+    commands:
+      - back
+
+# the chart's symbol opens search, and a pick changes the chart in place
+- scrollUntilVisible:
+    element:
+      id: watch-row-NSE-RELIANCE
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: watch-row-NSE-RELIANCE
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: inst-chart
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-ready
+    timeout: 20000
+- tapOn:
+    id: chart-bar-symbol
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: search-input
+    waitToSettleTimeoutMs: 500
+- inputText: "INFY"
+- tapOn:
+    id: search-row-NSE-INFY
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-overlay-symbol
+      text: INFY
+    timeout: 10000
+- assertVisible:
+    id: chart-ready
+- tapOn:
+    id: chart-back
+    waitToSettleTimeoutMs: 500
