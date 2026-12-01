@@ -375,7 +375,10 @@ jobs:
     runs-on: ubuntu-latest
     # Run 46091731232: 16 min to build, 32 min of flows; the phone pass now runs plan F's two
     # basket flows as well, and the one 2.0.3.7 job runs the device sign-in flows with them.
-    timeout-minutes: 90
+    # Run 46423862074 (0.2.0): 86.6 of 90 min, 19.2 to build and 66.3 for 27 flows (chart-analyzer
+    # 4.7). 0.3.0 adds five: chart-controls and search-categories in both passes and chart-analyzer
+    # in the phone pass, about 22 min more at that run's times, so about 109 min.
+    timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
