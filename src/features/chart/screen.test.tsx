@@ -1405,7 +1405,7 @@ describe('the bar', () => {
       { cmd: 'drawing', on: false },
     ])
     expect(selected()).toBe(true)
-    // the rail's own tab or a finished drawing changed it on the page: the bar follows
+    // the rail's own tab or collapse button changed it on the page: the bar follows
     await state(false)
     expect(selected()).toBe(false)
     expect(mockRouter.push).not.toHaveBeenCalled()
@@ -2007,6 +2007,52 @@ describe('chart sync', () => {
     expect(text('chart-setup-left')).toBe('Drawings on 2 instruments stayed on OpenAlgo web.')
     await press('chart-setup-sheet-close')
     expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
+  })
+
+  // Ruling V-R10: the page opens with its rail folded and sends that fold's save before its ready.
+  // Native's store may finish it after ready: whether a write is the trader's is decided as it
+  // comes, so the page's own opening writes never show the hint.
+  test('a write the page sent before its ready is not a change made here, however late native stores it', async () => {
+    chartSync = fakeChartSync({ status: { kind: 'synced', asOf: null } })
+    chartSync.answer = fakeSetup()
+    // native's store takes its time: each set lands when the test says
+    const handlerOf = chartSync.storageHandler
+    const landing: Array<() => void> = []
+    chartSync.storageHandler = (epoch) => {
+      const h = handlerOf(epoch)
+      return async (m) => {
+        if (m.op === 'set') await new Promise<void>((r) => landing.push(r))
+        return h(m)
+      }
+    }
+    await setup()
+    await open()
+    await load()
+    /** A set of the page's state, as it comes; the function it returns lands it. */
+    const write = () => {
+      const reply = host().handlers.storage?.({
+        v: 1,
+        kind: 'storage',
+        op: 'set',
+        key: 'oac-widget:chart:state',
+        value: '{}',
+      })
+      return async () => {
+        await act(async () => {
+          landing.shift()?.()
+          await reply
+        })
+        await pass(20)
+      }
+    }
+    // the opening fold's save: sent before ready, stored after it
+    const land = write()
+    await ready()
+    await land()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    // the same write sent once the page is ready is the trader's
+    await write()()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
   })
 
   test('no line opens a sign-in: a line without a sheet does nothing on a tap and pushes no route', async () => {

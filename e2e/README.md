@@ -307,7 +307,7 @@ Chart
   until the page says), `chart-bar-draw` (an icon named Draw under 400 dp or above font scale
   1.0; disabled until `chart-ready`; a tap shows or hides the widget's drawing tools, and it is
   selected only once the page says they are out: each page opens with them folded, and a
-  finished drawing folds them again), `chart-bar-indicators` (an icon named Indicators under
+  finished drawing leaves them out until Draw is pressed again), `chart-bar-indicators` (an icon named Indicators under
   400 dp or above font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *,
   `chart-bar-sell` (words always; only on a ready chart of an instrument that takes orders: the
   0.2.0 ticket or one-tap order, with One-tap trading's quantity)

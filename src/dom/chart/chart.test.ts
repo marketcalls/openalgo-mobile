@@ -1185,7 +1185,10 @@ describe('ChartDom', () => {
     test('a restore carrying only rail folds and unfolds the rail and leaves the symbol, interval, chart type, studies, drawings, view and the other rail prefs as they were (RF 1)', async () => {
       const store = new Map([[RAIL_KEY, JSON.stringify({ ...PINNED, last: {} })]])
       const { page, w } = await openStored(store)
-      // a finished line puts the rail away (the page's own fold, below), so it goes in first
+      // the page opens with the rail folded: the gate starts from a rail that is out
+      setRailFolded(w, false)
+      expect(indicatorDefaults(getIndicator('rsi'))).toMatchObject({ length: 14 })
+      w.chart.addIndicator('rsi', { length: 21 })
       w.draw.add({
         tool: 'trend-line',
         points: [
@@ -1195,11 +1198,6 @@ describe('ChartDom', () => {
         style: { color: '#2962ff' },
         paneIndex: 0,
       })
-      await settleFor()
-      // the gate starts from a rail that is out, with a step to undo
-      setRailFolded(w, false)
-      expect(indicatorDefaults(getIndicator('rsi'))).toMatchObject({ length: 14 })
-      w.chart.addIndicator('rsi', { length: 21 })
       // jsdom lays nothing out: the plot gets a phone's width, so the view has somewhere to move
       w.chart.applySize(360, 600)
       const opened = w.getState().chart.viewport
@@ -1277,15 +1275,14 @@ describe('ChartDom', () => {
       const store = new Map<string, string>()
       // a first page leaves the rail out, an RSI and a line in native's store
       const first = await openStored(store)
+      setRailFolded(first.w, false)
+      first.w.chart.addIndicator('rsi', { length: 21 })
       const line = first.w.draw.add({
         tool: 'horizontal-line',
         points: [{ time: barTime(1), price: 101.5 }],
         style: { color: '#2962ff' },
         paneIndex: 0,
       })
-      await settleFor()
-      setRailFolded(first.w, false)
-      first.w.chart.addIndicator('rsi', { length: 21 })
       const stored = (key: string) => store.get(key) ?? ''
       await waitFor(
         () =>
@@ -1334,21 +1331,19 @@ describe('ChartDom', () => {
       expect(page.errors()).toEqual([])
     })
 
-    test('a finished drawing folds the rail; a tool kept armed keeps it out until the tool goes', async () => {
+    // Ruling V-R10: undo matters more than putting the tools away by itself. Only Draw folds them.
+    test('a drawing placed, with no tool armed or after the tool is put away, leaves the rail out and the state unchanged; undo works while the rail is out', async () => {
       const { page, w, command } = await openStored(new Map())
       await command({ cmd: 'drawing', on: true })
-      // placed with no tool armed: finished at once
-      w.draw.add({
+      const line = w.draw.add({
         tool: 'horizontal-line',
         points: [{ time: barTime(1), price: 101 }],
         style: {},
         paneIndex: 0,
       })
       await settleFor()
-      expect(railFolded(w)).toBe(true)
-      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
-
-      await command({ cmd: 'drawing', on: true })
+      expect(railFolded(w)).toBe(false)
+      // a placement as the rail's tools make one: the tool armed, the drawing, the tool put away
       w.draw.setTool('trend-line')
       w.draw.add({
         tool: 'trend-line',
@@ -1359,24 +1354,52 @@ describe('ChartDom', () => {
         style: {},
         paneIndex: 0,
       })
-      await settleFor()
-      expect(railFolded(w)).toBe(false)
-      // another tool is a tool still armed
-      w.draw.setTool('horizontal-line')
-      await settleFor()
-      expect(railFolded(w)).toBe(false)
-      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST, OUT])
       w.draw.setTool(null)
       await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+
+      // each drawing is a step to take back, one at a time, and the rail stays
+      expect(w.history.canUndo()).toBe(true)
+      expect(w.history.undo()).toBe(true)
+      expect(w.draw.drawings().map((d) => d.id)).toEqual([line.id])
+      expect(w.history.undo()).toBe(true)
+      expect(w.draw.drawings()).toEqual([])
+      expect(w.history.redo()).toBe(true)
+      expect(w.draw.drawings().map((d) => d.id)).toEqual([line.id])
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      // Draw puts the tools away
+      await command({ cmd: 'drawing', on: false })
       expect(railFolded(w)).toBe(true)
-      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST, OUT, FIRST])
-      // a tool armed and put away with nothing drawn leaves the rail where it is
-      await command({ cmd: 'drawing', on: true })
-      w.draw.setTool('trend-line')
-      w.draw.setTool(null)
-      await settleFor()
-      expect(railFolded(w)).toBe(false)
-      expect(w.draw.drawings()).toHaveLength(2)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('undo, redo, paste and duplicate leave the rail as it was, out or folded', async () => {
+      const { page, w, command } = await openStored(new Map())
+      const adds: string[] = []
+      w.chart.on('draw:add', (e) => adds.push(e.history === true ? 'history' : 'new'))
+      for (const out of [true, false]) {
+        await command({ cmd: 'drawing', on: out })
+        adds.length = 0
+        const line = w.draw.add({
+          tool: 'horizontal-line',
+          points: [{ time: barTime(1), price: out ? 100 : 101 }],
+          style: {},
+          paneIndex: 0,
+        })
+        w.draw.remove(line.id)
+        // the removal undone, then the line itself, then put back: two adds from the history
+        expect([w.history.undo(), w.history.undo(), w.history.redo()]).toEqual([true, true, true])
+        expect(await w.draw.copy(line.id)).toBe(true)
+        expect(await w.draw.paste()).toHaveLength(1)
+        expect(w.draw.duplicate([line.id])).toHaveLength(1)
+        await settleFor()
+        expect([out, adds]).toEqual([out, ['new', 'history', 'history', 'new', 'new']])
+        expect([out, railFolded(w)]).toEqual([out, !out])
+      }
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
       expect(page.errors()).toEqual([])
     })
 
@@ -1407,6 +1430,7 @@ describe('ChartDom', () => {
         () => command({ cmd: 'drawing', on: true }),
         () => command({ cmd: 'drawing', on: false }),
         () => command({ cmd: 'drawing', on: true }),
+        // a drawing leaves the rail out (ruling V-R10)
         async () => {
           w.draw.add({
             tool: 'horizontal-line',
@@ -1416,8 +1440,8 @@ describe('ChartDom', () => {
           })
           await settleFor()
         },
-        () => click('.oac-rail-tab'),
         () => click('.oac-rail__collapse'),
+        () => click('.oac-rail-tab'),
       ]) {
         await step()
         seen.push(read())
@@ -1427,9 +1451,9 @@ describe('ChartDom', () => {
         [false, false],
         [true, true],
         [false, false],
-        [true, true],
         [false, false],
         [true, true],
+        [false, false],
       ])
     })
   })
@@ -1544,6 +1568,54 @@ describe('ChartDom', () => {
       )._timeframePreferences
       expect([prefs.favorites(), prefs.custom()]).toEqual([['15m', 'D'], ['2h']])
       expect(page.errors()).toEqual([])
+    })
+
+    // Ruling V-R10: the fold the page opens with is not the trader's change. Native counts no
+    // write that comes before ready for its "Changes made here" hint (screen.test.tsx), so the
+    // fold's save, and the setup restore's with it, go before ready, over a rail the setup leaves
+    // out or one it keeps folded.
+    test("the opening fold's save, the setup's with it, goes to native before ready: no write of the setup's keys comes after it", async () => {
+      /** The keys native counts for the hint (useChartGateway's SETUP_KEY). */
+      const SETUP_KEY = /^oac-widget:chart:(?:state$|drawings:)/
+      const built = jest.spyOn(glue, 'attachTrading')
+      for (const collapsed of [false, true]) {
+        const store = fixtureStore()
+        if (collapsed) {
+          const state = JSON.parse(store.get(WIDGET_KEYS.state) as string)
+          store.set(
+            WIDGET_KEYS.state,
+            JSON.stringify({ ...state, rail: { ...state.rail, collapsed } }),
+          )
+        }
+        localStorage.clear()
+        const page = await mountChart({ answer: nativeWith(store) })
+        page.push(CHART_TOPICS.init, withSetup(fixtureSetup()) as never)
+        await waitFor(page.ready, 8000)
+        const w = built.mock.calls.at(-1)?.[0] as Widget
+        await waitFor(() => store.get(SETTINGS_EPOCH_KEY) === '1')
+        // past the widget's save debounce (250 ms), twice over
+        await settleFor(600)
+        const at = page.sent.findIndex((m) => m.kind === 'event' && m.name === 'ready')
+        const setupWrites = page.sent.flatMap((m, i) =>
+          m.kind === 'storage' && m.op === 'set' && SETUP_KEY.test(m.key) ? [{ i, m }] : [],
+        )
+        expect([collapsed, setupWrites.filter(({ i }) => i > at)]).toEqual([collapsed, []])
+        // the last state written, before ready, is the setup's layout with the rail folded
+        const last = setupWrites.filter(({ m }) => m.key === WIDGET_KEYS.state).at(-1)
+        expect(JSON.parse(last?.m.value ?? 'null')).toMatchObject({
+          rail: { collapsed: true },
+          chart: {
+            indicators: [
+              expect.objectContaining({ indicatorId: 'rsi' }),
+              expect.objectContaining({ indicatorId: 'openscript:rsi_div' }),
+            ],
+          },
+        })
+        expect(railFolded(w)).toBe(true)
+        expect(statesOf(page)).toEqual([expect.objectContaining({ drawing: false })])
+        expect(page.errors()).toEqual([])
+        await page.unmount()
+      }
     })
 
     test('a phone change lasts within the epoch; a newer epoch drops the journal, and a journaled drawing does not come back', async () => {

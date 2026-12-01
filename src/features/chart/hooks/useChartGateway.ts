@@ -13,7 +13,10 @@
 //   sync's handler for the epoch the page was posted under, so a page an apply replaced stores
 //   nothing; a page posted a setup also gets the native routes for its modules, scripts and facts
 //   (a module request marks it); and the setup's own keys written back are told to the screen
-//   (its "changes made here" hint). Without a provider all of this is today's code.
+//   (its "changes made here" hint), but only those that came once the page was ready: whether
+//   a write is the trader's is decided as it comes, so one the page sent while it built itself
+//   is not, however long it takes to land (ruling V-R10). Without a provider all of this is
+//   today's code.
 // - Order frames reach the page only for the instrument of its current history request (task
 //   M7b): the page draws its own instrument's orders and never sees the rest of the day's.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -61,7 +64,10 @@ type Options = {
   active: boolean
   onIntent: (m: DomIntentMsg) => void
   onEvent: (e: DomEvent) => void
-  /** A write of the page's state or drawings went through (chart sync only). */
+  /** The page is ready now: asked as each storage message comes (chart sync only). */
+  pageReady?: () => boolean
+  /** A write of the page's state or drawings that came once the page was ready went through
+   *  (chart sync only). */
   onSetupWrite?: () => void
 }
 
@@ -136,10 +142,13 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
     if (!sync) return createChartStorageHandler(s.storage)
     const gated = sync.storageHandler(pageEpoch)
     return async (m: DomStorageMsg): Promise<DomReply> => {
+      // decided as it comes, before the store's own wait: messages come in the page's order
+      const made =
+        (m.op === 'set' || m.op === 'remove') &&
+        SETUP_KEY.test(m.key) &&
+        latest.current.pageReady?.() === true
       const r = await gated(m)
-      if ((m.op === 'set' || m.op === 'remove') && r.status < 300 && SETUP_KEY.test(m.key)) {
-        latest.current.onSetupWrite?.()
-      }
+      if (made && r.status < 300) latest.current.onSetupWrite?.()
       return r
     }
   }, [sync, pageEpoch, s.storage])

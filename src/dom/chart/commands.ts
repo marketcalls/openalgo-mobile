@@ -90,31 +90,16 @@ export function setRailFolded(w: Widget, folded: boolean): WidgetRestoreReport |
   return w.restoreState({ rail: { ...prefs, collapsed: folded } })
 }
 
-/** Calls `cb` when a drawing is finished: a draw:add, and then no tool armed (on that add, or on the next draw:tool with tool null). */
-export function onDrawingFinished(w: Widget, cb: () => void): () => void {
-  let added = false
-  let off = false
-  // after the widget's own handlers of the event that finished it, outside the controller's call
-  const finish = () => {
-    added = false
-    queueMicrotask(() => {
-      if (!off && !w.isDestroyed) cb()
-    })
-  }
-  const offs = [
-    w.chart.on('draw:add', () => {
-      if (w.draw.activeTool() === null) finish()
-      else added = true
-    }),
-    // a tool kept armed (the rail's stay, a double-click's hold) keeps the drawing going
-    w.chart.on('draw:tool', ({ tool }) => {
-      if (added && tool === null) finish()
-    }),
-  ]
-  return () => {
-    off = true
-    for (const o of offs) o()
-  }
+/**
+ * The fold a page opens with (design 8.1): setRailFolded(w, true), or with `always` the same restore
+ * even when the rail is folded already. A restore puts the widget's debounced save off until after
+ * it, so a save the opening still owes (a chart sync setup's restore) and the fold's own are one
+ * save, which comes after this call. Null when nothing was restored.
+ */
+export function openFolded(w: Widget, always: boolean): WidgetRestoreReport | null {
+  const prefs = w.getState().rail
+  if (prefs === null || (!always && prefs.collapsed === true)) return null
+  return w.restoreState({ rail: { ...prefs, collapsed: true } })
 }
 
 /** The rail preferences' `collapsed`, read from w.context.storage (RAIL_PREFS_KEY). */

@@ -23,7 +23,8 @@ TradingView shows only a thin price line over the chart and one floating bar.
 3. One floating bar at the bottom (a pill, over the chart, inside the bottom safe area):
    `[ symbol · interval ]  [ Draw ]  [ Indicators ]  [ BUY ] [ SELL ]  [ More ]`.
    - Symbol opens symbol search for this chart; interval opens the interval sheet (4).
-   - Draw shows the widget's drawing tools; they hide again when Draw is pressed again or a drawing is finished.
+   - Draw shows the widget's drawing tools; they hide again when Draw is pressed again, not when a drawing is
+     finished (ruling V-R10: undo matters more than hiding the tools by themselves).
    - Indicators opens the widget's own indicator picker (`widget.openIndicatorPicker()`).
    - BUY and SELL behave exactly as the chart's BUY/SELL do in 0.2.0 (the order ticket; one-tap rules, mode checks and
      every confirmation unchanged). They show only where 0.2.0 shows them (tradeable and priced).
@@ -105,6 +106,11 @@ The owner hands over the how (2026-11-30: "i go by your recommendations"); A is 
    when present). Draw sets `collapsed` that way, and a test proves a restore carrying only `rail` leaves the symbol,
    interval, studies and drawings untouched. If it does not, Draw is left out of the bar and the library's own rail tab
    (bottom left) stays the way in. No openalgo-charts release is part of 0.3.0.
+   Ruling V-R10 (2026-12-01): the tools hide when Draw is pressed again (or by the rail's own collapse button), never
+   when a drawing is finished, so a drawing can still be undone while the rail is out. Each page opens with the rail
+   folded, and that fold is not the trader's change: its save goes to native before the page's `ready`, and native
+   decides whether a write is a change made here as the write comes, so chart sync's "Changes made here" hint never
+   shows for it.
 2. **Date ranges are actions, not a mode:** no range is shown as selected (the widget has no range event).
 3. **Categories filter one search on the phone**, by the result's `exchange` and `instrumenttype`: Stocks = NSE or BSE
    with type EQ or none; Futures = any `FUT*` type; Options = CE/PE or any `OPT*` type; Indices = NSE_INDEX or BSE_INDEX;

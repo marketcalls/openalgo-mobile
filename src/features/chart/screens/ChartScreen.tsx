@@ -428,10 +428,6 @@ function Chart({ opening }: { opening: Inst }) {
     }
   }
 
-  /** A change made here after the page was ready: the line's "temporary" hint. */
-  const onSetupWrite = () => {
-    if (phaseRef.current.kind === 'ready') note.changed()
-  }
   const gateway = useChartGateway({
     outbox: page.outbox,
     page,
@@ -439,7 +435,10 @@ function Chart({ opening }: { opening: Inst }) {
     active,
     onIntent,
     onEvent,
-    onSetupWrite,
+    // A change made here once the page was ready: the line's "temporary" hint. The page's own
+    // writes, its opening fold's among them, all come before its ready (ruling V-R10).
+    pageReady: () => phaseRef.current.kind === 'ready',
+    onSetupWrite: note.changed,
   })
   const { reset } = gateway
   fail.current = (copy: string) => {
