@@ -1922,6 +1922,75 @@ describe('chart sync', () => {
     expect(chartSync.storage.map((x) => x.epoch)).toEqual([2])
   })
 
+  test('a first load that failed while hidden, then an epoch change, builds the new epoch once: back in front makes no third page', async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    chartSync.answer = fakeSetup({ epoch: 1 })
+    await setup()
+    await open()
+    await load()
+    await setFocus(false)
+    // its requests waited for the chart, and timed out: it loads again once back in front
+    const failed = expectLog('warn', /\[chart\] the chart did not load: timed out$/)
+    await event({ name: 'error', message: 'timed out', load: true })
+    expect(failed).toHaveLength(1)
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull()
+    expect(mockDom.mounts).toBe(1)
+
+    // an apply moved the epoch meanwhile: that is the new page the failed load needed
+    chartSync.answer = fakeSetup({ epoch: 2 })
+    await act(async () => chartSync?.set({ epoch: 2 }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await setFocus(true)
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await load()
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toEqual([
+      expect.objectContaining({ setup: expect.objectContaining({ epoch: 2 }) }),
+    ])
+  })
+
+  test("an old page's late event or socket message is dropped once a new page has the outbox", async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    chartSync.answer = fakeSetup({ epoch: 1 })
+    await setup()
+    await open()
+    await load()
+    await ready()
+    await subscribed(1)
+    const old = host()
+    chartSync.answer = fakeSetup({ epoch: 2 })
+    await act(async () => chartSync?.set({ epoch: 2 }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await load()
+    await settle()
+    await ready()
+    await subscribed(1)
+    expect(holds[1]).toBe(1)
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+
+    // the old page's 'loaded' would let go of what the new page holds and queue it a second init;
+    // its socket would reach the new page's outbox, and its close would end the new page's
+    // socket of the same id
+    await act(async () => old.handlers.event?.({ v: 1, kind: 'event', name: 'loaded' }))
+    await act(async () =>
+      old.handlers.socket?.({ v: 1, kind: 'socket', sid: 2, op: 'open', url: DOM_WS_URL }),
+    )
+    await act(async () => old.handlers.socket?.({ v: 1, kind: 'socket', sid: 1, op: 'close' }))
+    await pass(3_500)
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    expect(socketEvents(2)).toEqual([])
+    expect(holds[1]).toBe(1)
+    expect(screen.getByTestId('chart-ready')).toBeTruthy()
+
+    // the new page's own still go through
+    await sock(1, { op: 'close' })
+    expect(holds[1]).toBe(0)
+  })
+
   test("a remount while the first page still loads gives the new page its own 20 s, not what is left of the first's", async () => {
     chartSync = fakeChartSync({ epoch: 1 })
     // a deep-linked chart whose setup waits in prepareChart for the cold start's apply

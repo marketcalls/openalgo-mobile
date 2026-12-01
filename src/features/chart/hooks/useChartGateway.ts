@@ -160,11 +160,16 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
     return g.waiting.promise
   }, [])
 
-  // One set per page: its requests are counted against the per-page cap on their own.
+  // One set per page: its requests are counted against the per-page cap on their own. Once a new
+  // page has the outbox, the old page's late events and socket messages are dropped: its 'loaded'
+  // would let go of what the new page holds and queue it a second init, and its socket ids are
+  // the new page's too.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new outbox is a new page, which gets its own set
   const handlers = useMemo<DomHandlers>(() => {
     let loaded = false
     const page = latest.current.page
+    const outbox = o.outbox
+    const current = () => latest.current.outbox === outbox
     const routes = createChartRoutes(s.api, {
       sync,
       hasSetup: () => page.setup !== null,
@@ -177,10 +182,13 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
     })
     return {
       request: createRequestRouter(routes, { whenActive }),
-      socket: (m) => emulation.handle(m),
+      socket: (m) => {
+        if (current()) emulation.handle(m)
+      },
       storage,
       intent: (m) => latest.current.onIntent(m),
       event: (e) => {
+        if (!current()) return
         if (e.name === 'loaded') {
           // the page loaded again on this host: what the last load held goes first
           if (loaded) reset()

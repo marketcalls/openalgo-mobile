@@ -482,6 +482,8 @@ function Chart({ opening }: { opening: Inst }) {
   const reload = () => {
     reset()
     sent.current = {}
+    // this is the new page a failed hidden load waited for: back in front makes no other
+    reloadInFront.current = false
     // the new page gets its init from its own load: the last load's wait and setup are not its
     pageLoaded.current = false
     setPrepared(null)
@@ -520,7 +522,6 @@ function Chart({ opening }: { opening: Inst }) {
 
   useEffect(() => {
     if (!active || !reloadInFront.current) return
-    reloadInFront.current = false
     reload()
   })
 
