@@ -6,7 +6,7 @@ import { log } from '../log/logger'
 import { persistStorage } from './bindings'
 import { DEFAULT_LOCK_AFTER_MS } from './constants'
 
-/** A one-tap starting quantity: shares on equity, lots elsewhere; the chart chip's 1 to 9,999. */
+/** A one-tap quantity: shares on equity, lots elsewhere; the chart bar's 1 to 9,999. */
 const OneTapQty = z.number().int().min(1).max(9_999).catch(1)
 /** A derivative segment's one-tap default: NRML unless set (the products productOptionsFor gives). */
 const DerivativeDefault = z
@@ -14,8 +14,8 @@ const DerivativeDefault = z
   .catch(() => ({ product: 'NRML' as const, qty: 1 }))
 /**
  * Account > One-tap trading (owner, 2026-11-28): per segment, the product a one-tap order goes in
- * and the chart chip's starting quantity. Only the products the segment's exchanges take can be
- * stored; market/orders/oneTap.ts maps an exchange to its segment.
+ * and the quantity the chart's BUY and SELL use. Only the products the segment's exchanges take
+ * can be stored; market/orders/oneTap.ts maps an exchange to its segment.
  */
 const OneTapDefaultsSchema = z.object({
   equity: z

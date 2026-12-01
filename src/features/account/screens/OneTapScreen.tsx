@@ -1,7 +1,7 @@
 // Account > One-tap trading (owner, 2026-11-28: "let the user sets the default like in /trading may
 // be in a seperate page"). The chart's one-tap switch, off by default, and per segment the broker
-// trades the product a one-tap order goes in and the quantity the chart's chip starts at: shares
-// on equity, lots on a derivative exchange. The web terminal's One-Click keeps one product and one
+// trades the product a one-tap order goes in and the quantity the chart's BUY and SELL send:
+// shares on equity, lots on a derivative exchange. The web terminal's One-Click keeps one product and one
 // lots chip (frontend/src/lib/trading/terminal.ts setProduct, setQty at c8b2896). Kept with the
 // other settings on the phone (oa.prefs.v1): never in a backup or the secure store. The keyboard
 // never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1).
@@ -34,7 +34,7 @@ export const ONE_TAP_SCREEN_COPY = {
   oneTapCaption: 'BUY and SELL on the chart send a MARKET order at once, with no review.',
   defaults: 'Defaults',
   defaultsCaption:
-    "A one-tap order goes in its segment's product. The chart's quantity starts here, on or off; − and + on the chart change it for that chart.",
+    "A one-tap order goes in its segment's product. BUY and SELL on the chart use this quantity: with one-tap on it is the order's; with it off the ticket opens with it, to change there.",
   equityProducts: 'CNC: delivery · MIS: intraday',
   derivativeProducts: 'NRML: carry forward · MIS: intraday',
 } as const

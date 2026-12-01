@@ -375,7 +375,12 @@ jobs:
     runs-on: ubuntu-latest
     # Run 46091731232: 16 min to build, 32 min of flows; the phone pass now runs plan F's two
     # basket flows as well, and the one 2.0.3.7 job runs the device sign-in flows with them.
-    timeout-minutes: 90
+    # Run 46423862074 (0.2.0): 86.6 of 90 min, 19.2 to build and 66.3 for 27 flows (chart-analyzer
+    # 4.7). 0.3.0 adds five: chart-controls and search-categories in both passes and chart-analyzer
+    # in the phone pass. Its job took 91.6 min (run 46582022224), 100.4 (46597189001) and 104.2
+    # (46620576638) with flows failing, each 17.7 to 18.0 to build, and 83.2 all green (46655173688:
+    # 12.9 to build, 69.4 for the flows).
+    timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
@@ -545,6 +550,12 @@ jobs:
           start_mock 8765
           reset_mock
           run_flow chart-analyzer
+          # the chart's bar, interval sheet, Draw, Indicators and More; search's tabs and toggle, and
+          # the chart's own search
+          reset_mock
+          run_flow chart-controls
+          reset_mock
+          run_flow search-categories
           reset_mock
           run_flow tools-maxpain
           reset_mock
@@ -576,7 +587,7 @@ jobs:
           reset_mock
           run_flow tools-polling
           stop_mock
-          # The phone pass (ux-bar T16-02, T16F-03): the tool flows, One-tap trading, the
+          # The phone pass (ux-bar T16-02, T16F-03): the tool flows, the chart and search flows, One-tap trading, the
           # turned-off and Desktop not-yet screens and chart sync again at 360 dp, dark, font
           # scale 1.3. Each runs onboarding-live but device-off and desktop-not-yet:
           # device-code-360-dark-1.3x.png is its code screen (the code on one line, the QR and
@@ -598,6 +609,16 @@ jobs:
           run_flow tools-strategy-basket
           reset_mock
           run_flow arbitrage-analyzer
+          # the chart's bar, interval sheet and More, and search's tabs, at 360 dp and font 1.3
+          # (chart-bar-360-dark-1.3x.png, interval-sheet-360-dark-1.3x.png,
+          # chart-more-360-dark-1.3x.png, search-categories-360-dark-1.3x.png); chart-analyzer's
+          # BUY from the bar is in view there too
+          reset_mock
+          run_flow chart-analyzer
+          reset_mock
+          run_flow chart-controls
+          reset_mock
+          run_flow search-categories
           # One-tap trading's segment rows at 360 dp and font 1.3 (ux-bar G4, G9)
           reset_mock
           run_flow account-onetap

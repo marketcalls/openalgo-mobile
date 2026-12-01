@@ -52,10 +52,12 @@ Writing a flow:
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
 | `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
-| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
+| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its `chart-bar-buy` opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
+| `chart-controls.yaml` | `PORT=5000 WS_PORT=8765` | RELIANCE's chart (`chart-ready`) shows the bar's seven controls (`chart-bar-symbol`, `chart-bar-interval`, `chart-bar-draw`, `chart-bar-indicators`, `chart-bar-buy`, `chart-bar-sell`, `chart-bar-more`; `takeScreenshot: chart-bar`); a long press on `chart-overlay-symbol` shows `chart-price-title`, closed by `chart-price-cancel` (RF 2); `interval-sheet` (`takeScreenshot: interval-sheet`) picks `interval-row-15MIN` (the bar reads `15m`), the star `interval-star-1H` adds and then removes `interval-fav-1H` (the star is unticked first, as the web's favourites may hold 1H), `interval-range-5D` makes the bar read `5m`; `chart-bar-draw` becomes selected and then not; `chart-bar-indicators` shows "Search indicators", closed by "Close"; `chart-more-sheet` (`takeScreenshot: chart-more`) picks `chart-more-type-HEIKIN-ASHI`, which More then shows selected, and back to `chart-more-type-CANDLESTICK`; it asserts no price and no market state |
+| `search-categories.yaml` | `PORT=5000 WS_PORT=8765` | `wl-search-add`, "NIFTY30DEC26" typed: `search-tab-FUTURES` lists `search-row-NFO-NIFTY30DEC26FUT` and not the call `search-row-NFO-NIFTY30DEC2624000CE` (`takeScreenshot: search-categories`); `search-toggle-NFO-NIFTY30DEC26FUT` shows `search-added-NFO-NIFTY30DEC26FUT` and a second tap takes it away; on RELIANCE's chart, `chart-bar-symbol` opens search and a pick of `search-row-NSE-INFY` makes `chart-overlay-symbol` read `INFY` with `chart-ready` still in view |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route (matched as `Max Pain:.*`: the label and the number are two text nodes) and `tool-csp` reads `violations 0` |
 | `optionchain-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the Option Chain tool shows `oc-ce-ATM`, its leg sheet's BUY opens the order ticket, reviewed as ANALYZE and placed, Done returns to `oc-screen` |
-| `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, a swipe from the payoff's centre scrolls its centred "Profit / Loss" title off the screen and shows "Maximum profit", at font 1 and 1.3 (ux-bar T16F-01, BR-1, F11-03) |
+| `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, Greeks and then Payoff again make the payoff's panel anew (its region, named "... payoff analysis", in the tree), its "Profit / Loss" title is found in slow steps down, or back up if a step passed it, and a swipe from the payoff's centre scrolls that centred title off the screen and shows "Maximum profit", at font 1 and 1.3 (ux-bar T16F-01, BR-1, F11-03; ruling V-R14) |
 | `tools-polling.yaml` | `PORT=5000 WS_PORT=off` | with the profile saved in polling mode, Strategy Builder's `tool-net` reads `ticks 0 polls {n}` with n at least 2 within 40 s, and the page still shows its feed state ("Prices: Stale" and so on, SB-8): `tool-net` counts what native passed through, not what the page drew |
 | `arbitrage-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Arbitrage's search finds `arb-row-NFO-NIFTY-NEAR-NEXT`, which opens its trade sheet; `arb-review`, pinned in its footer, is tapped with no scroll and shows the basket review as ANALYZE with `basket-confirm` in view, and Confirm reads `Sandbox · 2 of 2 legs placed` (ux-bar T16F-02, ARB-T1) |
 | `account-onetap.yaml` | `PORT=5000 WS_PORT=8765` | the Account tab's `link-one-tap` opens One-tap trading (`onetap-screen`); below the fold, the F&O segment shows `onetap-FNO-NRML`, `onetap-FNO-inc` and its unit `lot`; one-tap stays off (owner 2026-11-28, ux-bar G4, G9) |
@@ -63,7 +65,7 @@ Writing a flow:
 | `device-account.yaml` | the same | Account shows `account-signin-method` "This device", `account-device-name` and `account-device-scopes` "Permissions: Market data · Account · Trading", and no "API key" anywhere; `device-sign-out`, then `sign-out-confirm`: the grant is revoked on the mock and the app is back on the server step (`server-url`), with no `signedout-screen` |
 | `device-off.yaml` | the same, control `{"deviceAuth":"off"}` (set before its one launch: a real OpenAlgo starts with device sign-in off until an admin turns it on in OpenAlgo web's Admin → Device sign-in) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `device-off-screen` with `device-off-reason` "Device sign-in is turned off on this server", `device-off-admin` "Open Device sign-in admin" (not tapped: it opens the browser) and `device-off-check` in view with no scroll (`takeScreenshot: device-off`), and no "API key" anywhere; control `{"deviceAuth":"on"}` (the admin turned it on; no restart), then `device-off-check` shows `device-code` |
 | `desktop-not-yet.yaml` | the same, control `{"profile":"desktop-1.0.11"}` (set before its one launch: OpenAlgo Desktop 1.0.11, whose app-info names 1.0.11 and no product, with no device sign-in discovery; the next `reset_mock` puts 2.0.3.7 back) | launches with `clearState` after the control; the disclosure, the server address and the http warning, then `desktop-not-yet` with `desktop-not-yet-reason` "OpenAlgo Desktop does not offer device sign-in yet", `desktop-not-yet-browser` naming `http://10.0.2.2:5000` (the address as typed), `desktop-not-yet-open` "Open in browser" (not tapped: it opens the browser) and `desktop-not-yet-check` in view with no scroll (`takeScreenshot: desktop-not-yet`); no `update-floor` and no "API key" anywhere |
-| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`) shows `chart-setup-note` reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
+| `chart-sync-device.yaml` | the same, controls `chartSync` and `chartSyncDoc` `fixture` (set before onboarding) | chart sync (its design 14.6): with the mock's chart sync on, discovery offers Charts and the app asks for it, so `onboarding-live.yaml`'s approval grants `read:charts`; RELIANCE's chart (`chart-ready`), once `chart-bar-more` is tapped, shows More's `chart-setup-note` row reading "Chart setup comes from OpenAlgo web" (`takeScreenshot: chart-setup-note`), whose tap shows `chart-setup-sheet` with its explanation (`takeScreenshot: chart-setup-sheet`), closed by `chart-setup-sheet-close` |
 
 `onboarding-device.yaml` and `trading-device.yaml` are gone (device-only design 8.4): the first
 became `onboarding-live.yaml`, which every flow runs, and an analyzer order over the device's
@@ -84,7 +86,8 @@ default), then `maestro test e2e/onboarding-live.yaml` against an emulator with 
 installed.
 
 The phone pass (ux-bar T16-02, T16F-03) runs `tools-maxpain`, `optionchain-analyzer`,
-`tools-strategy-basket`, `arbitrage-analyzer`, `account-onetap`, `device-off`, `desktop-not-yet`
+`tools-strategy-basket`, `arbitrage-analyzer`, `chart-analyzer`, `chart-controls`,
+`search-categories`, `account-onetap`, `device-off`, `desktop-not-yet`
 and `chart-sync-device` again at 360 dp (`wm density 480`), dark, font scale 1.3, each from a reset
 mock. A screenshot is saved as `shots/<name>-<pass>.png`, the pass being `default` or
 `360-dark-1.3x`: the ux-bar's `basket-review-360` is `basket-review-360-dark-1.3x.png`,
@@ -184,8 +187,17 @@ Watchlist
   `index-panel-{ID}`, `index-pick-{ID}`, `index-{ID}` *
 
 Search
-- `search-input` *, `search-row-{ID}` *, `search-added-{ID}` *, `search-open-{ID}` (add mode),
-  `search-chip-{EXCHANGE}`, `search-status`
+- `search-input` *, `search-row-{ID}` * (a tap: the instrument sheet; in add mode it adds to that
+  list; opened from the chart's `chart-bar-symbol`, it changes that chart in place and closes),
+  `search-open-{ID}` (add mode), `search-status` (Added, Removed, This list is full (250))
+- the category tabs over one search: `search-tab-{CATEGORY}` (`ALL`, `STOCKS`, `FUTURES`,
+  `OPTIONS`, `INDICES`, `COMMODITIES`, `CURRENCY`; an MCX future is in Futures and Commodities),
+  `search-tab-empty` ("No futures in these results. Type more of the name." when the tab holds
+  none of them)
+- each row's toggle for the current watchlist (the list the Watchlist tab showed last), in any
+  mode: `search-toggle-{ID}` (a checkbox: a tick, which removes, holding `search-added-{ID}` *
+  while the symbol is in that list; else a plus, which adds, disabled on a full list),
+  `search-full` ("This list is full", above the results)
 
 Instrument sheet
 - `instrument-sheet`, `instrument-sheet-handle` * (a button: half or full height),
@@ -292,13 +304,41 @@ Portfolio
   `funds-m2m-realised`, `funds-m2m-unrealised`
 
 Chart
-- `chart-screen` *, `chart-ready` *, `chart-mode` *, `chart-back` *, `chart-dom`, `chart-depth`,
+- `chart-screen` *, `chart-ready` *, `chart-mode` *, `chart-back` *, `chart-dom`,
   `chart-onetap`, `chart-polling-note`, `chart-reload`, `chart-price-title`,
   `chart-price-buy-limit`, `chart-price-sell-limit`, `chart-price-buy-stop`,
   `chart-price-sell-stop`, `chart-price-cancel` (the long press's price menu; the widget's own
-  buttons are DOM, with no ids: the flow taps `Chart buy` by its accessibility label)
-- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
-  under the header: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
+  buttons are DOM, with no ids)
+- the overlay line over the plot's top-left, where only `chart-back` takes a touch:
+  `chart-overlay`, `chart-overlay-info` (the text and the chips, touch-through to the chart),
+  `chart-overlay-symbol`, `chart-overlay-price` (the last price, in the colour of the day's
+  change), with `chart-mode` and `chart-onetap` as its chips
+- `chart-notices` (the banners and notes, in flow between the chart and the bar),
+  `chart-bar-strip` (the bar's strip inside the bottom safe area), `chart-bar` (the pill),
+  `chart-bar-symbol` (a button only once `chart-ready`: opens search for this chart, and a
+  picked row is shown on this chart, on the same page), `chart-bar-interval` (the page's interval as the widget labels it, "—"
+  until the page says), `chart-bar-draw` (an icon named Draw under 400 dp or above font scale
+  1.0; disabled until `chart-ready`; a tap shows or hides the widget's drawing tools, and it is
+  selected only once the page says they are out: each page opens with them folded, and a
+  finished drawing leaves them out until Draw is pressed again), `chart-bar-indicators` (an icon named Indicators under
+  400 dp or above font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *,
+  `chart-bar-sell` (words always; only on a ready chart of an instrument that takes orders: the
+  0.2.0 ticket or one-tap order, with One-tap trading's quantity), `chart-bar-more` (an icon
+  named More under 400 dp or above font scale 1.0; opens More)
+- the More sheet: `chart-more-sheet`, `chart-more-type-{TYPE}` (the page's chart types in its
+  order, the type upper-cased: `CANDLESTICK`, `HEIKIN-ASHI`; marked on the page's current one),
+  `chart-more-settings`, `chart-more-objects`, `chart-more-goto` (the widget's Settings, Objects
+  and Go to date; each closes More, then the widget's dialog opens), `chart-more-depth` (Market
+  depth: only for an instrument that has one, never an index), and `chart-setup-note` below
+- the interval sheet (the bar's interval button opens it): `interval-sheet`, `interval-range-{ID}`
+  (1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y, ALL; a tap asks the page for the range and closes the sheet),
+  `interval-fav-{KEY}` (the favourites: the web's, or 1m 5m 15m 1h D, with this phone's stars,
+  only what the server offers) and `interval-row-{KEY}` (the server's intervals, Seconds to
+  Months; selected on the page's current one), `interval-star-{KEY}` (a checkbox on each row; kept
+  until the app opens again). `{KEY}` is the code through `intervalKey`: `5m` is `5MIN`, `1h` `1H`,
+  `30s` `30S`, and `D`, `W`, `M`
+- chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (More's
+  last row, the chart setup line: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
   the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
   the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
   Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a

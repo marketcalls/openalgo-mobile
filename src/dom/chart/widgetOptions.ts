@@ -1,6 +1,6 @@
-// How the chart page builds its openalgo-charts widget: the phone chrome, the bridged feed and
-// storage, the session calendar and the theme. The loading options are the web terminal's
-// (terminal.ts:7897-7906, c8b2896) with a lower bar ceiling for a phone.
+// How the chart page builds its openalgo-charts widget: its chrome (off but for the drawing rail,
+// design 4), the bridged feed and storage, the session calendar and the theme. The loading options
+// are the web terminal's (terminal.ts:7897-7906, c8b2896) with a lower bar ceiling for a phone.
 import type { DataFeed, DataLoadingOptions } from 'openalgo-charts'
 import {
   type AsyncStorageLike,
@@ -14,7 +14,9 @@ import { pickInterval, widgetIntervals } from './intervals'
 import { chartTheme } from './theme'
 
 /** The widget's storage namespace: its keys are `oac-widget:chart:…`. */
-const PERSIST = 'chart'
+export const PERSIST = 'chart'
+/** The largest legend offset taken, in px: native's overlay line above the legend is never as tall. */
+const MAX_LEGEND_TOP = 240
 
 export const LOADING: Readonly<DataLoadingOptions> = Object.freeze({
   // A tail request every 30 s, one after each bar closes and one when the stream skips a bucket:
@@ -32,6 +34,13 @@ export const LOADING: Readonly<DataLoadingOptions> = Object.freeze({
 })
 
 export type ChartWidgetOptions = WidgetOptions & { sessionCalendar: SessionCalendars }
+
+/** chart.init's legendTop as the chart's legend offset: a whole number of px from 0 to 240. */
+function legendOffset(top: unknown): Pick<WidgetOptions, 'legendOffset'> {
+  return Number.isInteger(top) && (top as number) >= 0 && (top as number) <= MAX_LEGEND_TOP
+    ? { legendOffset: { top: top as number } }
+    : {}
+}
 
 /**
  * `saved` is the interval the widget's persisted state holds (`savedInterval`). The widget opens
@@ -55,16 +64,24 @@ export function widgetOptions(
     interval: pickInterval(intervals, o.saved ?? null),
     feed: o.feed,
     loading: LOADING,
+    // bars of clock time; the feed widens each series' first load to the web's days (ruling V-R11)
     lookbackBars: 500,
     storage: o.storage,
     persist: PERSIST,
     drawingScope: 'instrument',
-    mobile: 'auto',
-    topbar: true,
-    statusline: true,
+    // Native's overlay line and floating bar stand in for the widget's chrome (design 4): no top
+    // bar, status line, bottom bar or phone layout. Its dialogs, pickers and rail still work, and
+    // the bar opens them by command (commands.ts).
+    mobile: 'never',
+    topbar: false,
+    statusline: false,
     rail: true,
     indicators: true,
-    bottombar: true,
+    bottombar: false,
+    // the time left in the bar, under the last price
+    axisChrome: { barCountdown: true },
+    // the legend starts below native's overlay line
+    ...legendOffset(init.legendTop),
     // A phone has no keyboard to type a symbol or rebind a chord with.
     typingNavigation: false,
     shortcutsEditor: false,

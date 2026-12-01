@@ -1,0 +1,221 @@
+# The chart's floating bar and what it opens, against the mock server (CI job e2e-android): the
+# seven bar controls, a long press through the overlay's symbol to the price menu, the interval
+# sheet (a row, a star, a range), Draw on and off, Indicators' search and More's chart type. It
+# asserts no price and no market state, so it holds at any IST hour, and nothing depends on how far
+# a scroll lands. The chart ticks, so every tap and scroll after onboarding waits at most 500 ms
+# to settle. Needs the mock started with PORT=5000 WS_PORT=8765 and reset before the flow.
+appId: in.openalgo.mobile
+---
+- runFlow: onboarding-live.yaml
+
+# RELIANCE is the first default row
+- scrollUntilVisible:
+    element:
+      id: watch-row-NSE-RELIANCE
+    direction: DOWN
+    timeout: 10000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: watch-row-NSE-RELIANCE
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: inst-chart
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-ready
+    timeout: 20000
+
+# the bar's seven controls
+- assertVisible:
+    id: chart-bar-symbol
+- assertVisible:
+    id: chart-bar-interval
+- assertVisible:
+    id: chart-bar-draw
+- assertVisible:
+    id: chart-bar-indicators
+- assertVisible:
+    id: chart-bar-buy
+- assertVisible:
+    id: chart-bar-sell
+- assertVisible:
+    id: chart-bar-more
+- takeScreenshot: chart-bar
+
+# a long press on the overlay's symbol reaches the widget through the overlay (RF 2): the price menu
+- longPressOn:
+    id: chart-overlay-symbol
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-price-title
+    timeout: 5000
+- tapOn:
+    id: chart-price-cancel
+    waitToSettleTimeoutMs: 500
+
+# the interval sheet: its row for 15 minutes sits below the fold. The sheet opens at its snap
+# point, so the first swipe expands it, and each look waits for the chart behind it to settle:
+# run 46582022224 took 12.7 s and 20 s to have the row in view, past a 10 s timeout, and run
+# 46597189001 27 s. Every scroll in a sheet has 60 s, and a row it taps is centred, never a
+# sliver at the edge.
+- tapOn:
+    id: chart-bar-interval
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: interval-sheet
+- takeScreenshot: interval-sheet
+- scrollUntilVisible:
+    element:
+      id: interval-row-15MIN
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: interval-row-15MIN
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-bar-interval
+      text: 15m
+    timeout: 10000
+
+# the star on 1H. The web's favourites may or may not hold 1H, so it is unstarred first; the star
+# then adds its favourite row (at the top, scrolled up to) and the next tap takes it away
+- tapOn:
+    id: chart-bar-interval
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: interval-star-1H
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- runFlow:
+    when:
+      visible:
+        id: interval-star-1H
+        checked: true
+    commands:
+      - tapOn:
+          id: interval-star-1H
+          waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: interval-star-1H
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: interval-star-1H
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: interval-fav-1H
+    direction: UP
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: interval-star-1H
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: interval-star-1H
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible:
+      id: interval-fav-1H
+    timeout: 10000
+# a range asks the page for it and closes the sheet: 5 days shows 5 minute bars
+- tapOn:
+    id: interval-range-5D
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-bar-interval
+      text: 5m
+    timeout: 10000
+
+# Draw selects and deselects (it shows and hides the widget's drawing rail)
+- tapOn:
+    id: chart-bar-draw
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-bar-draw
+      selected: true
+    timeout: 10000
+- tapOn:
+    id: chart-bar-draw
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: chart-bar-draw
+      selected: false
+    timeout: 10000
+
+# Indicators opens the widget's search, which Close shuts. Its field reads its label and its
+# placeholder together ("Search indicators Search indicators" in run 46597189001's hierarchy), so
+# the words are matched as its start.
+- tapOn:
+    id: chart-bar-indicators
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible: "Search indicators.*"
+    timeout: 10000
+- tapOn:
+    text: "Close"
+    waitToSettleTimeoutMs: 500
+
+# More: the sheet, then Heikin Ashi, which More shows as the selected type when reopened. Heikin
+# Ashi is the twelfth type, below the fold of the sheet's first snap point (run 46582022224's
+# hierarchy ends at the tenth); Candles is the first
+- tapOn:
+    id: chart-bar-more
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-more-sheet
+- takeScreenshot: chart-more
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-HEIKIN-ASHI
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: chart-more-type-HEIKIN-ASHI
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: chart-bar-more
+    waitToSettleTimeoutMs: 500
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-HEIKIN-ASHI
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-more-type-HEIKIN-ASHI
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: chart-more-type-CANDLESTICK
+    direction: UP
+    timeout: 60000
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: chart-more-type-CANDLESTICK
+    waitToSettleTimeoutMs: 500
+
+- tapOn:
+    id: chart-back
+    waitToSettleTimeoutMs: 500

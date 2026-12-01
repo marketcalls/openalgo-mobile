@@ -1,14 +1,14 @@
 // One-tap trading's defaults (Account > One-tap trading, owner 2026-11-28). The web terminal's
 // One-Click keeps one product and one lots chip (frontend/src/lib/trading/terminal.ts setProduct,
 // setQty at c8b2896); the app keeps one of each per segment, so 50 shares of equity never start a
-// NIFTY chart at 50 lots. A one-tap order goes in its segment's product, and the chart's chip
-// starts at its quantity: shares on equity, lots on a derivative exchange. Only a product the
+// NIFTY chart at 50 lots. A one-tap order goes in its segment's product, and the chart's BUY and
+// SELL send its quantity: shares on equity, lots on a derivative exchange. Only a product the
 // exchange takes (productOptionsFor) is ever stored or sent.
 import type { OneTapDefaults, OneTapSegment } from '~/core/config/prefs'
 import { defaultProduct, productOptionsFor } from '../instruments/exchanges'
 import type { Product } from '../types'
 
-/** The chart chip's own bound (dom/chart/trading/panel.ts MAX_LOTS, the bridge's lots max). */
+/** The chart bar's own bound (features/chart/model/bar.ts MAX_LOTS, the bridge's lots max). */
 export const MAX_ONE_TAP_QTY = 9_999
 
 export type OneTapSegmentInfo = {

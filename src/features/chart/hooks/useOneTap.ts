@@ -1,8 +1,8 @@
 // One-tap mode (design 7.10, 7.9.4): with the switch in Account > One-tap trading on, BUY and SELL
-// on the chart place a market order at once, in the product that screen sets for the segment
-// (CNC or NRML unless changed), and the header's mode badge stands for the review. The rest of the
-// order safety stays: the mode on the badge re-read before the send and checked against it, one
-// order at a time with the 120 ms cooldown, the session's hold
+// in the chart's bar place a market order at once, in the product that screen sets for the
+// segment (CNC or NRML unless changed), and the overlay line's mode chip stands for the review.
+// The rest of the order safety stays: the mode on the chip re-read before the send and checked
+// against it, one order at a time with the 120 ms cooldown, the session's hold
 // on a new order, sent once and never again, and an outcome that may hide the order checked
 // against the order book (rulings 5). It refuses what the ticket would not send as one order
 // (a quote-only instrument, above the freeze limit, preflight conflict 29), and anything while
@@ -84,9 +84,9 @@ const unsettled = (text: string): WriteOutcome => ({ text, tone: 'warning', orde
 const rejected = (text: string): WriteOutcome => ({ text, tone: 'danger', orderbook: true })
 
 /**
- * `place` sends one order for `lots` (whole lots of a derivative, shares otherwise: the chip's
- * count, which starts at One-tap trading's quantity) at market, in One-tap trading's product for
- * the segment (read at the tap, and always one the exchange takes), as 'mobile-chart'. `semiBlocked` is the reason of an order
+ * `place` sends one order for `lots` (whole lots of a derivative, shares otherwise: One-tap
+ * trading's quantity for the segment, which the bar sends) at market, in One-tap trading's product
+ * for the segment (read at the tap, and always one the exchange takes), as 'mobile-chart'. `semiBlocked` is the reason of an order
  * Semi-Auto refused, `liveSurprise` the notice for one the server took LIVE while the badge said
  * ANALYZE, `outcome` the last order's line; each lasts until dismissed or the next tap.
  */
@@ -158,16 +158,17 @@ export function useOneTap() {
   }
 
   const place = (inst: Inst, meta: ChartMeta, side: Side, lots: number) => {
-    // The DOM's buttons look live meanwhile: a tap that sends nothing says so.
+    // The bar's BUY and SELL look live meanwhile: a tap that sends nothing says so.
     if (guard.busy()) return refuse(ONE_TAP_BUSY)
     void guard.run(async () => {
       unfollow.current()
       setSemiBlocked(null)
       setLiveSurprise(null)
       setOutcome(null)
-      // What the ticket refuses first (`validateTicket`), on the same exchange test. The page
-      // hides BUY and SELL on an index, but the bridge is not trusted, and the server would take
-      // the order: its VALID_EXCHANGES lists the index exchanges (utils/constants.py at c8b2896).
+      // What the ticket refuses first (`validateTicket`), on the same exchange test. The bar
+      // hides BUY and SELL on an index, but this check does not lean on it, and the server would
+      // take the order: its VALID_EXCHANGES lists the index exchanges (utils/constants.py at
+      // c8b2896).
       if (meta.quoteOnly || isQuoteOnly(inst.exchange)) return refuse(QUOTE_ONLY_COPY)
       const conn = useConnection.getState()
       const blocked = blockedReason(conn)

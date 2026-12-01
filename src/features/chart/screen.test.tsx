@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
 import { Alert, type AlertButton, Linking } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
@@ -26,6 +26,7 @@ import {
   type ChartDomProps,
   type ChartInit,
   type ChartIntent,
+  type ChartReady,
   DOM_WS_URL,
   type DomEvent,
   type DomReply,
@@ -36,10 +37,13 @@ import {
 } from '~/dom/bridge/protocol'
 import { DEFAULT_CALENDARS, DEFAULT_TIMINGS, IST_OFFSET_MS } from '~/market/chart/calendar'
 import { FALLBACK_INTERVALS } from '~/market/chart/intervals'
+import { deliverSymbolPick, PICK_TOKEN } from '~/market/chart/symbolPick'
 import type { InstrumentMeta } from '~/market/instruments/meta'
+import { searchHref, ticketHref } from '~/market/links'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { tokens } from '~/ui/tokens'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type FakeChartSync, fakeChartSync, fakeSetup } from '../../../test/helpers/fakeChartSync'
@@ -48,8 +52,10 @@ import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import ChartRoute from '../../app/(app)/chart/[key]'
+import { SYMBOL_HINT } from './components/ChartBar'
 import { WRONG_SYMBOL } from './hooks/useChartIntents'
 import { HINT_MS, SETUP_COPY } from './hooks/useChartSetupNote'
+import { ONE_TAP_BUSY } from './hooks/useOneTap'
 import {
   CHART_READY_TIMEOUT_MS,
   ChartScreen,
@@ -186,6 +192,8 @@ const TCS: Inst = { exchange: 'NSE', symbol: 'TCS' }
 const GONE: Inst = { exchange: 'NFO', symbol: 'NIFTY28OCT26FUT' }
 /** A live future in today's cache: an F&O chart. */
 const NIFTY_FUT: Inst = { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' }
+/** An index in today's cache: quotes only, no orders. */
+const NIFTY_INDEX: Inst = { exchange: 'NSE_INDEX', symbol: 'NIFTY' }
 const RELIANCE_META = { exchange: 'NSE', symbol: 'RELIANCE', tick: 0.05, lotsize: 1 }
 
 const ok = (body: unknown): ScriptedReply => ({ status: 200, body })
@@ -234,6 +242,7 @@ const CHRISTMAS = {
   open_exchanges: [],
 }
 const INTERVALS = { seconds: ['5s'], minutes: ['1m', '3m', '60m'], hours: ['1h'], days: ['D'] }
+const SHEET_INTERVALS = { minutes: ['1m', '5m', '15m'], hours: ['1h'], days: ['D'] }
 const CANDLE = { timestamp: 1764000000, open: 1400, high: 1402, low: 1399, close: 1401, volume: 9 }
 
 const BASE_ROUTES: Record<string, Route> = {
@@ -262,7 +271,7 @@ let delivered: NativeToDom[] = []
 /** The app-feed holds the page made, by mode: LTP (1) and depth (3); the header's quote is mode 2. */
 const holds = { 1: 0, 2: 0, 3: 0 }
 
-/** The real container over a scripted server; today's instrument cache knows RELIANCE, INFY and a NIFTY future. */
+/** The real container over a scripted server; today's instrument cache knows RELIANCE, INFY, a NIFTY future and the NIFTY index. */
 async function setup(
   routes: Record<string, Route> = {},
   o: { live?: boolean; feedMode?: 'live' | 'polling' } = {},
@@ -289,6 +298,11 @@ async function setup(
           instrumenttype: 'FUT',
           expiry: '29-DEC-26',
           lots: true,
+        }),
+        meta(NIFTY_INDEX.symbol, {
+          exchange: NIFTY_INDEX.exchange,
+          instrumenttype: 'INDEX',
+          quoteOnly: true,
         }),
       ],
       unknown: [{ k: `${GONE.exchange}:${GONE.symbol}`, at: T0 }],
@@ -333,7 +347,7 @@ async function setup(
     sockets.last().serverSend(AUTH_OK)
     await pass(0)
   }
-  // the header's badge, which the tabs layout's useAnalyzer writes once it has read the mode
+  // the overlay's mode chip, which the tabs layout's useAnalyzer writes once it has read the mode
   useConnection.getState().set({ analyzer: 'live' })
   return s
 }
@@ -425,9 +439,9 @@ async function event(e: EventBody) {
   await pass(20)
 }
 /** The widget has painted its first load; the screen logs the open time. */
-async function ready(bars = 120) {
+async function ready(bars = 120, more: Partial<ChartReady> = {}) {
   const opened = expectLog('info', /\[chart\] open \d+ ms, bars \d+, csp (on|off)$/)
-  await event({ name: 'ready', info: { bars, indicators: 112, mobile: true, csp: true } })
+  await event({ name: 'ready', info: { bars, indicators: 112, mobile: true, csp: true, ...more } })
   return opened
 }
 /** The OS killed the page's render process: the host detaches, then says so. */
@@ -628,6 +642,8 @@ describe('chart.init', () => {
       meta: { ...RELIANCE_META, lots: false, quoteOnly: false, freezeQty: 0, startLots: 1 },
       ltp: 1401.5,
       polling: false,
+      // the overlay line is not laid out in the test: the legend's fallback top
+      legendTop: 76,
     })
     // then the books: this instrument's working order and position only
     expect(pushes(CHART_TOPICS.orders)).toEqual([
@@ -704,6 +720,7 @@ describe('chart.init', () => {
         meta: null,
         ltp: null,
         polling: false,
+        legendTop: 76,
       },
     ])
 
@@ -732,6 +749,28 @@ describe('chart.init', () => {
     await settle()
     expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
     expect(delivered.filter((m) => m.kind === 'push' && m.topic.includes('interval'))).toEqual([])
+  })
+
+  // The legend that names the studies starts under the overlay line, not behind it.
+  test('chart.init carries legendTop: 76 before the overlay is laid out, its height plus 6 after', async () => {
+    await setup()
+    await open()
+    await load()
+    expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ legendTop: 76 })])
+    await fireEvent(screen.getByTestId('chart-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 220, height: 63.6 } },
+    })
+    // the page loads again on its host: a new widget, and a new init
+    await load()
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ legendTop: 70 })])
+    // a taller line (a wrapped chip row, a large font) never pushes the legend past 240
+    await fireEvent(screen.getByTestId('chart-overlay'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 220, height: 400 } },
+    })
+    await load()
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ legendTop: 240 })])
   })
 })
 
@@ -1160,31 +1199,10 @@ describe('notices and modes', () => {
     expect(init?.intervals).toEqual(['1m', '3m', '1h', 'D'])
   })
 
-  test('the header: mode only when known, One-tap when on, and depth for a tradeable', async () => {
-    await setup()
-    useConnection.getState().set({ analyzer: 'unknown' })
-    await open()
-    expect(screen.queryByTestId('chart-mode')).toBeNull()
-    expect(screen.queryByTestId('chart-onetap')).toBeNull()
-    await act(async () => {
-      useConnection.getState().set({ analyzer: 'live' })
-      usePrefs.setState({ chartOneTap: true })
-    })
-    expect(text('chart-mode')).toBe('LIVE')
-    // one mode badge on the screen: the header's, not the status row's too
-    expect(screen.getAllByText('LIVE')).toHaveLength(1)
-    expect(screen.queryByTestId('mode-badge')).toBeNull()
-    // the product a one-tap order goes in here (One-tap trading's for equity, CNC by default)
-    expect(text('chart-onetap')).toBe('One-tap · CNC')
-    await press('chart-depth')
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
-    await press('chart-back')
-    expect(mockRouter.back).toHaveBeenCalledTimes(1)
-  })
-
-  // The badge stands in for the review of a one-tap order (design 7.10): it names the product
-  // useOneTap sends, One-tap trading's for the segment, not the exchange's built-in default.
-  test("the One-tap badge names One-tap trading's product for the segment, and follows a change", async () => {
+  // The overlay line stands for the header's facts (design 2.2, 7.10): the mode and the One-tap
+  // chip name what a one-tap order would be reviewed by, and the product it goes in (One-tap
+  // trading's for the segment, as useOneTap places it). The chip only shows (design 8.7).
+  test('the overlay: Back, the symbol, its price and change, the exchange; the mode once known; One-tap while on, with its product', async () => {
     const set = (seg: 'equity' | 'fno', product: 'CNC' | 'MIS' | 'NRML') =>
       act(async () =>
         usePrefs.setState({
@@ -1196,58 +1214,522 @@ describe('notices and modes', () => {
       )
     usePrefs.setState({
       chartOneTap: true,
-      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, equity: { product: 'MIS', qty: 1 } },
+      oneTapDefaults: {
+        ...PREFS_DEFAULTS.oneTapDefaults,
+        equity: { product: 'MIS', qty: 1 },
+        fno: { product: 'NRML', qty: 2 },
+      },
     })
     await setup()
+    useConnection.getState().set({ analyzer: 'unknown' })
     await open()
+    const overlay = () => screen.getByTestId('chart-overlay')
+    expect(text('chart-overlay-symbol')).toBe('RELIANCE')
+    expect(within(overlay()).getByText('NSE')).toBeTruthy()
+    expect(screen.queryByTestId('chart-mode')).toBeNull()
+
+    // the last price and the day's change, in the colour of the change's sign
+    await act(async () =>
+      services?.store.put(quoteKey('NSE', 'RELIANCE'), { ltp: 1401.5, close: 1400 }, 'poll'),
+    )
+    await pass(20)
+    expect(text('chart-overlay-price')).toBe('1,401.50')
+    expect(within(overlay()).getByText('+1.50 (+0.11%)')).toBeTruthy()
+    const profit = tokens.trade.dark.profit
+    expect(screen.getByTestId('chart-overlay-price')).toHaveStyle({ color: profit })
+    await act(async () =>
+      services?.store.put(quoteKey('NSE', 'RELIANCE'), { ltp: 1398, close: 1400 }, 'poll'),
+    )
+    await pass(20)
+    expect(screen.getByTestId('chart-overlay-price')).toHaveStyle({
+      color: tokens.trade.dark.loss,
+    })
+    expect(within(overlay()).getByText('-2.00 (-0.14%)')).toHaveStyle({
+      color: tokens.trade.dark.loss,
+    })
+
+    await act(async () => useConnection.getState().set({ analyzer: 'analyze' }))
+    expect(text('chart-mode')).toBe('ANALYZE')
+    // one mode chip on the screen: the overlay's, not the status row's too
+    expect(screen.getAllByText('ANALYZE')).toHaveLength(1)
+    expect(screen.queryByTestId('mode-badge')).toBeNull()
     expect(text('chart-onetap')).toBe('One-tap · MIS')
     await set('equity', 'CNC')
     expect(text('chart-onetap')).toBe('One-tap · CNC')
-    await set('equity', 'MIS')
-    expect(text('chart-onetap')).toBe('One-tap · MIS')
     // another segment's product is not this chart's
-    await set('fno', 'NRML')
-    expect(text('chart-onetap')).toBe('One-tap · MIS')
-    // the chart's own reads land before the teardown
+    await set('fno', 'MIS')
+    expect(text('chart-onetap')).toBe('One-tap · CNC')
+    await act(async () => usePrefs.setState({ chartOneTap: false }))
+    expect(screen.queryByTestId('chart-onetap')).toBeNull()
+    // Market depth is More's now (Task 6): the overlay has no Depth
+    expect(screen.queryByTestId('chart-depth')).toBeNull()
+    await press('chart-back')
+    expect(mockRouter.back).toHaveBeenCalledTimes(1)
+    // the chart's own reads land before the next mount
     await pass(1_000)
-  })
 
-  test('on NFO the One-tap badge names the F&O product', async () => {
-    usePrefs.setState({
-      chartOneTap: true,
-      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, fno: { product: 'MIS', qty: 2 } },
+    // on NFO the chip names the F&O product
+    await act(async () => {
+      usePrefs.setState({ chartOneTap: true })
     })
-    await setup()
+    await set('fno', 'NRML')
+    await view?.unmount()
     await open(<ChartScreen initial={NIFTY_FUT} />)
-    expect(text('chart-onetap')).toBe('One-tap · MIS')
-    await act(async () =>
-      usePrefs.setState({
-        oneTapDefaults: { ...usePrefs.getState().oneTapDefaults, fno: { product: 'NRML', qty: 2 } },
-      }),
-    )
+    expect(text('chart-overlay-symbol')).toBe(NIFTY_FUT.symbol)
     expect(text('chart-onetap')).toBe('One-tap · NRML')
     await pass(1_000)
   })
+})
 
-  test("opened from the instrument's depth, Depth goes back to it rather than stacking another", async () => {
+describe('the bar', () => {
+  test('only Back takes a touch on the overlay; the bar strip leaves all but its controls to the chart (RF 2)', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    await setup()
+    await open()
+    await load()
+    await ready()
+    expect(screen.getByTestId('chart-overlay').props.pointerEvents).toBe('box-none')
+    // the symbol, its price, the chips and the badges: a pan, a long press or a pinch on any of
+    // them is the chart's
+    expect(screen.getByTestId('chart-overlay-info').props.pointerEvents).toBe('none')
+    const info = screen.getByTestId('chart-overlay-info')
+    for (const id of [
+      'chart-overlay-symbol',
+      'chart-overlay-price',
+      'chart-mode',
+      'chart-onetap',
+    ]) {
+      expect(within(info).getByTestId(id)).toBeTruthy()
+    }
+    const buttons = (id: string) =>
+      within(screen.getByTestId(id))
+        .getAllByRole('button')
+        .map((n) => n.props.testID)
+    expect(buttons('chart-overlay')).toEqual(['chart-back'])
+    expect(screen.getByTestId('chart-bar-strip').props.pointerEvents).toBe('box-none')
+    expect(buttons('chart-bar')).toEqual([
+      'chart-bar-symbol',
+      'chart-bar-interval',
+      'chart-bar-draw',
+      'chart-bar-indicators',
+      'chart-bar-buy',
+      'chart-bar-sell',
+      'chart-bar-more',
+    ])
+    await pass(1_000)
+  })
+
+  test("the bar's interval is the page's: a dash until its state, then each change; a new page starts again", async () => {
+    await setup()
+    await open()
+    expect(text('chart-bar-symbol')).toBe('RELIANCE')
+    expect(text('chart-bar-interval')).toBe('—')
+    await load()
+    await ready()
+    expect(text('chart-bar-interval')).toBe('—')
+    const state = (interval: string) =>
+      event({ name: 'chartState', state: { interval, chartType: 'candlestick', drawing: false } })
+    await state('15m')
+    expect(text('chart-bar-interval')).toBe('15m')
+    await state('D')
+    expect(text('chart-bar-interval')).toBe('D')
+    // the page loads again on its host: a new widget, whose state is not known yet
+    await load()
+    expect(text('chart-bar-interval')).toBe('—')
+    await ready()
+    await state('1h')
+    expect(text('chart-bar-interval')).toBe('1h')
+  })
+
+  test("the interval button opens the sheet; a pick posts the command and the bar follows the page's state", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await ready()
+    const state = (interval: string) =>
+      event({ name: 'chartState', state: { interval, chartType: 'candlestick', drawing: false } })
+    await state('5m')
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+    await press('chart-bar-interval')
+    expect(screen.getByTestId('interval-sheet')).toBeTruthy()
+    expect(screen.getByTestId('interval-row-5MIN').props.accessibilityState.selected).toBe(true)
+    await press('interval-row-15MIN')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'interval', code: '15m' }])
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+    expect(text('chart-bar-interval')).toBe('5m')
+    await state('15m')
+    expect(text('chart-bar-interval')).toBe('15m')
+  })
+
+  test("a range posts its id; favourites come from the page's ready and the stars", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await event({
+      name: 'ready',
+      info: { bars: 120, indicators: 112, mobile: true, csp: true, favourites: ['1d'] },
+    })
+    await press('chart-bar-interval')
+    expect(screen.getByTestId('interval-fav-D')).toBeTruthy()
+    expect(screen.queryByTestId('interval-fav-5MIN')).toBeNull()
+    // the phone's star adds one at once
+    await press('interval-star-5MIN')
+    expect(screen.getByTestId('interval-fav-5MIN')).toBeTruthy()
+    await press('interval-range-YTD')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'range', id: 'YTD' }])
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+  })
+
+  test('Draw asks for the opposite of what the page said, and is selected only once the page says so', async () => {
+    await setup()
+    await open()
+    await load()
+    // disabled until the page is ready: nothing is asked of a page still building
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
+    await ready()
+    const state = (drawing: boolean) =>
+      event({ name: 'chartState', state: { interval: '5m', chartType: 'candlestick', drawing } })
+    const selected = () => screen.getByTestId('chart-bar-draw').props.accessibilityState.selected
+    await state(false)
+    expect(selected()).toBe(false)
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'drawing', on: true }])
+    // asked, not yet said
+    expect(selected()).toBe(false)
+    await state(true)
+    expect(selected()).toBe(true)
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([
+      { cmd: 'drawing', on: true },
+      { cmd: 'drawing', on: false },
+    ])
+    expect(selected()).toBe(true)
+    // the rail's own tab or collapse button changed it on the page: the bar follows
+    await state(false)
+    expect(selected()).toBe(false)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  test('Indicators asks the page to open its picker', async () => {
+    await setup()
+    await open()
+    await load()
+    // disabled until the page is ready: nothing is asked of a page still building
+    await press('chart-bar-indicators')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
+    await ready()
+    await press('chart-bar-indicators')
+    await settle()
+    expect(delivered).toContainEqual({
+      kind: 'push',
+      topic: CHART_TOPICS.command,
+      payload: { cmd: 'open', panel: 'indicators' },
+    })
+    expect(pushes(CHART_TOPICS.command)).toHaveLength(1)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  const TYPES = [
+    { id: 'candlestick', label: 'Candles' },
+    { id: 'heikin-ashi', label: 'Heikin Ashi' },
+    { id: 'line', label: 'Line' },
+  ]
+  const stateWith = (chartType: string) => ({ interval: '5m', chartType, drawing: false })
+
+  test("a chart type from More posts it and closes More; the mark follows the page's state", async () => {
+    await setup()
+    await open()
+    await load()
+    await ready(120, { chartTypes: TYPES })
+    await event({ name: 'chartState', state: stateWith('candlestick') })
+    await press('chart-bar-more')
+    const selected = (id: string) => screen.getByTestId(id).props.accessibilityState.selected
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(true)
+    await press('chart-more-type-HEIKIN-ASHI')
+    await settle()
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'chartType', id: 'heikin-ashi' }])
+    // asked, not yet said: the mark moves when the page says so
+    await press('chart-bar-more')
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(true)
+    expect(selected('chart-more-type-HEIKIN-ASHI')).toBe(false)
+    await event({ name: 'chartState', state: stateWith('heikin-ashi') })
+    expect(selected('chart-more-type-HEIKIN-ASHI')).toBe(true)
+    expect(selected('chart-more-type-CANDLESTICK')).toBe(false)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  test('Settings, Objects and Go to date close More, then ask the page to open their panels', async () => {
+    await setup()
+    await open()
+    await load()
+    await ready()
+    for (const [id, panel] of [
+      ['chart-more-settings', 'settings'],
+      ['chart-more-objects', 'objects'],
+      ['chart-more-goto', 'dateNavigation'],
+    ] as const) {
+      await press('chart-bar-more')
+      await press(id)
+      await settle()
+      expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+      expect(pushes(CHART_TOPICS.command).at(-1)).toEqual({ cmd: 'open', panel })
+    }
+    expect(pushes(CHART_TOPICS.command)).toEqual([
+      { cmd: 'open', panel: 'settings' },
+      { cmd: 'open', panel: 'objects' },
+      { cmd: 'open', panel: 'dateNavigation' },
+    ])
+  })
+
+  test('Market depth from More opens depth, or goes back to the depth the chart was opened from', async () => {
+    await setup()
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-more')
+    await press('chart-more-depth')
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
+    mockRouter.push.mockClear()
+    await view?.unmount()
+
     mockStack.routes = [
       { name: '(tabs)' },
       { name: 'depth/[key]', params: { key: 'NSE:RELIANCE' } },
       { name: 'chart/[key]', params: { key: 'NSE:RELIANCE' } },
     ]
     try {
-      await setup()
       await open()
-      await press('chart-depth')
+      await load()
+      await ready()
+      await press('chart-bar-more')
+      await press('chart-more-depth')
       expect(mockRouter.back).toHaveBeenCalledTimes(1)
       expect(mockRouter.push).not.toHaveBeenCalled()
       // another instrument's depth beneath: this one's is pushed
       mockStack.routes[1] = { name: 'depth/[key]', params: { key: 'NSE:INFY' } }
-      await press('chart-depth')
+      await press('chart-bar-more')
+      await press('chart-more-depth')
       expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ARELIANCE')
     } finally {
       mockStack.routes = []
     }
+    await pass(1_000)
+    await view?.unmount()
+
+    // an index has no depth
+    await open(<ChartScreen initial={NIFTY_INDEX} />)
+    await load()
+    await ready()
+    await press('chart-bar-more')
+    expect(screen.getByTestId('chart-more-settings')).toBeTruthy()
+    expect(screen.queryByTestId('chart-more-depth')).toBeNull()
+    await pass(1_000)
+  })
+
+  test("Market depth follows 0.2.0's rule, by exchange: offered while the instrument's metadata is still out", async () => {
+    // not in today's cache: its metadata waits for a `/symbol` read that has not come
+    const symbol = gate()
+    await setup({ 'POST /api/v1/symbol': symbol.route })
+    try {
+      await open(<ChartScreen initial={TCS} />)
+      await load()
+      await pass(3_000)
+      await settle()
+      expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ meta: null })])
+      await ready()
+      // no BUY or SELL without the metadata; depth is the exchange's to decide
+      expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
+      await press('chart-bar-more')
+      await press('chart-more-depth')
+      expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ATCS')
+    } finally {
+      symbol.open(
+        success({ symbol: 'TCS', exchange: 'NSE', name: 'TCS LTD', lotsize: 1, tick_size: 0.1 }),
+      )
+      await pass(1_000)
+    }
+  })
+
+  test("BUY from the bar opens the ticket the page's BUY opened: no type, lots in units, source chart (RF 3)", async () => {
+    usePrefs.setState({
+      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, fno: { product: 'NRML', qty: 2 } },
+    })
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-buy')
+    expect(mockRouter.push).toHaveBeenCalledTimes(1)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({
+        exchange: 'NSE',
+        symbol: 'RELIANCE',
+        action: 'BUY',
+        quantity: 1,
+        source: 'chart',
+      }),
+    )
+    await pass(1_000)
+
+    // an F&O chart: One-tap trading's F&O quantity, 2 lots, is 130 units of a 65 lot
+    await view?.unmount()
+    await open(<ChartScreen initial={NIFTY_FUT} />)
+    await load()
+    await ready()
+    await press('chart-bar-buy')
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({
+        exchange: 'NFO',
+        symbol: NIFTY_FUT.symbol,
+        action: 'BUY',
+        quantity: 130,
+        source: 'chart',
+      }),
+    )
+    expect(mockRouter.push).toHaveBeenCalledTimes(2)
+    expect(requests('placeorder')).toHaveLength(0)
+    await pass(1_000)
+  })
+
+  test('with one-tap on, SELL from the bar places one MARKET order; a page marked custom code opens the ticket instead (RF 3)', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    await ready()
+    // one-tap's own reads at the mount take the read bucket's first tokens
+    await pass(1_000)
+    await press('chart-bar-sell')
+    // a second tap inside the 120 ms guard is the same tap: the bar drops it, so one-tap never
+    // sees it (its own busy guard would have said ONE_TAP_BUSY)
+    await fireEvent.press(screen.getByTestId('chart-bar-sell'))
+    expect(screen.queryByText(ONE_TAP_BUSY)).toBeNull()
+    await pass(2_000)
+    expect(screen.queryByText(ONE_TAP_BUSY)).toBeNull()
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(requests('placeorder')[0]?.body).toMatchObject({
+      exchange: 'NSE',
+      symbol: 'RELIANCE',
+      action: 'SELL',
+      quantity: 1,
+      pricetype: 'MARKET',
+      strategy: 'mobile-chart',
+    })
+    expect(mockRouter.push).not.toHaveBeenCalled()
+
+    // the web's setup lists an indicator module: the page holds the trader's own code
+    await view?.unmount()
+    chartSync = fakeChartSync()
+    chartSync.answer = fakeSetup({
+      modules: { indicators: [{ sha256: 'a'.repeat(64), file: 'vwap_bands.js' }], openscript: [] },
+      customIds: { vwap_bands: 'vwap_bands.js' },
+      customJs: true,
+    })
+    await open()
+    await load()
+    await pass(1_000)
+    await ready()
+    await press('chart-bar-sell')
+    await pass(1_000)
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({
+        exchange: 'NSE',
+        symbol: 'RELIANCE',
+        action: 'SELL',
+        quantity: 1,
+        source: 'chart',
+      }),
+    )
+    expect(requests('placeorder')).toHaveLength(1)
+  })
+
+  // Ruling V-R8: the bar is the only way to an order from the chart. The page sends no trade
+  // since 0.3.0; one that comes anyway chooses no side, size or instrument of an order.
+  test('a trade intent from the page (one-tap on) places nothing and opens no ticket; the bar still does', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    await ready()
+    await pass(1_000)
+    const dropped = expectLog('warn', /\[chart\] a trade intent from the page was dropped$/)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 2 })
+    await intent({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 9_999 })
+    await pass(2_000)
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('write-outcome-text')).toBeNull()
+    // one line in 10 s, which names nothing of what was asked
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0]).not.toMatch(/RELIANCE|BUY|SELL|9999|9,999/)
+    await pass(10_000)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    expect(dropped).toHaveLength(2)
+    expect(requests('placeorder')).toHaveLength(0)
+
+    // the bar's BUY: one MARKET order of One-tap trading's quantity
+    await press('chart-bar-buy')
+    await pass(2_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(requests('placeorder')[0]?.body).toMatchObject({
+      action: 'BUY',
+      quantity: 1,
+      pricetype: 'MARKET',
+    })
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  test('an index or an expired contract has no BUY or SELL (RF 3)', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    await setup()
+    await open(<ChartScreen initial={NIFTY_INDEX} />)
+    await load()
+    await ready()
+    expect(screen.getByTestId('chart-bar-indicators')).toBeTruthy()
+    for (const id of ['chart-bar-buy', 'chart-bar-sell', 'chart-bar-divider']) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    // no order goes here: the chip names no product
+    expect(text('chart-onetap')).toBe('One-tap')
+    await pass(1_000)
+
+    await view?.unmount()
+    await open(<ChartScreen initial={GONE} />)
+    expect(screen.getByText('Expired or unknown')).toBeTruthy()
+    expect(screen.queryByTestId('chart-bar')).toBeNull()
+    expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
+    expect(screen.queryByTestId('chart-onetap')).toBeNull()
+    expect(text('chart-overlay-symbol')).toBe(GONE.symbol)
+  })
+
+  test('the notices sit between the chart and the bar', async () => {
+    chartSync = fakeChartSync({ status: { kind: 'synced', asOf: null } })
+    chartSync.answer = null
+    await setup({}, { feedMode: 'polling' })
+    await open()
+    const order = screen.container
+      .queryAll((n) => ['chart-dom', 'chart-notices', 'chart-bar-strip'].includes(n.props.testID))
+      .map((n) => n.props.testID)
+    expect(order).toEqual(['chart-dom', 'chart-notices', 'chart-bar-strip'])
+    const notices = screen.getByTestId('chart-notices')
+    expect(within(notices).getByTestId('chart-polling-note')).toBeTruthy()
+    // the chart setup line is More's now, not a notice
+    expect(within(notices).queryByTestId('chart-setup-note')).toBeNull()
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    // the connection badges ride in the overlay line, their words bound as its own (ux-bar G9)
+    const polling = within(screen.getByTestId('chart-overlay-info')).getByTestId('badge-polling')
+    expect(within(polling).getByText('Polling').props.maxFontSizeMultiplier).toBe(1.3)
+    // the bar is inside the strip, and the strip is the last thing in the safe area
+    expect(within(screen.getByTestId('chart-bar-strip')).getByTestId('chart-bar')).toBeTruthy()
   })
 })
 
@@ -1271,7 +1753,8 @@ describe('symbol', () => {
     await intent({ inst: INFY, type: 'symbol' })
     expect(mockRouter.setParams).toHaveBeenCalledWith({ key: 'NSE%3AINFY' })
     expect(mockDom.mounts).toBe(1)
-    expect(screen.getByText('INFY')).toBeTruthy()
+    expect(text('chart-overlay-symbol')).toBe('INFY')
+    expect(text('chart-bar-symbol')).toBe('INFY')
     const after = delivered.slice(before)
     const topics = after.flatMap((m) => (m.kind === 'push' ? [m.topic] : []))
     expect(topics).toEqual([CHART_TOPICS.meta, CHART_TOPICS.orders, CHART_TOPICS.positions])
@@ -1291,7 +1774,95 @@ describe('symbol', () => {
     // an exchange the app does not know is not switched to
     await intent({ inst: { exchange: 'NASDAQ', symbol: 'AAPL' }, type: 'symbol' })
     expect(mockRouter.setParams).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('INFY')).toBeTruthy()
+    expect(text('chart-overlay-symbol')).toBe('INFY')
+  })
+
+  test('the symbol button opens search for this chart; a pick asks the page to show it, and the screen follows its symbol intent', async () => {
+    await setup({
+      'POST /api/v1/symbol': success({
+        symbol: 'TCS',
+        exchange: 'NSE',
+        name: 'TCS LTD',
+        lotsize: 1,
+        tick_size: 0.1,
+      }),
+    })
+    await open()
+    await load()
+    await ready()
+    // the symbol reads as it shows, and says what it does
+    expect(screen.getByTestId('chart-bar-symbol')).toHaveProp('accessibilityHint', SYMBOL_HINT)
+    await press('chart-bar-symbol')
+    const href = String(mockRouter.push.mock.calls.at(-1)?.[0])
+    const token = /^\/search\?pick=(.*)$/.exec(href)?.[1] ?? ''
+    expect(token).toMatch(PICK_TOKEN)
+    expect(href).toBe(searchHref({ pick: token }))
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
+
+    // search hands the pick back: the page is asked to show it, and nothing else changes yet
+    await act(async () => void expect(deliverSymbolPick(token, TCS)).toBe(true))
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'symbol', inst: TCS }])
+    expect(text('chart-overlay-symbol')).toBe('RELIANCE')
+    expect(mockRouter.setParams).not.toHaveBeenCalled()
+    // a token is good for one pick
+    expect(deliverSymbolPick(token, INFY)).toBe(false)
+
+    // the page shows it and says so: the screen follows, on the same page
+    await intent({ inst: TCS, type: 'symbol' })
+    await settle()
+    expect(text('chart-overlay-symbol')).toBe('TCS')
+    expect(text('chart-bar-symbol')).toBe('TCS')
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ key: 'NSE%3ATCS' })
+    expect(mockDom.mounts).toBe(1)
+
+    // the button again: a new token, and only the newest is waited on
+    await press('chart-bar-symbol')
+    const second = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    await press('chart-bar-symbol')
+    const third = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    expect(new Set([token, second, third]).size).toBe(3)
+    expect(deliverSymbolPick(second, INFY)).toBe(false)
+    // the instrument already on screen asks the page nothing
+    await act(async () => void expect(deliverSymbolPick(third, TCS)).toBe(true))
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toHaveLength(1)
+  })
+
+  test('the symbol is a button only on a ready page: before then a pick would ask a page that cannot show it', async () => {
+    await setup()
+    await open()
+    await load()
+    // loading: the symbol reads as it shows, and a press opens no search
+    const symbol = () => screen.getByTestId('chart-bar-symbol')
+    expect(symbol()).toHaveTextContent('RELIANCE')
+    expect(symbol()).not.toHaveProp('accessibilityRole', 'button')
+    expect(symbol()).not.toHaveProp('accessibilityHint', SYMBOL_HINT)
+    await fireEvent.press(symbol())
+    await pass(20)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+
+    await ready()
+    expect(symbol()).toHaveProp('accessibilityRole', 'button')
+    await press('chart-bar-symbol')
+    expect(String(mockRouter.push.mock.calls.at(-1)?.[0])).toMatch(/^\/search\?pick=/)
+  })
+
+  test('a pick after the chart has closed goes nowhere', async () => {
+    const s = await setup()
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-symbol')
+    const token = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    expect(token).toMatch(PICK_TOKEN)
+    // the chart is closed; the app's shell stays
+    await view?.rerender(tree(s, null))
+    await pass(20)
+    expect(screen.queryByTestId('chart-screen')).toBeNull()
+    // search finds nobody waiting, and opens the instrument sheet instead
+    expect(deliverSymbolPick(token, INFY)).toBe(false)
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
   })
 })
 
@@ -1394,6 +1965,75 @@ describe('chart sync', () => {
     expect(chartSync.storage.map((x) => x.epoch)).toEqual([2])
   })
 
+  test('a first load that failed while hidden, then an epoch change, builds the new epoch once: back in front makes no third page', async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    chartSync.answer = fakeSetup({ epoch: 1 })
+    await setup()
+    await open()
+    await load()
+    await setFocus(false)
+    // its requests waited for the chart, and timed out: it loads again once back in front
+    const failed = expectLog('warn', /\[chart\] the chart did not load: timed out$/)
+    await event({ name: 'error', message: 'timed out', load: true })
+    expect(failed).toHaveLength(1)
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull()
+    expect(mockDom.mounts).toBe(1)
+
+    // an apply moved the epoch meanwhile: that is the new page the failed load needed
+    chartSync.answer = fakeSetup({ epoch: 2 })
+    await act(async () => chartSync?.set({ epoch: 2 }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await setFocus(true)
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await load()
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toEqual([
+      expect.objectContaining({ setup: expect.objectContaining({ epoch: 2 }) }),
+    ])
+  })
+
+  test("an old page's late event or socket message is dropped once a new page has the outbox", async () => {
+    chartSync = fakeChartSync({ epoch: 1 })
+    chartSync.answer = fakeSetup({ epoch: 1 })
+    await setup()
+    await open()
+    await load()
+    await ready()
+    await subscribed(1)
+    const old = host()
+    chartSync.answer = fakeSetup({ epoch: 2 })
+    await act(async () => chartSync?.set({ epoch: 2 }))
+    await settle()
+    expect(mockDom.mounts).toBe(2)
+    await load()
+    await settle()
+    await ready()
+    await subscribed(1)
+    expect(holds[1]).toBe(1)
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+
+    // the old page's 'loaded' would let go of what the new page holds and queue it a second init;
+    // its socket would reach the new page's outbox, and its close would end the new page's
+    // socket of the same id
+    await act(async () => old.handlers.event?.({ v: 1, kind: 'event', name: 'loaded' }))
+    await act(async () =>
+      old.handlers.socket?.({ v: 1, kind: 'socket', sid: 2, op: 'open', url: DOM_WS_URL }),
+    )
+    await act(async () => old.handlers.socket?.({ v: 1, kind: 'socket', sid: 1, op: 'close' }))
+    await pass(3_500)
+    await settle()
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    expect(socketEvents(2)).toEqual([])
+    expect(holds[1]).toBe(1)
+    expect(screen.getByTestId('chart-ready')).toBeTruthy()
+
+    // the new page's own still go through
+    await sock(1, { op: 'close' })
+    expect(holds[1]).toBe(0)
+  })
+
   test("a remount while the first page still loads gives the new page its own 20 s, not what is left of the first's", async () => {
     chartSync = fakeChartSync({ epoch: 1 })
     // a deep-linked chart whose setup waits in prepareChart for the cold start's apply
@@ -1474,7 +2114,10 @@ describe('chart sync', () => {
     const [init] = pushes(CHART_TOPICS.init) as ChartInit[]
     expect(init).toBeDefined()
     expect(init && 'setup' in init).toBe(false)
+    await press('chart-bar-more')
+    expect(screen.getByTestId('chart-more-settings')).toBeTruthy()
     expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    await press('chart-more-settings')
     // the chart's own store: a preference by its widget key, in this profile's storage
     expect(await store('set', 'oac-widget:chart:state')).toEqual({ status: 204, body: null })
     expect(await services?.storage.names('chartPrefs:')).toEqual([
@@ -1484,8 +2127,11 @@ describe('chart sync', () => {
     expect(await getNative(1, `/native/chart-module/${MOD}`)).toMatchObject({ status: 403 })
   })
 
-  test('a listed indicator module marks the page before its init: BUY before and after ready opens the ticket with one-tap on, a link is refused, ready clears nothing', async () => {
-    usePrefs.setState({ chartOneTap: true })
+  test('a listed indicator module marks the page before its init: BUY and SELL from the bar open the ticket with one-tap on, a link is refused, ready clears nothing', async () => {
+    usePrefs.setState({
+      chartOneTap: true,
+      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, equity: { product: 'CNC', qty: 2 } },
+    })
     chartSync = fakeChartSync()
     chartSync.answer = WITH_MODULE
     await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
@@ -1494,24 +2140,26 @@ describe('chart sync', () => {
     // one-tap's own reads at the mount take the read bucket's first tokens: the intervals wait
     await pass(1_000)
     expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ setup: WITH_MODULE })])
+    // marked before its ready: the host refuses the page's links (DomHost toasts the sentence:
+    // domHost.test.tsx), and the bar has no BUY or SELL until the page is ready
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
+    expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
 
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 2 })
+    // the page's ready claims no custom code: the mark stays
+    await ready()
+    await press('chart-bar-buy')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
       '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=2&source=chart',
     )
-    // the host refuses the page's links (DomHost toasts the sentence: domHost.test.tsx)
-    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
-
-    // the page's ready claims no custom code: the mark stays
-    await ready()
     await pass(2_000)
-    await intent({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 1 })
+    await press('chart-bar-sell')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
-      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=1&source=chart',
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=2&source=chart',
     )
     expect(requests('placeorder')).toHaveLength(0)
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
   })
 
   test('a module request marks a page whose setup listed none; with nothing listed or asked, links and one-tap are as before', async () => {
@@ -1523,7 +2171,7 @@ describe('chart sync', () => {
     await load()
     await ready()
     expect(host().linkPolicy?.()).toBeNull()
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await press('chart-bar-buy')
     await pass(2_000)
     // one-tap placed it: no ticket
     expect(mockRouter.push).not.toHaveBeenCalled()
@@ -1535,7 +2183,7 @@ describe('chart sync', () => {
     })
     expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
     await pass(2_000)
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await press('chart-bar-buy')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
       '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=1&source=chart',
@@ -1605,6 +2253,8 @@ describe('chart sync', () => {
     chartSync.answer = fakeSetup({ customIds: { oi_feed: 'oi_feed.js', ema: 'my_ema.js' } })
     await setup()
     await open()
+    expect(screen.queryByTestId('chart-setup-note')).toBeNull()
+    await press('chart-bar-more')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
     await load()
     // a write before ready is the page building itself: no hint
@@ -1640,7 +2290,9 @@ describe('chart sync', () => {
     await store('remove', 'oac-widget:chart:drawings:NSE:RELIANCE')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
 
+    // the tap closes More, then opens the sheet
     await press('chart-setup-note')
+    expect(screen.queryByTestId('chart-more-sheet')).toBeNull()
     expect(screen.getByTestId('chart-setup-sheet')).toBeTruthy()
     expect(screen.getAllByTestId('chart-setup-dropped').map((n) => textOf(n))).toEqual([
       'oi_feed (holds one of your saved keys or tokens, so OpenAlgo did not send it)',
@@ -1651,14 +2303,64 @@ describe('chart sync', () => {
     expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
   })
 
+  // Ruling V-R10: the page opens with its rail folded and sends that fold's save before its ready.
+  // Native's store may finish it after ready: whether a write is the trader's is decided as it
+  // comes, so the page's own opening writes never show the hint.
+  test('a write the page sent before its ready is not a change made here, however late native stores it', async () => {
+    chartSync = fakeChartSync({ status: { kind: 'synced', asOf: null } })
+    chartSync.answer = fakeSetup()
+    // native's store takes its time: each set lands when the test says
+    const handlerOf = chartSync.storageHandler
+    const landing: Array<() => void> = []
+    chartSync.storageHandler = (epoch) => {
+      const h = handlerOf(epoch)
+      return async (m) => {
+        if (m.op === 'set') await new Promise<void>((r) => landing.push(r))
+        return h(m)
+      }
+    }
+    await setup()
+    await open()
+    await load()
+    await press('chart-bar-more')
+    /** A set of the page's state, as it comes; the function it returns lands it. */
+    const write = () => {
+      const reply = host().handlers.storage?.({
+        v: 1,
+        kind: 'storage',
+        op: 'set',
+        key: 'oac-widget:chart:state',
+        value: '{}',
+      })
+      return async () => {
+        await act(async () => {
+          landing.shift()?.()
+          await reply
+        })
+        await pass(20)
+      }
+    }
+    // the opening fold's save: sent before ready, stored after it
+    const land = write()
+    await ready()
+    await land()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.synced)
+    // the same write sent once the page is ready is the trader's
+    await write()()
+    expect(text('chart-setup-note')).toBe(SETUP_COPY.hint)
+  })
+
   test('no line opens a sign-in: a line without a sheet does nothing on a tap and pushes no route', async () => {
     chartSync = fakeChartSync({ status: { kind: 'no_scope', message: null } })
     chartSync.answer = null
     await setup()
     await open()
+    await press('chart-bar-more')
     expect(text('chart-setup-note')).toBe(SETUP_COPY.noScope)
     mockRouter.push.mockClear()
     await press('chart-setup-note')
+    // a line without a sheet leaves More as it was
+    expect(screen.getByTestId('chart-more-sheet')).toBeTruthy()
     expect(screen.queryByTestId('chart-setup-sheet')).toBeNull()
     expect(mockRouter.push).not.toHaveBeenCalled()
     // the API key offer and its "Not now" are gone

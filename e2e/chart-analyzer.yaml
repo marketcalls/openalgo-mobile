@@ -1,7 +1,7 @@
 # The chart in analyzer (sandbox) mode against the mock server (CI job e2e-android): open the
-# chart from the instrument sheet, tap the chart's own Buy button (a DOM button, reached through
-# the WebView's accessibility tree), review the ticket as ANALYZE and place the order. Needs the
-# mock started with PORT=5000 WS_PORT=8765 and reset before the flow.
+# chart from the instrument sheet, tap BUY in the chart's bar (native, under the chart), review
+# the ticket as ANALYZE and place the order. Needs the mock started with PORT=5000 WS_PORT=8765
+# and reset before the flow.
 appId: in.openalgo.mobile
 ---
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE: the chart's badge
@@ -30,8 +30,10 @@ appId: in.openalgo.mobile
     id: chart-mode
     text: ANALYZE
 
-# the DOM button, found by its accessibility label
-- tapOn: "Chart buy"
+# BUY in the chart's bar; the chart ticks, so the tap waits at most 500 ms to settle
+- tapOn:
+    id: chart-bar-buy
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: ticket-screen
 # the ticket opens on LIMIT at the LTP: Review waits until the price is there

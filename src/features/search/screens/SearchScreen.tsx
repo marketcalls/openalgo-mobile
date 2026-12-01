@@ -1,32 +1,43 @@
-// The search modal. Browse mode opens the instrument sheet; add mode (`addTo` = a list id)
-// adds the symbol to that list, and each row's trailing button opens its sheet instead. Chips
-// narrow the search to one exchange.
+// The search modal. Browse mode opens the instrument sheet; add mode (`addTo` = a list id) adds
+// the symbol to that list, and each row's trailing button opens its sheet instead; pick mode
+// (`pick` = the token of the chart that opened it) hands the row back to that chart, which changes
+// its instrument in place, and closes. Category tabs filter one search on the phone (0.3.0 design
+// 8.3), and each row's toggle adds to or removes from the current watchlist (design 8.4).
 import { useRouter } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
-import { productOf } from '~/core/capabilities/gates'
-import { useServices } from '~/core/services/services'
-import { searchExchanges } from '~/market/instruments/exchanges'
+import type { Instrument } from '~/core/http/schemas'
+import { log } from '~/core/log/logger'
+import { deliverSymbolPick } from '~/market/chart/symbolPick'
 import { instrumentHref } from '~/market/links'
 import { useTrading, useWatchlists } from '~/market/trading'
-import { addItem, WATCHLIST_LIMITS } from '~/market/watchlists/model'
+import { addItem, removeItem, WATCHLIST_LIMITS, type Watchlists } from '~/market/watchlists/model'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { TOAST_MS } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
-import { MAX_QUERY, useSymbolSearch } from '../api'
+import { MAX_QUERY, MAX_RESULTS, useSymbolSearch } from '../api'
+import { CATEGORY_LABEL, inCategory, SEARCH_CATEGORIES, type SearchCategory } from '../categories'
 import { ResultRow } from '../components/ResultRow'
 
-export function SearchScreen({ addTo }: { addTo?: string }) {
+/** The list the Watchlist tab showed last; the first list when the stored id names none. */
+const currentOf = (w: Watchlists) => w.lists.find((l) => l.id === w.activeId) ?? w.lists[0]
+const FULL_COPY = 'This list is full'
+const ADD_RESULT = {
+  duplicate: 'Already in this list',
+  full: `${FULL_COPY} (${WATCHLIST_LIMITS.items})`,
+  missing: 'That list no longer exists',
+} as const
+
+export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string }) {
   const { c } = useTheme()
   const router = useRouter()
-  const { caps } = useServices()
   const { watchlists } = useTrading()
   const [text, setText] = useState('')
-  const [chip, setChip] = useState('ALL')
-  // Add-mode feedback is drawn inside this screen: the root ToastHost sits beneath the native
+  const [tab, setTab] = useState<SearchCategory>('ALL')
+  // The status line is drawn inside this screen: the root ToastHost sits beneath the native
   // modal presentation and can be hidden behind it on iOS.
   const [status, setStatus] = useState<string | null>(null)
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -41,19 +52,32 @@ export function SearchScreen({ addTo }: { addTo?: string }) {
     },
     [],
   )
-  const chips = ['ALL', ...searchExchanges(caps.get()?.version ?? null, productOf(caps.get()))]
-  const search = useSymbolSearch(text, chip === 'ALL' ? undefined : chip)
+  const search = useSymbolSearch(text)
+  const shown = useMemo(
+    () => search.all.filter((r) => inCategory(r, tab)).slice(0, MAX_RESULTS),
+    [search.all, tab],
+  )
 
-  // The store is shared with the watchlist tab; adding to unloaded defaults would overwrite it.
+  // The store is shared with the watchlist tab; changing unloaded defaults would overwrite it.
   useEffect(() => {
-    if (addTo !== undefined && !watchlists.getState().loaded) void watchlists.getState().load()
-  }, [addTo, watchlists])
-  const list = useWatchlists((w) => w.lists.find((l) => l.id === addTo))
+    if (!watchlists.getState().loaded) void watchlists.getState().load()
+  }, [watchlists])
+  const current = useWatchlists(currentOf)
+  const full = (current?.items.length ?? 0) >= WATCHLIST_LIMITS.items
+  /** The rows whose toggle is still saving: a second press waits for the first. */
+  const toggling = useRef(new Set<string>())
 
   const open = (exchange: string, symbol: string) =>
     router.replace(instrumentHref(exchange, symbol) as never)
 
-  const onPick = async (exchange: string, symbol: string) => {
+  const onPick = async (row: Instrument) => {
+    const { exchange, symbol } = row
+    if (pick !== undefined) {
+      // the chart that asked changes in place; a pick nobody waits for is browse mode's
+      if (deliverSymbolPick(pick, { exchange, symbol })) router.back()
+      else open(exchange, symbol)
+      return
+    }
     if (addTo === undefined) {
       open(exchange, symbol)
       return
@@ -61,36 +85,75 @@ export function SearchScreen({ addTo }: { addTo?: string }) {
     if (!watchlists.getState().loaded) await watchlists.getState().load()
     const result = await watchlists.getState().apply(addItem, addTo, { exchange, symbol })
     const name = watchlists.getState().data.lists.find((l) => l.id === addTo)?.name
-    say(
-      {
-        added: `Added ${symbol} to ${name ?? 'the list'}`,
-        duplicate: 'Already in this list',
-        full: `This list is full (${WATCHLIST_LIMITS.items})`,
-        missing: 'That list no longer exists',
-      }[result],
-    )
+    say(result === 'added' ? `Added ${symbol} to ${name ?? 'the list'}` : ADD_RESULT[result])
+  }
+
+  /** The row's toggle: in the current list it goes, else it is added, as the store has it now. */
+  const onToggle = async ({ exchange, symbol }: Instrument) => {
+    const key = `${exchange}:${symbol}`
+    if (toggling.current.has(key)) return
+    toggling.current.add(key)
+    try {
+      if (!watchlists.getState().loaded) await watchlists.getState().load()
+      const list = currentOf(watchlists.getState().data)
+      if (!list) return
+      const item = { exchange, symbol }
+      if (list.items.some((i) => i.exchange === exchange && i.symbol === symbol)) {
+        const result = await watchlists.getState().apply(removeItem, list.id, item)
+        say(result === 'ok' ? `Removed ${symbol} from ${list.name}` : ADD_RESULT.missing)
+      } else {
+        const result = await watchlists.getState().apply(addItem, list.id, item)
+        say(result === 'added' ? `Added ${symbol} to ${list.name}` : ADD_RESULT[result])
+      }
+    } catch (e) {
+      log.warn('search', 'could not save the lists', e)
+      say('Could not save your lists. Try again.')
+    } finally {
+      toggling.current.delete(key)
+    }
   }
 
   const body = () => {
     if (!search.ready) return <EmptyState title="Type at least 2 letters" />
     if (search.error) return <ErrorState error={search.error} onRetry={search.retry} />
-    if (search.rows.length === 0) {
+    if (search.all.length === 0) {
       if (search.loading) return <Skeleton />
       return <EmptyState title="No matching symbols" />
     }
+    if (shown.length === 0) {
+      if (search.loading) return <Skeleton />
+      return (
+        <View style={styles.tabEmpty}>
+          <Text testID="search-tab-empty" tone="muted" style={styles.center}>
+            {`No ${CATEGORY_LABEL[tab].toLowerCase()} in these results. Type more of the name.`}
+          </Text>
+        </View>
+      )
+    }
     return (
       <FlatList
-        data={search.rows}
+        data={shown}
+        // the toggles follow the current list as it changes
+        extraData={current}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(r) => `${r.exchange}:${r.symbol}`}
         renderItem={({ item }) => (
           <ResultRow
             row={item}
-            added={list?.items.some(
-              (i) => i.exchange === item.exchange && i.symbol === item.symbol,
-            )}
-            onPress={() => void onPick(item.exchange, item.symbol)}
-            onOpen={addTo === undefined ? undefined : () => open(item.exchange, item.symbol)}
+            inList={
+              current?.items.some(
+                (i) => i.exchange === item.exchange && i.symbol === item.symbol,
+              ) ?? false
+            }
+            full={full}
+            listName={current?.name ?? 'the list'}
+            onPress={() => void onPick(item)}
+            onToggle={() => void onToggle(item)}
+            onOpen={
+              addTo === undefined || pick !== undefined
+                ? undefined
+                : () => open(item.exchange, item.symbol)
+            }
           />
         )}
       />
@@ -111,28 +174,40 @@ export function SearchScreen({ addTo }: { addTo?: string }) {
         onChangeText={setText}
         style={[styles.input, { color: c.foreground, borderColor: c.border }]}
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips}>
-        {chips.map((ex) => (
-          <Pressable
-            key={ex}
-            testID={`search-chip-${ex}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: chip === ex }}
-            onPress={() => setChip(ex)}
-            style={[
-              styles.chip,
-              { borderColor: c.border, backgroundColor: chip === ex ? c.primary : c.background },
-            ]}
-          >
-            <Text
-              variant="caption"
-              style={{ color: chip === ex ? c.primaryForeground : c.foreground }}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        accessibilityRole="tablist"
+        style={[styles.tabs, { borderBottomColor: c.border }]}
+        contentContainerStyle={styles.tabsRow}
+      >
+        {SEARCH_CATEGORIES.map((cat) => {
+          const on = tab === cat
+          return (
+            <Pressable
+              key={cat}
+              testID={`search-tab-${cat}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setTab(cat)}
+              style={[styles.tab, { borderBottomColor: on ? c.primary : 'transparent' }]}
             >
-              {ex}
-            </Text>
-          </Pressable>
-        ))}
+              <Text
+                numberOfLines={1}
+                style={[styles.tabLabel, { color: on ? c.foreground : c.mutedForeground }]}
+              >
+                {CATEGORY_LABEL[cat]}
+              </Text>
+            </Pressable>
+          )
+        })}
       </ScrollView>
+      {full ? (
+        <Text testID="search-full" variant="caption" tone="muted" style={styles.full}>
+          {FULL_COPY}
+        </Text>
+      ) : null}
       {body()}
       {status !== null && (
         <View pointerEvents="none" style={styles.statusWrap}>
@@ -155,7 +230,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   input: {
     margin: 16,
-    marginBottom: 8,
+    marginBottom: 4,
     minHeight: 44,
     borderWidth: 1,
     borderRadius: 8,
@@ -164,13 +239,16 @@ const styles = StyleSheet.create({
   },
   statusWrap: { position: 'absolute', left: 16, right: 16, bottom: 48, alignItems: 'center' },
   status: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, maxWidth: '100%' },
-  chips: { flexGrow: 0, paddingHorizontal: 12, paddingBottom: 8 },
-  chip: {
-    minHeight: 32,
+  tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+  tabsRow: { paddingHorizontal: 8 },
+  tab: {
+    minHeight: 44,
     justifyContent: 'center',
-    paddingHorizontal: 12,
-    marginHorizontal: 4,
-    borderWidth: 1,
-    borderRadius: 999,
+    paddingHorizontal: 10,
+    borderBottomWidth: 2,
   },
+  tabLabel: { fontSize: 14, fontWeight: '600' },
+  full: { paddingHorizontal: 16, paddingTop: 8 },
+  tabEmpty: { padding: 24 },
+  center: { textAlign: 'center' },
 })

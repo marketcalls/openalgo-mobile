@@ -26,12 +26,15 @@ appId: in.openalgo.mobile
     visible:
       id: onetap-screen
     timeout: 10000
-# F&O is the second segment: below the fold at 360 dp and font 1.3
+# F&O is the second segment: below the fold at 360 dp and font 1.3. Its unit is the row's last
+# word, so the row is scrolled to the middle until the unit is in view: in run 46582022224 a 25 px
+# sliver of the stepper at the bottom edge counted as visible and the unit stayed below it.
 - scrollUntilVisible:
     element:
-      id: onetap-FNO-inc
+      id: onetap-FNO-unit
     direction: DOWN
-    timeout: 10000
+    centerElement: true
+    timeout: 20000
     waitToSettleTimeoutMs: 500
 - assertVisible:
     id: onetap-FNO-inc

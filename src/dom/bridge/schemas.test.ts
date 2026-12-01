@@ -322,3 +322,42 @@ describe('tool messages', () => {
     expect(opens({ ...open('/gex'), name: 'x.png' })).toBe(false)
   })
 })
+
+const readyEvent = (info: Record<string, unknown>) => ({
+  v: 1,
+  kind: 'event',
+  name: 'ready',
+  info: { bars: 1, indicators: 0, mobile: false, csp: true, ...info },
+})
+
+test('a chartState event parses; a bad interval or chart type, a missing field or an extra key is refused', () => {
+  const ev = (state: Record<string, unknown>) => ({
+    v: 1,
+    kind: 'event',
+    name: 'chartState',
+    state,
+  })
+  const state = { interval: '15m', chartType: 'heikin-ashi', drawing: false }
+  expect(ok(ev(state))).toBe(true)
+  expect(ok(ev({ ...state, interval: '15 m' }))).toBe(false)
+  expect(ok(ev({ ...state, interval: '' }))).toBe(false)
+  expect(ok(ev({ ...state, chartType: 'Heikin Ashi' }))).toBe(false)
+  const { drawing: _d, ...noDrawing } = state
+  expect(ok(ev(noDrawing))).toBe(false)
+  expect(ok(ev({ ...state, x: 1 }))).toBe(false)
+})
+
+test('ready may name 32 chart types and 128 favourites; more, a 41-character label or a 17-character code is refused', () => {
+  const types = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, label: 'L' }))
+  const favs = (n: number) => Array.from({ length: n }, () => '5m')
+  expect(ok(readyEvent({ chartTypes: types(32), favourites: favs(128) }))).toBe(true)
+  expect(ok(readyEvent({ favourites: null }))).toBe(true)
+  expect(ok(readyEvent({ chartTypes: types(33) }))).toBe(false)
+  expect(ok(readyEvent({ favourites: favs(129) }))).toBe(false)
+  expect(ok(readyEvent({ chartTypes: [{ id: 'bars', label: 'L'.repeat(41) }] }))).toBe(false)
+  expect(ok(readyEvent({ favourites: [`${'1'.repeat(16)}m`] }))).toBe(false)
+})
+
+test('a ready without the new facts still parses', () => {
+  expect(ok(readyEvent({}))).toBe(true)
+})

@@ -35,8 +35,17 @@ export function parseKey(param: string): { exchange: string; symbol: string } | 
   return { exchange: raw.slice(0, i), symbol: raw.slice(i + 1) }
 }
 
-export const searchHref = (o: { addTo?: string } = {}) =>
-  o.addTo === undefined ? '/search' : `/search?addTo=${enc(o.addTo)}`
+/**
+ * The search modal. `addTo`: a row press adds to that list; `pick`: a row press goes back to the
+ * chart waiting on that token (market/chart/symbolPick).
+ */
+export const searchHref = (o: { addTo?: string; pick?: string } = {}) =>
+  o.addTo === undefined && o.pick === undefined
+    ? '/search'
+    : withQuery('/search', [
+        ['addTo', o.addTo],
+        ['pick', o.pick],
+      ])
 
 /** `path?k=v&…` with the params that are set, each value encoded. */
 function withQuery(path: string, q: [string, string | number | undefined][]): string {

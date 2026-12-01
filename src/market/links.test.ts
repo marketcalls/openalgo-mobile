@@ -163,6 +163,12 @@ describe('other links', () => {
     expect(searchHref()).toBe('/search')
     expect(searchHref({})).toBe('/search')
     expect(query(searchHref({ addTo: 'my list&1' }))).toEqual({ addTo: 'my list&1' })
+    // the chart's symbol button: a pick goes back to the chart that asked
+    expect(searchHref({ pick: 'abc123def456' })).toBe('/search?pick=abc123def456')
+    expect(query(searchHref({ addTo: 'a b', pick: 'abc123def456' }))).toEqual({
+      addTo: 'a b',
+      pick: 'abc123def456',
+    })
   })
 
   test('modify round-trips the order id', () => {

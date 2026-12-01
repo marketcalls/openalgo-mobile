@@ -3,10 +3,12 @@
 import { z } from 'zod'
 import {
   BRIDGE_VERSION,
+  CHART_TYPE_ID,
   type ChartIntent,
   CUSTOM_JS_PROBES,
   type DomToNative,
   DROPPED_REASONS,
+  INTERVAL_CODE,
   MAX_SAVE_BASE64,
   type NativeToDom,
   SAVE_MIMES,
@@ -31,6 +33,10 @@ export const MAX_DROPPED = 256
 /** custom_ids' id rule length, and a module or script file name's. */
 export const MAX_STUDY_ID = 128
 export const MAX_DROPPED_DETAIL = 200
+/** A ready event's chart types, a type's label, and the starred interval codes. */
+export const MAX_CHART_TYPES = 32
+export const MAX_CHART_TYPE_LABEL = 40
+export const MAX_FAVOURITES = 128
 /** The largest overflow a tool page reports: wider than any phone. */
 export const MAX_OVERFLOW = 100_000
 
@@ -211,6 +217,31 @@ const eventMsg = z.discriminatedUnion('name', [
         .max(MAX_DROPPED)
         .optional(),
       customJs: z.enum(CUSTOM_JS_PROBES).optional(),
+      // The floating bar's facts (design 4): the type menu and the starred interval codes.
+      chartTypes: z
+        .array(
+          z.strictObject({
+            id: z.string().regex(CHART_TYPE_ID),
+            label: z.string().min(1).max(MAX_CHART_TYPE_LABEL),
+          }),
+        )
+        .max(MAX_CHART_TYPES)
+        .optional(),
+      favourites: z
+        .array(z.string().regex(INTERVAL_CODE))
+        .max(MAX_FAVOURITES)
+        .nullable()
+        .optional(),
+    }),
+  }),
+  z.strictObject({
+    v,
+    kind: z.literal('event'),
+    name: z.literal('chartState'),
+    state: z.strictObject({
+      interval: z.string().regex(INTERVAL_CODE),
+      chartType: z.string().regex(CHART_TYPE_ID),
+      drawing: z.boolean(),
     }),
   }),
   z.strictObject({

@@ -2,7 +2,7 @@
 // (jsdom). Every action the page takes is a ChartIntent sent over the bridge; the page places
 // nothing itself.
 import { createChart, type OpenAlgoLiveDataFeed, type PriceLineOptions } from 'openalgo-charts'
-import { TOPBAR_HEIGHT, type Widget } from 'openalgo-charts/widget'
+import type { Widget } from 'openalgo-charts/widget'
 import {
   CHART_TOPICS,
   type ChartIntent,
@@ -27,15 +27,6 @@ const INFY: ChartMeta = {
   lots: false,
   quoteOnly: false,
   freezeQty: 0,
-}
-const NIFTY_FUT: ChartMeta = {
-  exchange: 'NFO',
-  symbol: 'NIFTY26DECFUT',
-  tick: 0.1,
-  lotsize: 75,
-  lots: true,
-  quoteOnly: false,
-  freezeQty: 1800,
 }
 const NIFTY: ChartMeta = { ...INFY, exchange: 'NSE_INDEX', symbol: 'NIFTY', quoteOnly: true }
 
@@ -263,9 +254,6 @@ function setup(o: { seed?: Partial<TradeSeed>; inst?: Inst } = {}) {
     $,
     // every intent the chart page sent: it sends chart intents only
     intents: () => sent.flatMap((m) => (m.kind === 'intent' ? [m.intent as ChartIntent] : [])),
-    panel: () => $('chart-buy')?.parentElement ?? null,
-    shown: () => $('chart-buy')?.parentElement?.style.display !== 'none',
-    tap: (id: string) => $(id)?.click(),
   }
 }
 
@@ -401,7 +389,7 @@ describe('order and position lines', () => {
     expect(t.chart.lines.map((l) => l.opts.extentFromRight)).toEqual([1, 1])
   })
 
-  test('the lines and the panel open with the pushes that came before the widget', () => {
+  test('the lines open with the pushes that came before the widget', () => {
     const sent: DomToNative[] = []
     const client = createDomClient(async (m: JSONValue) => {
       sent.push(m as DomToNative)
@@ -427,8 +415,30 @@ describe('order and position lines', () => {
     const t = setup({ seed: held.seed })
     expect(t.chart.lines.map((l) => l.opts.id)).toEqual(['order:1', 'position:MIS'])
     expect(t.chart.line('position:MIS')?.opts.leftLabel).toBe('@ 1,500.00  +₹10.00')
-    expect(t.shown()).toBe(true)
-    expect(t.$('chart-buy')?.textContent).toBe('BUY1,510.00')
+  })
+
+  // BUY and SELL are the native bar's (0.3.0): the page sends no trade, and its depth stream is
+  // there for the position lines' P&L only.
+  test('the page draws no BUY, SELL or lots; the depth stream still prices the position lines', () => {
+    const t = setup({
+      seed: { meta: INFY, ltp: 1500, positions: [{ product: 'MIS', net: 2, avg: 1490 }] },
+    })
+    // 0.2.0's ids, built here so a search for the old panel finds no source that still uses them
+    for (const part of ['buy', 'sell', 'lots']) expect(t.$(`chart-${part}`)).toBeNull()
+    expect(t.root.querySelectorAll('button')).toHaveLength(0)
+    expect(t.subs.map((s) => [s.req, s.opts])).toEqual([
+      [{ symbol: 'INFY', exchange: 'NSE', interval: '5m' }, { depthLevel: 5 }],
+    ])
+    expect(t.chart.line('position:MIS')?.opts.leftLabel).toBe('@ 1,490.00  +₹20.00')
+    t.depth({ bids: [{ price: 1500 }], asks: [{ price: 1500.05 }], ltp: 1501.5 })
+    expect(t.chart.line('position:MIS')?.opts.leftLabel).toBe('@ 1,490.00  +₹23.00')
+
+    // the same meta again keeps the one subscription; an index has none
+    t.push(CHART_TOPICS.meta, INFY)
+    expect(t.subs).toHaveLength(1)
+    const index = setup({ seed: { meta: NIFTY }, inst: { exchange: 'NSE_INDEX', symbol: 'NIFTY' } })
+    expect(index.subs).toEqual([])
+    expect(t.intents()).toEqual([])
   })
 })
 
@@ -534,9 +544,7 @@ describe('close buttons', () => {
 })
 
 // The glue on a real openalgo-charts chart, built on the widget's `.oac-chart` element as the
-// widget builds it: the chart's own pointer listeners sit on that element, and so does the panel.
-// The chart turns a pointerup it gets without a pointerdown into a click at its last press, so
-// a press on the panel must never reach it.
+// widget builds it: the chart's own pointer listeners sit on that element.
 describe('on a real chart', () => {
   let restoreCanvas: () => void
   beforeAll(() => {
@@ -597,19 +605,12 @@ describe('on a real chart', () => {
 
     const clicks: Array<string | null> = []
     chart.on('click', (e) => clicks.push(e.id))
-    let crosshairs = 0
-    chart.on('crosshair:move', () => {
-      crosshairs++
-    })
     let hover: string | null = null
     chart.on('hover', (e) => {
       hover = e.id
     })
-    const views: string[] = []
-    for (const name of ['dblclick', 'zoom', 'pan'] as const) chart.on(name, () => views.push(name))
     let pointerId = 10
     const canvas = plot.querySelector('canvas') ?? plot
-    const $ = (id: string) => root.querySelector<HTMLElement>(`#${id}`) as HTMLElement
     const paint = () => {
       for (let i = 0; i < 10 && frames.length > 0; i++)
         for (const frame of frames.splice(0)) frame()
@@ -618,9 +619,6 @@ describe('on a real chart', () => {
       plotWidth: () => chart.plotRect(0)?.width ?? 0,
       intents: () => sent.flatMap((m) => (m.kind === 'intent' ? [m.intent] : [])),
       clicks,
-      crosshairs: () => crosshairs,
-      /** The chart's double-tap reset, zoom and pan events. */
-      views,
       /** The middle of a line's X, found as a mouse finds it: by hovering along the line. */
       closeAt(id: string, price: number) {
         const y = chart.priceToCoordinate(price) ?? Number.NaN
@@ -659,67 +657,8 @@ describe('on a real chart', () => {
         const y = chart.priceToCoordinate(price) ?? Number.NaN
         return { x: (chart.plotRect(0)?.width ?? 0) - 10, y }
       },
-      /** A finger on a panel button: down, up, then the click the browser makes of them. */
-      tapButton(id: string) {
-        const p = { id: ++pointerId, x: 20, y: TOPBAR_HEIGHT + 20 }
-        pointer($(id), 'pointerdown', p)
-        pointer($(id), 'pointerup', p)
-        $(id).click()
-      },
-      /** A finger the WebView takes back (a scroll): down, then cancel, and no click. */
-      cancelOn(id: string) {
-        const p = { id: ++pointerId, x: 20, y: TOPBAR_HEIGHT + 20 }
-        pointer($(id), 'pointerdown', p)
-        pointer($(id), 'pointercancel', p)
-      },
-      moveOver(id: string) {
-        for (const type of ['touch', 'mouse'] as const) {
-          pointer($(id), 'pointermove', { id: ++pointerId, x: 24, y: TOPBAR_HEIGHT + 24, type })
-        }
-      },
-      /** A fast second tap's dblclick, and a wheel turn, on a panel button. */
-      doubleTapAndWheel(id: string) {
-        const at = { bubbles: true, cancelable: true, clientX: 24, clientY: TOPBAR_HEIGHT + 24 }
-        $(id).dispatchEvent(new MouseEvent('dblclick', at))
-        $(id).dispatchEvent(new WheelEvent('wheel', { ...at, deltaY: -120 }))
-      },
     }
   }
-
-  test("a tap on a line's X, then a BUY tap, sends exactly one cancel and one trade", () => {
-    const t = realChart({ orders: [LIMIT_BUY] })
-    t.tapChart(t.closeAt('order:1', LIMIT_BUY.price))
-    // Native's confirm was dismissed; the next taps are on the panel.
-    t.tapButton('chart-lots-inc')
-    t.cancelOn('chart-lots-dec')
-    const crosshairs = t.crosshairs()
-    t.moveOver('chart-buy')
-    t.doubleTapAndWheel('chart-lots-inc')
-    t.tapButton('chart-buy')
-    const inst = { exchange: 'NSE', symbol: 'INFY' }
-    expect(t.intents()).toEqual([
-      { type: 'cancel', inst, orderid: '1' },
-      { type: 'trade', inst, side: 'BUY', lots: 2 },
-    ])
-    // The chart saw one click, the X's. No finger on the panel moved its crosshair, reset its
-    // scale, zoomed or panned it.
-    expect(t.clicks).toEqual(['order:1::close'])
-    expect(t.crosshairs()).toBe(crosshairs)
-    expect(t.views).toEqual([])
-  })
-
-  test("a tap on a position's X, then a SELL tap, sends exactly one close and one trade", () => {
-    const t = realChart({ positions: [{ product: 'NRML', net: 2, avg: 104 }] })
-    t.tapChart(t.closeAt('position:NRML', 104))
-    t.tapButton('chart-sell')
-    t.tapButton('chart-lots-inc')
-    const inst = { exchange: 'NSE', symbol: 'INFY' }
-    expect(t.intents()).toEqual([
-      { type: 'close', inst, product: 'NRML' },
-      { type: 'trade', inst, side: 'SELL', lots: 1 },
-    ])
-    expect(t.clicks).toEqual(['position:NRML::close'])
-  })
 
   // A 360 px phone in the widget's mobile mode, which hides the rail: a plot of about 300 px.
   test("on a 360 px phone an order's X and a position's X sit on the plot: one cancel, one close", () => {
@@ -766,158 +705,6 @@ describe('on a real chart', () => {
     // a tap on the X afterwards is a cancel
     t.tapChart(t.closeAt('order:1', LIMIT_BUY.price))
     expect(t.intents().map((i) => i.type)).toEqual(['priceMenu', 'cancel'])
-  })
-})
-
-describe('trade panel', () => {
-  // The ticket, the Option Chain leg sheet and Kite put BUY on the left: one side order across
-  // the app, so a thumb used to one screen does not tap the other side here (ledger 44/46).
-  test('BUY on the left, the lots, then SELL on the right; BUY green and SELL red', () => {
-    const t = setup({
-      seed: { meta: NIFTY_FUT },
-      inst: { exchange: 'NFO', symbol: 'NIFTY26DECFUT' },
-    })
-    const panel = t.panel()
-    const row = [...(panel?.children ?? [])] as HTMLElement[]
-    expect(row.map((e) => e.id)).toEqual(['chart-buy', 'chart-lots', 'chart-sell'])
-    // the screen reader and the focus order read the row as it is drawn: nothing reorders it
-    expect(panel?.style.flexDirection ?? '').not.toMatch(/reverse/)
-    expect(row.map((e) => e.style.order)).toEqual(['', '', ''])
-    // a token as jsdom writes it back
-    const css = (prop: 'background' | 'color', value: string) => {
-      const probe = document.createElement('i')
-      probe.style[prop] = value
-      return probe.style[prop]
-    }
-    expect(t.$('chart-buy')?.style.background).toBe(css('background', dark.buy))
-    expect(t.$('chart-buy')?.style.color).toBe(css('color', dark.onBuy))
-    expect(t.$('chart-sell')?.style.background).toBe(css('background', dark.sell))
-    expect(t.$('chart-sell')?.style.color).toBe(css('color', dark.onSell))
-    expect(t.$('chart-buy')?.textContent).toMatch(/^BUY/)
-    expect(t.$('chart-sell')?.textContent).toMatch(/^SELL/)
-  })
-
-  test('BUY and SELL send trade intents with lots; taps inside 120 ms are one', () => {
-    jest.useFakeTimers({ now: 1_000_000 })
-    const t = setup({
-      seed: { meta: NIFTY_FUT },
-      inst: { exchange: 'NFO', symbol: 'NIFTY26DECFUT' },
-    })
-    expect(t.$('chart-buy')?.getAttribute('aria-label')).toBe('Chart buy')
-    expect(t.$('chart-sell')?.getAttribute('aria-label')).toBe('Chart sell')
-    expect(t.$('chart-lots')?.textContent).toContain('1L')
-    t.tap('chart-lots-dec')
-    expect(t.$('chart-lots')?.textContent).toContain('1L')
-    t.tap('chart-lots-inc')
-    t.tap('chart-lots-inc')
-    expect(t.$('chart-lots')?.textContent).toContain('3L')
-
-    t.tap('chart-buy')
-    jest.advanceTimersByTime(119)
-    t.tap('chart-sell')
-    t.tap('chart-buy')
-    jest.advanceTimersByTime(1)
-    t.tap('chart-sell')
-    const inst = { exchange: 'NFO', symbol: 'NIFTY26DECFUT' }
-    expect(t.intents()).toEqual([
-      { type: 'trade', inst, side: 'BUY', lots: 3 },
-      { type: 'trade', inst, side: 'SELL', lots: 3 },
-    ])
-  })
-
-  test('lots run from 1 to 9,999, shown without L where the exchange trades in units', () => {
-    const t = setup({ seed: { meta: INFY } })
-    const lots = () => t.$('chart-lots')?.textContent
-    expect(lots()).toBe('−1+')
-    for (let i = 0; i < 10_005; i++) t.tap('chart-lots-inc')
-    expect(lots()).toBe('−9999+')
-    expect(t.$('chart-lots-inc')?.hasAttribute('disabled')).toBe(true)
-    t.tap('chart-lots-dec')
-    expect(lots()).toBe('−9998+')
-  })
-
-  test("the chip starts at One-tap trading's quantity, again for another instrument or a new default; + and − change it for this chart", () => {
-    const t = setup({
-      seed: { meta: { ...NIFTY_FUT, startLots: 3 } },
-      inst: { exchange: 'NFO', symbol: 'NIFTY26DECFUT' },
-    })
-    const lots = () => t.$('chart-lots')?.textContent
-    expect(lots()).toBe('−3L+')
-    t.tap('chart-lots-inc')
-    expect(lots()).toBe('−4L+')
-    // the same meta again (a book or tick push re-sends it): the chip keeps its count
-    t.push(CHART_TOPICS.meta, { ...NIFTY_FUT, startLots: 3 })
-    expect(lots()).toBe('−4L+')
-    // a new default from the Account screen starts the chip again
-    t.push(CHART_TOPICS.meta, { ...NIFTY_FUT, startLots: 5 })
-    expect(lots()).toBe('−5L+')
-    t.tap('chart-lots-dec')
-    expect(lots()).toBe('−4L+')
-
-    // another instrument starts at its own segment's quantity: shares for equity
-    const u = setup({ seed: { meta: { ...INFY, startLots: 25 } } })
-    expect(u.$('chart-lots')?.textContent).toBe('−25+')
-    u.changeSymbol({ exchange: 'NSE', symbol: 'TCS' })
-    u.push(CHART_TOPICS.meta, { ...INFY, symbol: 'TCS', startLots: 10 })
-    expect(u.$('chart-lots')?.textContent).toBe('−10+')
-  })
-
-  test('a start that is not a whole number from 1 to 9,999 is 1, or the bound it is over', () => {
-    for (const [start, shown] of [
-      [undefined, '1'],
-      [0, '1'],
-      [-2, '1'],
-      [2.5, '1'],
-      ['7', '1'],
-      [12_000, '9999'],
-    ] as const) {
-      const t = setup({ seed: { meta: { ...INFY, startLots: start as unknown as number } } })
-      expect([start, t.$('chart-lots')?.textContent]).toEqual([start, `−${shown}+`])
-      t.dispose()
-    }
-  })
-
-  test('the panel hides for quote-only and until meta arrives', () => {
-    const t = setup()
-    expect(t.panel()?.style).toMatchObject({
-      position: 'absolute',
-      top: `${TOPBAR_HEIGHT + 8}px`,
-      left: '8px',
-    })
-    // On the chart, beside the candles.
-    expect(t.panel()?.parentElement).toBe(t.plot)
-    expect(t.shown()).toBe(false)
-
-    t.push(CHART_TOPICS.meta, { ...INFY, quoteOnly: true })
-    // A meta for another instrument is not this chart's.
-    t.push(CHART_TOPICS.meta, { ...INFY, symbol: 'TCS' })
-    expect(t.shown()).toBe(false)
-    expect(t.subs).toEqual([])
-
-    t.push(CHART_TOPICS.meta, INFY)
-    expect(t.shown()).toBe(true)
-    t.push(CHART_TOPICS.meta, null)
-    expect(t.shown()).toBe(false)
-  })
-
-  test('the buttons show the bid and the ask from a depth subscription, else the LTP', () => {
-    const t = setup({ seed: { meta: INFY, ltp: 1499.95 } })
-    expect(t.subs.map((s) => [s.req, s.opts])).toEqual([
-      [{ symbol: 'INFY', exchange: 'NSE', interval: '5m' }, { depthLevel: 5 }],
-    ])
-    const prices = () => [t.$('chart-sell')?.textContent, t.$('chart-buy')?.textContent]
-    expect(prices()).toEqual(['SELL1,499.95', 'BUY1,499.95'])
-    t.depth({ bids: [{ price: 1500 }], asks: [{ price: 1500.05 }], ltp: 1500 })
-    expect(prices()).toEqual(['SELL1,500.00', 'BUY1,500.05'])
-    t.depth({ ltp: 1501.5 })
-    expect(prices()).toEqual(['SELL1,501.50', 'BUY1,501.50'])
-
-    // The same meta again keeps the one subscription; an index has none.
-    t.push(CHART_TOPICS.meta, INFY)
-    expect(t.subs).toHaveLength(1)
-    const index = setup({ seed: { meta: NIFTY }, inst: { exchange: 'NSE_INDEX', symbol: 'NIFTY' } })
-    expect(index.subs).toEqual([])
-    expect(index.shown()).toBe(false)
   })
 })
 
@@ -974,8 +761,7 @@ describe('long press', () => {
       pointer(t.plot, 'pointerdown', { y: 400 })
     })
     t.chart.release('order:1', 600)
-    // On the panel, below the price pane, or where the chart has no price, a press is no price.
-    hold(() => pointer(t.$('chart-lots') as HTMLElement, 'pointerdown', { y: 160 }))
+    // Below the price pane, or where the chart has no price, a press is no price.
     hold(() => pointer(t.plot, 'pointerdown', { y: 801 }))
     const priceAt = t.chart.chart.coordinateToPrice
     t.chart.chart.coordinateToPrice = () => null as unknown as number
@@ -1035,19 +821,17 @@ describe('instrument', () => {
     t.changeSymbol({ exchange: 'NSE', symbol: 'TCS' })
     expect(t.intents()).toEqual([{ type: 'symbol', inst: { exchange: 'NSE', symbol: 'TCS' } }])
     expect(t.chart.lines).toEqual([])
-    expect(t.shown()).toBe(false)
     expect(infyDepth?.off).toHaveBeenCalledTimes(1)
 
     // Nothing of INFY comes back: not on a redraw, nor from its late meta.
     t.push(CHART_TOPICS.redraw, null)
     t.push(CHART_TOPICS.meta, INFY)
     expect(t.chart.lines).toEqual([])
-    expect(t.shown()).toBe(false)
+    expect(t.subs).toHaveLength(1)
 
     t.push(CHART_TOPICS.meta, { ...INFY, symbol: 'TCS' })
-    expect(t.shown()).toBe(true)
+    expect(t.subs).toHaveLength(2)
     expect(t.subs.at(-1)?.req).toEqual({ symbol: 'TCS', exchange: 'NSE', interval: '5m' })
-    expect(t.$('chart-buy')?.textContent).toBe('BUY—')
   })
 
   test('every intent carries the chart instrument', () => {
@@ -1066,8 +850,6 @@ describe('instrument', () => {
       t.chart.click(id)
     }
     const all = () => {
-      t.tap('chart-buy')
-      jest.advanceTimersByTime(200)
       t.chart.grab('order:1')
       t.chart.drag('order:1', 98)
       t.chart.release('order:1', 98)
@@ -1084,7 +866,7 @@ describe('instrument', () => {
     t.push(CHART_TOPICS.positions, [{ product: 'CNC', net: 4, avg: 1500 }])
     all()
     const types = (i: ChartIntent[]) => i.map((x) => [x.type, x.inst.exchange, x.inst.symbol])
-    const once = ['trade', 'modify', 'cancel', 'close', 'priceMenu']
+    const once = ['modify', 'cancel', 'close', 'priceMenu']
     expect(types(t.intents())).toEqual([
       ...once.map((type) => [type, 'NSE', 'INFY']),
       ['symbol', 'BSE', 'TCS'],
@@ -1093,7 +875,7 @@ describe('instrument', () => {
   })
 })
 
-test('dispose takes the panel, the lines and every listener away', () => {
+test('dispose takes the lines, the depth stream and every listener away', () => {
   const t = setup({
     seed: { meta: INFY, orders: [LIMIT_BUY], positions: [{ product: 'MIS', net: 1, avg: 1 }] },
   })
@@ -1101,7 +883,6 @@ test('dispose takes the panel, the lines and every listener away', () => {
   t.dispose()
   expect(t.chart.lines).toEqual([])
   expect(t.listeners()).toBe(0)
-  expect(t.panel()).toBeNull()
   expect(t.subs[0]?.off).toHaveBeenCalledTimes(1)
   t.push(CHART_TOPICS.orders, [LIMIT_BUY])
   expect(t.chart.lines).toEqual([])

@@ -70,3 +70,25 @@ describe.each(['dark', 'light'] as const)('View only badge (%s)', (scheme) => {
     expect(screen.queryByTestId('mode-badge')).toBeNull()
   })
 })
+
+// ux-bar G9: a badge in a dense line (the chart's overlay) grows with the OS font only so far.
+test('maxFontSizeMultiplier bounds every badge label; unset, a label grows as any text does', async () => {
+  const all = (scale?: number) => (
+    <StatusBadges
+      transport="http"
+      feed="polling"
+      brokerSession="logged_out"
+      analyzer="analyze"
+      viewOnly
+      maxFontSizeMultiplier={scale}
+    />
+  )
+  const labels = () =>
+    ['Not encrypted', 'Polling', 'Broker logged out', 'View only', 'ANALYZE'].map(
+      (label) => screen.getByText(label).props.maxFontSizeMultiplier,
+    )
+  const { rerender } = await render(all(1.3))
+  expect(labels()).toEqual([1.3, 1.3, 1.3, 1.3, 1.3])
+  await rerender(all())
+  expect(labels()).toEqual([undefined, undefined, undefined, undefined, undefined])
+})

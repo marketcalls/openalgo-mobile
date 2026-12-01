@@ -19,11 +19,29 @@ export function useToneColors(tone: Tone): { bg: string; fg: string } {
   }
 }
 
-export function Badge({ label, tone, testID }: { label: string; tone: Tone; testID?: string }) {
+/**
+ * `maxFontSizeMultiplier` bounds how far the OS font grows the label, for a badge in a dense line
+ * (the chart's overlay, ux-bar G9); unset, it grows as any text does.
+ */
+export function Badge({
+  label,
+  tone,
+  testID,
+  maxFontSizeMultiplier,
+}: {
+  label: string
+  tone: Tone
+  testID?: string
+  maxFontSizeMultiplier?: number
+}) {
   const { bg, fg } = useToneColors(tone)
   return (
     <View testID={testID} style={[styles.badge, { backgroundColor: bg }]}>
-      <Text variant="caption" style={[styles.label, { color: fg }]}>
+      <Text
+        variant="caption"
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        style={[styles.label, { color: fg }]}
+      >
         {label}
       </Text>
     </View>

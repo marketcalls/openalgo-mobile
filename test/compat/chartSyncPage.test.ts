@@ -196,7 +196,7 @@ const ServicesRoot = ServicesProvider as (p: {
 function GatewayHost(p: {
   outbox: Outbox
   page: ChartPageSync
-  events: unknown[]
+  events: Array<{ name: string }>
   onSetupWrite: () => void
   take: (g: Gateway) => void
 }): ReactNode {
@@ -207,6 +207,8 @@ function GatewayHost(p: {
     active: true,
     onIntent: () => {},
     onEvent: (e) => p.events.push(e),
+    // as the screen's: a write is the trader's only once the page has said ready (ruling V-R10)
+    pageReady: () => p.events.some((e) => e.name === 'ready'),
     onSetupWrite: p.onSetupWrite,
   })
   p.take(g)
@@ -429,6 +431,8 @@ test("the web's setup on the chart page: rsi, the OpenScript study, the drawings
   }
   await eventually(studies, ['rsi', 'openscript:rsi_div'])
 
+  // what the page wrote while it built itself (the setup, its opening fold) is not a phone change
+  expect(first.setupWrites()).toBe(0)
   // a phone drawing: through the page, the gateway and the epoch's storage
   const at = Math.floor(Date.now() / 300_000) * 300 - 600
   const line = w.draw.add({

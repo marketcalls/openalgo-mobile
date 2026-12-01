@@ -3,27 +3,42 @@
 // canvas the WebView has.
 import {
   BarCache,
+  type BarsRequest,
   Chart,
+  type DataFeed,
   DataLoadingController,
   darkTheme,
+  getIndicator,
   indicatorDefaults,
   lightTheme,
   registeredChartTypes,
   registeredIndicators,
   registeredSeriesTransforms,
   SessionCalendar,
+  withBarCache,
 } from 'openalgo-charts'
 import { hasDrawingTool } from 'openalgo-charts/draw'
-import { type AsyncStorageLike, createWidget, type Widget } from 'openalgo-charts/widget'
+import {
+  type AsyncStorageLike,
+  chartTypeChoices,
+  chartTypeLabel,
+  createWidget,
+  DEFAULT_RANGES,
+  type Widget,
+  intervalLabel as widgetIntervalLabel,
+} from 'openalgo-charts/widget'
 import { act, createElement, type ReactElement } from 'react'
 import {
   type CalendarSpecJson,
   CHART_NATIVE_PATHS,
+  CHART_PANELS,
+  CHART_RANGE_IDS,
   CHART_TOPICS,
   type ChartInit,
   type ChartMeta,
   type ChartReady,
   type ChartSetupInit,
+  type ChartState,
   DOM_WS_URL,
   type DomReply,
   type DomToNative,
@@ -33,10 +48,13 @@ import {
 import { createDomClient } from '~/dom/web/client'
 import { tokens } from '~/ui/tokens'
 import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
+import { HISTORY_INTERVAL_LABELS } from '../../../test/fixtures/intervalLabels'
 import ChartDom from './ChartDom'
 import { sessionCalendarOf } from './calendars'
-import { createChartFeeds } from './feeds'
+import { chartTypeList, railFolded, savedFavourites, setRailFolded } from './commands'
+import { createChartFeeds, withFirstLoadWindow } from './feeds'
 import { ensureInterval, pickInterval, widgetIntervals } from './intervals'
+import { DAY_SECONDS as DAY } from './lookback'
 import { DOM_BUNDLE } from './marker'
 import { SETTINGS_EPOCH_KEY } from './setup'
 import { stubCanvas } from './testCanvas'
@@ -169,6 +187,20 @@ describe('intervals', () => {
     expect(pickInterval([], null)).toBe('D')
     expect(pickInterval([], '5m')).toBe('D')
   })
+
+  // The native bundle carries none of openalgo-charts (chart-libraries-in-dom-pages), so the bar
+  // spells the interval itself (market/chart/intervalSheet.ts intervalLabel), and this page may
+  // not import it (dom-content-allowlist): the fixture's literals are the tie, and native's
+  // intervalSheet.test.ts holds the bar's label to the same ones.
+  test("the bar's interval label is the widget's own pill label for every history code", () => {
+    const codes = Object.keys(HISTORY_INTERVAL_LABELS)
+    // market/chart/intervals.ts HISTORY_INTERVALS: every code `history` accepts, 1s to M
+    expect(codes).toHaveLength(21)
+    expect([codes[0], codes.at(-1)]).toEqual(['1s', 'M'])
+    for (const code of codes) {
+      expect([code, widgetIntervalLabel(code)]).toEqual([code, HISTORY_INTERVAL_LABELS[code]])
+    }
+  })
 })
 
 describe('widget options and theme', () => {
@@ -177,7 +209,7 @@ describe('widget options and theme', () => {
     const store = storage()
     const o = widgetOptions(INIT, { scheme: 'dark', feed, storage: store })
     expect(o).toMatchObject({
-      mobile: 'auto',
+      mobile: 'never',
       persist: 'chart',
       drawingScope: 'instrument',
       lookbackBars: 500,
@@ -188,17 +220,22 @@ describe('widget options and theme', () => {
     expect(o).toMatchObject({
       symbol: 'INFY',
       exchange: 'NSE',
-      topbar: true,
-      statusline: true,
+      // the widget's chrome is off: native's overlay and floating bar stand in (design 4)
+      topbar: false,
+      statusline: false,
       rail: true,
       indicators: true,
-      bottombar: true,
+      bottombar: false,
+      axisChrome: { barCountdown: true },
       locale: 'en-IN',
       sessionShading: true,
       intervals: ['1m', '5m', '15m', '1h', 'D'],
       interval: '5m',
       theme: chartTheme('dark'),
     })
+    expect(o.axisChrome).toEqual({ barCountdown: true })
+    // without chart.init's legendTop the legend stays where the widget puts it
+    expect(o).not.toHaveProperty('legendOffset')
     expect(o.feed).toBe(feed)
     expect(o.storage).toBe(store)
     expect(
@@ -243,6 +280,54 @@ describe('widget options and theme', () => {
     })
     await expect(savedInterval(refused)).resolves.toBeNull()
     await expect(savedInterval({ ...storage(), getItem: undefined })).resolves.toBeNull()
+  })
+
+  test('legendTop from chart.init becomes the legend offset; anything but a whole number from 0 to 240 is left out', () => {
+    const base = { scheme: 'dark' as const, feed: { getBars: async () => [] }, storage: storage() }
+    expect(widgetOptions({ ...INIT, legendTop: 70 }, base).legendOffset).toEqual({ top: 70 })
+    expect(widgetOptions({ ...INIT, legendTop: 0 }, base).legendOffset).toEqual({ top: 0 })
+    expect(widgetOptions({ ...INIT, legendTop: 240 }, base).legendOffset).toEqual({ top: 240 })
+    for (const legendTop of [undefined, -1, 70.5, 241, '70', Number.NaN]) {
+      expect(widgetOptions({ ...INIT, legendTop } as ChartInit, base)).not.toHaveProperty(
+        'legendOffset',
+      )
+    }
+  })
+
+  test("the range ids are the widget's DEFAULT_RANGES ids, in its order", () => {
+    expect(DEFAULT_RANGES.map((r) => r.id)).toEqual([...CHART_RANGE_IDS])
+  })
+
+  test("the chart types offered are the widget's choices with its labels", () => {
+    const list = chartTypeList()
+    expect(list).toEqual(chartTypeChoices().map((id) => ({ id, label: chartTypeLabel(id) })))
+    expect(list).toContainEqual({ id: 'candlestick', label: 'Candles' })
+    expect(list.map((t) => t.id)).toContain('heikin-ashi')
+    expect(list.length).toBeLessThanOrEqual(32)
+  })
+
+  test('savedFavourites reads the timeframes record; none, or one it cannot read, is null', async () => {
+    const asked: string[] = []
+    const held = (raw: string | null) =>
+      storage({
+        getItem: async (key) => {
+          asked.push(key)
+          return raw
+        },
+      })
+    const record = '{"version":1,"favorites":["1m","D"],"custom":[]}'
+    await expect(savedFavourites(held(record))).resolves.toEqual(['1m', 'D'])
+    expect(asked).toEqual([WIDGET_KEYS.timeframes])
+    for (const raw of [null, '{"version":2}', '{"version":1,"favorites":"x"}', '{not json']) {
+      await expect(savedFavourites(held(raw))).resolves.toBeNull()
+    }
+    const refused = storage({
+      getItem: async () => {
+        throw new Error('storage get refused (400)')
+      },
+    })
+    await expect(savedFavourites(refused)).resolves.toBeNull()
+    await expect(savedFavourites({ ...storage(), getItem: undefined })).resolves.toBeNull()
   })
 
   test('BUY is green and SELL red in both schemes', () => {
@@ -414,6 +499,78 @@ describe('feeds', () => {
     })
     live.close()
   })
+
+  // Ruling V-R11: the widget's feed widens a series' first load to the web's lookbackDays, and
+  // nothing else it asks.
+  describe('the first-load window', () => {
+    const to = utc('2026-12-01T04:20:00Z')
+    const NIFTY = { symbol: 'NIFTY29DEC26FUT', exchange: 'NFO' }
+    /** The cache over a source that records what it is asked, and the widget's feed over that. */
+    function over(extra: Partial<DataFeed> = {}) {
+      const asked: BarsRequest[] = []
+      const source: DataFeed = {
+        getBars: async (r) => {
+          asked.push(r)
+          return []
+        },
+        ...extra,
+      }
+      return { asked, feed: withFirstLoadWindow(withBarCache(source)) }
+    }
+
+    test("a load's cache read marks the series: its next history request reaches back the web's days", async () => {
+      const { asked, feed } = over()
+      const load = { ...NIFTY, interval: '15m', from: to - 500 * 900, to }
+      await feed.getCachedBars?.(load)
+      await feed.getBars({ ...load, noCache: true })
+      expect(asked).toEqual([expect.objectContaining({ from: to - 60 * DAY, to })])
+      // the next one, a refresh of the tail, goes as the widget sent it
+      const tail = { ...NIFTY, interval: '15m', from: to - 5 * 900, to, noCache: true }
+      await feed.getBars(tail)
+      expect(asked[1]).toEqual(expect.objectContaining({ from: tail.from, to }))
+      // a load again (another interval, then back) is a first load again
+      for (const interval of ['1h', '15m']) {
+        const again = { ...NIFTY, interval, from: to - 500 * 900, to }
+        await feed.getCachedBars?.(again)
+        await feed.getBars({ ...again, noCache: true })
+      }
+      expect(asked.slice(2).map((r) => [r.interval, (to - (r.from ?? 0)) / DAY])).toEqual([
+        ['1h', 180],
+        ['15m', 60],
+      ])
+    })
+
+    test('a refresh, an older page, another series and a wider window go as sent', async () => {
+      const { asked, feed } = over()
+      // no cache read first: a refresh or a poll
+      await feed.getBars({ ...NIFTY, interval: '5m', from: to - 2_000, to, noCache: true })
+      // an older page while a load of the series is marked
+      const load = { ...NIFTY, interval: '5m', from: to - 500 * 300, to }
+      await feed.getCachedBars?.(load)
+      const page = { ...load, from: to - 900_000, to: to - 450_000, before: to - 450_000 }
+      await feed.getBars(page as BarsRequest)
+      // another series' history while this one is marked
+      await feed.getBars({ symbol: 'INFY', exchange: 'NSE', interval: '5m', from: to - 2_000, to })
+      // the load itself, already wider than 30 days (a date range): kept
+      await feed.getBars({ ...load, from: to - 400 * DAY, noCache: true })
+      expect(asked.map((r) => [r.symbol, to - (r.from ?? 0)])).toEqual([
+        ['NIFTY29DEC26FUT', 2_000],
+        ['NIFTY29DEC26FUT', 900_000],
+        ['INFY', 2_000],
+        ['NIFTY29DEC26FUT', 400 * DAY],
+      ])
+    })
+
+    test("the feed has the cache's other methods, and only those", () => {
+      const { feed } = over({ searchSymbols: async () => [], subscribeBars: () => () => {} })
+      expect(typeof feed.searchSymbols).toBe('function')
+      expect(typeof feed.subscribeBars).toBe('function')
+      expect(feed.subscribeDepth).toBeUndefined()
+      expect(feed.getBarsPage).toBeUndefined()
+      expect(feed.dataVariants).toBeUndefined()
+      expect(typeof over().feed.searchSymbols).toBe('undefined')
+    })
+  })
 })
 
 describe('calendars', () => {
@@ -581,9 +738,7 @@ describe('ChartDom', () => {
       createElement(ChartDom, { scheme: 'dark', bridge: jest.fn() }),
     )
     expect(html).toBe(
-      '<style>.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}' +
-        '.oac-widget .oac-mobile__bar>.oac-mobile__action{white-space:nowrap;overflow:hidden;' +
-        'text-overflow:ellipsis;padding-inline:4px;font-size:clamp(12px,3.4vw,1em)}</style>' +
+      '<style>.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}</style>' +
         '<div style="position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none"></div>',
     )
   })
@@ -603,11 +758,16 @@ describe('ChartDom', () => {
       ),
     )
     const hidden = (el: Element | null) => el !== null && rules.some((sel) => el.matches(sel))
-    const alerts = page.container.querySelector('.oac-topbar__alerts')
-    expect(alerts?.textContent).toBe('Alerts')
-    expect(hidden(alerts)).toBe(true)
-    expect(hidden(page.container.querySelector('.oac-topbar__theme'))).toBe(false)
-    // the phone's More sheet builds its rows when it opens: a row as it makes them
+    // the topbar is off (design 4), so the rule stands guard for it: its buttons as it makes them
+    const topbarButton = (name: string) => {
+      const b = document.createElement('button')
+      b.className = `oac-topbar__${name}`
+      page.container.append(b)
+      return b
+    }
+    expect(hidden(topbarButton('alerts'))).toBe(true)
+    expect(hidden(topbarButton('theme'))).toBe(false)
+    // so is the phone layout, whose More sheet builds its rows when it opens: a row as it makes them
     const row = document.createElement('button')
     row.className = 'oac-mobile__action'
     row.dataset.mobileAction = 'alerts'
@@ -618,33 +778,150 @@ describe('ChartDom', () => {
     expect(hidden(capture)).toBe(false)
   })
 
-  test("the phone footer's labels stay on one line, between 12 px and the widget's own size", async () => {
+  /** The chartState events the page sent, in order. */
+  const statesOf = (page: Awaited<ReturnType<typeof mountChart>>) =>
+    page.events().flatMap((e) => (e.name === 'chartState' ? [e.state] : []))
+  /** Lets a command's work (a load, a placed range) and its microtasks run. */
+  const settleFor = (ms = 30) => act(() => new Promise((r) => setTimeout(r, ms)))
+
+  test('ready names the chart types and the favourites; the phone controls are off', async () => {
+    const timeframes = JSON.stringify({ version: 1, favorites: ['1m', 'D'], custom: [] })
+    const page = await mountChart({
+      answer: (m) =>
+        m.kind === 'storage' && m.op === 'get' && m.key === WIDGET_KEYS.timeframes
+          ? { status: 200, body: timeframes }
+          : undefined,
+    })
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const info = page.ready()?.info
+    expect(info?.mobile).toBe(false)
+    expect(info?.chartTypes).toEqual(
+      chartTypeChoices().map((id) => ({ id, label: chartTypeLabel(id) })),
+    )
+    expect(info?.chartTypes).toContainEqual({ id: 'candlestick', label: 'Candles' })
+    expect(info?.favourites).toEqual(['1m', 'D'])
+    expect(page.container.querySelector('.oac-widget')).not.toBeNull()
+    // no top bar: the widget keeps only an empty, hidden host for one (its widget.ts:789-790)
+    const topbars = page.container.querySelectorAll<HTMLElement>('.oac-topbar')
+    expect([...topbars].map((t) => [t.hidden, t.childElementCount])).toEqual([[true, 0]])
+    expect(page.container.querySelector('[class*="oac-topbar__"]')).toBeNull()
+    // and no phone layout: the widget builds its header and footer, which stay hidden (mobile.ts)
+    const phone = page.container.querySelectorAll<HTMLElement>('.oac-mobile')
+    expect([...phone].map((p) => p.hidden)).toEqual([true])
+    expect(page.container.querySelector('.oac-widget.is-mobile')).toBeNull()
+    expect(page.errors()).toEqual([])
+  })
+
+  test('after ready the page reports its state once, then only a change', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
     const page = await mountChart()
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
-    const rules = Array.from(document.styleSheets).flatMap((sheet) =>
-      Array.from(sheet.cssRules).flatMap((r) =>
-        r instanceof CSSStyleRule && r.style.getPropertyValue('white-space') === 'nowrap'
-          ? [r]
-          : [],
-      ),
-    )
-    // the widget builds its phone footer only on a phone: a footer button as it makes them
-    const widget = page.container.querySelector('.oac-widget')
-    const bar = document.createElement('nav')
-    bar.className = 'oac-mobile__bar'
-    const button = document.createElement('button')
-    button.className = 'oac-mobile__action'
-    button.textContent = 'Indicators'
-    bar.append(button)
-    widget?.append(bar)
-    const rule = rules.find((r) => button.matches(r.selectorText))
-    expect(rule?.style.getPropertyValue('font-size')).toBe('clamp(12px,3.4vw,1em)')
-    expect(rule?.style.getPropertyValue('text-overflow')).toBe('ellipsis')
-    // a More sheet row of the same class keeps the widget's own layout
-    const row = button.cloneNode() as HTMLElement
-    widget?.append(row)
-    expect(rules.some((r) => row.matches(r.selectorText))).toBe(false)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const drawing = w.getState().rail?.collapsed !== true
+    const first: ChartState = { interval: '5m', chartType: 'candlestick', drawing }
+    expect(statesOf(page)).toEqual([first])
+    // after ready, never before it
+    const names = page.events().map((e) => e.name)
+    expect(names.indexOf('chartState')).toBeGreaterThan(names.indexOf('ready'))
+
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await settleFor()
+    expect(statesOf(page)).toEqual([first, { ...first, interval: '15m' }])
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await settleFor()
+    expect(statesOf(page)).toHaveLength(2)
+    expect(page.errors()).toEqual([])
+  })
+
+  test('commands drive the widget: interval, range, chart type and the four panels', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const command = async (c: JSONValue) => {
+      page.push(CHART_TOPICS.command, c)
+      await settleFor()
+    }
+
+    await command({ cmd: 'interval', code: '15m' })
+    expect(w.interval()).toBe('15m')
+
+    const setRange = jest.spyOn(w, 'setRange')
+    let seen = statesOf(page).length
+    await command({ cmd: 'range', id: '5D' })
+    expect(setRange.mock.calls).toEqual([['5D']])
+    // the range's own interval, which the server offers
+    expect(w.interval()).toBe('5m')
+    expect(statesOf(page).slice(seen)).toEqual([expect.objectContaining({ interval: '5m' })])
+
+    seen = statesOf(page).length
+    await command({ cmd: 'chartType', id: 'heikin-ashi' })
+    expect(w.chartType()).toBe('heikin-ashi')
+    expect(statesOf(page).slice(seen)).toEqual([
+      expect.objectContaining({ interval: '5m', chartType: 'heikin-ashi' }),
+    ])
+
+    const openers = [
+      jest.spyOn(w, 'openIndicatorPicker'),
+      jest.spyOn(w, 'openSettings'),
+      jest.spyOn(w, 'openObjects'),
+      jest.spyOn(w, 'openDateNavigation'),
+    ]
+    expect(CHART_PANELS).toEqual(['indicators', 'settings', 'objects', 'dateNavigation'])
+    for (const panel of CHART_PANELS) await command({ cmd: 'open', panel })
+    expect(openers.map((spy) => spy.mock.calls.length)).toEqual([1, 1, 1, 1])
+    expect(page.errors()).toEqual([])
+  })
+
+  test('a command the widget does not offer, a malformed one, or one before ready changes nothing and reports no error', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    // before chart.init, and while the page builds
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    page.push(CHART_TOPICS.init, INIT)
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    expect(w.interval()).toBe('5m')
+    for (const c of [
+      // a code the server does not offer, and a type the widget does not list
+      { cmd: 'interval', code: '2h' },
+      { cmd: 'chartType', id: 'nope' },
+      // not a command at all
+      { cmd: 'placeorder' },
+      { cmd: 'interval', code: '15m', side: 'BUY' },
+      null,
+    ] as JSONValue[]) {
+      page.push(CHART_TOPICS.command, c)
+    }
+    await settleFor()
+    expect([w.interval(), w.chartType()]).toEqual(['5m', 'candlestick'])
+    expect(statesOf(page)).toHaveLength(1)
+    expect(page.errors()).toEqual([])
+    // nothing went to native but the history the chart loaded: no order, no other request
+    expect(page.sent.filter((m) => m.kind === 'request' && !isHistory(m))).toEqual([])
+    expect(page.sent.filter((m) => m.kind === 'intent')).toEqual([])
+  })
+
+  test('a symbol command shows the instrument, and the glue sends its symbol intent', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const tcs = (m: DomToNative) =>
+      isHistory(m) && (m as { body?: { symbol?: unknown } }).body?.symbol === 'TCS'
+    page.push(CHART_TOPICS.command, { cmd: 'symbol', inst: { exchange: 'NSE', symbol: 'TCS' } })
+    await waitFor(() => page.sent.some(tcs))
+    expect(w.symbol()).toBe('TCS')
+    expect(page.sent.find(tcs)).toMatchObject({ body: { symbol: 'TCS', exchange: 'NSE' } })
+    expect(page.sent.flatMap((m) => (m.kind === 'intent' ? [m.intent] : []))).toEqual([
+      { type: 'symbol', inst: { exchange: 'NSE', symbol: 'TCS' } },
+    ])
+    expect(page.errors()).toEqual([])
   })
 
   test('the page posts loaded after its handle registers, and marks its bundle', async () => {
@@ -664,12 +941,201 @@ describe('ChartDom', () => {
     })
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
-    expect(page.ready()?.info).toEqual({ bars: 3, indicators: 113, mobile: false, csp: true })
+    // the storage holds no interval favourites (its every get answers with this state)
+    expect(page.ready()?.info).toEqual({
+      bars: 3,
+      indicators: 113,
+      mobile: false,
+      csp: true,
+      chartTypes: chartTypeList(),
+      favourites: null,
+    })
     const history = page.sent.find(isHistory)
     expect(history).toMatchObject({
       body: { apikey: NATIVE_KEY, symbol: 'INFY', exchange: 'NSE', interval: '15m' },
     })
     expect(page.errors()).toEqual([])
+  })
+
+  /** The IST date strings and interval a page's history request asked for. */
+  const historyBody = (m: DomToNative) =>
+    (m.kind === 'request' ? m.body : null) as {
+      interval: string
+      start_date: string
+      end_date: string
+    }
+
+  /**
+   * NIFTY's December future on 15m at 09:50 IST on Tuesday 1 December 2026, the clock running from
+   * there, over a history that answers session bars (09:15 to 15:30 IST, weekdays) for exactly the
+   * dates asked, up to now.
+   */
+  async function openNifty15m(o: { width?: number } = {}) {
+    // with a width, the plot is that wide before the first bars come, as in a WebView
+    let size = () => {}
+    const sized = new Promise<void>((resolve) => {
+      size = resolve
+    })
+    if (o.width === undefined) size()
+    const T = utc('2026-12-01T04:20:00Z')
+    const realNow = Date.now.bind(Date)
+    const started = realNow()
+    jest.spyOn(Date, 'now').mockImplementation(() => T * 1000 + (realNow() - started))
+    const IST = 19_800
+    function sessionBars(start: string, end: string, minutes: number): JSONValue {
+      const out: JSONValue[] = []
+      const now = Math.floor(Date.now() / 1000)
+      for (let day = utc(`${start}T00:00:00Z`); day <= utc(`${end}T00:00:00Z`); day += 86_400) {
+        const weekday = new Date(day * 1000).getUTCDay()
+        if (weekday === 0 || weekday === 6) continue
+        const open = day + 9 * 3600 + 15 * 60 - IST
+        for (let t = open; t < day + 15.5 * 3600 - IST && t <= now; t += minutes * 60) {
+          const i = (t - utc('2026-01-01T00:00:00Z')) / (minutes * 60)
+          const close = 26_000 + 300 * Math.sin(i / 15) + 40 * Math.sin(i / 3)
+          out.push({
+            timestamp: t,
+            open: close - 5,
+            high: close + 12,
+            low: close - 12,
+            close,
+            volume: 100,
+            oi: 1,
+          })
+        }
+      }
+      return out
+    }
+    const page = await mountChart({
+      answer: (m) => {
+        if (m.kind === 'storage' && m.op === 'get')
+          return { status: 200, body: JSON.stringify({ version: 1, interval: '15m' }) }
+        if (!isHistory(m)) return undefined
+        return sized.then(() => {
+          const b = historyBody(m)
+          const minutes = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }[b.interval] ?? 15
+          return ok(sessionBars(b.start_date, b.end_date, minutes))
+        })
+      },
+    })
+    const built = jest.spyOn(glue, 'attachTrading')
+    const NFO: CalendarSpecJson = { ...NSE, sessions: ['0915-1530:23456'] }
+    page.push(CHART_TOPICS.init, {
+      ...INIT,
+      inst: { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' },
+      calendars: { NFO },
+    })
+    await waitFor(() => built.mock.calls.length > 0)
+    const w = built.mock.calls[0]?.[0] as Widget
+    if (o.width !== undefined) {
+      const width = o.width
+      await act(async () => w.chart.applySize(width, 600))
+      size()
+    }
+    await waitFor(page.ready)
+    expect(w.interval()).toBe('15m')
+    return { page, w, histories: () => page.sent.filter(isHistory).map(historyBody) }
+  }
+
+  // Ruling V-R11: the widget's lookbackBars is 500 bars of clock time, about 78 market bars of 15m
+  // at 09:50 on a Tuesday, under HalfTrend's 100-bar ATR. The first load is the web's window.
+  test("the first load of a series reaches back the web's window, enough for HalfTrend's channels, fills and labels; refresh and scroll-back stay as they were", async () => {
+    const { page, w, histories } = await openNifty15m()
+    // 60 days back, as the web's lookbackDays('15m')
+    expect(histories()[0]).toMatchObject({
+      interval: '15m',
+      start_date: '2026-10-02',
+      end_date: '2026-12-01',
+    })
+    expect(page.ready()?.info.bars).toBeGreaterThan(1_000)
+
+    const study = w.chart.addIndicator('halftrend', {
+      amplitude: 2,
+      channelDeviation: 2,
+      atrPeriod: 100,
+    })
+    await waitFor(() => (study.values().atrHigh ?? []).some((v) => Number.isFinite(v)))
+    const values = study.values()
+    const finite = (k: string, i: number) => Number.isFinite(values[k]?.[i] ?? Number.NaN)
+    const n = values.up?.length ?? 0
+    const channel = [...Array(n).keys()].filter((i) => finite('atrHigh', i) || finite('atrLow', i))
+    expect(channel.length).toBeGreaterThan(0)
+    // a fill is drawn where both its edges are: the line and its channel
+    const fills = [...Array(n).keys()].filter(
+      (i) =>
+        (finite('up', i) && finite('atrLow', i)) || (finite('down', i) && finite('atrHigh', i)),
+    )
+    expect(fills.length).toBeGreaterThan(0)
+    const labels =
+      getIndicator('halftrend')?.markers?.({
+        bars: w.dataController?.bars() ?? [],
+        values,
+        settings: study.settings(),
+      } as never) ?? []
+    expect(labels.length).toBeGreaterThan(0)
+
+    // a refresh asks for the tail only, and an older page for the window before the oldest bar
+    const first = histories().length
+    await act(async () => void (await w.dataController?.refresh()))
+    expect(histories()[first]?.start_date).toBe('2026-12-01')
+    await act(async () => void (await w.dataController?.loadMore()))
+    // 500 bars of clock time before the oldest bar, 2 October 09:15 IST, as before
+    expect(histories()[first + 1]).toMatchObject({
+      interval: '15m',
+      start_date: '2026-09-27',
+      end_date: '2026-10-02',
+    })
+
+    // another interval is a first load of its series: the web's window for it
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '1h' })
+    await waitFor(() => histories().some((h) => h.interval === '1h'))
+    expect(histories().find((h) => h.interval === '1h')?.start_date).toBe('2026-06-04')
+    expect(page.errors()).toEqual([])
+  })
+
+  // V-R11's first view. On OpenAlgo TV the 60-day first load opened fitted to all ~1,075 bars of
+  // 15m. The phone's widget has no navigation default, so it opens at its own 8 px bar spacing
+  // (widget.ts: defaultBarSpacing = timeScale.barSpacing ?? 8) on the latest bars and the 4-bar
+  // pad: about 38 bars on a 360 dp phone, never the whole history. Pinned here, 60 days loaded.
+  test('the chart opens on its latest bars at 8 px with a 4-bar pad, never fitted to the whole 60 days; zoom, a refresh and scroll-back keep the view, and a new interval opens on it again', async () => {
+    // jsdom lays nothing out: the plot has a phone's width before the first bars come
+    const { w, histories } = await openNifty15m({ width: 360 })
+    const bars = () => w.dataController?.bars().length ?? 0
+    const view = () => w.chart.getVisibleLogicalRange()
+    const scale = w.chart.timeScale
+    const n = bars()
+    expect(n).toBeGreaterThan(1_000)
+    /** The default view: the newest bar and the pad at the right edge, at 8 px a bar. */
+    const expectDefault = (count: number) => {
+      expect(scale.barSpacing).toBe(8)
+      expect(scale.rightOffset).toBe(4)
+      expect(view().to).toBeCloseTo(count - 1 + 4, 0)
+      expect(view().to - view().from).toBeCloseTo(scale.width / 8, 0)
+      // a phone's handful of bars, not the history
+      expect(view().to - view().from).toBeLessThan(60)
+    }
+    expectDefault(n)
+
+    // a pinch: the refresh after it keeps it
+    await act(async () => w.chart.setVisibleLogicalRange({ from: n - 90, to: n + 3 }))
+    await act(async () => void (await w.dataController?.refresh()))
+    expect(view().from).toBeCloseTo(n - 90, 0)
+    expect(view().to).toBeCloseTo(n + 3, 0)
+
+    // a scroll to the oldest bars, and the older page it loads: the same bars stay in view
+    await act(async () => w.chart.setVisibleLogicalRange({ from: -2, to: 58 }))
+    await act(async () => void (await w.dataController?.loadMore()))
+    const added = bars() - n
+    expect(added).toBeGreaterThan(0)
+    expect(view().from).toBeCloseTo(added - 2, 0)
+    expect(view().to - view().from).toBeCloseTo(60, 0)
+
+    // another interval is a new load: the default view again, on its own latest bars
+    const asked = histories().length
+    await act(async () => void (await w.setInterval('1h')))
+    await waitFor(() => histories().length > asked && bars() > 0 && w.interval() === '1h')
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(bars()).toBeGreaterThan(120)
+    expectDefault(bars())
   })
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
@@ -760,7 +1226,7 @@ describe('ChartDom', () => {
     expect(applied.mock.calls.at(-1)?.[0]?.sessionFrom(FRIDAY_1030)?.date).toBe('2026-11-30')
   })
 
-  test('the trade pushes that come while the widget is being built reach its lines and panel', async () => {
+  test('the trade pushes that come while the widget is being built reach its lines', async () => {
     const added = jest.spyOn(Chart.prototype, 'addPriceLine')
     const page = await mountChart()
     const meta: ChartMeta = {
@@ -779,42 +1245,8 @@ describe('ChartDom', () => {
     ])
     await waitFor(page.ready)
     expect(added).toHaveBeenCalledWith(expect.objectContaining({ id: 'order:7', price: 1490 }))
-    const buy = page.container.querySelector<HTMLElement>('.oac-chart #chart-buy')
-    expect(buy?.textContent).toBe('BUY1,500.00')
-    // BUY on the left (ledger 44/46): the row is BUY, lots, SELL, and no rule on the page (the
-    // widget's or the chart's own <style>) reorders it, so it is drawn as it is read
-    const row = buy?.parentElement as HTMLElement
-    expect([...row.children].map((e) => e.id)).toEqual(['chart-buy', 'chart-lots', 'chart-sell'])
-    const flat = (list: CSSRuleList): CSSRule[] =>
-      [...list].flatMap((r) => ('cssRules' in r ? flat((r as CSSGroupingRule).cssRules) : [r]))
-    const rules = [...document.styleSheets].flatMap((s) => flat(s.cssRules))
-    expect(rules.some((r) => r.cssText.includes('.oac-topbar__alerts'))).toBe(true)
-    const matches = (el: Element, selector: string) => {
-      try {
-        return el.matches(selector)
-      } catch {
-        return false
-      }
-    }
-    const reorders = rules.filter((r): r is CSSStyleRule => {
-      if (!(r instanceof CSSStyleRule)) return false
-      const v = (p: string) => r.style.getPropertyValue(p)
-      const moves =
-        v('order') !== '' ||
-        /reverse/.test(`${v('flex-direction')} ${v('flex-flow')}`) ||
-        v('direction') === 'rtl'
-      return moves && [row, ...row.children].some((el) => matches(el, r.selectorText))
-    })
-    expect(reorders.map((r) => r.selectorText)).toEqual([])
-    buy?.click()
-    expect(page.sent).toContainEqual({
-      v: 1,
-      kind: 'intent',
-      intent: { type: 'trade', inst: INIT.inst, side: 'BUY', lots: 1 },
-    })
     expect(page.errors()).toEqual([])
     await page.unmount()
-    expect(page.container.querySelector('#chart-buy')).toBeNull()
   })
 
   test('a new scheme restyles the open chart', async () => {
@@ -828,16 +1260,19 @@ describe('ChartDom', () => {
     expect(chart.theme()).toMatchObject({ background: tokens.light.background, sell: '#e7000b' })
   })
 
-  test("the chart's own Theme button keeps the app's BUY and SELL colours", async () => {
+  // The topbar's Theme button is off (design 4); a restored layout's theme still switches the
+  // widget by name (widget-persist.ts), as that button did.
+  test("the widget's own theme switch keeps the app's BUY and SELL colours", async () => {
     const applied = jest.spyOn(Chart.prototype, 'setSessionCalendar')
+    const built = jest.spyOn(glue, 'attachTrading')
     const page = await mountChart({ scheme: 'dark' })
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
     const chart = applied.mock.contexts[0] as Chart
-    const button = page.container.querySelector<HTMLButtonElement>('.oac-topbar__theme')
-    expect(button).not.toBeNull()
+    const w = built.mock.calls[0]?.[0] as Widget
+    expect(page.container.querySelector('.oac-topbar__theme')).toBeNull()
     for (const scheme of ['light', 'dark'] as const) {
-      await act(async () => button?.click())
+      await act(async () => w.setTheme(scheme))
       expect(chart.theme()).toMatchObject({
         background: tokens[scheme].background,
         upColor: '#00a63e',
@@ -943,9 +1378,9 @@ describe('ChartDom', () => {
     await waitFor(
       () => wrote(WIDGET_KEYS.drawings, line.id) && wrote(WIDGET_KEYS.state, '"interval":"15m"'),
     )
-    // and no key the fixture does not name
+    // and no key the fixture does not name, but the rail's own, which the page folds at ready
     expect(new Set(sets().map((m) => m.key))).toEqual(
-      new Set([WIDGET_KEYS.drawings, WIDGET_KEYS.state]),
+      new Set([WIDGET_KEYS.drawings, WIDGET_KEYS.state, 'oac-widget:chart:rail']),
     )
     await first.unmount()
 
@@ -968,6 +1403,316 @@ describe('ChartDom', () => {
     await act(() => new Promise((r) => setTimeout(r, 100)))
     expect(widgetOf(2).symbol()).toBe('TCS')
     expect(widgetOf(2).draw.drawings()).toEqual([])
+  })
+
+  // Draw (0.3.0 design 8.1): the floating bar shows and hides the widget's drawing rail through
+  // its published restore, a state carrying only `rail`. The first test is the gate: had that
+  // restore moved anything else on the chart, Draw would have stayed out of the bar.
+  describe('Draw', () => {
+    /** The rail's own key in native's store (STORAGE_PREFIX, the persist name, RAIL_PREFS_KEY). */
+    const RAIL_KEY = 'oac-widget:chart:rail'
+    /** The trader's pins and magnet, as the rail stores them. */
+    const PINNED = { favorites: ['trend-line', 'horizontal-line'], magnet: 'weak', stay: false }
+
+    /** A page over native's `store`, ready; `atReady` sees its widget as the page sends ready. */
+    async function openStored(store: Map<string, string>, atReady?: (w: Widget) => void) {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const widget = () => built.mock.calls.at(-1)?.[0] as Widget
+      // the page's own journal is wiped with the WebView's data: only native's copy counts
+      localStorage.clear()
+      const page = await mountChart({
+        answer: (m) => {
+          if (m.kind === 'event' && m.name === 'ready') atReady?.(widget())
+          return storageAnswer(store, m)
+        },
+      })
+      page.push(CHART_TOPICS.init, INIT)
+      await waitFor(page.ready)
+      const command = async (c: JSONValue) => {
+        page.push(CHART_TOPICS.command, c)
+        await settleFor()
+      }
+      return { page, w: widget(), command }
+    }
+    const FIRST: ChartState = { interval: '5m', chartType: 'candlestick', drawing: false }
+    const OUT: ChartState = { ...FIRST, drawing: true }
+    /** A closed 5-minute bar's time, `back` bars before the last one. */
+    const barTime = (back = 0) => Math.floor(Date.now() / 300_000) * 300 - 300 * (back + 1)
+
+    test('a restore carrying only rail folds and unfolds the rail and leaves the symbol, interval, chart type, studies, drawings, view and the other rail prefs as they were (RF 1)', async () => {
+      const store = new Map([[RAIL_KEY, JSON.stringify({ ...PINNED, last: {} })]])
+      const { page, w } = await openStored(store)
+      // the page opens with the rail folded: the gate starts from a rail that is out
+      setRailFolded(w, false)
+      expect(indicatorDefaults(getIndicator('rsi'))).toMatchObject({ length: 14 })
+      w.chart.addIndicator('rsi', { length: 21 })
+      w.draw.add({
+        tool: 'trend-line',
+        points: [
+          { time: barTime(2), price: 100.5 },
+          { time: barTime(0), price: 102.5 },
+        ],
+        style: { color: '#2962ff' },
+        paneIndex: 0,
+      })
+      // jsdom lays nothing out: the plot gets a phone's width, so the view has somewhere to move
+      w.chart.applySize(360, 600)
+      const opened = w.getState().chart.viewport
+      w.chart.setVisibleLogicalRange({ from: -6, to: 4 })
+      await settleFor(300)
+
+      const railOf = () => {
+        const { collapsed: _c, ...rest } = w.getState().rail ?? {}
+        return rest
+      }
+      const snapshot = () => ({
+        symbol: w.symbol(),
+        exchange: w.exchange(),
+        interval: w.interval(),
+        chartType: w.chartType(),
+        studies: w.getState().chart.indicators,
+        drawings: JSON.stringify(w.draw.drawings()),
+        view: w.getState().chart.viewport,
+        rail: railOf(),
+        histories: page.sent.filter(isHistory).length,
+      })
+      const before = snapshot()
+      // what the gate holds still is there to be moved: the study's setting, the line, the view,
+      // the pins and the magnet
+      expect(before).toMatchObject({
+        symbol: 'INFY',
+        exchange: 'NSE',
+        interval: '5m',
+        chartType: 'candlestick',
+        studies: [
+          expect.objectContaining({
+            indicatorId: 'rsi',
+            settings: expect.objectContaining({ length: 21 }),
+          }),
+        ],
+        rail: expect.objectContaining(PINNED),
+      })
+      expect(before.view).not.toEqual(opened)
+      expect(JSON.parse(before.drawings)).toEqual([
+        expect.objectContaining({ tool: 'trend-line', paneIndex: 0 }),
+      ])
+      expect(before.histories).toBeGreaterThan(0)
+      expect(w.history.canUndo()).toBe(true)
+      expect(railFolded(w)).toBe(false)
+
+      const layouts: unknown[] = []
+      w.on('layout', (e) => layouts.push(e))
+
+      const folded = setRailFolded(w, true)
+      await settleFor(300)
+      expect(folded).toMatchObject({ applied: true })
+      expect(snapshot()).toEqual(before)
+      expect([railFolded(w), w.getState().rail?.collapsed]).toEqual([true, true])
+      // its pinned side effects: a loaded layout is a new document, and the widget says it restored
+      expect(w.history.canUndo()).toBe(false)
+      expect(layouts).toEqual([expect.objectContaining({ reason: 'restore' })])
+      // already folded: nothing to do
+      expect(setRailFolded(w, true)).toBeNull()
+
+      const shown = setRailFolded(w, false)
+      await settleFor(300)
+      expect(shown).toMatchObject({ applied: true })
+      expect(snapshot()).toEqual(before)
+      expect(railFolded(w)).toBe(false)
+      expect(w.getState().rail).not.toHaveProperty('collapsed')
+      expect(w.history.canUndo()).toBe(false)
+      expect(layouts).toEqual([
+        expect.objectContaining({ reason: 'restore' }),
+        expect.objectContaining({ reason: 'restore' }),
+      ])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('every page opens with the rail folded, after its stored layout landed: its studies and drawings are there', async () => {
+      const store = new Map<string, string>()
+      // a first page leaves the rail out, an RSI and a line in native's store
+      const first = await openStored(store)
+      setRailFolded(first.w, false)
+      first.w.chart.addIndicator('rsi', { length: 21 })
+      const line = first.w.draw.add({
+        tool: 'horizontal-line',
+        points: [{ time: barTime(1), price: 101.5 }],
+        style: { color: '#2962ff' },
+        paneIndex: 0,
+      })
+      const stored = (key: string) => store.get(key) ?? ''
+      await waitFor(
+        () =>
+          stored(WIDGET_KEYS.state).includes('"indicatorId":"rsi"') &&
+          !stored(WIDGET_KEYS.state).includes('"collapsed"') &&
+          stored(WIDGET_KEYS.drawings).includes(line.id),
+      )
+      await first.page.unmount()
+      expect(JSON.parse(stored(RAIL_KEY))).not.toHaveProperty('collapsed')
+
+      let atReady: { folded: boolean; studies: unknown; drawn: boolean } | null = null
+      const again = await openStored(store, (w) => {
+        const { indicators, drawings } = w.getState().chart
+        atReady = {
+          folded: railFolded(w),
+          studies: indicators?.map((i) => i.indicatorId),
+          drawn: JSON.stringify(drawings ?? null).includes(line.id),
+        }
+      })
+      expect(atReady).toEqual({ folded: true, studies: ['rsi'], drawn: true })
+      expect(again.w.getState().rail?.collapsed).toBe(true)
+      expect(statesOf(again.page)).toEqual([FIRST])
+      expect(again.page.errors()).toEqual([])
+    })
+
+    test('Draw unfolds and folds the rail; Draw off disarms the tool; each change is reported once', async () => {
+      const { page, w, command } = await openStored(new Map())
+      expect(statesOf(page)).toEqual([FIRST])
+      await command({ cmd: 'drawing', on: true })
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+      // asked again: nothing to do and nothing to tell
+      await command({ cmd: 'drawing', on: true })
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+
+      w.draw.setTool('trend-line')
+      await command({ cmd: 'drawing', on: false })
+      expect(w.draw.activeTool()).toBeNull()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      await command({ cmd: 'drawing', on: false })
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      // nothing but storage went to native: no order, no request beyond the first history
+      expect(page.sent.filter((m) => m.kind === 'request' && !isHistory(m))).toEqual([])
+      expect(page.sent.filter(isHistory)).toHaveLength(1)
+      expect(page.errors()).toEqual([])
+    })
+
+    // Ruling V-R10: undo matters more than putting the tools away by itself. Only Draw folds them.
+    test('a drawing placed, with no tool armed or after the tool is put away, leaves the rail out and the state unchanged; undo works while the rail is out', async () => {
+      const { page, w, command } = await openStored(new Map())
+      await command({ cmd: 'drawing', on: true })
+      const line = w.draw.add({
+        tool: 'horizontal-line',
+        points: [{ time: barTime(1), price: 101 }],
+        style: {},
+        paneIndex: 0,
+      })
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      // a placement as the rail's tools make one: the tool armed, the drawing, the tool put away
+      w.draw.setTool('trend-line')
+      w.draw.add({
+        tool: 'trend-line',
+        points: [
+          { time: barTime(2), price: 100 },
+          { time: barTime(0), price: 102 },
+        ],
+        style: {},
+        paneIndex: 0,
+      })
+      w.draw.setTool(null)
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+
+      // each drawing is a step to take back, one at a time, and the rail stays
+      expect(w.history.canUndo()).toBe(true)
+      expect(w.history.undo()).toBe(true)
+      expect(w.draw.drawings().map((d) => d.id)).toEqual([line.id])
+      expect(w.history.undo()).toBe(true)
+      expect(w.draw.drawings()).toEqual([])
+      expect(w.history.redo()).toBe(true)
+      expect(w.draw.drawings().map((d) => d.id)).toEqual([line.id])
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      // Draw puts the tools away
+      await command({ cmd: 'drawing', on: false })
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('undo, redo, paste and duplicate leave the rail as it was, out or folded', async () => {
+      const { page, w, command } = await openStored(new Map())
+      const adds: string[] = []
+      w.chart.on('draw:add', (e) => adds.push(e.history === true ? 'history' : 'new'))
+      for (const out of [true, false]) {
+        await command({ cmd: 'drawing', on: out })
+        adds.length = 0
+        const line = w.draw.add({
+          tool: 'horizontal-line',
+          points: [{ time: barTime(1), price: out ? 100 : 101 }],
+          style: {},
+          paneIndex: 0,
+        })
+        w.draw.remove(line.id)
+        // the removal undone, then the line itself, then put back: two adds from the history
+        expect([w.history.undo(), w.history.undo(), w.history.redo()]).toEqual([true, true, true])
+        expect(await w.draw.copy(line.id)).toBe(true)
+        expect(await w.draw.paste()).toHaveLength(1)
+        expect(w.draw.duplicate([line.id])).toHaveLength(1)
+        await settleFor()
+        expect([out, adds]).toEqual([out, ['new', 'history', 'history', 'new', 'new']])
+        expect([out, railFolded(w)]).toEqual([out, !out])
+      }
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      expect(page.errors()).toEqual([])
+    })
+
+    test("the rail's own tab and collapse button are seen: the bar is told", async () => {
+      const { page, w } = await openStored(new Map())
+      const tab = page.container.querySelector<HTMLElement>('.oac-rail-tab')
+      expect(tab?.hidden).toBe(false)
+      tab?.click()
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+      page.container.querySelector<HTMLElement>('.oac-rail__collapse')?.click()
+      await settleFor()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('railFolded reads what getState says', async () => {
+      const { page, w, command } = await openStored(new Map())
+      const read = () => [railFolded(w), w.getState().rail?.collapsed === true]
+      const click = async (cls: string) => {
+        page.container.querySelector<HTMLElement>(cls)?.click()
+        await settleFor()
+      }
+      const seen = [read()]
+      for (const step of [
+        () => command({ cmd: 'drawing', on: true }),
+        () => command({ cmd: 'drawing', on: false }),
+        () => command({ cmd: 'drawing', on: true }),
+        // a drawing leaves the rail out (ruling V-R10)
+        async () => {
+          w.draw.add({
+            tool: 'horizontal-line',
+            points: [{ time: barTime(1), price: 101 }],
+            style: {},
+            paneIndex: 0,
+          })
+          await settleFor()
+        },
+        () => click('.oac-rail__collapse'),
+        () => click('.oac-rail-tab'),
+      ]) {
+        await step()
+        seen.push(read())
+      }
+      expect(seen).toEqual([
+        [true, true],
+        [false, false],
+        [true, true],
+        [false, false],
+        [false, false],
+        [true, true],
+        [false, false],
+      ])
+    })
   })
 
   // Chart sync (design 11, 14.2): the round trip above, with the web's setup. Native's storage
@@ -1035,6 +1780,9 @@ describe('ChartDom', () => {
         indicators: 114,
         mobile: false,
         csp: true,
+        chartTypes: chartTypeList(),
+        // the web's interval favourites, from the reset's timeframes record
+        favourites: ['15m', 'D'],
         // custom JavaScript is off on this platform: every study a custom module registered goes
         dropped: [
           { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
@@ -1077,6 +1825,54 @@ describe('ChartDom', () => {
       )._timeframePreferences
       expect([prefs.favorites(), prefs.custom()]).toEqual([['15m', 'D'], ['2h']])
       expect(page.errors()).toEqual([])
+    })
+
+    // Ruling V-R10: the fold the page opens with is not the trader's change. Native counts no
+    // write that comes before ready for its "Changes made here" hint (screen.test.tsx), so the
+    // fold's save, and the setup restore's with it, go before ready, over a rail the setup leaves
+    // out or one it keeps folded.
+    test("the opening fold's save, the setup's with it, goes to native before ready: no write of the setup's keys comes after it", async () => {
+      /** The keys native counts for the hint (useChartGateway's SETUP_KEY). */
+      const SETUP_KEY = /^oac-widget:chart:(?:state$|drawings:)/
+      const built = jest.spyOn(glue, 'attachTrading')
+      for (const collapsed of [false, true]) {
+        const store = fixtureStore()
+        if (collapsed) {
+          const state = JSON.parse(store.get(WIDGET_KEYS.state) as string)
+          store.set(
+            WIDGET_KEYS.state,
+            JSON.stringify({ ...state, rail: { ...state.rail, collapsed } }),
+          )
+        }
+        localStorage.clear()
+        const page = await mountChart({ answer: nativeWith(store) })
+        page.push(CHART_TOPICS.init, withSetup(fixtureSetup()) as never)
+        await waitFor(page.ready, 8000)
+        const w = built.mock.calls.at(-1)?.[0] as Widget
+        await waitFor(() => store.get(SETTINGS_EPOCH_KEY) === '1')
+        // past the widget's save debounce (250 ms), twice over
+        await settleFor(600)
+        const at = page.sent.findIndex((m) => m.kind === 'event' && m.name === 'ready')
+        const setupWrites = page.sent.flatMap((m, i) =>
+          m.kind === 'storage' && m.op === 'set' && SETUP_KEY.test(m.key) ? [{ i, m }] : [],
+        )
+        expect([collapsed, setupWrites.filter(({ i }) => i > at)]).toEqual([collapsed, []])
+        // the last state written, before ready, is the setup's layout with the rail folded
+        const last = setupWrites.filter(({ m }) => m.key === WIDGET_KEYS.state).at(-1)
+        expect(JSON.parse(last?.m.value ?? 'null')).toMatchObject({
+          rail: { collapsed: true },
+          chart: {
+            indicators: [
+              expect.objectContaining({ indicatorId: 'rsi' }),
+              expect.objectContaining({ indicatorId: 'openscript:rsi_div' }),
+            ],
+          },
+        })
+        expect(railFolded(w)).toBe(true)
+        expect(statesOf(page)).toEqual([expect.objectContaining({ drawing: false })])
+        expect(page.errors()).toEqual([])
+        await page.unmount()
+      }
     })
 
     test('a phone change lasts within the epoch; a newer epoch drops the journal, and a journaled drawing does not come back', async () => {
@@ -1279,7 +2075,9 @@ describe('ChartDom', () => {
       // no dropped and no customJs without a setup (the registry is this file's, so its count varies)
       expect(Object.keys(page.ready()?.info ?? {}).sort()).toEqual([
         'bars',
+        'chartTypes',
         'csp',
+        'favourites',
         'indicators',
         'mobile',
       ])

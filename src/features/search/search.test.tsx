@@ -1,21 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
+import type { ReactElement } from 'react'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
 import { type Services, ServicesProvider } from '~/core/services/services'
+import { awaitSymbolPick } from '~/market/chart/symbolPick'
 import { instrumentHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { WATCHLIST_LIMITS, WatchlistsSchema } from '~/market/watchlists/model'
 import { TOAST_MS, ToastHost } from '~/ui/Toast'
 import { memoryKV } from '../../../test/helpers/memoryKV'
+import SearchRoute from '../../app/(app)/search'
 import { DEBOUNCE_MS, normalizeQuery } from './api'
+import { CATEGORY_LABEL, SEARCH_CATEGORIES } from './categories'
 import { SearchScreen } from './screens/SearchScreen'
 
 const mockReplace = jest.fn()
-jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }))
+const mockBack = jest.fn()
+let mockParams: Record<string, string> = {}
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ replace: mockReplace, back: mockBack }),
+  useLocalSearchParams: () => mockParams,
+}))
 
-beforeEach(() => jest.useFakeTimers())
+beforeEach(() => {
+  jest.useFakeTimers()
+  mockParams = {}
+})
 afterEach(() => {
   jest.useRealTimers()
   jest.clearAllMocks()
@@ -24,8 +36,10 @@ afterEach(() => {
 type Row = Record<string, unknown>
 const ITC: Row = { symbol: 'ITC', name: 'ITC LTD', exchange: 'NSE', lotsize: 1, tick_size: 0.05 }
 const NIFTY: Row = { symbol: 'NIFTY', name: 'NIFTY 50', exchange: 'NSE_INDEX', tick_size: 0.05 }
+const FUT: Row = { symbol: 'NIFTY30DEC26FUT', exchange: 'NFO', instrumenttype: 'FUTIDX' }
+const CE: Row = { symbol: 'NIFTY30DEC2624000CE', exchange: 'NFO', instrumenttype: 'CE' }
 
-const setup = (o: { version?: string | null; rows?: Row[]; fail?: boolean } = {}) => {
+const setup = (o: { rows?: Row[]; fail?: boolean } = {}) => {
   const kv = memoryKV()
   const storage = profileStorage(kv, 'p1')
   const call = jest.fn(async (_id: string, _body: unknown, _schema: unknown) => {
@@ -35,25 +49,46 @@ const setup = (o: { version?: string | null; rows?: Row[]; fail?: boolean } = {}
   const services = {
     api: { call },
     storage,
-    caps: { get: () => ({ version: o.version === undefined ? '2.0.3.5' : o.version }) },
+    caps: { get: () => ({ version: '2.0.3.5' }) },
     profile: { get: () => ({ id: 'p1' }) },
     orderEvents: createOrderEventBus(),
   } as unknown as Services
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const ui = (addTo?: string) => (
+  const wrap = (node: ReactElement) => (
     <ServicesProvider value={services}>
       <TradingProvider now={Date.now}>
         <QueryClientProvider client={client}>
-          <SearchScreen addTo={addTo} />
+          {node}
           <ToastHost />
         </QueryClientProvider>
       </TradingProvider>
     </ServicesProvider>
   )
-  return { kv, call, ui }
+  const ui = (addTo?: string, pick?: string) => wrap(<SearchScreen addTo={addTo} pick={pick} />)
+  /** The route itself, which reads its params. */
+  const route = () => wrap(<SearchRoute />)
+  return { kv, call, ui, route }
 }
 
 const type = (t: string) => fireEvent.changeText(screen.getByTestId('search-input'), t)
+const textOf = (n: unknown): string =>
+  typeof n === 'string' ? n : ((n as { children?: unknown[] }).children ?? []).map(textOf).join('')
+/** The rows on screen, by id. */
+const shown = () =>
+  screen
+    .queryAllByTestId(/^search-row-/)
+    .map((n) => String(n.props.testID).slice('search-row-'.length))
+/**
+ * The rows the list holds, by id: here it renders only its first few, so they are read off its
+ * scroll view, which carries the list's data.
+ */
+const listed = (): string[] => {
+  let n = screen.getAllByTestId(/^search-row-/)[0]?.parent ?? null
+  while (n && !Array.isArray(n.props.data)) n = n.parent
+  return ((n?.props.data ?? []) as { exchange: string; symbol: string }[]).map(
+    (r) => `${r.exchange}-${r.symbol}`,
+  )
+}
 const settle = async (ms = DEBOUNCE_MS) => {
   await act(async () => void jest.advanceTimersByTime(ms))
   // let the request, the query and the cache write finish
@@ -86,31 +121,239 @@ describe('SearchScreen', () => {
     expect(h.call.mock.calls[0]?.slice(0, 2)).toEqual(['search', { query: 'REL' }])
   })
 
-  test('the NFO chip sends exchange NFO; ALL omits it', async () => {
-    const h = setup()
+  test('tabs filter one search: no exchange is sent, and a tab shows only its rows', async () => {
+    const h = setup({ rows: [ITC, NIFTY, FUT, CE] })
     await render(h.ui())
-    await fireEvent.press(screen.getByTestId('search-chip-NFO'))
-    await type('nif')
+    const tabs = SEARCH_CATEGORIES.map((c) => screen.getByTestId(`search-tab-${c}`))
+    expect(tabs.map((t) => t.props.accessibilityRole)).toEqual(SEARCH_CATEGORIES.map(() => 'tab'))
+    expect(tabs.map((t) => textOf(t))).toEqual(SEARCH_CATEGORIES.map((c) => CATEGORY_LABEL[c]))
+    expect(screen.getByTestId('search-tab-ALL')).toBeSelected()
+    await type('ni')
     await settle()
-    expect(h.call.mock.calls.at(-1)?.[1]).toEqual({ query: 'NIF', exchange: 'NFO' })
-    await fireEvent.press(screen.getByTestId('search-chip-ALL'))
+    const all = ['NSE-ITC', 'NSE_INDEX-NIFTY', 'NFO-NIFTY30DEC26FUT', 'NFO-NIFTY30DEC2624000CE']
+    expect(shown()).toEqual(all)
+
+    await fireEvent.press(screen.getByTestId('search-tab-FUTURES'))
     await settle()
-    expect(h.call.mock.calls.at(-1)?.[1]).toEqual({ query: 'NIF' })
+    expect(screen.getByTestId('search-tab-FUTURES')).toBeSelected()
+    expect(screen.getByTestId('search-tab-ALL')).not.toBeSelected()
+    expect(shown()).toEqual(['NFO-NIFTY30DEC26FUT'])
+    expect(screen.queryByTestId('search-row-NFO-NIFTY30DEC2624000CE')).toBeNull()
+    await fireEvent.press(screen.getByTestId('search-tab-OPTIONS'))
+    expect(shown()).toEqual(['NFO-NIFTY30DEC2624000CE'])
+    await fireEvent.press(screen.getByTestId('search-tab-INDICES'))
+    expect(shown()).toEqual(['NSE_INDEX-NIFTY'])
+    await fireEvent.press(screen.getByTestId('search-tab-STOCKS'))
+    expect(shown()).toEqual(['NSE-ITC'])
+    await fireEvent.press(screen.getByTestId('search-tab-ALL'))
+    await settle()
+    expect(shown()).toEqual(all)
+
+    // one search, with no exchange: the tabs only filter what it answered
+    expect(h.call).toHaveBeenCalledTimes(1)
+    expect(h.call.mock.calls[0]?.slice(0, 2)).toEqual(['search', { query: 'NI' }])
+    expect(screen.queryByTestId('search-chip-NFO')).toBeNull()
   })
 
-  test('at 2.0.0.0 there is no CRYPTO chip; 2.0.0.1 has one', async () => {
-    const old = setup({ version: '2.0.0.0' })
-    const { unmount } = await render(old.ui())
-    expect(screen.getByTestId('search-chip-NFO')).toBeOnTheScreen()
-    expect(screen.queryByTestId('search-chip-CRYPTO')).toBeNull()
+  test('a tab with none of the results says so (RF 4)', async () => {
+    const h = setup({ rows: [ITC, NIFTY] })
+    await render(h.ui())
+    await type('ni')
+    await settle()
+    await fireEvent.press(screen.getByTestId('search-tab-FUTURES'))
+    expect(screen.getByTestId('search-tab-empty')).toHaveTextContent(
+      'No futures in these results. Type more of the name.',
+    )
+    expect(screen.queryByText('No matching symbols')).toBeNull()
+    expect(screen.queryByTestId('search-row-NSE-ITC')).toBeNull()
+    await fireEvent.press(screen.getByTestId('search-tab-COMMODITIES'))
+    expect(screen.getByTestId('search-tab-empty')).toHaveTextContent(
+      'No commodities in these results. Type more of the name.',
+    )
+    // a query that finds nothing at all says that instead, on any tab
+    h.call.mockImplementation(async () => [])
+    await type('zz')
+    await settle()
+    expect(screen.getByText('No matching symbols')).toBeOnTheScreen()
+    expect(screen.queryByTestId('search-tab-empty')).toBeNull()
+  })
+
+  test('100 rows per tab, out of everything the server answered', async () => {
+    const calls = Array.from({ length: 120 }, (_, i) => ({
+      symbol: `C${i}`,
+      exchange: 'NFO',
+      instrumenttype: 'CE',
+    }))
+    const futures = Array.from({ length: 5 }, (_, i) => ({
+      symbol: `F${i}`,
+      exchange: 'NFO',
+      instrumenttype: 'FUTIDX',
+    }))
+    const h = setup({ rows: [...calls, ...futures] })
+    await render(h.ui())
+    await type('ni')
+    await settle()
+    expect(listed()).toHaveLength(100)
+    expect(listed().at(-1)).toBe('NFO-C99')
+    await fireEvent.press(screen.getByTestId('search-tab-FUTURES'))
+    expect(listed()).toEqual(['NFO-F0', 'NFO-F1', 'NFO-F2', 'NFO-F3', 'NFO-F4'])
+    await fireEvent.press(screen.getByTestId('search-tab-OPTIONS'))
+    expect(listed()).toHaveLength(100)
+    await fireEvent.press(screen.getByTestId('search-tab-ALL'))
+    expect(listed()).toHaveLength(100)
+    expect(h.call).toHaveBeenCalledTimes(1)
+    // what a tab can show warms the instrument cache: the futures past the first 100 rows too
+    const raw = h.kv.data.get('oa.p1.instruments') ?? ''
+    expect(raw).toContain('"symbol":"F4"')
+    expect(raw).toContain('"symbol":"C99"')
+    expect(raw).not.toContain('"symbol":"C100"')
+  })
+
+  test('the toggle adds to and removes from the current list, from browse mode too', async () => {
+    const h = setup()
+    h.kv.data.set(
+      'oa.p1.watchlists',
+      JSON.stringify({
+        version: 2,
+        activeId: 'b',
+        lists: [
+          { id: 'a', name: 'Main', items: [{ exchange: 'NSE', symbol: 'SBIN' }] },
+          { id: 'b', name: 'Swing', items: [] },
+        ],
+      }),
+    )
+    await render(h.ui())
+    await type('it')
+    await settle()
+    const toggle = () => screen.getByTestId('search-toggle-NSE-ITC')
+    expect(toggle()).toHaveProp('accessibilityLabel', 'Add ITC to Swing')
+    expect(toggle()).not.toBeChecked()
+    expect(screen.queryByTestId('search-added-NSE-ITC')).toBeNull()
+
+    await act(async () => void fireEvent.press(toggle()))
+    const saved = () =>
+      WatchlistsSchema.parse(JSON.parse(h.kv.data.get('oa.p1.watchlists') ?? 'null')).lists
+    expect(saved().map((l) => [l.id, l.items])).toEqual([
+      ['a', [{ exchange: 'NSE', symbol: 'SBIN' }]],
+      ['b', [{ exchange: 'NSE', symbol: 'ITC' }]],
+    ])
+    expect(within(toggle()).getByTestId('search-added-NSE-ITC')).toBeOnTheScreen()
+    expect(toggle()).toBeChecked()
+    expect(toggle()).toHaveProp('accessibilityLabel', 'Remove ITC from Swing')
+    expect(screen.getByTestId('search-status')).toHaveTextContent('Added ITC to Swing')
+    // the toggle is not the row: no sheet opened
+    expect(mockReplace).not.toHaveBeenCalled()
+
+    await act(async () => void fireEvent.press(toggle()))
+    expect(saved().map((l) => [l.id, l.items.length])).toEqual([
+      ['a', 1],
+      ['b', 0],
+    ])
+    expect(screen.queryByTestId('search-added-NSE-ITC')).toBeNull()
+    expect(toggle()).not.toBeChecked()
+    expect(screen.getByTestId('search-status')).toHaveTextContent('Removed ITC from Swing')
+    expect(mockReplace).not.toHaveBeenCalled()
+    // a row press is still the sheet
+    await fireEvent.press(screen.getByTestId('search-row-NSE-ITC'))
+    expect(mockReplace).toHaveBeenCalledWith(instrumentHref('NSE', 'ITC'))
+  })
+
+  test('a full current list disables the plus and says This list is full; a tick still removes', async () => {
+    const h = setup()
+    const items = [
+      ...Array.from({ length: WATCHLIST_LIMITS.items - 1 }, (_, i) => ({
+        exchange: 'NSE',
+        symbol: `X${i}`,
+      })),
+      { exchange: 'NSE', symbol: 'ITC' },
+    ]
+    h.kv.data.set(
+      'oa.p1.watchlists',
+      JSON.stringify({
+        version: 2,
+        activeId: 'default',
+        lists: [{ id: 'default', name: 'Full', items }],
+      }),
+    )
+    await render(h.ui())
+    await type('ni')
+    await settle()
+    expect(screen.getByTestId('search-full')).toHaveTextContent('This list is full')
+    const plus = screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')
+    expect(plus).toBeDisabled()
+    expect(plus).toHaveProp('accessibilityLabel', 'This list is full')
+    await act(async () => void fireEvent.press(plus))
+    expect(screen.queryByTestId('search-status')).toBeNull()
+    // the plus takes the touch: the row under it does not open
+    expect(mockReplace).not.toHaveBeenCalled()
+    const stored = () =>
+      WatchlistsSchema.parse(JSON.parse(h.kv.data.get('oa.p1.watchlists') ?? 'null')).lists[0]
+        ?.items ?? []
+    expect(stored()).toHaveLength(WATCHLIST_LIMITS.items)
+
+    const tick = screen.getByTestId('search-toggle-NSE-ITC')
+    expect(tick).toBeEnabled()
+    expect(tick).toBeChecked()
+    expect(tick).toHaveProp('accessibilityLabel', 'Remove ITC from Full')
+    await act(async () => void fireEvent.press(tick))
+    expect(screen.getByTestId('search-status')).toHaveTextContent('Removed ITC from Full')
+    expect(stored()).toHaveLength(WATCHLIST_LIMITS.items - 1)
+    // room again: the plus is back
+    expect(screen.queryByTestId('search-full')).toBeNull()
+    expect(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')).toBeEnabled()
+    expect(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')).toHaveProp(
+      'accessibilityLabel',
+      'Add NIFTY to Full',
+    )
+  })
+
+  test('pick mode: a row goes to the chart that asked and the modal closes; a pick nobody waits for opens the instrument sheet', async () => {
+    const onPick = jest.fn()
+    const waiter = awaitSymbolPick(onPick)
+    const h = setup()
+    await render(h.ui(undefined, waiter.token))
+    await type('it')
+    await settle()
+    await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+    // the instrument alone, not the row's other fields
+    expect(onPick.mock.calls).toEqual([[{ exchange: 'NSE', symbol: 'ITC' }]])
+    expect(mockBack).toHaveBeenCalledTimes(1)
+    expect(mockReplace).not.toHaveBeenCalled()
+    // nothing went to a list
+    expect(screen.queryByTestId('search-status')).toBeNull()
+
+    // the pick was taken: another press finds nobody waiting, and opens the sheet
+    await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(mockBack).toHaveBeenCalledTimes(1)
+    expect(mockReplace).toHaveBeenCalledWith(instrumentHref('NSE', 'ITC'))
+  })
+
+  test('the route passes on a pick only in its token shape', async () => {
+    const onPick = jest.fn()
+    const waiter = awaitSymbolPick(onPick)
+    mockParams = { pick: waiter.token }
+    const h = setup()
+    const { unmount } = await render(h.route())
+    await type('it')
+    await settle()
+    await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(mockBack).toHaveBeenCalledTimes(1)
     await unmount()
-    await render(setup({ version: '2.0.0.1' }).ui())
-    expect(screen.getByTestId('search-chip-CRYPTO')).toBeOnTheScreen()
-  })
 
-  test('an unknown version uses the 2.0.0.0 set', async () => {
-    await render(setup({ version: null }).ui())
-    expect(screen.queryByTestId('search-chip-CRYPTO')).toBeNull()
+    // not a token: browse mode, whatever a waiter's token is
+    const other = jest.fn()
+    const next = awaitSymbolPick(other)
+    mockParams = { pick: `${next.token}/` }
+    const again = setup()
+    await render(again.route())
+    await type('it')
+    await settle()
+    await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+    expect(other).not.toHaveBeenCalled()
+    expect(mockReplace).toHaveBeenCalledWith(instrumentHref('NSE', 'ITC'))
+    next.cancel()
   })
 
   test('rows show the exchange, a Quote only badge for an index, and nothing else is flagged', async () => {

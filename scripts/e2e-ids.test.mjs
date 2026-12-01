@@ -145,6 +145,20 @@ test('a flow on a live-ticking screen waits at most 500 ms to settle on each tap
       ) {
         offending.push(`${f}:${line} ${head}`)
       }
+      // and each one nested in a retry's or a runFlow's commands
+      for (const [i, text] of lines.entries()) {
+        const m = text.match(/^(\s+)- (?:tapOn|scrollUntilVisible|swipe)\b/)
+        if (!m) continue
+        const body = [text]
+        for (const next of lines.slice(i + 1)) {
+          if (/^\s*#/.test(next)) continue
+          if (next.trim() !== '' && next.match(/^\s*/)[0].length <= m[1].length) break
+          body.push(next)
+        }
+        if (!/\n\s+waitToSettleTimeoutMs: 500[ \t]*(?:#.*)?(?:\n|$)/.test(body.join('\n'))) {
+          offending.push(`${f}:${line + i} ${text.trim()}`)
+        }
+      }
       line += lines.length
     }
   }
@@ -327,25 +341,104 @@ test('tools-strategy-basket reaches Short Straddle through Neutral and its searc
   assert.ok(stepAt(steps, ['id: basket-done'], placed) > placed)
 })
 
-test('tools-strategy-basket swipes from the payoff and the page scrolls its centred title away, at any font size (F11-03)', () => {
+/** The commands of a retry or runFlow step, one string each, dedented so each starts with "- ". */
+function commandsOf(step) {
+  const lines = step.split('\n')
+  const at = lines.findIndex((l) => /^\s+commands:\s*$/.test(l))
+  assert.ok(at > 0, `${lines[0]} has commands`)
+  const indent = lines[at + 1]?.match(/^(\s*)- /)?.[1].length
+  assert.ok(indent !== undefined, `${lines[0]}: commands is a list`)
+  const out = []
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue
+    const lead = line.match(/^\s*/)[0].length
+    if (lead < indent) break
+    const text = line.slice(indent)
+    if (lead === indent && text.startsWith('- ')) out.push(text)
+    else out[out.length - 1] += `\n${text}`
+  }
+  return out
+}
+
+// F11-03 and the payoff's tree. In runs 46582022224 and 46620576638 (phone pass) the scroll to the
+// title failed with the payoff on the screen: the WebView exposed the payoff's tab panel as one
+// empty node, "Payoff", while the screen showed its figures, so no look could find the title. The
+// Execute dialog hides the page from accessibility while the basket is reviewed, and the page
+// comes back to it as that dialog closes, under the result sheet; the panel the WebView handed out
+// then can stay empty. So the panel is made anew first: Greeks, then Payoff again (the panel's
+// content goes with Greeks and comes back whole), and the flow waits for the payoff's region
+// before it looks. The title is looked for in short, slow steps, down and then back up if a step
+// carried it past (ruling V-R14). The block runs again if any of it fails.
+test('tools-strategy-basket makes the payoff anew, finds its title from either side, then swipes from it (F11-03)', () => {
   const steps = stepsOf('tools-strategy-basket')
-  const centred = stepAt(steps, [
-    '- scrollUntilVisible:',
-    'text: "Profit / Loss"',
-    'centerElement: true',
-  ])
-  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
+  const done = stepAt(steps, ['- tapOn:', 'id: basket-done'])
+  const block = done + 1
+  assert.match(steps[block], /^- retry:\n\s+maxRetries: [12]\n\s+commands:\n/)
+  const cmds = commandsOf(steps[block])
+  const has = (s, line) => s.split('\n').some((l) => l.trim() === line)
+  // Maestro's default is 40 (a 601 ms swipe); 5 to 20 is an 801 to 951 ms one, with a shorter fling
+  const slow = (s) => {
+    const m = s.match(/\n\s+speed: (\d+)(?:\n|$)/)
+    return m !== null && Number(m[1]) >= 5 && Number(m[1]) <= 20
+  }
+  const optional = (s) => has(s, 'optional: true')
+  const search = (text, direction) => (s) =>
+    s.startsWith('- scrollUntilVisible:\n') &&
+    has(s, `text: "${text}"`) &&
+    has(s, `direction: ${direction}`) &&
+    has(s, 'centerElement: true') &&
+    slow(s)
+  // a search down that may end with the target passed, then one back up that must find it
+  const fromEitherSide = (text) => [
+    [`${text}, down`, (s) => search(text, 'DOWN')(s) && optional(s)],
+    [
+      `${text}, back up`,
+      (s) => {
+        if (!s.startsWith(`- runFlow:\n    when:\n      notVisible: "${text}"\n`)) return false
+        const inner = commandsOf(s)
+        return inner.length === 1 && search(text, 'UP')(inner[0]) && !optional(inner[0])
+      },
+    ],
+  ]
+  const expected = [
+    // the tab list sits outside the panel, so it is in the tree whatever the panel exposes
+    ...fromEitherSide('Greeks'),
+    ['Greeks', (s) => /^- tapOn:\n {4}text: "Greeks"\n/.test(s)],
+    ['Payoff again', (s) => /^- tapOn:\n {4}text: "Payoff"\n/.test(s)],
+    // the payoff's region (its section's name) is in the tree again
+    [
+      'the payoff region',
+      (s) => /^- extendedWaitUntil:\n {4}visible: "\.\+ payoff analysis"\n/.test(s),
+    ],
+    ...fromEitherSide('Profit / Loss'),
+  ]
+  assert.deepEqual(
+    cmds.map((c) => c.split('\n')[0]),
+    [
+      '- scrollUntilVisible:',
+      '- runFlow:',
+      '- tapOn:',
+      '- tapOn:',
+      '- extendedWaitUntil:',
+      '- scrollUntilVisible:',
+      '- runFlow:',
+    ],
+  )
+  for (const [i, [name, ok]] of expected.entries()) assert.ok(ok(cmds[i]), `${name}:\n${cmds[i]}`)
+  // the title is looked for only there, and the swipe comes right after it is centred
+  assert.equal(steps.filter((s) => s.includes('text: "Profit / Loss"')).length, 1)
+  assert.match(steps[block + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
   // a zoom would leave the title where it was; a scroll takes it off the screen
-  assert.match(steps[centred + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
+  assert.match(steps[block + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
   // what is below the payoff: its Maximum profit and loss cards, then its table. The fling's
   // length varies, and one landed past both cards at font 1 and 1.3 (run 46405913913), so any of
   // the three counts. What-If is not reached at 1.3 (run 46342091798).
   assert.equal(
-    steps[centred + 3],
+    steps[block + 3],
     '- assertVisible: "Maximum (profit|loss)|Representative payoff values"',
   )
   assert.ok(!steps.some((s) => s.includes('What-If Simulator')))
-  assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
+  assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], block) > block)
 })
 
 // ux-bar T16F-02: the ranked list may not mount the row, so the search finds it; Review is pinned
@@ -653,10 +746,20 @@ test('chart-sync-device: chart sync on, then the shared onboarding; the line and
     }
   }
   const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], 2)
+  const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ready)
+  // the line is More's last row, below the fold: scrolled to (three swipes at font 1.3, each
+  // look up to 14 s while the chart ticks, run 46597189001), then the sheet swiped to its end
+  const scroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-setup-note', 'timeout: 60000'],
+    more,
+  )
+  const end = stepAt(steps, ['- swipe:'], scroll)
+  assert.equal(scroll + 1, end)
   const line = stepAt(
     steps,
     ['- extendedWaitUntil:', 'id: chart-setup-note', 'text: "Chart setup comes from OpenAlgo web"'],
-    ready,
+    end,
   )
   const shot = stepAt(steps, ['- takeScreenshot: chart-setup-note'], line)
   const tap = stepAt(steps, ['- tapOn:', 'id: chart-setup-note'], shot)
@@ -698,6 +801,8 @@ const DEFAULT_PASS = [
   'gtt-analyzer',
   'depth-levels',
   'chart-analyzer',
+  'chart-controls',
+  'search-categories',
   'tools-maxpain',
   'optionchain-analyzer',
   'tools-strategy-basket',
@@ -715,6 +820,9 @@ const PHONE_PASS = [
   'optionchain-analyzer',
   'tools-strategy-basket',
   'arbitrage-analyzer',
+  'chart-analyzer',
+  'chart-controls',
+  'search-categories',
   'account-onetap',
   'device-off',
   'desktop-not-yet',
@@ -764,5 +872,153 @@ test('CI runs every flow on PROFILE 2.0.3.7 in one block, each from a reset mock
   for (const f of ['device-off', 'desktop-not-yet', 'chart-sync-device']) {
     const at = script.indexOf(`reset_mock\n          run_flow ${f}`, pass)
     assert.ok(at > pass && at < reset, `${f} in the phone pass`)
+  }
+})
+
+/** Every tap, long press and scroll in a step, and how many of them carry the 500 ms settle. */
+function settles(step) {
+  const acts = (step.match(/^\s*(?:- )?(?:tapOn|longPressOn|scrollUntilVisible|swipe):/gm) ?? [])
+    .length
+  const set = (step.match(/waitToSettleTimeoutMs: 500[ \t]*(?:\n|$)/g) ?? []).length
+  return { acts, set }
+}
+
+// The chart ticks 10 times a second in the mock, so after onboarding every tap and scroll on it
+// waits at most 500 ms to settle; no step asserts a price or a market state, and a scroll's
+// landing never matters (Global Constraints).
+function pinsSettle(f) {
+  const steps = stepsOf(f)
+  for (const s of steps.slice(1)) {
+    const { acts, set } = settles(s)
+    assert.equal(set, acts, `${f}: settles in 500 ms: ${s.split('\n').slice(0, 2).join(' ')}`)
+  }
+  assert.equal(steps[0], '- runFlow: onboarding-live.yaml')
+  assert.ok(!/launchApp/.test(readFileSync(join(e2e, `${f}.yaml`), 'utf8')))
+  return steps
+}
+
+test('chart-controls: the bar, a long press through the overlay, the interval sheet, Draw, Indicators and More (RF 2)', () => {
+  const steps = pinsSettle('chart-controls')
+  const row = stepAt(steps, ['- scrollUntilVisible:', 'id: watch-row-NSE-RELIANCE'])
+  const chart = stepAt(steps, ['- tapOn:', 'id: inst-chart'], row)
+  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready', 'timeout: 20000'], chart)
+  let at = ready
+  for (const c of ['symbol', 'interval', 'draw', 'indicators', 'buy', 'sell', 'more']) {
+    at = stepAt(steps, ['- assertVisible:', `id: chart-bar-${c}`], at)
+  }
+  const bar = stepAt(steps, ['- takeScreenshot: chart-bar'], at)
+  // the long press goes through the overlay's symbol to the price menu, which Cancel closes
+  const press = stepAt(steps, ['- longPressOn:', 'id: chart-overlay-symbol'], bar)
+  const title = stepAt(
+    steps,
+    ['- extendedWaitUntil:', 'id: chart-price-title', 'timeout: 5000'],
+    press,
+  )
+  const cancel = stepAt(steps, ['- tapOn:', 'id: chart-price-cancel'], title)
+  // the interval sheet: open, shot, the 15m row (below the fold, scrolled to) picked
+  const open = stepAt(steps, ['- tapOn:', 'id: chart-bar-interval'], cancel)
+  const sheet = stepAt(steps, ['- assertVisible:', 'id: interval-sheet'], open)
+  const shot = stepAt(steps, ['- takeScreenshot: interval-sheet'], sheet)
+  // each look in a sheet waits for the ticking chart to settle: 27 s for this one in run 46597189001
+  const scroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: interval-row-15MIN', 'timeout: 60000'],
+    shot,
+  )
+  const pick = stepAt(steps, ['- tapOn:', 'id: interval-row-15MIN'], scroll)
+  assert.equal(scroll + 1, pick)
+  const label = stepAt(steps, ['id: chart-bar-interval', 'text: 15m'], pick)
+  // the star on 1H, from a known state: unstarred first, then starred (the favourite shows,
+  // scrolled up to) and unstarred (it goes)
+  const reopen = stepAt(steps, ['- tapOn:', 'id: chart-bar-interval'], label)
+  const star = stepAt(steps, ['id: interval-star-1H', 'checked: true'], reopen)
+  const on = stepAt(steps, ['- tapOn:', 'id: interval-star-1H'], star + 1)
+  const fav = stepAt(steps, ['- scrollUntilVisible:', 'id: interval-fav-1H', 'direction: UP'], on)
+  const off = stepAt(steps, ['- tapOn:', 'id: interval-star-1H'], fav)
+  const gone = stepAt(steps, ['notVisible:', 'id: interval-fav-1H'], off)
+  const range = stepAt(steps, ['- tapOn:', 'id: interval-range-5D'], gone)
+  stepAt(steps, ['id: chart-bar-interval', 'text: 5m'], range)
+  // Draw (shipped, Task 5) selects and deselects
+  const draw = stepAt(steps, ['- tapOn:', 'id: chart-bar-draw'], range)
+  const drawOn = stepAt(steps, ['id: chart-bar-draw', 'selected: true'], draw)
+  const drawOff = stepAt(steps, ['- tapOn:', 'id: chart-bar-draw'], drawOn)
+  stepAt(steps, ['id: chart-bar-draw', 'selected: false'], drawOff)
+  // Indicators opens the widget's search, which Close shuts. The field reads its label and its
+  // placeholder together, so the words are matched as its start (run 46597189001).
+  const ind = stepAt(steps, ['- tapOn:', 'id: chart-bar-indicators'], drawOff)
+  const search = stepAt(steps, ['"Search indicators.*"', 'timeout: 10000'], ind)
+  stepAt(steps, ['- tapOn:', 'text: "Close"'], search)
+  // More: the sheet, its shot, Heikin Ashi picked; reopened it is the selected type; Candlestick back.
+  // Heikin Ashi is below the fold of the sheet's first snap point: scrolled to before each use.
+  const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], search)
+  const moreSheet = stepAt(steps, ['- assertVisible:', 'id: chart-more-sheet'], more)
+  const moreShot = stepAt(steps, ['- takeScreenshot: chart-more'], moreSheet)
+  const haScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
+    moreShot,
+  )
+  const ha = stepAt(steps, ['- tapOn:', 'id: chart-more-type-HEIKIN-ASHI'], haScroll)
+  assert.equal(haScroll + 1, ha)
+  const again = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ha)
+  const selScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
+    again,
+  )
+  const sel = stepAt(steps, ['id: chart-more-type-HEIKIN-ASHI', 'selected: true'], selScroll)
+  assert.equal(selScroll + 1, sel)
+  const backScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-CANDLESTICK', 'direction: UP'],
+    sel,
+  )
+  const back = stepAt(steps, ['- tapOn:', 'id: chart-more-type-CANDLESTICK'], backScroll)
+  assert.equal(backScroll + 1, back)
+  stepAt(steps, ['- tapOn:', 'id: chart-back'], back)
+  // three shots, as the phone pass names them
+  const shots = steps.filter((s) => s.startsWith('- takeScreenshot:')).map((s) => s.split(': ')[1])
+  assert.deepEqual(shots, ['chart-bar', 'interval-sheet', 'chart-more'])
+  // no price and no market state
+  assert.ok(
+    !/ltp|price: |market (open|closed)/i.test(steps.join('\n').replace(/chart-price-/g, '')),
+  )
+})
+
+test('search-categories: a tab, the toggle on and off, then a pick from the chart that changes it in place', () => {
+  const steps = pinsSettle('search-categories')
+  const add = stepAt(steps, ['- tapOn:', 'id: wl-search-add'])
+  const input = stepAt(steps, ['- tapOn:', 'id: search-input'], add)
+  assert.equal(steps[input + 1], '- inputText: "NIFTY30DEC26"')
+  const tab = stepAt(steps, ['- tapOn:', 'id: search-tab-FUTURES'], input)
+  const fut = stepAt(steps, ['- scrollUntilVisible:', 'id: search-row-NFO-NIFTY30DEC26FUT'], tab)
+  const ce = stepAt(steps, ['- assertNotVisible:', 'id: search-row-NFO-NIFTY30DEC2624000CE'], fut)
+  const shot = stepAt(steps, ['- takeScreenshot: search-categories'], ce)
+  const on = stepAt(steps, ['- tapOn:', 'id: search-toggle-NFO-NIFTY30DEC26FUT'], shot)
+  const added = stepAt(steps, ['id: search-added-NFO-NIFTY30DEC26FUT'], on)
+  assert.ok(!steps[added].includes('notVisible'))
+  const off = stepAt(steps, ['- tapOn:', 'id: search-toggle-NFO-NIFTY30DEC26FUT'], added)
+  const gone = stepAt(steps, ['notVisible:', 'id: search-added-NFO-NIFTY30DEC26FUT'], off)
+  // Back only while the field is on screen (trading-analyzer's: hideKeyboard is itself a Back)
+  const leave = stepAt(steps, ['- repeat:', 'id: search-input', 'times: 2', '- back'], gone)
+  // the chart, then its symbol opens search, and the pick changes the chart in place
+  const chart = stepAt(steps, ['- tapOn:', 'id: inst-chart'], leave)
+  const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], chart)
+  const sym = stepAt(steps, ['- tapOn:', 'id: chart-bar-symbol'], ready)
+  const field = stepAt(steps, ['- tapOn:', 'id: search-input'], sym)
+  assert.equal(steps[field + 1], '- inputText: "INFY"')
+  const pick = stepAt(steps, ['- tapOn:', 'id: search-row-NSE-INFY'], field)
+  const title = stepAt(steps, ['id: chart-overlay-symbol', 'text: INFY', 'timeout: 10000'], pick)
+  const still = stepAt(steps, ['- assertVisible:', 'id: chart-ready'], title)
+  stepAt(steps, ['- tapOn:', 'id: chart-back'], still)
+  assert.ok(steps.filter((s) => s.startsWith('- takeScreenshot:')).length === 1)
+})
+
+test("chart-analyzer buys from the bar, and no flow names the page's old Chart buy", () => {
+  const steps = stepsOf('chart-analyzer')
+  stepAt(steps, ['- tapOn:', 'id: chart-bar-buy', 'waitToSettleTimeoutMs: 500'])
+  for (const n of readdirSync(e2e).filter((x) => x.endsWith('.yaml'))) {
+    const text = readFileSync(join(e2e, n), 'utf8')
+    assert.ok(!/chart-buy|Chart buy/i.test(text), `${n} names the old Chart buy`)
   }
 })

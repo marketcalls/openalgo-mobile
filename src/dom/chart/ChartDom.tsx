@@ -12,7 +12,12 @@ import './tiers'
 
 import { useDOMImperativeHandle } from 'expo/dom'
 import { type OpenAlgoLiveDataFeed, registeredIndicators } from 'openalgo-charts'
-import { createWidget, type Widget, type WidgetBusEvents } from 'openalgo-charts/widget'
+import {
+  type AsyncStorageLike,
+  createWidget,
+  type Widget,
+  type WidgetBusEvents,
+} from 'openalgo-charts/widget'
 import { type CSSProperties, type JSX, useEffect, useRef, useState } from 'react'
 import {
   type CalendarSpecJson,
@@ -23,6 +28,7 @@ import {
   type ChartSetupInit,
   type DomEntryProps,
   type DomEvent,
+  isChartCommand,
   type JSONValue,
 } from '~/dom/bridge/protocol'
 import { createDomClient, type DomClient } from '~/dom/web/client'
@@ -30,18 +36,25 @@ import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
 import type { SessionCalendars } from './calendars'
+import {
+  chartTypeList,
+  createStateReporter,
+  openFolded,
+  runCommand,
+  savedFavourites,
+} from './commands'
 import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
 import { DOM_BUNDLE } from './marker'
 import { createFacts, registerScripts } from './openscript'
-import { checkJournal, type SetupRun, startSetup } from './setup'
+import { checkJournal, type SetupRun, STATE_KEY, startSetup } from './setup'
 import { chartTheme, keepAppPalette } from './theme'
 import { attachTrading, holdTradePushes } from './trading/glue'
 import { savedInterval, widgetOptions } from './widgetOptions'
 
 type Scheme = ChartDomProps['scheme']
 
-// The widget injects its own styles; the page adds two rules, NO_ALERTS and BAR_LABELS.
+// The widget injects its own styles; the page adds one rule, NO_ALERTS.
 const ROOT_STYLE: CSSProperties = {
   position: 'fixed',
   inset: 0,
@@ -55,21 +68,16 @@ const MAX_MESSAGE = 500
 /**
  * The widget's own alerts are left out (design 7.9): they fire only while this page is open and in
  * front, as a toast on the chart, so the trader would miss one with the app closed. Its Alerts
- * button (the topbar's) and row (the phone's More sheet) are hidden; the price menu that offers
- * one more is the long press's, which is native's.
+ * button (the topbar's) and row (the phone's More sheet) are hidden, should either come back: both
+ * are off since 0.3.0 (design 4). The price menu that offers one more is the long press's, which is
+ * native's.
  */
 const NO_ALERTS = '.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}'
-/**
- * The phone footer's labels (Draw, Indicators, Objects, More) on one line each: at 360 px a
- * quarter of the bar is too narrow for "Indicators" at the widget's size, which then broke
- * mid-word. The label shrinks with the width, never below 12 px nor above the widget's own size,
- * and an ellipsis is the last resort. Above the widget's `.oac-widget .oac-mobile__action`.
- */
-const BAR_LABELS =
-  '.oac-widget .oac-mobile__bar>.oac-mobile__action{white-space:nowrap;overflow:hidden;' +
-  'text-overflow:ellipsis;padding-inline:4px;font-size:clamp(12px,3.4vw,1em)}'
 /** At most one page error a second reaches native: a throw on every frame would flood it. */
 const ERROR_EVERY_MS = 1_000
+/** The longest `ready` waits for the save of the fold the page opens with: the widget writes it
+ *  250 ms after (its SAVE_DEBOUNCE_MS), after any write of its state still out. */
+const FOLD_SAVE_WAIT_MS = 2_000
 /** Chromium's harmless "ResizeObserver loop completed with undelivered notifications". */
 const RESIZE_LOOP = /ResizeObserver loop/
 const ignore = () => {}
@@ -140,6 +148,21 @@ function objectUrls(): WorkerDeps {
 
 type Page = { setScheme(scheme: Scheme): void; dispose(): void }
 
+/**
+ * The storage the widget writes through, calling `sent` each time it hands native a write of its
+ * state. By then the write's message is posted: the bridged storage posts as it is called.
+ */
+function tellingStateWrites(storage: AsyncStorageLike, sent: () => void): AsyncStorageLike {
+  return {
+    ...storage,
+    setItem(key, value) {
+      const out = storage.setItem(key, value)
+      if (key === STATE_KEY) sent()
+      return out
+    },
+  }
+}
+
 /** The page once mounted: the widget is built on chart.init, then follows native's pushes. */
 function openPage(
   client: DomClient,
@@ -153,10 +176,19 @@ function openPage(
   let live: OpenAlgoLiveDataFeed | null = null
   let stopPalette: (() => void) | null = null
   let trading: { dispose(): void } | null = null
+  // The floating bar's side (design 4): the intervals the widget offers, the web's interval
+  // favourites for ready, and the state it reports from ready on.
+  let offered: readonly string[] = []
+  let favourites: string[] | null = null
+  let reporter: { report(): void; dispose(): void } | null = null
+  let stopCommands: (() => void) | null = null
   // Chart sync (design 11.4): the web's setup, and the trader's custom indicators' workers.
   let run: SetupRun | null = null
   let custom: CustomJs | null = null
   let finished: Promise<void> = Promise.resolve()
+  // The fold the page opens with, settled once its save has gone to native (design 8.1).
+  let opened: Promise<void> = Promise.resolve()
+  let stateWritten: (() => void) | null = null
   // The trade pushes that come while the widget is being built, for the trading glue.
   const held = holdTradePushes(client)
   let calendars: SessionCalendars | null = null
@@ -173,8 +205,8 @@ function openPage(
     if ('error' in e) return fail(e.error ?? 'The chart could not load this instrument.')
     twoFrames()
       // with a setup: its restore, and the first calculation of each custom study, so the
-      // report says what this phone left out
-      .then(() => Promise.all([finished, custom?.settled()]))
+      // report says what this phone left out; and the opening fold, saved
+      .then(() => Promise.all([finished, custom?.settled(), opened]))
       .then(() => (disposed ? null : probeCsp(window)))
       .then((csp) => {
         if (csp === null || disposed) return
@@ -183,6 +215,8 @@ function openPage(
           indicators: registeredIndicators().length,
           mobile: w.root.dataset.mobile === 'true',
           csp,
+          chartTypes: chartTypeList(),
+          favourites,
         }
         if (run !== null) {
           const { dropped, customJs } = run.report()
@@ -192,7 +226,49 @@ function openPage(
           info.customJs = customJs
         }
         send({ v: 1, kind: 'event', name: 'ready', info })
+        listen(w)
       }, fail)
+  }
+
+  /** From ready on: the bar's state goes to native, and native's commands come to the widget. */
+  function listen(w: Widget) {
+    const r = createStateReporter(w, (state) =>
+      send({ v: 1, kind: 'event', name: 'chartState', state }),
+    )
+    reporter = r
+    r.report()
+    stopCommands = client.onPush(CHART_TOPICS.command, (p) => {
+      // a command the page cannot read, or one for a page closing, changes nothing
+      if (!isChartCommand(p) || disposed || w.isDestroyed) return
+      if (runCommand(w, p, offered)) r.report()
+    })
+  }
+
+  /** Settles at the next write of the widget's state handed to native, or after `ms`. */
+  function nextStateWrite(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms)
+      function done() {
+        clearTimeout(timer)
+        stateWritten = null
+        resolve()
+      }
+      stateWritten = done
+    })
+  }
+
+  /**
+   * Draw (design 8.1): the page opens with the drawing rail folded, once its stored layout and a
+   * setup's restore have landed, so neither brings it back out. Its save goes to native before
+   * ready, the setup's with it: native counts no write that comes before ready as the trader's
+   * change (chart sync's "Changes made here" hint, ruling V-R10). With a setup the restore is made
+   * even over a folded rail, as the one save the page can wait for.
+   */
+  function openWithRailFolded(w: Widget, setup: boolean): Promise<void> {
+    if (disposed || w.isDestroyed) return Promise.resolve()
+    const folded = openFolded(w, setup)
+    // the save comes SAVE_DEBOUNCE_MS after the restore: armed now, it is the next one
+    return folded?.applied ? nextStateWrite(FOLD_SAVE_WAIT_MS) : Promise.resolve()
   }
 
   /** The trader's code (design 11.4 step 2): OpenScript studies, then custom JS modules. */
@@ -218,10 +294,20 @@ function openPage(
         ? null
         : await startSetup({ setup, bridged, register: () => registerCode(setup) })
     const storage = run?.storage ?? bridged
-    const saved = run === null ? await savedInterval(storage) : run.interval
+    const [saved, stars] = await Promise.all([
+      run === null ? savedInterval(storage) : run.interval,
+      savedFavourites(storage),
+    ])
+    favourites = stars
     if (disposed) return
     const feeds = createChartFeeds(client)
-    const options = widgetOptions(init, { scheme: scheme(), feed: feeds.cached, storage, saved })
+    const options = widgetOptions(init, {
+      scheme: scheme(),
+      feed: feeds.feed,
+      storage: tellingStateWrites(storage, () => stateWritten?.()),
+      saved,
+    })
+    offered = options.intervals ?? []
     calendars = options.sessionCalendar
     if (pendingCalendars) calendars.replace(pendingCalendars)
     live = feeds.live
@@ -233,6 +319,12 @@ function openPage(
     trading = attachTrading(w, client, feeds.live, held.seed)
     held.stop()
     finished = run?.finish(w).catch(() => {}) ?? finished
+    const synced = run !== null
+    opened = w.ready
+      .then(() => finished)
+      .then(() => openWithRailFolded(w, synced))
+      // a fold the widget refused leaves the rail as stored: the page still opens
+      .catch(ignore)
     let settled = false
     const off = w.on('data', (e) => {
       if (settled) return
@@ -285,6 +377,8 @@ function openPage(
     dispose() {
       disposed = true
       for (const off of offs) off()
+      stopCommands?.()
+      reporter?.dispose()
       held.stop()
       stopPalette?.()
       trading?.dispose()
@@ -358,7 +452,7 @@ export default function ChartDom({
 
   return (
     <>
-      <style>{NO_ALERTS + BAR_LABELS}</style>
+      <style>{NO_ALERTS}</style>
       <div ref={rootRef} style={ROOT_STYLE} />
     </>
   )

@@ -3,13 +3,13 @@
 // - drag to modify with a ghost at the old price, snapped to the tick (2706-2745), once the finger
 //   has moved past the chart's own tap slop;
 // - the close buttons (2746-2760);
-// - the depth subscription that prices the buttons (6614-6620). Here it is a second
+// - the depth subscription (6614-6620), which prices the position lines' P&L. Here it is a second
 //   subscription, beside the widget's own bars, and it names the interval (preflight
 //   conflict 22).
-// The page places nothing: a tap, a drag, an X and a long press each become a ChartIntent for
-// native's order flows, always for the instrument the chart shows. Native reads the book fresh
-// before it acts (RF 1, RF 2), and a dragged line goes back to the book price until a push
-// moves it (RF 6).
+// The page places nothing: a drag, an X and a long press each become a ChartIntent for native's
+// order flows, always for the instrument the chart shows. Native reads the book fresh before it
+// acts (RF 1, RF 2), and a dragged line goes back to the book price until a push moves it (RF 6).
+// BUY and SELL are the native bar's (0.3.0): the page draws no trade buttons.
 import { type OpenAlgoLiveDataFeed, type PriceLine, roundToTick } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
 import {
@@ -33,9 +33,8 @@ import {
   syncPositionLines,
 } from './lines'
 import { attachLongPress } from './longPress'
-import { mountTradePanel } from './panel'
 
-/** The book depth the buttons are priced from (terminal.ts:6619). */
+/** The book depth the terminal subscribes to (terminal.ts:6619); the lines read its LTP. */
 const DEPTH_LEVEL = 5
 /** The chart's own tap slop (openalgo-charts `_movedFromPress`): a finger that moves no more taps. */
 const TAP_SLOP_PX = 3
@@ -126,7 +125,7 @@ export function attachTrading(
   seed: TradeSeed,
 ): { dispose(): void } {
   const chart = widget.chart
-  // The chart's own element: the panel sits on the plot, and a press there is priced.
+  // The chart's own element: a press there is priced.
   const plot = widget.root.querySelector<HTMLElement>('.oac-chart') ?? widget.root
   const orderRecs = new Map<string, OrderLineRec>()
   const positionRecs = new Map<string, PriceLine>()
@@ -150,10 +149,6 @@ export function attachTrading(
     client.call({ v: 1, kind: 'intent', intent }).catch(ignore)
   }
 
-  const panel = mountTradePanel(plot, {
-    colors: colors(),
-    onTrade: (side, lots) => send({ type: 'trade', side, lots }),
-  })
   const extent = () => lineExtent(chart.plotRect(chart.primaryPaneIndex())?.width ?? 0)
   const drawOrders = () => syncOrderLines(chart, orderRecs, orders, colors(), extent())
   const drawPositions = () =>
@@ -167,7 +162,6 @@ export function attachTrading(
     // A meta for an instrument the chart has left is not this chart's.
     if (next !== null && (next.exchange !== shown.exchange || next.symbol !== shown.symbol)) return
     meta = next
-    panel.setMeta(next)
     const key = next !== null && !next.quoteOnly ? `${next.exchange}:${next.symbol}` : null
     if (depth?.key === key) return
     stopDepth()
@@ -177,7 +171,6 @@ export function attachTrading(
       req,
       (d) => {
         if (isPrice(d.ltp)) ltp = d.ltp
-        panel.setPrices(d.bids[0]?.price, d.asks[0]?.price, d.ltp)
         if (positionRecs.size > 0) drawPositions()
       },
       { depthLevel: DEPTH_LEVEL },
@@ -309,7 +302,6 @@ export function attachTrading(
   ]
 
   setMeta(seed.meta)
-  panel.setPrices(undefined, undefined, ltp ?? undefined)
   drawOrders()
   drawPositions()
 
@@ -319,7 +311,6 @@ export function attachTrading(
       widget.root.removeEventListener('contextmenu', noMenu, true)
       plot.removeEventListener('pointerdown', onDown, true)
       stopDepth()
-      panel.dispose()
       if (widget.isDestroyed) return
       orders = []
       positions = []
