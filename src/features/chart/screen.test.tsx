@@ -1535,6 +1535,30 @@ describe('the bar', () => {
     await pass(1_000)
   })
 
+  test("Market depth follows 0.2.0's rule, by exchange: offered while the instrument's metadata is still out", async () => {
+    // not in today's cache: its metadata waits for a `/symbol` read that has not come
+    const symbol = gate()
+    await setup({ 'POST /api/v1/symbol': symbol.route })
+    try {
+      await open(<ChartScreen initial={TCS} />)
+      await load()
+      await pass(3_000)
+      await settle()
+      expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ meta: null })])
+      await ready()
+      // no BUY or SELL without the metadata; depth is the exchange's to decide
+      expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
+      await press('chart-bar-more')
+      await press('chart-more-depth')
+      expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3ATCS')
+    } finally {
+      symbol.open(
+        success({ symbol: 'TCS', exchange: 'NSE', name: 'TCS LTD', lotsize: 1, tick_size: 0.1 }),
+      )
+      await pass(1_000)
+    }
+  })
+
   test("BUY from the bar opens the ticket the page's BUY opened: no type, lots in units, source chart (RF 3)", async () => {
     usePrefs.setState({
       oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, fno: { product: 'NRML', qty: 2 } },

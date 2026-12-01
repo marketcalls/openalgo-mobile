@@ -4,6 +4,7 @@
 // which drew them in 0.2.0 (dom/chart/trading/panel.ts): the guard, the bound and the first
 // count are that panel's, so an order from the bar is the order the page's BUY or SELL made.
 import type { ChartMeta } from '~/dom/bridge/protocol'
+import { isQuoteOnly } from '~/market/instruments/exchanges'
 
 /** The web terminal's double-fire guard (terminal.ts:948): a tap inside it is the same tap. */
 export const ORDER_COOLDOWN_MS = 120
@@ -42,9 +43,12 @@ export function showsTrade(ready: boolean, meta: ChartMeta | null): boolean {
   return ready && meta !== null && !meta.quoteOnly
 }
 
-/** Market depth is offered where the instrument has one: not for an index, nor before its metadata is in. */
-export function showsDepth(meta: ChartMeta | null): boolean {
-  return meta !== null && !meta.quoteOnly
+/**
+ * Market depth is offered for anything tradeable, by its exchange: 0.2.0's header rule, so not for
+ * an index, and not waiting for the instrument's metadata.
+ */
+export function showsDepth(exchange: string): boolean {
+  return !isQuoteOnly(exchange)
 }
 
 /** The legend's top, in dp from the plot's top edge: under the overlay line, at most 240. */

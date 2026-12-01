@@ -8,6 +8,7 @@ import {
   legendTopOf,
   MAX_LOTS,
   ORDER_COOLDOWN_MS,
+  showsDepth,
   showsTrade,
 } from './bar'
 
@@ -69,4 +70,11 @@ test('legendTopOf: the overlay height plus 6, rounded up; 76 before a layout; ne
     expect(Number.isInteger(top) && top >= 0 && top <= 240).toBe(true)
   }
   expect(legendTopOf(Number.NaN)).toBe(LEGEND_FALLBACK_TOP)
+})
+
+test("Market depth is 0.2.0's rule, by exchange: anything tradeable, never an index", () => {
+  for (const ex of ['NSE', 'BSE', 'NFO', 'MCX', 'CDS', 'CRYPTO']) expect(showsDepth(ex)).toBe(true)
+  for (const ex of ['NSE_INDEX', 'BSE_INDEX', 'MCX_INDEX', 'GLOBAL_INDEX']) {
+    expect(showsDepth(ex)).toBe(false)
+  }
 })

@@ -734,7 +734,7 @@ function Chart({ opening }: { opening: Inst }) {
         <ChartMoreSheet
           chartTypes={moreSheet.chartTypes}
           chartType={barState?.chartType ?? null}
-          depth={showsDepth(meta)}
+          depth={showsDepth(inst.exchange)}
           setupLine={note.line}
           onChartType={(id) => command({ cmd: 'chartType', id })}
           onPanel={(panel) => command({ cmd: 'open', panel })}
