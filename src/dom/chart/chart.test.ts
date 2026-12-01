@@ -957,29 +957,39 @@ describe('ChartDom', () => {
     expect(page.errors()).toEqual([])
   })
 
-  // Ruling V-R11: the widget's lookbackBars is 500 bars of clock time, about 78 market bars of 15m
-  // at 09:50 on a Tuesday, under HalfTrend's 100-bar ATR. The first load is the web's window.
-  test("the first load of a series reaches back the web's window, enough for HalfTrend's channels, fills and labels; refresh and scroll-back stay as they were", async () => {
-    // Tuesday 1 December 2026, 09:50 IST, the clock running from there
+  /** The IST date strings and interval a page's history request asked for. */
+  const historyBody = (m: DomToNative) =>
+    (m.kind === 'request' ? m.body : null) as {
+      interval: string
+      start_date: string
+      end_date: string
+    }
+
+  /**
+   * NIFTY's December future on 15m at 09:50 IST on Tuesday 1 December 2026, the clock running from
+   * there, over a history that answers session bars (09:15 to 15:30 IST, weekdays) for exactly the
+   * dates asked, up to now.
+   */
+  async function openNifty15m(o: { width?: number } = {}) {
+    // with a width, the plot is that wide before the first bars come, as in a WebView
+    let size = () => {}
+    const sized = new Promise<void>((resolve) => {
+      size = resolve
+    })
+    if (o.width === undefined) size()
     const T = utc('2026-12-01T04:20:00Z')
     const realNow = Date.now.bind(Date)
     const started = realNow()
     jest.spyOn(Date, 'now').mockImplementation(() => T * 1000 + (realNow() - started))
     const IST = 19_800
-    /** NFO's 15-minute session bars for every weekday from `start` to `end` (IST dates), up to now. */
     function sessionBars(start: string, end: string, minutes: number): JSONValue {
       const out: JSONValue[] = []
       const now = Math.floor(Date.now() / 1000)
       for (let day = utc(`${start}T00:00:00Z`); day <= utc(`${end}T00:00:00Z`); day += 86_400) {
         const weekday = new Date(day * 1000).getUTCDay()
         if (weekday === 0 || weekday === 6) continue
-        // 09:15 to 15:30 IST
-        for (
-          let t = day + 9 * 3600 + 15 * 60 - IST;
-          t < day + 15.5 * 3600 - IST;
-          t += minutes * 60
-        ) {
-          if (t > now) break
+        const open = day + 9 * 3600 + 15 * 60 - IST
+        for (let t = open; t < day + 15.5 * 3600 - IST && t <= now; t += minutes * 60) {
           const i = (t - utc('2026-01-01T00:00:00Z')) / (minutes * 60)
           const close = 26_000 + 300 * Math.sin(i / 15) + 40 * Math.sin(i / 3)
           out.push({
@@ -995,20 +1005,16 @@ describe('ChartDom', () => {
       }
       return out
     }
-    const body = (m: DomToNative) =>
-      (m.kind === 'request' ? m.body : null) as {
-        interval: string
-        start_date: string
-        end_date: string
-      }
     const page = await mountChart({
       answer: (m) => {
         if (m.kind === 'storage' && m.op === 'get')
           return { status: 200, body: JSON.stringify({ version: 1, interval: '15m' }) }
         if (!isHistory(m)) return undefined
-        const b = body(m)
-        const minutes = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }[b.interval] ?? 15
-        return ok(sessionBars(b.start_date, b.end_date, minutes))
+        return sized.then(() => {
+          const b = historyBody(m)
+          const minutes = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }[b.interval] ?? 15
+          return ok(sessionBars(b.start_date, b.end_date, minutes))
+        })
       },
     })
     const built = jest.spyOn(glue, 'attachTrading')
@@ -1018,10 +1024,22 @@ describe('ChartDom', () => {
       inst: { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' },
       calendars: { NFO },
     })
-    await waitFor(page.ready)
+    await waitFor(() => built.mock.calls.length > 0)
     const w = built.mock.calls[0]?.[0] as Widget
+    if (o.width !== undefined) {
+      const width = o.width
+      await act(async () => w.chart.applySize(width, 600))
+      size()
+    }
+    await waitFor(page.ready)
     expect(w.interval()).toBe('15m')
-    const histories = () => page.sent.filter(isHistory).map(body)
+    return { page, w, histories: () => page.sent.filter(isHistory).map(historyBody) }
+  }
+
+  // Ruling V-R11: the widget's lookbackBars is 500 bars of clock time, about 78 market bars of 15m
+  // at 09:50 on a Tuesday, under HalfTrend's 100-bar ATR. The first load is the web's window.
+  test("the first load of a series reaches back the web's window, enough for HalfTrend's channels, fills and labels; refresh and scroll-back stay as they were", async () => {
+    const { page, w, histories } = await openNifty15m()
     // 60 days back, as the web's lookbackDays('15m')
     expect(histories()[0]).toMatchObject({
       interval: '15m',
@@ -1072,6 +1090,52 @@ describe('ChartDom', () => {
     await waitFor(() => histories().some((h) => h.interval === '1h'))
     expect(histories().find((h) => h.interval === '1h')?.start_date).toBe('2026-06-04')
     expect(page.errors()).toEqual([])
+  })
+
+  // V-R11's first view. On OpenAlgo TV the 60-day first load opened fitted to all ~1,075 bars of
+  // 15m. The phone's widget has no navigation default, so it opens at its own 8 px bar spacing
+  // (widget.ts: defaultBarSpacing = timeScale.barSpacing ?? 8) on the latest bars and the 4-bar
+  // pad: about 38 bars on a 360 dp phone, never the whole history. Pinned here, 60 days loaded.
+  test('the chart opens on its latest bars at 8 px with a 4-bar pad, never fitted to the whole 60 days; zoom, a refresh and scroll-back keep the view, and a new interval opens on it again', async () => {
+    // jsdom lays nothing out: the plot has a phone's width before the first bars come
+    const { w, histories } = await openNifty15m({ width: 360 })
+    const bars = () => w.dataController?.bars().length ?? 0
+    const view = () => w.chart.getVisibleLogicalRange()
+    const scale = w.chart.timeScale
+    const n = bars()
+    expect(n).toBeGreaterThan(1_000)
+    /** The default view: the newest bar and the pad at the right edge, at 8 px a bar. */
+    const expectDefault = (count: number) => {
+      expect(scale.barSpacing).toBe(8)
+      expect(scale.rightOffset).toBe(4)
+      expect(view().to).toBeCloseTo(count - 1 + 4, 0)
+      expect(view().to - view().from).toBeCloseTo(scale.width / 8, 0)
+      // a phone's handful of bars, not the history
+      expect(view().to - view().from).toBeLessThan(60)
+    }
+    expectDefault(n)
+
+    // a pinch: the refresh after it keeps it
+    await act(async () => w.chart.setVisibleLogicalRange({ from: n - 90, to: n + 3 }))
+    await act(async () => void (await w.dataController?.refresh()))
+    expect(view().from).toBeCloseTo(n - 90, 0)
+    expect(view().to).toBeCloseTo(n + 3, 0)
+
+    // a scroll to the oldest bars, and the older page it loads: the same bars stay in view
+    await act(async () => w.chart.setVisibleLogicalRange({ from: -2, to: 58 }))
+    await act(async () => void (await w.dataController?.loadMore()))
+    const added = bars() - n
+    expect(added).toBeGreaterThan(0)
+    expect(view().from).toBeCloseTo(added - 2, 0)
+    expect(view().to - view().from).toBeCloseTo(60, 0)
+
+    // another interval is a new load: the default view again, on its own latest bars
+    const asked = histories().length
+    await act(async () => void (await w.setInterval('1h')))
+    await waitFor(() => histories().length > asked && bars() > 0 && w.interval() === '1h')
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(bars()).toBeGreaterThan(120)
+    expectDefault(bars())
   })
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
