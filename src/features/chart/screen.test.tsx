@@ -1805,6 +1805,25 @@ describe('symbol', () => {
     expect(pushes(CHART_TOPICS.command)).toHaveLength(1)
   })
 
+  test('the symbol is a button only on a ready page: before then a pick would ask a page that cannot show it', async () => {
+    await setup()
+    await open()
+    await load()
+    // loading: the symbol reads as it shows, and a press opens no search
+    const symbol = () => screen.getByTestId('chart-bar-symbol')
+    expect(symbol()).toHaveTextContent('RELIANCE')
+    expect(symbol()).not.toHaveProp('accessibilityRole', 'button')
+    expect(symbol()).not.toHaveProp('accessibilityHint', SYMBOL_HINT)
+    await fireEvent.press(symbol())
+    await pass(20)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+
+    await ready()
+    expect(symbol()).toHaveProp('accessibilityRole', 'button')
+    await press('chart-bar-symbol')
+    expect(String(mockRouter.push.mock.calls.at(-1)?.[0])).toMatch(/^\/search\?pick=/)
+  })
+
   test('a pick after the chart has closed goes nowhere', async () => {
     const s = await setup()
     await open()

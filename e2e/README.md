@@ -315,8 +315,8 @@ Chart
   change), with `chart-mode` and `chart-onetap` as its chips
 - `chart-notices` (the banners and notes, in flow between the chart and the bar),
   `chart-bar-strip` (the bar's strip inside the bottom safe area), `chart-bar` (the pill),
-  `chart-bar-symbol` (opens search for this chart: a picked row is shown on this chart, on the
-  same page), `chart-bar-interval` (the page's interval as the widget labels it, "—"
+  `chart-bar-symbol` (a button only once `chart-ready`: opens search for this chart, and a
+  picked row is shown on this chart, on the same page), `chart-bar-interval` (the page's interval as the widget labels it, "—"
   until the page says), `chart-bar-draw` (an icon named Draw under 400 dp or above font scale
   1.0; disabled until `chart-ready`; a tap shows or hides the widget's drawing tools, and it is
   selected only once the page says they are out: each page opens with them folded, and a

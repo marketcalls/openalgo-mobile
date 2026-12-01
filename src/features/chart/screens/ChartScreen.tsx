@@ -379,7 +379,8 @@ function Chart({ opening }: { opening: Inst }) {
   useEffect(() => () => pickWait.current?.cancel(), [])
   /**
    * The bar's symbol: search for this chart. A pick asks the page to show it; the screen changes
-   * once the page says so (switchTo). One the screen could not follow is not asked for.
+   * once the page says so (switchTo). One the screen could not follow is not asked for. It is a
+   * button only on a ready page: a page that is not ready cannot show a pick, which would be lost.
    */
   const onSymbol = () => {
     pickWait.current?.cancel()
@@ -704,7 +705,7 @@ function Chart({ opening }: { opening: Inst }) {
             ready={ready}
             trade={showsTrade(ready, meta)}
             drawing={barState?.drawing === true}
-            onSymbol={onSymbol}
+            onSymbol={ready ? onSymbol : undefined}
             onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
             onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
             onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
