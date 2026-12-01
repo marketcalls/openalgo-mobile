@@ -117,14 +117,17 @@ Key page): signed-in devices use it on the server and never see it.
   sheet and More (above) take their place. The first load of a series reaches back as far as
   OpenAlgo web's (60 days at 15 minutes, 180 days at an hour), so long studies such as HalfTrend
   and EMA 200 draw from the first bar shown.
-- **BUY and SELL** moved from the chart into the bar, with the same ticket and one-tap rules:
-  one-tap off opens the ticket on LIMIT at the LTP, one-tap on sends a MARKET order at once.
+- **BUY and SELL** moved from the chart into the bar, without their prices, with the same ticket
+  and one-tap rules: one-tap off opens the ticket on LIMIT at the LTP, one-tap on sends a MARKET
+  order at once.
 - **Account's one-tap quantity**: the chart's lots chip is gone. BUY and SELL use the quantity
   set in Account → One-tap trading for the segment: the order's with one-tap on, the ticket's
   starting quantity with it off.
 - **Market depth and the chart setup line** are in More.
-- **Search**: the category tabs and the watchlist toggle on each row; from the chart's symbol, a
-  pick changes that chart in place.
+- **Search**: the exchange chips are gone. The category tabs replace them, and search no longer
+  asks your server for one exchange: an instrument on an exchange no tab names (such as CRYPTO,
+  NCDEX or GLOBAL_INDEX) is under All. Each row has the watchlist toggle, and from the chart's
+  symbol a pick changes that chart in place.
 - **Over a 0.2.0 install**: 0.3.0 installs over it (same package and certificate), stays signed
   in, and keeps the watchlists, the chart drawings and the settings. Over a 0.1.0 install it does
   what 0.2.0 did (`docs/releases/v0.2.0.md`, Upgrading from 0.1.0).
