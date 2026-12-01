@@ -14,16 +14,26 @@ import {
   SessionCalendar,
 } from 'openalgo-charts'
 import { hasDrawingTool } from 'openalgo-charts/draw'
-import { type AsyncStorageLike, createWidget, type Widget } from 'openalgo-charts/widget'
+import {
+  type AsyncStorageLike,
+  chartTypeChoices,
+  chartTypeLabel,
+  createWidget,
+  DEFAULT_RANGES,
+  type Widget,
+} from 'openalgo-charts/widget'
 import { act, createElement, type ReactElement } from 'react'
 import {
   type CalendarSpecJson,
   CHART_NATIVE_PATHS,
+  CHART_PANELS,
+  CHART_RANGE_IDS,
   CHART_TOPICS,
   type ChartInit,
   type ChartMeta,
   type ChartReady,
   type ChartSetupInit,
+  type ChartState,
   DOM_WS_URL,
   type DomReply,
   type DomToNative,
@@ -35,6 +45,7 @@ import { tokens } from '~/ui/tokens'
 import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
 import ChartDom from './ChartDom'
 import { sessionCalendarOf } from './calendars'
+import { chartTypeList, savedFavourites } from './commands'
 import { createChartFeeds } from './feeds'
 import { ensureInterval, pickInterval, widgetIntervals } from './intervals'
 import { DOM_BUNDLE } from './marker'
@@ -177,7 +188,7 @@ describe('widget options and theme', () => {
     const store = storage()
     const o = widgetOptions(INIT, { scheme: 'dark', feed, storage: store })
     expect(o).toMatchObject({
-      mobile: 'auto',
+      mobile: 'never',
       persist: 'chart',
       drawingScope: 'instrument',
       lookbackBars: 500,
@@ -188,17 +199,22 @@ describe('widget options and theme', () => {
     expect(o).toMatchObject({
       symbol: 'INFY',
       exchange: 'NSE',
-      topbar: true,
-      statusline: true,
+      // the widget's chrome is off: native's overlay and floating bar stand in (design 4)
+      topbar: false,
+      statusline: false,
       rail: true,
       indicators: true,
-      bottombar: true,
+      bottombar: false,
+      axisChrome: { barCountdown: true },
       locale: 'en-IN',
       sessionShading: true,
       intervals: ['1m', '5m', '15m', '1h', 'D'],
       interval: '5m',
       theme: chartTheme('dark'),
     })
+    expect(o.axisChrome).toEqual({ barCountdown: true })
+    // without chart.init's legendTop the legend stays where the widget puts it
+    expect(o).not.toHaveProperty('legendOffset')
     expect(o.feed).toBe(feed)
     expect(o.storage).toBe(store)
     expect(
@@ -243,6 +259,54 @@ describe('widget options and theme', () => {
     })
     await expect(savedInterval(refused)).resolves.toBeNull()
     await expect(savedInterval({ ...storage(), getItem: undefined })).resolves.toBeNull()
+  })
+
+  test('legendTop from chart.init becomes the legend offset; anything but a whole number from 0 to 240 is left out', () => {
+    const base = { scheme: 'dark' as const, feed: { getBars: async () => [] }, storage: storage() }
+    expect(widgetOptions({ ...INIT, legendTop: 70 }, base).legendOffset).toEqual({ top: 70 })
+    expect(widgetOptions({ ...INIT, legendTop: 0 }, base).legendOffset).toEqual({ top: 0 })
+    expect(widgetOptions({ ...INIT, legendTop: 240 }, base).legendOffset).toEqual({ top: 240 })
+    for (const legendTop of [undefined, -1, 70.5, 241, '70', Number.NaN]) {
+      expect(widgetOptions({ ...INIT, legendTop } as ChartInit, base)).not.toHaveProperty(
+        'legendOffset',
+      )
+    }
+  })
+
+  test("the range ids are the widget's DEFAULT_RANGES ids, in its order", () => {
+    expect(DEFAULT_RANGES.map((r) => r.id)).toEqual([...CHART_RANGE_IDS])
+  })
+
+  test("the chart types offered are the widget's choices with its labels", () => {
+    const list = chartTypeList()
+    expect(list).toEqual(chartTypeChoices().map((id) => ({ id, label: chartTypeLabel(id) })))
+    expect(list).toContainEqual({ id: 'candlestick', label: 'Candles' })
+    expect(list.map((t) => t.id)).toContain('heikin-ashi')
+    expect(list.length).toBeLessThanOrEqual(32)
+  })
+
+  test('savedFavourites reads the timeframes record; none, or one it cannot read, is null', async () => {
+    const asked: string[] = []
+    const held = (raw: string | null) =>
+      storage({
+        getItem: async (key) => {
+          asked.push(key)
+          return raw
+        },
+      })
+    const record = '{"version":1,"favorites":["1m","D"],"custom":[]}'
+    await expect(savedFavourites(held(record))).resolves.toEqual(['1m', 'D'])
+    expect(asked).toEqual([WIDGET_KEYS.timeframes])
+    for (const raw of [null, '{"version":2}', '{"version":1,"favorites":"x"}', '{not json']) {
+      await expect(savedFavourites(held(raw))).resolves.toBeNull()
+    }
+    const refused = storage({
+      getItem: async () => {
+        throw new Error('storage get refused (400)')
+      },
+    })
+    await expect(savedFavourites(refused)).resolves.toBeNull()
+    await expect(savedFavourites({ ...storage(), getItem: undefined })).resolves.toBeNull()
   })
 
   test('BUY is green and SELL red in both schemes', () => {
@@ -581,9 +645,7 @@ describe('ChartDom', () => {
       createElement(ChartDom, { scheme: 'dark', bridge: jest.fn() }),
     )
     expect(html).toBe(
-      '<style>.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}' +
-        '.oac-widget .oac-mobile__bar>.oac-mobile__action{white-space:nowrap;overflow:hidden;' +
-        'text-overflow:ellipsis;padding-inline:4px;font-size:clamp(12px,3.4vw,1em)}</style>' +
+      '<style>.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}</style>' +
         '<div style="position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none"></div>',
     )
   })
@@ -603,11 +665,16 @@ describe('ChartDom', () => {
       ),
     )
     const hidden = (el: Element | null) => el !== null && rules.some((sel) => el.matches(sel))
-    const alerts = page.container.querySelector('.oac-topbar__alerts')
-    expect(alerts?.textContent).toBe('Alerts')
-    expect(hidden(alerts)).toBe(true)
-    expect(hidden(page.container.querySelector('.oac-topbar__theme'))).toBe(false)
-    // the phone's More sheet builds its rows when it opens: a row as it makes them
+    // the topbar is off (design 4), so the rule stands guard for it: its buttons as it makes them
+    const topbarButton = (name: string) => {
+      const b = document.createElement('button')
+      b.className = `oac-topbar__${name}`
+      page.container.append(b)
+      return b
+    }
+    expect(hidden(topbarButton('alerts'))).toBe(true)
+    expect(hidden(topbarButton('theme'))).toBe(false)
+    // so is the phone layout, whose More sheet builds its rows when it opens: a row as it makes them
     const row = document.createElement('button')
     row.className = 'oac-mobile__action'
     row.dataset.mobileAction = 'alerts'
@@ -618,33 +685,150 @@ describe('ChartDom', () => {
     expect(hidden(capture)).toBe(false)
   })
 
-  test("the phone footer's labels stay on one line, between 12 px and the widget's own size", async () => {
+  /** The chartState events the page sent, in order. */
+  const statesOf = (page: Awaited<ReturnType<typeof mountChart>>) =>
+    page.events().flatMap((e) => (e.name === 'chartState' ? [e.state] : []))
+  /** Lets a command's work (a load, a placed range) and its microtasks run. */
+  const settleFor = (ms = 30) => act(() => new Promise((r) => setTimeout(r, ms)))
+
+  test('ready names the chart types and the favourites; the phone controls are off', async () => {
+    const timeframes = JSON.stringify({ version: 1, favorites: ['1m', 'D'], custom: [] })
+    const page = await mountChart({
+      answer: (m) =>
+        m.kind === 'storage' && m.op === 'get' && m.key === WIDGET_KEYS.timeframes
+          ? { status: 200, body: timeframes }
+          : undefined,
+    })
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const info = page.ready()?.info
+    expect(info?.mobile).toBe(false)
+    expect(info?.chartTypes).toEqual(
+      chartTypeChoices().map((id) => ({ id, label: chartTypeLabel(id) })),
+    )
+    expect(info?.chartTypes).toContainEqual({ id: 'candlestick', label: 'Candles' })
+    expect(info?.favourites).toEqual(['1m', 'D'])
+    expect(page.container.querySelector('.oac-widget')).not.toBeNull()
+    // no top bar: the widget keeps only an empty, hidden host for one (its widget.ts:789-790)
+    const topbars = page.container.querySelectorAll<HTMLElement>('.oac-topbar')
+    expect([...topbars].map((t) => [t.hidden, t.childElementCount])).toEqual([[true, 0]])
+    expect(page.container.querySelector('[class*="oac-topbar__"]')).toBeNull()
+    // and no phone layout: the widget builds its header and footer, which stay hidden (mobile.ts)
+    const phone = page.container.querySelectorAll<HTMLElement>('.oac-mobile')
+    expect([...phone].map((p) => p.hidden)).toEqual([true])
+    expect(page.container.querySelector('.oac-widget.is-mobile')).toBeNull()
+    expect(page.errors()).toEqual([])
+  })
+
+  test('after ready the page reports its state once, then only a change', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
     const page = await mountChart()
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
-    const rules = Array.from(document.styleSheets).flatMap((sheet) =>
-      Array.from(sheet.cssRules).flatMap((r) =>
-        r instanceof CSSStyleRule && r.style.getPropertyValue('white-space') === 'nowrap'
-          ? [r]
-          : [],
-      ),
-    )
-    // the widget builds its phone footer only on a phone: a footer button as it makes them
-    const widget = page.container.querySelector('.oac-widget')
-    const bar = document.createElement('nav')
-    bar.className = 'oac-mobile__bar'
-    const button = document.createElement('button')
-    button.className = 'oac-mobile__action'
-    button.textContent = 'Indicators'
-    bar.append(button)
-    widget?.append(bar)
-    const rule = rules.find((r) => button.matches(r.selectorText))
-    expect(rule?.style.getPropertyValue('font-size')).toBe('clamp(12px,3.4vw,1em)')
-    expect(rule?.style.getPropertyValue('text-overflow')).toBe('ellipsis')
-    // a More sheet row of the same class keeps the widget's own layout
-    const row = button.cloneNode() as HTMLElement
-    widget?.append(row)
-    expect(rules.some((r) => row.matches(r.selectorText))).toBe(false)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const drawing = w.getState().rail?.collapsed !== true
+    const first: ChartState = { interval: '5m', chartType: 'candlestick', drawing }
+    expect(statesOf(page)).toEqual([first])
+    // after ready, never before it
+    const names = page.events().map((e) => e.name)
+    expect(names.indexOf('chartState')).toBeGreaterThan(names.indexOf('ready'))
+
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await settleFor()
+    expect(statesOf(page)).toEqual([first, { ...first, interval: '15m' }])
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await settleFor()
+    expect(statesOf(page)).toHaveLength(2)
+    expect(page.errors()).toEqual([])
+  })
+
+  test('commands drive the widget: interval, range, chart type and the four panels', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const command = async (c: JSONValue) => {
+      page.push(CHART_TOPICS.command, c)
+      await settleFor()
+    }
+
+    await command({ cmd: 'interval', code: '15m' })
+    expect(w.interval()).toBe('15m')
+
+    const setRange = jest.spyOn(w, 'setRange')
+    let seen = statesOf(page).length
+    await command({ cmd: 'range', id: '5D' })
+    expect(setRange.mock.calls).toEqual([['5D']])
+    // the range's own interval, which the server offers
+    expect(w.interval()).toBe('5m')
+    expect(statesOf(page).slice(seen)).toEqual([expect.objectContaining({ interval: '5m' })])
+
+    seen = statesOf(page).length
+    await command({ cmd: 'chartType', id: 'heikin-ashi' })
+    expect(w.chartType()).toBe('heikin-ashi')
+    expect(statesOf(page).slice(seen)).toEqual([
+      expect.objectContaining({ interval: '5m', chartType: 'heikin-ashi' }),
+    ])
+
+    const openers = [
+      jest.spyOn(w, 'openIndicatorPicker'),
+      jest.spyOn(w, 'openSettings'),
+      jest.spyOn(w, 'openObjects'),
+      jest.spyOn(w, 'openDateNavigation'),
+    ]
+    expect(CHART_PANELS).toEqual(['indicators', 'settings', 'objects', 'dateNavigation'])
+    for (const panel of CHART_PANELS) await command({ cmd: 'open', panel })
+    expect(openers.map((spy) => spy.mock.calls.length)).toEqual([1, 1, 1, 1])
+    expect(page.errors()).toEqual([])
+  })
+
+  test('a command the widget does not offer, a malformed one, or one before ready changes nothing and reports no error', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    // before chart.init, and while the page builds
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    page.push(CHART_TOPICS.init, INIT)
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    expect(w.interval()).toBe('5m')
+    for (const c of [
+      // a code the server does not offer, and a type the widget does not list
+      { cmd: 'interval', code: '2h' },
+      { cmd: 'chartType', id: 'nope' },
+      // not a command at all
+      { cmd: 'placeorder' },
+      { cmd: 'interval', code: '15m', side: 'BUY' },
+      null,
+    ] as JSONValue[]) {
+      page.push(CHART_TOPICS.command, c)
+    }
+    await settleFor()
+    expect([w.interval(), w.chartType()]).toEqual(['5m', 'candlestick'])
+    expect(statesOf(page)).toHaveLength(1)
+    expect(page.errors()).toEqual([])
+    // nothing went to native but the history the chart loaded: no order, no other request
+    expect(page.sent.filter((m) => m.kind === 'request' && !isHistory(m))).toEqual([])
+    expect(page.sent.filter((m) => m.kind === 'intent')).toEqual([])
+  })
+
+  test('a symbol command shows the instrument, and the glue sends its symbol intent', async () => {
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart()
+    page.push(CHART_TOPICS.init, INIT)
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    const tcs = (m: DomToNative) =>
+      isHistory(m) && (m as { body?: { symbol?: unknown } }).body?.symbol === 'TCS'
+    page.push(CHART_TOPICS.command, { cmd: 'symbol', inst: { exchange: 'NSE', symbol: 'TCS' } })
+    await waitFor(() => page.sent.some(tcs))
+    expect(w.symbol()).toBe('TCS')
+    expect(page.sent.find(tcs)).toMatchObject({ body: { symbol: 'TCS', exchange: 'NSE' } })
+    expect(page.sent.flatMap((m) => (m.kind === 'intent' ? [m.intent] : []))).toEqual([
+      { type: 'symbol', inst: { exchange: 'NSE', symbol: 'TCS' } },
+    ])
+    expect(page.errors()).toEqual([])
   })
 
   test('the page posts loaded after its handle registers, and marks its bundle', async () => {
@@ -664,7 +848,15 @@ describe('ChartDom', () => {
     })
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
-    expect(page.ready()?.info).toEqual({ bars: 3, indicators: 113, mobile: false, csp: true })
+    // the storage holds no interval favourites (its every get answers with this state)
+    expect(page.ready()?.info).toEqual({
+      bars: 3,
+      indicators: 113,
+      mobile: false,
+      csp: true,
+      chartTypes: chartTypeList(),
+      favourites: null,
+    })
     const history = page.sent.find(isHistory)
     expect(history).toMatchObject({
       body: { apikey: NATIVE_KEY, symbol: 'INFY', exchange: 'NSE', interval: '15m' },
@@ -828,16 +1020,19 @@ describe('ChartDom', () => {
     expect(chart.theme()).toMatchObject({ background: tokens.light.background, sell: '#e7000b' })
   })
 
-  test("the chart's own Theme button keeps the app's BUY and SELL colours", async () => {
+  // The topbar's Theme button is off (design 4); a restored layout's theme still switches the
+  // widget by name (widget-persist.ts), as that button did.
+  test("the widget's own theme switch keeps the app's BUY and SELL colours", async () => {
     const applied = jest.spyOn(Chart.prototype, 'setSessionCalendar')
+    const built = jest.spyOn(glue, 'attachTrading')
     const page = await mountChart({ scheme: 'dark' })
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
     const chart = applied.mock.contexts[0] as Chart
-    const button = page.container.querySelector<HTMLButtonElement>('.oac-topbar__theme')
-    expect(button).not.toBeNull()
+    const w = built.mock.calls[0]?.[0] as Widget
+    expect(page.container.querySelector('.oac-topbar__theme')).toBeNull()
     for (const scheme of ['light', 'dark'] as const) {
-      await act(async () => button?.click())
+      await act(async () => w.setTheme(scheme))
       expect(chart.theme()).toMatchObject({
         background: tokens[scheme].background,
         upColor: '#00a63e',
@@ -1035,6 +1230,9 @@ describe('ChartDom', () => {
         indicators: 114,
         mobile: false,
         csp: true,
+        chartTypes: chartTypeList(),
+        // the web's interval favourites, from the reset's timeframes record
+        favourites: ['15m', 'D'],
         // custom JavaScript is off on this platform: every study a custom module registered goes
         dropped: [
           { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
@@ -1279,7 +1477,9 @@ describe('ChartDom', () => {
       // no dropped and no customJs without a setup (the registry is this file's, so its count varies)
       expect(Object.keys(page.ready()?.info ?? {}).sort()).toEqual([
         'bars',
+        'chartTypes',
         'csp',
+        'favourites',
         'indicators',
         'mobile',
       ])

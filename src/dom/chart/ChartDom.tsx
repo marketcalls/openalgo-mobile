@@ -23,6 +23,7 @@ import {
   type ChartSetupInit,
   type DomEntryProps,
   type DomEvent,
+  isChartCommand,
   type JSONValue,
 } from '~/dom/bridge/protocol'
 import { createDomClient, type DomClient } from '~/dom/web/client'
@@ -30,6 +31,7 @@ import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
 import type { SessionCalendars } from './calendars'
+import { chartTypeList, createStateReporter, runCommand, savedFavourites } from './commands'
 import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
 import { DOM_BUNDLE } from './marker'
@@ -41,7 +43,7 @@ import { savedInterval, widgetOptions } from './widgetOptions'
 
 type Scheme = ChartDomProps['scheme']
 
-// The widget injects its own styles; the page adds two rules, NO_ALERTS and BAR_LABELS.
+// The widget injects its own styles; the page adds one rule, NO_ALERTS.
 const ROOT_STYLE: CSSProperties = {
   position: 'fixed',
   inset: 0,
@@ -55,19 +57,11 @@ const MAX_MESSAGE = 500
 /**
  * The widget's own alerts are left out (design 7.9): they fire only while this page is open and in
  * front, as a toast on the chart, so the trader would miss one with the app closed. Its Alerts
- * button (the topbar's) and row (the phone's More sheet) are hidden; the price menu that offers
- * one more is the long press's, which is native's.
+ * button (the topbar's) and row (the phone's More sheet) are hidden, should either come back: both
+ * are off since 0.3.0 (design 4). The price menu that offers one more is the long press's, which is
+ * native's.
  */
 const NO_ALERTS = '.oac-topbar__alerts,[data-mobile-action=alerts]{display:none!important}'
-/**
- * The phone footer's labels (Draw, Indicators, Objects, More) on one line each: at 360 px a
- * quarter of the bar is too narrow for "Indicators" at the widget's size, which then broke
- * mid-word. The label shrinks with the width, never below 12 px nor above the widget's own size,
- * and an ellipsis is the last resort. Above the widget's `.oac-widget .oac-mobile__action`.
- */
-const BAR_LABELS =
-  '.oac-widget .oac-mobile__bar>.oac-mobile__action{white-space:nowrap;overflow:hidden;' +
-  'text-overflow:ellipsis;padding-inline:4px;font-size:clamp(12px,3.4vw,1em)}'
 /** At most one page error a second reaches native: a throw on every frame would flood it. */
 const ERROR_EVERY_MS = 1_000
 /** Chromium's harmless "ResizeObserver loop completed with undelivered notifications". */
@@ -153,6 +147,12 @@ function openPage(
   let live: OpenAlgoLiveDataFeed | null = null
   let stopPalette: (() => void) | null = null
   let trading: { dispose(): void } | null = null
+  // The floating bar's side (design 4): the intervals the widget offers, the web's interval
+  // favourites for ready, and the state it reports from ready on.
+  let offered: readonly string[] = []
+  let favourites: string[] | null = null
+  let reporter: { report(): void; dispose(): void } | null = null
+  let stopCommands: (() => void) | null = null
   // Chart sync (design 11.4): the web's setup, and the trader's custom indicators' workers.
   let run: SetupRun | null = null
   let custom: CustomJs | null = null
@@ -183,6 +183,8 @@ function openPage(
           indicators: registeredIndicators().length,
           mobile: w.root.dataset.mobile === 'true',
           csp,
+          chartTypes: chartTypeList(),
+          favourites,
         }
         if (run !== null) {
           const { dropped, customJs } = run.report()
@@ -192,7 +194,22 @@ function openPage(
           info.customJs = customJs
         }
         send({ v: 1, kind: 'event', name: 'ready', info })
+        listen(w)
       }, fail)
+  }
+
+  /** From ready on: the bar's state goes to native, and native's commands come to the widget. */
+  function listen(w: Widget) {
+    const r = createStateReporter(w, (state) =>
+      send({ v: 1, kind: 'event', name: 'chartState', state }),
+    )
+    reporter = r
+    r.report()
+    stopCommands = client.onPush(CHART_TOPICS.command, (p) => {
+      // a command the page cannot read, or one for a page closing, changes nothing
+      if (!isChartCommand(p) || disposed || w.isDestroyed) return
+      if (runCommand(w, p, offered)) r.report()
+    })
   }
 
   /** The trader's code (design 11.4 step 2): OpenScript studies, then custom JS modules. */
@@ -218,10 +235,15 @@ function openPage(
         ? null
         : await startSetup({ setup, bridged, register: () => registerCode(setup) })
     const storage = run?.storage ?? bridged
-    const saved = run === null ? await savedInterval(storage) : run.interval
+    const [saved, stars] = await Promise.all([
+      run === null ? savedInterval(storage) : run.interval,
+      savedFavourites(storage),
+    ])
+    favourites = stars
     if (disposed) return
     const feeds = createChartFeeds(client)
     const options = widgetOptions(init, { scheme: scheme(), feed: feeds.cached, storage, saved })
+    offered = options.intervals ?? []
     calendars = options.sessionCalendar
     if (pendingCalendars) calendars.replace(pendingCalendars)
     live = feeds.live
@@ -285,6 +307,8 @@ function openPage(
     dispose() {
       disposed = true
       for (const off of offs) off()
+      stopCommands?.()
+      reporter?.dispose()
       held.stop()
       stopPalette?.()
       trading?.dispose()
@@ -358,7 +382,7 @@ export default function ChartDom({
 
   return (
     <>
-      <style>{NO_ALERTS + BAR_LABELS}</style>
+      <style>{NO_ALERTS}</style>
       <div ref={rootRef} style={ROOT_STYLE} />
     </>
   )
