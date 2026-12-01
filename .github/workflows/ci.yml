@@ -377,7 +377,9 @@ jobs:
     # basket flows as well, and the one 2.0.3.7 job runs the device sign-in flows with them.
     # Run 46423862074 (0.2.0): 86.6 of 90 min, 19.2 to build and 66.3 for 27 flows (chart-analyzer
     # 4.7). 0.3.0 adds five: chart-controls and search-categories in both passes and chart-analyzer
-    # in the phone pass, about 22 min more at that run's times, so about 109 min.
+    # in the phone pass. Its job took 91.6 min (run 46582022224), 100.4 (46597189001) and 104.2
+    # (46620576638) with flows failing, each 17.7 to 18.0 to build, and 83.2 all green (46655173688:
+    # 12.9 to build, 69.4 for the flows).
     timeout-minutes: 130
     strategy:
       fail-fast: false

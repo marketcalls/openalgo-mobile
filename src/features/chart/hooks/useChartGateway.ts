@@ -164,7 +164,6 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
   // page has the outbox, the old page's late events and socket messages are dropped: its 'loaded'
   // would let go of what the new page holds and queue it a second init, and its socket ids are
   // the new page's too.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new outbox is a new page, which gets its own set
   const handlers = useMemo<DomHandlers>(() => {
     let loaded = false
     const page = latest.current.page
