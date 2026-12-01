@@ -668,6 +668,12 @@ describe('account screen', () => {
     expect(screen.getByTestId('onetap-EQUITY-qty').props.value).toBe('1')
     expect(screen.getByTestId('onetap-EQUITY-unit')).toHaveTextContent('share', { exact: true })
     expect(screen.getByTestId('onetap-FNO-unit')).toHaveTextContent('lot', { exact: true })
+    // the chart has no lots counter (0.3.0, owner 2026-12-01): its BUY and SELL use this quantity
+    expect(screen.getByTestId('onetap-defaults-caption')).toHaveTextContent(
+      "A one-tap order goes in its segment's product. BUY and SELL on the chart use this " +
+        "quantity: with one-tap on it is the order's; with it off the ticket opens with it, to " +
+        'change there.',
+    )
   })
 
   test('a product, the steppers and a typed quantity are kept; a quantity outside 1 to 9,999 never is', async () => {

@@ -34,7 +34,7 @@ export const ONE_TAP_SCREEN_COPY = {
   oneTapCaption: 'BUY and SELL on the chart send a MARKET order at once, with no review.',
   defaults: 'Defaults',
   defaultsCaption:
-    "A one-tap order goes in its segment's product. BUY and SELL on the chart send this quantity, on or off; with one-tap off the ticket opens with it, to change there.",
+    "A one-tap order goes in its segment's product. BUY and SELL on the chart use this quantity: with one-tap on it is the order's; with it off the ticket opens with it, to change there.",
   equityProducts: 'CNC: delivery · MIS: intraday',
   derivativeProducts: 'NRML: carry forward · MIS: intraday',
 } as const

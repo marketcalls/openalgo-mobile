@@ -7,7 +7,9 @@
 //   intent through the same handler (useChartIntents): the ticket, or one-tap with its checks, and
 //   the ticket whenever the page holds the trader's own code. The lots are One-tap trading's
 //   quantity for the segment (owner 2026-12-01). They show only on a ready page for an instrument
-//   that takes orders (RF 3).
+//   that takes orders (RF 3). The bar is the only way to them: a trade intent from the page is
+//   dropped and logged (ruling V-R8), so nothing the page sends can place an order or choose
+//   its lots.
 // - The bar's interval is what the page last said (chartState), a dash until a page says it; its
 //   commands go to the page as chart.command pushes. The page's legend starts under the overlay
 //   line (chart.init's legendTop).
@@ -83,7 +85,7 @@ import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { ChartBar } from '../components/ChartBar'
 import { ChartNotices } from '../components/ChartNotices'
-import { ChartOverlay } from '../components/ChartOverlay'
+import { ChartOverlay, OVERLAY_MAX_SCALE } from '../components/ChartOverlay'
 import { ChartSetupNote } from '../components/ChartSetupNote'
 import { ChartSetupSheet } from '../components/ChartSetupSheet'
 import { ChartDom } from '../entry'
@@ -104,7 +106,7 @@ export const LINKS_OFF_COPY = 'Links are off while your own indicators are on th
 const SOURCE_WAIT_MS = 3_000
 /** A symbol longer than the bridge's own bound is not one the app trades. */
 const MAX_SYMBOL = 64
-/** At most one line per 10 s for the errors a ready page reports. */
+/** At most one line per 10 s for the errors a ready page reports, and for its dropped trades. */
 const ERROR_LOG_EVERY_MS = 10_000
 const EXCHANGES: ReadonlySet<string> = new Set(ALL_EXCHANGES)
 
@@ -263,6 +265,7 @@ function Chart({ opening }: { opening: Inst }) {
   const pageLoaded = useRef(false)
   const sent = useRef<Sent>({})
   const lastErrorLog = useRef(Number.NEGATIVE_INFINITY)
+  const lastTradeLog = useRef(Number.NEGATIVE_INFINITY)
   const activeRef = useRef(active)
   activeRef.current = active
   /** The first load failed while the chart was hidden: a new page once it is back in front. */
@@ -330,9 +333,23 @@ function Chart({ opening }: { opening: Inst }) {
     sent.current.positions = undefined
   }
 
+  /** What the page asks. A trade is the bar's alone (ruling V-R8): one from the page goes nowhere. */
   const onIntent = (m: DomIntentMsg) => {
-    if (m.intent.type === 'symbol') switchTo(m.intent.inst)
-    else intents.onIntent(m)
+    switch (m.intent.type) {
+      case 'symbol':
+        switchTo(m.intent.inst)
+        return
+      case 'trade': {
+        // not its side, size or instrument: only that one came
+        const now = Date.now()
+        if (now - lastTradeLog.current < ERROR_LOG_EVERY_MS) return
+        lastTradeLog.current = now
+        log.warn('chart', 'a trade intent from the page was dropped')
+        return
+      }
+      default:
+        intents.onIntent(m)
+    }
   }
 
   const ready = phase.kind === 'ready'
@@ -598,13 +615,15 @@ function Chart({ opening }: { opening: Inst }) {
             // what useOneTap sends: the segment's product from One-tap trading, read the same way
             oneTap={oneTap ? oneTapDefaultsFor(inst.exchange, oneTapDefaults).product : null}
             badges={
-              // the line shows the mode: one LIVE or ANALYZE chip on the screen
+              // the line shows the mode: one LIVE or ANALYZE chip on the screen; the line's
+              // words grow with the OS font only to 1.3 (ux-bar G9)
               <StatusBadges
                 transport={conn.transport}
                 feed={conn.feed}
                 brokerSession={conn.brokerSession}
                 analyzer={conn.analyzer}
                 mode={false}
+                maxFontSizeMultiplier={OVERLAY_MAX_SCALE}
               />
             }
             onBack={() => router.back()}

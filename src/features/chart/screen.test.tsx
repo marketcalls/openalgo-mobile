@@ -52,6 +52,7 @@ import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import ChartRoute from '../../app/(app)/chart/[key]'
 import { WRONG_SYMBOL } from './hooks/useChartIntents'
 import { HINT_MS, SETUP_COPY } from './hooks/useChartSetupNote'
+import { ONE_TAP_BUSY } from './hooks/useOneTap'
 import {
   CHART_READY_TIMEOUT_MS,
   ChartScreen,
@@ -1402,9 +1403,12 @@ describe('the bar', () => {
     // one-tap's own reads at the mount take the read bucket's first tokens
     await pass(1_000)
     await press('chart-bar-sell')
-    // a second tap inside the 120 ms guard is the same tap
+    // a second tap inside the 120 ms guard is the same tap: the bar drops it, so one-tap never
+    // sees it (its own busy guard would have said ONE_TAP_BUSY)
     await fireEvent.press(screen.getByTestId('chart-bar-sell'))
+    expect(screen.queryByText(ONE_TAP_BUSY)).toBeNull()
     await pass(2_000)
+    expect(screen.queryByText(ONE_TAP_BUSY)).toBeNull()
     expect(requests('placeorder')).toHaveLength(1)
     expect(requests('placeorder')[0]?.body).toMatchObject({
       exchange: 'NSE',
@@ -1442,6 +1446,42 @@ describe('the bar', () => {
     expect(requests('placeorder')).toHaveLength(1)
   })
 
+  // Ruling V-R8: the bar is the only way to an order from the chart. The page sends no trade
+  // since 0.3.0; one that comes anyway chooses no side, size or instrument of an order.
+  test('a trade intent from the page (one-tap on) places nothing and opens no ticket; the bar still does', async () => {
+    usePrefs.setState({ chartOneTap: true })
+    await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
+    await open()
+    await load()
+    await ready()
+    await pass(1_000)
+    const dropped = expectLog('warn', /\[chart\] a trade intent from the page was dropped$/)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 2 })
+    await intent({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 9_999 })
+    await pass(2_000)
+    expect(requests('placeorder')).toHaveLength(0)
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('write-outcome-text')).toBeNull()
+    // one line in 10 s, which names nothing of what was asked
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0]).not.toMatch(/RELIANCE|BUY|SELL|9999|9,999/)
+    await pass(10_000)
+    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    expect(dropped).toHaveLength(2)
+    expect(requests('placeorder')).toHaveLength(0)
+
+    // the bar's BUY: one MARKET order of One-tap trading's quantity
+    await press('chart-bar-buy')
+    await pass(2_000)
+    expect(requests('placeorder')).toHaveLength(1)
+    expect(requests('placeorder')[0]?.body).toMatchObject({
+      action: 'BUY',
+      quantity: 1,
+      pricetype: 'MARKET',
+    })
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
   test('an index or an expired contract has no BUY or SELL (RF 3)', async () => {
     usePrefs.setState({ chartOneTap: true })
     await setup()
@@ -1477,6 +1517,9 @@ describe('the bar', () => {
     const notices = screen.getByTestId('chart-notices')
     expect(within(notices).getByTestId('chart-polling-note')).toBeTruthy()
     expect(within(notices).getByTestId('chart-setup-note')).toBeTruthy()
+    // the connection badges ride in the overlay line, their words bound as its own (ux-bar G9)
+    const polling = within(screen.getByTestId('chart-overlay-info')).getByTestId('badge-polling')
+    expect(within(polling).getByText('Polling').props.maxFontSizeMultiplier).toBe(1.3)
     // the bar is inside the strip, and the strip is the last thing in the safe area
     expect(within(screen.getByTestId('chart-bar-strip')).getByTestId('chart-bar')).toBeTruthy()
   })
@@ -1716,8 +1759,11 @@ describe('chart sync', () => {
     expect(await getNative(1, `/native/chart-module/${MOD}`)).toMatchObject({ status: 403 })
   })
 
-  test('a listed indicator module marks the page before its init: BUY before and after ready opens the ticket with one-tap on, a link is refused, ready clears nothing', async () => {
-    usePrefs.setState({ chartOneTap: true })
+  test('a listed indicator module marks the page before its init: BUY and SELL from the bar open the ticket with one-tap on, a link is refused, ready clears nothing', async () => {
+    usePrefs.setState({
+      chartOneTap: true,
+      oneTapDefaults: { ...PREFS_DEFAULTS.oneTapDefaults, equity: { product: 'CNC', qty: 2 } },
+    })
     chartSync = fakeChartSync()
     chartSync.answer = WITH_MODULE
     await setup({ 'POST /api/v1/placeorder': ok({ status: 'success', orderid: 'X1' }) })
@@ -1726,24 +1772,26 @@ describe('chart sync', () => {
     // one-tap's own reads at the mount take the read bucket's first tokens: the intervals wait
     await pass(1_000)
     expect(pushes(CHART_TOPICS.init)).toEqual([expect.objectContaining({ setup: WITH_MODULE })])
+    // marked before its ready: the host refuses the page's links (DomHost toasts the sentence:
+    // domHost.test.tsx), and the bar has no BUY or SELL until the page is ready
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
+    expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
 
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 2 })
+    // the page's ready claims no custom code: the mark stays
+    await ready()
+    await press('chart-bar-buy')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
       '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=2&source=chart',
     )
-    // the host refuses the page's links (DomHost toasts the sentence: domHost.test.tsx)
-    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
-
-    // the page's ready claims no custom code: the mark stays
-    await ready()
     await pass(2_000)
-    await intent({ inst: RELIANCE, type: 'trade', side: 'SELL', lots: 1 })
+    await press('chart-bar-sell')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
-      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=1&source=chart',
+      '/order/new?exchange=NSE&symbol=RELIANCE&action=SELL&quantity=2&source=chart',
     )
     expect(requests('placeorder')).toHaveLength(0)
+    expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
   })
 
   test('a module request marks a page whose setup listed none; with nothing listed or asked, links and one-tap are as before', async () => {
@@ -1755,7 +1803,7 @@ describe('chart sync', () => {
     await load()
     await ready()
     expect(host().linkPolicy?.()).toBeNull()
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await press('chart-bar-buy')
     await pass(2_000)
     // one-tap placed it: no ticket
     expect(mockRouter.push).not.toHaveBeenCalled()
@@ -1767,7 +1815,7 @@ describe('chart sync', () => {
     })
     expect(host().linkPolicy?.()).toBe(LINKS_OFF_COPY)
     await pass(2_000)
-    await intent({ inst: RELIANCE, type: 'trade', side: 'BUY', lots: 1 })
+    await press('chart-bar-buy')
     await pass(1_000)
     expect(mockRouter.push).toHaveBeenLastCalledWith(
       '/order/new?exchange=NSE&symbol=RELIANCE&action=BUY&quantity=1&source=chart',

@@ -423,7 +423,8 @@ describe('order and position lines', () => {
     const t = setup({
       seed: { meta: INFY, ltp: 1500, positions: [{ product: 'MIS', net: 2, avg: 1490 }] },
     })
-    for (const id of ['chart-buy', 'chart-sell', 'chart-lots']) expect(t.$(id)).toBeNull()
+    // 0.2.0's ids, built here so a search for the old panel finds no source that still uses them
+    for (const part of ['buy', 'sell', 'lots']) expect(t.$(`chart-${part}`)).toBeNull()
     expect(t.root.querySelectorAll('button')).toHaveLength(0)
     expect(t.subs.map((s) => [s.req, s.opts])).toEqual([
       [{ symbol: 'INFY', exchange: 'NSE', interval: '5m' }, { depthLevel: 5 }],

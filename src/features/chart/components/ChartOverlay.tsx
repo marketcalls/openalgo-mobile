@@ -19,8 +19,9 @@ import { Text, type TextTone } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 
 const BACK: IconName = { ios: 'chevron.left', android: 'arrow_back' }
-/** The line's words grow with the OS font only this far (ux-bar G9). */
-const MAX_SCALE = 1.3
+/** The line's words grow with the OS font only this far (ux-bar G9): its badges' too. */
+export const OVERLAY_MAX_SCALE = 1.3
+const MAX_SCALE = OVERLAY_MAX_SCALE
 
 export function ChartOverlay(p: {
   inst: Inst
