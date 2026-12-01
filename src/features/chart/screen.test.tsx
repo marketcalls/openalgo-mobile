@@ -1306,6 +1306,7 @@ describe('the bar', () => {
     expect(screen.getByTestId('chart-bar-strip').props.pointerEvents).toBe('box-none')
     expect(buttons('chart-bar')).toEqual([
       'chart-bar-interval',
+      'chart-bar-draw',
       'chart-bar-indicators',
       'chart-bar-buy',
       'chart-bar-sell',
@@ -1374,6 +1375,40 @@ describe('the bar', () => {
     await settle()
     expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'range', id: 'YTD' }])
     expect(screen.queryByTestId('interval-sheet')).toBeNull()
+  })
+
+  test('Draw asks for the opposite of what the page said, and is selected only once the page says so', async () => {
+    await setup()
+    await open()
+    await load()
+    // disabled until the page is ready: nothing is asked of a page still building
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
+    await ready()
+    const state = (drawing: boolean) =>
+      event({ name: 'chartState', state: { interval: '5m', chartType: 'candlestick', drawing } })
+    const selected = () => screen.getByTestId('chart-bar-draw').props.accessibilityState.selected
+    await state(false)
+    expect(selected()).toBe(false)
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'drawing', on: true }])
+    // asked, not yet said
+    expect(selected()).toBe(false)
+    await state(true)
+    expect(selected()).toBe(true)
+    await press('chart-bar-draw')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([
+      { cmd: 'drawing', on: true },
+      { cmd: 'drawing', on: false },
+    ])
+    expect(selected()).toBe(true)
+    // the rail's own tab or a finished drawing changed it on the page: the bar follows
+    await state(false)
+    expect(selected()).toBe(false)
+    expect(mockRouter.push).not.toHaveBeenCalled()
   })
 
   test('Indicators asks the page to open its picker', async () => {

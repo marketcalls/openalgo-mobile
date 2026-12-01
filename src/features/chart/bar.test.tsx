@@ -138,6 +138,43 @@ test('with every handler: symbol, interval, Draw, Indicators, BUY, SELL and More
   expect(onTrade).not.toHaveBeenCalled()
 })
 
+test('Draw: an icon named Draw when compact; selected only as the page says', async () => {
+  const onDraw = jest.fn()
+  const draw = () => screen.getByRole('button', { name: 'Draw' })
+  await render(<ChartBar {...props({ onDraw })} />)
+  // 360 dp: its icon, with its name
+  expect(draw().props.testID).toBe('chart-bar-draw')
+  expect(within(draw()).queryByText('Draw')).toBeNull()
+  for (const [drawing, selected] of [
+    [undefined, false],
+    [false, false],
+    [true, true],
+    [false, false],
+  ] as const) {
+    await screen.rerender(<ChartBar {...props({ onDraw, drawing })} />)
+    expect([drawing, draw().props.accessibilityState]).toEqual([
+      drawing,
+      { disabled: false, selected },
+    ])
+  }
+  // a press asks; it selects nothing until the page says so
+  await fireEvent.press(draw())
+  expect(onDraw).toHaveBeenCalledTimes(1)
+  expect(draw().props.accessibilityState.selected).toBe(false)
+  // nothing is asked of a page still building
+  await screen.rerender(<ChartBar {...props({ onDraw, ready: false })} />)
+  expect(draw().props.accessibilityState).toMatchObject({ disabled: true })
+  await fireEvent.press(draw())
+  expect(onDraw).toHaveBeenCalledTimes(1)
+  await cleanup()
+  // 412 dp at font 1.0: its word
+  windowOf(412, 1)
+  await render(<ChartBar {...props({ onDraw, drawing: true })} />)
+  expect(within(draw()).getByText('Draw')).toBeTruthy()
+  expect(draw().props.accessibilityState.selected).toBe(true)
+  expect(onTrade).not.toHaveBeenCalled()
+})
+
 test('two taps less than 120 ms apart are one trade; a third after 120 ms is another (RF 3)', async () => {
   await render(<ChartBar {...props()} />)
   const tap = (id: string) => fireEvent.press(screen.getByTestId(id))

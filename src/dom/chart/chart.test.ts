@@ -6,6 +6,7 @@ import {
   Chart,
   DataLoadingController,
   darkTheme,
+  getIndicator,
   indicatorDefaults,
   lightTheme,
   registeredChartTypes,
@@ -47,7 +48,7 @@ import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
 import { HISTORY_INTERVAL_LABELS } from '../../../test/fixtures/intervalLabels'
 import ChartDom from './ChartDom'
 import { sessionCalendarOf } from './calendars'
-import { chartTypeList, savedFavourites } from './commands'
+import { chartTypeList, railFolded, savedFavourites, setRailFolded } from './commands'
 import { createChartFeeds } from './feeds'
 import { ensureInterval, pickInterval, widgetIntervals } from './intervals'
 import { DOM_BUNDLE } from './marker'
@@ -1120,9 +1121,9 @@ describe('ChartDom', () => {
     await waitFor(
       () => wrote(WIDGET_KEYS.drawings, line.id) && wrote(WIDGET_KEYS.state, '"interval":"15m"'),
     )
-    // and no key the fixture does not name
+    // and no key the fixture does not name, but the rail's own, which the page folds at ready
     expect(new Set(sets().map((m) => m.key))).toEqual(
-      new Set([WIDGET_KEYS.drawings, WIDGET_KEYS.state]),
+      new Set([WIDGET_KEYS.drawings, WIDGET_KEYS.state, 'oac-widget:chart:rail']),
     )
     await first.unmount()
 
@@ -1145,6 +1146,292 @@ describe('ChartDom', () => {
     await act(() => new Promise((r) => setTimeout(r, 100)))
     expect(widgetOf(2).symbol()).toBe('TCS')
     expect(widgetOf(2).draw.drawings()).toEqual([])
+  })
+
+  // Draw (0.3.0 design 8.1): the floating bar shows and hides the widget's drawing rail through
+  // its published restore, a state carrying only `rail`. The first test is the gate: had that
+  // restore moved anything else on the chart, Draw would have stayed out of the bar.
+  describe('Draw', () => {
+    /** The rail's own key in native's store (STORAGE_PREFIX, the persist name, RAIL_PREFS_KEY). */
+    const RAIL_KEY = 'oac-widget:chart:rail'
+    /** The trader's pins and magnet, as the rail stores them. */
+    const PINNED = { favorites: ['trend-line', 'horizontal-line'], magnet: 'weak', stay: false }
+
+    /** A page over native's `store`, ready; `atReady` sees its widget as the page sends ready. */
+    async function openStored(store: Map<string, string>, atReady?: (w: Widget) => void) {
+      const built = jest.spyOn(glue, 'attachTrading')
+      const widget = () => built.mock.calls.at(-1)?.[0] as Widget
+      // the page's own journal is wiped with the WebView's data: only native's copy counts
+      localStorage.clear()
+      const page = await mountChart({
+        answer: (m) => {
+          if (m.kind === 'event' && m.name === 'ready') atReady?.(widget())
+          return storageAnswer(store, m)
+        },
+      })
+      page.push(CHART_TOPICS.init, INIT)
+      await waitFor(page.ready)
+      const command = async (c: JSONValue) => {
+        page.push(CHART_TOPICS.command, c)
+        await settleFor()
+      }
+      return { page, w: widget(), command }
+    }
+    const FIRST: ChartState = { interval: '5m', chartType: 'candlestick', drawing: false }
+    const OUT: ChartState = { ...FIRST, drawing: true }
+    /** A closed 5-minute bar's time, `back` bars before the last one. */
+    const barTime = (back = 0) => Math.floor(Date.now() / 300_000) * 300 - 300 * (back + 1)
+
+    test('a restore carrying only rail folds and unfolds the rail and leaves the symbol, interval, chart type, studies, drawings, view and the other rail prefs as they were (RF 1)', async () => {
+      const store = new Map([[RAIL_KEY, JSON.stringify({ ...PINNED, last: {} })]])
+      const { page, w } = await openStored(store)
+      // a finished line puts the rail away (the page's own fold, below), so it goes in first
+      w.draw.add({
+        tool: 'trend-line',
+        points: [
+          { time: barTime(2), price: 100.5 },
+          { time: barTime(0), price: 102.5 },
+        ],
+        style: { color: '#2962ff' },
+        paneIndex: 0,
+      })
+      await settleFor()
+      // the gate starts from a rail that is out, with a step to undo
+      setRailFolded(w, false)
+      expect(indicatorDefaults(getIndicator('rsi'))).toMatchObject({ length: 14 })
+      w.chart.addIndicator('rsi', { length: 21 })
+      // jsdom lays nothing out: the plot gets a phone's width, so the view has somewhere to move
+      w.chart.applySize(360, 600)
+      const opened = w.getState().chart.viewport
+      w.chart.setVisibleLogicalRange({ from: -6, to: 4 })
+      await settleFor(300)
+
+      const railOf = () => {
+        const { collapsed: _c, ...rest } = w.getState().rail ?? {}
+        return rest
+      }
+      const snapshot = () => ({
+        symbol: w.symbol(),
+        exchange: w.exchange(),
+        interval: w.interval(),
+        chartType: w.chartType(),
+        studies: w.getState().chart.indicators,
+        drawings: JSON.stringify(w.draw.drawings()),
+        view: w.getState().chart.viewport,
+        rail: railOf(),
+        histories: page.sent.filter(isHistory).length,
+      })
+      const before = snapshot()
+      // what the gate holds still is there to be moved: the study's setting, the line, the view,
+      // the pins and the magnet
+      expect(before).toMatchObject({
+        symbol: 'INFY',
+        exchange: 'NSE',
+        interval: '5m',
+        chartType: 'candlestick',
+        studies: [
+          expect.objectContaining({
+            indicatorId: 'rsi',
+            settings: expect.objectContaining({ length: 21 }),
+          }),
+        ],
+        rail: expect.objectContaining(PINNED),
+      })
+      expect(before.view).not.toEqual(opened)
+      expect(JSON.parse(before.drawings)).toEqual([
+        expect.objectContaining({ tool: 'trend-line', paneIndex: 0 }),
+      ])
+      expect(before.histories).toBeGreaterThan(0)
+      expect(w.history.canUndo()).toBe(true)
+      expect(railFolded(w)).toBe(false)
+
+      const layouts: unknown[] = []
+      w.on('layout', (e) => layouts.push(e))
+
+      const folded = setRailFolded(w, true)
+      await settleFor(300)
+      expect(folded).toMatchObject({ applied: true })
+      expect(snapshot()).toEqual(before)
+      expect([railFolded(w), w.getState().rail?.collapsed]).toEqual([true, true])
+      // its pinned side effects: a loaded layout is a new document, and the widget says it restored
+      expect(w.history.canUndo()).toBe(false)
+      expect(layouts).toEqual([expect.objectContaining({ reason: 'restore' })])
+      // already folded: nothing to do
+      expect(setRailFolded(w, true)).toBeNull()
+
+      const shown = setRailFolded(w, false)
+      await settleFor(300)
+      expect(shown).toMatchObject({ applied: true })
+      expect(snapshot()).toEqual(before)
+      expect(railFolded(w)).toBe(false)
+      expect(w.getState().rail).not.toHaveProperty('collapsed')
+      expect(w.history.canUndo()).toBe(false)
+      expect(layouts).toEqual([
+        expect.objectContaining({ reason: 'restore' }),
+        expect.objectContaining({ reason: 'restore' }),
+      ])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('every page opens with the rail folded, after its stored layout landed: its studies and drawings are there', async () => {
+      const store = new Map<string, string>()
+      // a first page leaves the rail out, an RSI and a line in native's store
+      const first = await openStored(store)
+      const line = first.w.draw.add({
+        tool: 'horizontal-line',
+        points: [{ time: barTime(1), price: 101.5 }],
+        style: { color: '#2962ff' },
+        paneIndex: 0,
+      })
+      await settleFor()
+      setRailFolded(first.w, false)
+      first.w.chart.addIndicator('rsi', { length: 21 })
+      const stored = (key: string) => store.get(key) ?? ''
+      await waitFor(
+        () =>
+          stored(WIDGET_KEYS.state).includes('"indicatorId":"rsi"') &&
+          !stored(WIDGET_KEYS.state).includes('"collapsed"') &&
+          stored(WIDGET_KEYS.drawings).includes(line.id),
+      )
+      await first.page.unmount()
+      expect(JSON.parse(stored(RAIL_KEY))).not.toHaveProperty('collapsed')
+
+      let atReady: { folded: boolean; studies: unknown; drawn: boolean } | null = null
+      const again = await openStored(store, (w) => {
+        const { indicators, drawings } = w.getState().chart
+        atReady = {
+          folded: railFolded(w),
+          studies: indicators?.map((i) => i.indicatorId),
+          drawn: JSON.stringify(drawings ?? null).includes(line.id),
+        }
+      })
+      expect(atReady).toEqual({ folded: true, studies: ['rsi'], drawn: true })
+      expect(again.w.getState().rail?.collapsed).toBe(true)
+      expect(statesOf(again.page)).toEqual([FIRST])
+      expect(again.page.errors()).toEqual([])
+    })
+
+    test('Draw unfolds and folds the rail; Draw off disarms the tool; each change is reported once', async () => {
+      const { page, w, command } = await openStored(new Map())
+      expect(statesOf(page)).toEqual([FIRST])
+      await command({ cmd: 'drawing', on: true })
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+      // asked again: nothing to do and nothing to tell
+      await command({ cmd: 'drawing', on: true })
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+
+      w.draw.setTool('trend-line')
+      await command({ cmd: 'drawing', on: false })
+      expect(w.draw.activeTool()).toBeNull()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      await command({ cmd: 'drawing', on: false })
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      // nothing but storage went to native: no order, no request beyond the first history
+      expect(page.sent.filter((m) => m.kind === 'request' && !isHistory(m))).toEqual([])
+      expect(page.sent.filter(isHistory)).toHaveLength(1)
+      expect(page.errors()).toEqual([])
+    })
+
+    test('a finished drawing folds the rail; a tool kept armed keeps it out until the tool goes', async () => {
+      const { page, w, command } = await openStored(new Map())
+      await command({ cmd: 'drawing', on: true })
+      // placed with no tool armed: finished at once
+      w.draw.add({
+        tool: 'horizontal-line',
+        points: [{ time: barTime(1), price: 101 }],
+        style: {},
+        paneIndex: 0,
+      })
+      await settleFor()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+
+      await command({ cmd: 'drawing', on: true })
+      w.draw.setTool('trend-line')
+      w.draw.add({
+        tool: 'trend-line',
+        points: [
+          { time: barTime(2), price: 100 },
+          { time: barTime(0), price: 102 },
+        ],
+        style: {},
+        paneIndex: 0,
+      })
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      // another tool is a tool still armed
+      w.draw.setTool('horizontal-line')
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST, OUT])
+      w.draw.setTool(null)
+      await settleFor()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST, OUT, FIRST])
+      // a tool armed and put away with nothing drawn leaves the rail where it is
+      await command({ cmd: 'drawing', on: true })
+      w.draw.setTool('trend-line')
+      w.draw.setTool(null)
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(w.draw.drawings()).toHaveLength(2)
+      expect(page.errors()).toEqual([])
+    })
+
+    test("the rail's own tab and collapse button are seen: the bar is told", async () => {
+      const { page, w } = await openStored(new Map())
+      const tab = page.container.querySelector<HTMLElement>('.oac-rail-tab')
+      expect(tab?.hidden).toBe(false)
+      tab?.click()
+      await settleFor()
+      expect(railFolded(w)).toBe(false)
+      expect(statesOf(page)).toEqual([FIRST, OUT])
+      page.container.querySelector<HTMLElement>('.oac-rail__collapse')?.click()
+      await settleFor()
+      expect(railFolded(w)).toBe(true)
+      expect(statesOf(page)).toEqual([FIRST, OUT, FIRST])
+      expect(page.errors()).toEqual([])
+    })
+
+    test('railFolded reads what getState says', async () => {
+      const { page, w, command } = await openStored(new Map())
+      const read = () => [railFolded(w), w.getState().rail?.collapsed === true]
+      const click = async (cls: string) => {
+        page.container.querySelector<HTMLElement>(cls)?.click()
+        await settleFor()
+      }
+      const seen = [read()]
+      for (const step of [
+        () => command({ cmd: 'drawing', on: true }),
+        () => command({ cmd: 'drawing', on: false }),
+        () => command({ cmd: 'drawing', on: true }),
+        async () => {
+          w.draw.add({
+            tool: 'horizontal-line',
+            points: [{ time: barTime(1), price: 101 }],
+            style: {},
+            paneIndex: 0,
+          })
+          await settleFor()
+        },
+        () => click('.oac-rail-tab'),
+        () => click('.oac-rail__collapse'),
+      ]) {
+        await step()
+        seen.push(read())
+      }
+      expect(seen).toEqual([
+        [true, true],
+        [false, false],
+        [true, true],
+        [false, false],
+        [true, true],
+        [false, false],
+        [true, true],
+      ])
+    })
   })
 
   // Chart sync (design 11, 14.2): the round trip above, with the web's setup. Native's storage

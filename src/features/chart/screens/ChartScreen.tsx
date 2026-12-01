@@ -11,8 +11,9 @@
 //   dropped and logged (ruling V-R8), so nothing the page sends can place an order or choose
 //   its lots.
 // - The bar's interval is what the page last said (chartState), a dash until a page says it; its
-//   commands go to the page as chart.command pushes. The page's legend starts under the overlay
-//   line (chart.init's legendTop).
+//   commands go to the page as chart.command pushes. Draw is selected while the page says its
+//   drawing rail is out, and asks for the opposite (design 8.1). The page's legend starts under
+//   the overlay line (chart.init's legendTop).
 // - The page gets chart.init once it has loaded, from the route's instrument, the interval list,
 //   the session calendar and the instrument's metadata. A source still out 3 s after the load
 //   goes as its fallback, and the calendar and metadata are pushed when they come. The books'
@@ -671,7 +672,9 @@ function Chart({ opening }: { opening: Inst }) {
             interval={barState?.interval ?? null}
             ready={ready}
             trade={showsTrade(ready, meta)}
+            drawing={barState?.drawing === true}
             onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
+            onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
             onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
             onTrade={onTrade}
           />

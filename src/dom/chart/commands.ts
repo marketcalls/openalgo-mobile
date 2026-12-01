@@ -11,6 +11,7 @@ import {
   RAIL_PREFS_KEY,
   STORAGE_PREFIX,
   type Widget,
+  type WidgetRestoreReport,
 } from 'openalgo-charts/widget'
 import {
   CHART_TYPE_ID,
@@ -33,7 +34,7 @@ const ignore = () => {}
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x)
 
-/** Runs one command on the widget. False when the widget refused it: an interval not in `offered`, a type it does not list, a panel it cannot open. Never throws. `drawing` is false until Task 5. */
+/** Runs one command on the widget. False when the widget refused it: an interval not in `offered`, a type it does not list, a panel it cannot open, a rail it would not restore. Never throws. */
 export function runCommand(w: Widget, c: ChartCommand, offered: readonly string[]): boolean {
   if (w.isDestroyed) return false
   try {
@@ -66,13 +67,53 @@ export function runCommand(w: Widget, c: ChartCommand, offered: readonly string[
       case 'symbol':
         w.setSymbol(c.inst.symbol, c.inst.exchange)
         return true
-      case 'drawing':
-        // the rail through the widget's published restore comes with Draw (Task 5)
-        return false
+      case 'drawing': {
+        // Draw (design 8.1): the rail through the widget's published restore. Off puts the armed
+        // tool away first, so no tool is left armed behind a folded rail.
+        if (!c.on) w.draw.setTool(null)
+        return setRailFolded(w, !c.on)?.applied !== false
+      }
     }
     return false
   } catch {
     return false
+  }
+}
+
+/** Folds (true) or unfolds the rail with w.restoreState({ rail: { ...current prefs, collapsed } }) and nothing else; null when it already is. */
+export function setRailFolded(w: Widget, folded: boolean): WidgetRestoreReport | null {
+  // A state with only `rail` leaves the symbol, interval, chart type, studies, drawings and view
+  // as they are, and loads nothing (chart.test.ts, RF 1). Being a restore, it also clears the
+  // undo timeline and announces a layout { reason: 'restore' }.
+  const prefs = w.getState().rail
+  if (prefs === null || (prefs.collapsed === true) === folded) return null
+  return w.restoreState({ rail: { ...prefs, collapsed: folded } })
+}
+
+/** Calls `cb` when a drawing is finished: a draw:add, and then no tool armed (on that add, or on the next draw:tool with tool null). */
+export function onDrawingFinished(w: Widget, cb: () => void): () => void {
+  let added = false
+  let off = false
+  // after the widget's own handlers of the event that finished it, outside the controller's call
+  const finish = () => {
+    added = false
+    queueMicrotask(() => {
+      if (!off && !w.isDestroyed) cb()
+    })
+  }
+  const offs = [
+    w.chart.on('draw:add', () => {
+      if (w.draw.activeTool() === null) finish()
+      else added = true
+    }),
+    // a tool kept armed (the rail's stay, a double-click's hold) keeps the drawing going
+    w.chart.on('draw:tool', ({ tool }) => {
+      if (added && tool === null) finish()
+    }),
+  ]
+  return () => {
+    off = true
+    for (const o of offs) o()
   }
 }
 

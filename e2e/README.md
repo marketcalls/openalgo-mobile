@@ -304,10 +304,13 @@ Chart
 - `chart-notices` (the banners and notes, in flow between the chart and the bar),
   `chart-bar-strip` (the bar's strip inside the bottom safe area), `chart-bar` (the pill),
   `chart-bar-symbol`, `chart-bar-interval` (the page's interval as the widget labels it, "—"
-  until the page says), `chart-bar-indicators` (an icon named Indicators under 400 dp or above
-  font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *, `chart-bar-sell` (words
-  always; only on a ready chart of an instrument that takes orders: the 0.2.0 ticket or one-tap
-  order, with One-tap trading's quantity)
+  until the page says), `chart-bar-draw` (an icon named Draw under 400 dp or above font scale
+  1.0; disabled until `chart-ready`; a tap shows or hides the widget's drawing tools, and it is
+  selected only once the page says they are out: each page opens with them folded, and a
+  finished drawing folds them again), `chart-bar-indicators` (an icon named Indicators under
+  400 dp or above font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *,
+  `chart-bar-sell` (words always; only on a ready chart of an instrument that takes orders: the
+  0.2.0 ticket or one-tap order, with One-tap trading's quantity)
 - the interval sheet (the bar's interval button opens it): `interval-sheet`, `interval-range-{ID}`
   (1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y, ALL; a tap asks the page for the range and closes the sheet),
   `interval-fav-{KEY}` (the favourites: the web's, or 1m 5m 15m 1h D, with this phone's stars,

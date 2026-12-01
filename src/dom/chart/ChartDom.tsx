@@ -31,7 +31,14 @@ import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
 import type { SessionCalendars } from './calendars'
-import { chartTypeList, createStateReporter, runCommand, savedFavourites } from './commands'
+import {
+  chartTypeList,
+  createStateReporter,
+  onDrawingFinished,
+  runCommand,
+  savedFavourites,
+  setRailFolded,
+} from './commands'
 import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
 import { DOM_BUNDLE } from './marker'
@@ -152,7 +159,7 @@ function openPage(
   let offered: readonly string[] = []
   let favourites: string[] | null = null
   let reporter: { report(): void; dispose(): void } | null = null
-  let stopCommands: (() => void) | null = null
+  let stopListening: (() => void) | null = null
   // Chart sync (design 11.4): the web's setup, and the trader's custom indicators' workers.
   let run: SetupRun | null = null
   let custom: CustomJs | null = null
@@ -178,6 +185,9 @@ function openPage(
       .then(() => (disposed ? null : probeCsp(window)))
       .then((csp) => {
         if (csp === null || disposed) return
+        // Draw (design 8.1): the page opens with the drawing rail folded. The stored layout and a
+        // setup's restore have landed by now, so neither brings it back out.
+        setRailFolded(w, true)
         const info: ChartReady = {
           bars: e.bars,
           indicators: registeredIndicators().length,
@@ -205,11 +215,20 @@ function openPage(
     )
     reporter = r
     r.report()
-    stopCommands = client.onPush(CHART_TOPICS.command, (p) => {
+    const offCommands = client.onPush(CHART_TOPICS.command, (p) => {
       // a command the page cannot read, or one for a page closing, changes nothing
       if (!isChartCommand(p) || disposed || w.isDestroyed) return
       if (runCommand(w, p, offered)) r.report()
     })
+    // a finished drawing puts the tools away, and the chart has its space back
+    const offDrawn = onDrawingFinished(w, () => {
+      setRailFolded(w, true)
+      r.report()
+    })
+    stopListening = () => {
+      offCommands()
+      offDrawn()
+    }
   }
 
   /** The trader's code (design 11.4 step 2): OpenScript studies, then custom JS modules. */
@@ -307,7 +326,7 @@ function openPage(
     dispose() {
       disposed = true
       for (const off of offs) off()
-      stopCommands?.()
+      stopListening?.()
       reporter?.dispose()
       held.stop()
       stopPalette?.()
