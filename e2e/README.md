@@ -308,6 +308,13 @@ Chart
   font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *, `chart-bar-sell` (words
   always; only on a ready chart of an instrument that takes orders: the 0.2.0 ticket or one-tap
   order, with One-tap trading's quantity)
+- the interval sheet (the bar's interval button opens it): `interval-sheet`, `interval-range-{ID}`
+  (1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y, ALL; a tap asks the page for the range and closes the sheet),
+  `interval-fav-{KEY}` (the favourites: the web's, or 1m 5m 15m 1h D, with this phone's stars,
+  only what the server offers) and `interval-row-{KEY}` (the server's intervals, Seconds to
+  Months; selected on the page's current one), `interval-star-{KEY}` (a checkbox on each row; kept
+  until the app opens again). `{KEY}` is the code through `intervalKey`: `5m` is `5MIN`, `1h` `1H`,
+  `30s` `30S`, and `D`, `W`, `M`
 - chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
   among the notices under the chart: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
   the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open

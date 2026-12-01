@@ -63,6 +63,7 @@ import {
   type JSONValue,
 } from '~/dom/bridge/protocol'
 import { DEFAULT_CALENDARS } from '~/market/chart/calendar'
+import { favouritesOf } from '~/market/chart/intervalSheet'
 import { FALLBACK_INTERVALS } from '~/market/chart/intervals'
 import { useChartIntervals, useSessionCalendars } from '~/market/chart/queries'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
@@ -88,11 +89,13 @@ import { ChartNotices } from '../components/ChartNotices'
 import { ChartOverlay, OVERLAY_MAX_SCALE } from '../components/ChartOverlay'
 import { ChartSetupNote } from '../components/ChartSetupNote'
 import { ChartSetupSheet } from '../components/ChartSetupSheet'
+import { IntervalSheet } from '../components/IntervalSheet'
 import { ChartDom } from '../entry'
 import { useChartBooks } from '../hooks/useChartBooks'
 import { type ChartPageSync, useChartGateway } from '../hooks/useChartGateway'
 import { useChartIntents } from '../hooks/useChartIntents'
 import { NO_PAGE_REPORT, type PageReport, useChartSetupNote } from '../hooks/useChartSetupNote'
+import { useIntervalStars } from '../hooks/useIntervalStars'
 import { barLots, legendTopOf, showsTrade } from '../model/bar'
 
 export const CHART_READY_TIMEOUT_MS = 20_000
@@ -250,6 +253,9 @@ function Chart({ opening }: { opening: Inst }) {
   /** What the page said at ready of the web's setup: the sheet's list. */
   const [report, setReport] = useState<PageReport>(NO_PAGE_REPORT)
   const [setupSheet, setSetupSheet] = useState(false)
+  /** The interval sheet is open, with the page's facts as they were when it opened. */
+  const [intervalSheet, setIntervalSheet] = useState<{ favourites: string[] | null } | null>(null)
+  const { stars, star } = useIntervalStars(s.profile.get().id, epoch)
   const note = useChartSetupNote(report)
   const [phase, setPhase] = useState<Phase>(LOADING)
   const phaseRef = useRef(phase)
@@ -665,12 +671,28 @@ function Chart({ opening }: { opening: Inst }) {
             interval={barState?.interval ?? null}
             ready={ready}
             trade={showsTrade(ready, meta)}
+            onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
             onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
             onTrade={onTrade}
           />
         </View>
       </Frame>
       {intents.sheet}
+      {intervalSheet !== null ? (
+        <IntervalSheet
+          intervals={intervals ?? FALLBACK_INTERVALS}
+          current={barState?.interval ?? null}
+          favourites={favouritesOf({
+            web: intervalSheet.favourites,
+            stars,
+            offered: intervals ?? FALLBACK_INTERVALS,
+          })}
+          onRange={(id) => command({ cmd: 'range', id })}
+          onInterval={(code) => command({ cmd: 'interval', code })}
+          onStar={star}
+          onClose={() => setIntervalSheet(null)}
+        />
+      ) : null}
       {setupSheet && note.line ? (
         <ChartSetupSheet rows={note.rows} left={note.left} onClose={() => setSetupSheet(false)} />
       ) : null}

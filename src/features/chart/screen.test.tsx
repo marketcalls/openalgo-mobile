@@ -239,6 +239,7 @@ const CHRISTMAS = {
   open_exchanges: [],
 }
 const INTERVALS = { seconds: ['5s'], minutes: ['1m', '3m', '60m'], hours: ['1h'], days: ['D'] }
+const SHEET_INTERVALS = { minutes: ['1m', '5m', '15m'], hours: ['1h'], days: ['D'] }
 const CANDLE = { timestamp: 1764000000, open: 1400, high: 1402, low: 1399, close: 1401, volume: 9 }
 
 const BASE_ROUTES: Record<string, Route> = {
@@ -1304,6 +1305,7 @@ describe('the bar', () => {
     expect(buttons('chart-overlay')).toEqual(['chart-back'])
     expect(screen.getByTestId('chart-bar-strip').props.pointerEvents).toBe('box-none')
     expect(buttons('chart-bar')).toEqual([
+      'chart-bar-interval',
       'chart-bar-indicators',
       'chart-bar-buy',
       'chart-bar-sell',
@@ -1331,6 +1333,47 @@ describe('the bar', () => {
     await ready()
     await state('1h')
     expect(text('chart-bar-interval')).toBe('1h')
+  })
+
+  test("the interval button opens the sheet; a pick posts the command and the bar follows the page's state", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await ready()
+    const state = (interval: string) =>
+      event({ name: 'chartState', state: { interval, chartType: 'candlestick', drawing: false } })
+    await state('5m')
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+    await press('chart-bar-interval')
+    expect(screen.getByTestId('interval-sheet')).toBeTruthy()
+    expect(screen.getByTestId('interval-row-5MIN').props.accessibilityState.selected).toBe(true)
+    await press('interval-row-15MIN')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'interval', code: '15m' }])
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+    expect(text('chart-bar-interval')).toBe('5m')
+    await state('15m')
+    expect(text('chart-bar-interval')).toBe('15m')
+  })
+
+  test("a range posts its id; favourites come from the page's ready and the stars", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await event({
+      name: 'ready',
+      info: { bars: 120, indicators: 112, mobile: true, csp: true, favourites: ['1d'] },
+    })
+    await press('chart-bar-interval')
+    expect(screen.getByTestId('interval-fav-D')).toBeTruthy()
+    expect(screen.queryByTestId('interval-fav-5MIN')).toBeNull()
+    // the phone's star adds one at once
+    await press('interval-star-5MIN')
+    expect(screen.getByTestId('interval-fav-5MIN')).toBeTruthy()
+    await press('interval-range-YTD')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'range', id: 'YTD' }])
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
   })
 
   test('Indicators asks the page to open its picker', async () => {
