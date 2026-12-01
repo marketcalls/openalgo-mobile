@@ -145,6 +145,20 @@ test('a flow on a live-ticking screen waits at most 500 ms to settle on each tap
       ) {
         offending.push(`${f}:${line} ${head}`)
       }
+      // and each one nested in a retry's or a runFlow's commands
+      for (const [i, text] of lines.entries()) {
+        const m = text.match(/^(\s+)- (?:tapOn|scrollUntilVisible|swipe)\b/)
+        if (!m) continue
+        const body = [text]
+        for (const next of lines.slice(i + 1)) {
+          if (/^\s*#/.test(next)) continue
+          if (next.trim() !== '' && next.match(/^\s*/)[0].length <= m[1].length) break
+          body.push(next)
+        }
+        if (!/\n\s+waitToSettleTimeoutMs: 500[ \t]*(?:#.*)?(?:\n|$)/.test(body.join('\n'))) {
+          offending.push(`${f}:${line + i} ${text.trim()}`)
+        }
+      }
       line += lines.length
     }
   }
@@ -327,25 +341,104 @@ test('tools-strategy-basket reaches Short Straddle through Neutral and its searc
   assert.ok(stepAt(steps, ['id: basket-done'], placed) > placed)
 })
 
-test('tools-strategy-basket swipes from the payoff and the page scrolls its centred title away, at any font size (F11-03)', () => {
+/** The commands of a retry or runFlow step, one string each, dedented so each starts with "- ". */
+function commandsOf(step) {
+  const lines = step.split('\n')
+  const at = lines.findIndex((l) => /^\s+commands:\s*$/.test(l))
+  assert.ok(at > 0, `${lines[0]} has commands`)
+  const indent = lines[at + 1]?.match(/^(\s*)- /)?.[1].length
+  assert.ok(indent !== undefined, `${lines[0]}: commands is a list`)
+  const out = []
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue
+    const lead = line.match(/^\s*/)[0].length
+    if (lead < indent) break
+    const text = line.slice(indent)
+    if (lead === indent && text.startsWith('- ')) out.push(text)
+    else out[out.length - 1] += `\n${text}`
+  }
+  return out
+}
+
+// F11-03 and the payoff's tree. In runs 46582022224 and 46620576638 (phone pass) the scroll to the
+// title failed with the payoff on the screen: the WebView exposed the payoff's tab panel as one
+// empty node, "Payoff", while the screen showed its figures, so no look could find the title. The
+// Execute dialog hides the page from accessibility while the basket is reviewed, and the page
+// comes back to it as that dialog closes, under the result sheet; the panel the WebView handed out
+// then can stay empty. So the panel is made anew first: Greeks, then Payoff again (the panel's
+// content goes with Greeks and comes back whole), and the flow waits for the payoff's region
+// before it looks. The title is looked for in short, slow steps, down and then back up if a step
+// carried it past (ruling V-R14). The block runs again if any of it fails.
+test('tools-strategy-basket makes the payoff anew, finds its title from either side, then swipes from it (F11-03)', () => {
   const steps = stepsOf('tools-strategy-basket')
-  const centred = stepAt(steps, [
-    '- scrollUntilVisible:',
-    'text: "Profit / Loss"',
-    'centerElement: true',
-  ])
-  assert.match(steps[centred + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
+  const done = stepAt(steps, ['- tapOn:', 'id: basket-done'])
+  const block = done + 1
+  assert.match(steps[block], /^- retry:\n\s+maxRetries: [12]\n\s+commands:\n/)
+  const cmds = commandsOf(steps[block])
+  const has = (s, line) => s.split('\n').some((l) => l.trim() === line)
+  // Maestro's default is 40 (a 601 ms swipe); 5 to 20 is an 801 to 951 ms one, with a shorter fling
+  const slow = (s) => {
+    const m = s.match(/\n\s+speed: (\d+)(?:\n|$)/)
+    return m !== null && Number(m[1]) >= 5 && Number(m[1]) <= 20
+  }
+  const optional = (s) => has(s, 'optional: true')
+  const search = (text, direction) => (s) =>
+    s.startsWith('- scrollUntilVisible:\n') &&
+    has(s, `text: "${text}"`) &&
+    has(s, `direction: ${direction}`) &&
+    has(s, 'centerElement: true') &&
+    slow(s)
+  // a search down that may end with the target passed, then one back up that must find it
+  const fromEitherSide = (text) => [
+    [`${text}, down`, (s) => search(text, 'DOWN')(s) && optional(s)],
+    [
+      `${text}, back up`,
+      (s) => {
+        if (!s.startsWith(`- runFlow:\n    when:\n      notVisible: "${text}"\n`)) return false
+        const inner = commandsOf(s)
+        return inner.length === 1 && search(text, 'UP')(inner[0]) && !optional(inner[0])
+      },
+    ],
+  ]
+  const expected = [
+    // the tab list sits outside the panel, so it is in the tree whatever the panel exposes
+    ...fromEitherSide('Greeks'),
+    ['Greeks', (s) => /^- tapOn:\n {4}text: "Greeks"\n/.test(s)],
+    ['Payoff again', (s) => /^- tapOn:\n {4}text: "Payoff"\n/.test(s)],
+    // the payoff's region (its section's name) is in the tree again
+    [
+      'the payoff region',
+      (s) => /^- extendedWaitUntil:\n {4}visible: "\.\+ payoff analysis"\n/.test(s),
+    ],
+    ...fromEitherSide('Profit / Loss'),
+  ]
+  assert.deepEqual(
+    cmds.map((c) => c.split('\n')[0]),
+    [
+      '- scrollUntilVisible:',
+      '- runFlow:',
+      '- tapOn:',
+      '- tapOn:',
+      '- extendedWaitUntil:',
+      '- scrollUntilVisible:',
+      '- runFlow:',
+    ],
+  )
+  for (const [i, [name, ok]] of expected.entries()) assert.ok(ok(cmds[i]), `${name}:\n${cmds[i]}`)
+  // the title is looked for only there, and the swipe comes right after it is centred
+  assert.equal(steps.filter((s) => s.includes('text: "Profit / Loss"')).length, 1)
+  assert.match(steps[block + 1], /^- swipe:\n\s+start: 50%, 57%\n\s+end: 50%, 5%/)
   // a zoom would leave the title where it was; a scroll takes it off the screen
-  assert.match(steps[centred + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
+  assert.match(steps[block + 2], /^- extendedWaitUntil:\n\s+notVisible: "Profit \/ Loss"/)
   // what is below the payoff: its Maximum profit and loss cards, then its table. The fling's
   // length varies, and one landed past both cards at font 1 and 1.3 (run 46405913913), so any of
   // the three counts. What-If is not reached at 1.3 (run 46342091798).
   assert.equal(
-    steps[centred + 3],
+    steps[block + 3],
     '- assertVisible: "Maximum (profit|loss)|Representative payoff values"',
   )
   assert.ok(!steps.some((s) => s.includes('What-If Simulator')))
-  assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], centred) > centred)
+  assert.ok(stepAt(steps, ['- takeScreenshot: builder-payoff-swipe'], block) > block)
 })
 
 // ux-bar T16F-02: the ranked list may not mount the row, so the search finds it; Review is pinned

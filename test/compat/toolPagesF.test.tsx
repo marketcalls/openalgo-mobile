@@ -28,6 +28,7 @@ import { createWsEmulation, MAX_TOOL_SYMBOLS } from '~/dom/gateway/wsEmulation'
 import { brokerCaps } from '~/market/brokers/seed'
 import { BasketReplySchema, basketBody, parseHeldBasket } from '~/market/orders/basket'
 import { PortfolioSavePayloadSchema } from '~/market/strategies/schemas'
+import { optionExpiries } from '../../dev/mock-server/options.mjs'
 import { type App, apiCalls, makeApp, PROFILE, sleep, until } from '../helpers/compatApp'
 import { cssText, type EntryName, matches, rulesFor } from '../helpers/cssContract'
 import { type MockServerProcess, startMockServerProcess } from '../helpers/mockServer'
@@ -328,23 +329,30 @@ test('Strike Profile renders its call and put walls from the on-device route', a
   expect(await notApi(mock)).toEqual(['/auth/app-info', 'swagger.json'])
 })
 
+/**
+ * The nearest weekly expiry the mock lists now, as a symbol carries it ('08-DEC-26' to
+ * '08DEC26'). A fixed date stops working: 01DEC26 left the mock's master at 15:30 IST on
+ * 2026-12-01, and its quotes became 400 "Symbol ... not found".
+ */
+const EXPIRY = (optionExpiries(Date.now())[0] as string).replaceAll('-', '')
+
 const STORED = {
   name: 'Short straddle',
   watchlist: 'mytrades',
   underlying: 'NIFTY',
   exchange: 'NFO',
-  expiry: '01DEC26',
+  expiry: EXPIRY,
   legs: [
     {
       segment: 'OPTION',
       side: 'SELL',
       lots: 1,
       lotSize: 75,
-      expiry: '01DEC26',
+      expiry: EXPIRY,
       strike: 24000,
       optionType: 'CE',
       price: 120,
-      symbol: 'NIFTY01DEC2624000CE',
+      symbol: `NIFTY${EXPIRY}24000CE`,
     },
   ],
 }

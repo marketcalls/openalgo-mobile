@@ -10,7 +10,8 @@
 # TemplateGrid.tsx (the "Neutral" chip with its count, "Search strategy...", the card),
 # TemplateDialog.tsx ("Add Strategy"), PositionsPanel.tsx ("Execute"), ExecuteBasketDialog.tsx
 # ("Execute (2)"), SymbolHeader.tsx (the feed state, "Prices: " by strategy.phone.css),
-# PayoffChart.tsx ("Profit / Loss", the y title phoneFigure keeps, and "Maximum profit").
+# StrategyBuilder.tsx (the "Payoff" and "Greeks" tabs), PayoffChart.tsx ("Profit / Loss", the y
+# title phoneFigure keeps, "Maximum profit", and its region's name, "<title> payoff analysis").
 appId: in.openalgo.mobile
 ---
 # Analyzer mode before onboarding, so the first mode the app reads is ANALYZE. No app launch
@@ -148,13 +149,71 @@ appId: in.openalgo.mobile
 # fling's length varies, and one landed past both cards at font 1 and 1.3 with the table in view
 # (run 46405913913), so any of the three counts; only the payoff draws them. The What-If
 # Simulator is further down, out of one swipe's reach at 1.3 (run 46342091798).
-- scrollUntilVisible:
-    element:
-      text: "Profit / Loss"
-    direction: DOWN
-    centerElement: true
-    timeout: 20000
-    waitToSettleTimeoutMs: 500
+#
+# The payoff is made anew before its title is looked for. In runs 46582022224 and 46620576638
+# (phone pass) the WebView exposed the payoff's tab panel as one empty node, "Payoff", while the
+# screen showed its figures, so no look found the title. The Execute dialog hides the page from
+# accessibility while the basket is reviewed, and the page comes back as the dialog closes, under
+# the result sheet; the panel the WebView handed out then can stay empty. Greeks, then Payoff
+# again, takes the panel's content away and builds it whole, and the payoff's region (its
+# section, "<underlying> — <expiry> payoff analysis") shows it is in the tree. The tab list sits
+# outside the panel, so it is in the tree either way. Each search goes in slow, short steps
+# (speed 15) and, if a step carried its target past, back up (ruling V-R14). If any of it fails,
+# the block runs again.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Greeks"
+          direction: DOWN
+          speed: 15
+          centerElement: true
+          timeout: 30000
+          waitToSettleTimeoutMs: 500
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "Greeks"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Greeks"
+                direction: UP
+                speed: 15
+                centerElement: true
+                timeout: 30000
+                waitToSettleTimeoutMs: 500
+      - tapOn:
+          text: "Greeks"
+          waitToSettleTimeoutMs: 500
+      - tapOn:
+          text: "Payoff"
+          waitToSettleTimeoutMs: 500
+      - extendedWaitUntil:
+          visible: ".+ payoff analysis"
+          timeout: 15000
+      - scrollUntilVisible:
+          element:
+            text: "Profit / Loss"
+          direction: DOWN
+          speed: 15
+          centerElement: true
+          timeout: 30000
+          waitToSettleTimeoutMs: 500
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "Profit / Loss"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Profit / Loss"
+                direction: UP
+                speed: 15
+                centerElement: true
+                timeout: 30000
+                waitToSettleTimeoutMs: 500
 - swipe:
     start: 50%, 57%
     end: 50%, 5%
