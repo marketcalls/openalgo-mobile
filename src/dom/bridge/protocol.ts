@@ -162,8 +162,8 @@ export type ChartMeta = {
   quoteOnly: boolean
   freezeQty: number
   /**
-   * The lots chip's first count (Account > One-tap trading): shares where `lots` is false. The
-   * panel reads anything but a whole number from 1 to 9,999 as 1.
+   * The lots BUY and SELL send (Account > One-tap trading): shares where `lots` is false. The
+   * bar's barLots reads anything but a whole number from 1 to 9,999 as 1.
    */
   startLots?: number
 }

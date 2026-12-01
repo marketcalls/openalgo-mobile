@@ -1,0 +1,183 @@
+// The chart's floating bar (design 2.3, 8.8): what it shows at 360 dp and above, how BUY and SELL
+// keep the 0.2.0 double-fire guard, and that nothing in it can place an order before the page is
+// ready or for an instrument that takes no orders (RF 3).
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { Dimensions } from 'react-native'
+import { ChartBar, type ChartBarProps } from './components/ChartBar'
+import { ORDER_COOLDOWN_MS } from './model/bar'
+
+let onTrade: jest.Mock
+let onIndicators: jest.Mock
+const props = (o: Partial<ChartBarProps> = {}): ChartBarProps => ({
+  symbol: 'RELIANCE',
+  interval: '5m',
+  ready: true,
+  trade: true,
+  onIndicators,
+  onTrade,
+  ...o,
+})
+
+/** The window the bar lays itself out for. */
+function windowOf(width: number, fontScale: number) {
+  jest
+    .spyOn(Dimensions, 'get')
+    .mockImplementation(() => ({ width, height: 740, scale: 3, fontScale }))
+}
+
+/** The bar's host views with an id, in render order. */
+const ids = () =>
+  screen
+    .getByTestId('chart-bar')
+    .queryAll((n) => typeof n.props.testID === 'string')
+    .map((n) => n.props.testID as string)
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: 1_000_000 })
+  onTrade = jest.fn()
+  onIndicators = jest.fn()
+  windowOf(360, 1)
+})
+afterEach(async () => {
+  await cleanup()
+  jest.useRealTimers()
+  jest.restoreAllMocks()
+})
+
+test('at 360 dp Indicators is an icon named Indicators; at 412 dp and font 1.0 it has its word; BUY and SELL always do', async () => {
+  const words = () => {
+    const indicators = screen.getByRole('button', { name: 'Indicators' })
+    expect(indicators.props.testID).toBe('chart-bar-indicators')
+    expect(within(screen.getByTestId('chart-bar-buy')).getByText('BUY')).toBeTruthy()
+    expect(within(screen.getByTestId('chart-bar-sell')).getByText('SELL')).toBeTruthy()
+    return within(indicators).queryByText('Indicators') !== null
+  }
+  for (const [width, fontScale, word] of [
+    [360, 1, false],
+    [399, 1, false],
+    [412, 1.3, false],
+    [412, 1, true],
+    [800, 1, true],
+  ] as const) {
+    windowOf(width, fontScale)
+    await render(<ChartBar {...props()} />)
+    expect([width, fontScale, words()]).toEqual([width, fontScale, word])
+    await cleanup()
+  }
+})
+
+test('nothing in the bar scrolls sideways; a divider keeps BUY and SELL apart from Indicators', async () => {
+  windowOf(360, 1.3)
+  await render(<ChartBar {...props()} />)
+  const bar = screen.getByTestId('chart-bar')
+  expect(bar.queryAll((n) => n.type === 'RCTScrollView')).toEqual([])
+  expect(ids().filter((id) => id !== 'chart-bar-symbol' && id !== 'chart-bar-interval')).toEqual([
+    'chart-bar-indicators',
+    'chart-bar-divider',
+    'chart-bar-buy',
+    'chart-bar-sell',
+  ])
+  // the symbol truncates to one line; the interval is the page's, a dash until it says
+  expect(screen.getByTestId('chart-bar-symbol').props.numberOfLines).toBe(1)
+  expect(screen.getByTestId('chart-bar-symbol')).toHaveTextContent('RELIANCE')
+  expect(screen.getByTestId('chart-bar-interval')).toHaveTextContent('5m')
+  await screen.rerender(<ChartBar {...props({ interval: null })} />)
+  expect(screen.getByTestId('chart-bar-interval')).toHaveTextContent('—')
+  // without their handlers the symbol and the interval are text, and Draw and More are left out
+  expect(
+    within(bar)
+      .getAllByRole('button')
+      .map((n) => n.props.testID),
+  ).toEqual(['chart-bar-indicators', 'chart-bar-buy', 'chart-bar-sell'])
+  // the OS font grows the bar's words only so far (ux-bar G9)
+  for (const id of ['chart-bar-symbol', 'chart-bar-interval']) {
+    expect(screen.getByTestId(id).props.maxFontSizeMultiplier).toBe(1.3)
+  }
+  expect(
+    within(screen.getByTestId('chart-bar-buy')).getByText('BUY').props.maxFontSizeMultiplier,
+  ).toBe(1.3)
+})
+
+test('with every handler: symbol, interval, Draw, Indicators, BUY, SELL and More, in that order', async () => {
+  const onSymbol = jest.fn()
+  const onInterval = jest.fn()
+  const onDraw = jest.fn()
+  const onMore = jest.fn()
+  await render(
+    <ChartBar
+      {...props({ onSymbol, onInterval, onDraw, onMore, drawing: true, interval: '15m' })}
+    />,
+  )
+  expect(
+    within(screen.getByTestId('chart-bar'))
+      .getAllByRole('button')
+      .map((n) => n.props.testID),
+  ).toEqual([
+    'chart-bar-symbol',
+    'chart-bar-interval',
+    'chart-bar-draw',
+    'chart-bar-indicators',
+    'chart-bar-buy',
+    'chart-bar-sell',
+    'chart-bar-more',
+  ])
+  // compact at 360 dp: Draw and More are icons with their names
+  expect(screen.getByRole('button', { name: 'Draw' }).props.accessibilityState).toMatchObject({
+    selected: true,
+  })
+  expect(screen.getByRole('button', { name: 'More' })).toBeTruthy()
+  for (const [id, fn] of [
+    ['chart-bar-symbol', onSymbol],
+    ['chart-bar-interval', onInterval],
+    ['chart-bar-draw', onDraw],
+    ['chart-bar-more', onMore],
+  ] as const) {
+    await fireEvent.press(screen.getByTestId(id))
+    expect([id, fn.mock.calls.length]).toEqual([id, 1])
+  }
+  expect(onTrade).not.toHaveBeenCalled()
+})
+
+test('two taps less than 120 ms apart are one trade; a third after 120 ms is another (RF 3)', async () => {
+  await render(<ChartBar {...props()} />)
+  const tap = (id: string) => fireEvent.press(screen.getByTestId(id))
+  await tap('chart-bar-buy')
+  await act(async () => {
+    jest.advanceTimersByTime(ORDER_COOLDOWN_MS - 1)
+  })
+  // the other side inside the guard is the same tap too, as on the page's panel in 0.2.0
+  await tap('chart-bar-sell')
+  await tap('chart-bar-buy')
+  expect(onTrade.mock.calls).toEqual([['BUY']])
+  await act(async () => {
+    jest.advanceTimersByTime(1)
+  })
+  await tap('chart-bar-sell')
+  expect(onTrade.mock.calls).toEqual([['BUY'], ['SELL']])
+  // Indicators is not a trade and has no guard of its own
+  await tap('chart-bar-indicators')
+  await tap('chart-bar-indicators')
+  expect(onIndicators).toHaveBeenCalledTimes(2)
+  expect(onTrade).toHaveBeenCalledTimes(2)
+})
+
+test('until the page is ready, Indicators is disabled and BUY and SELL are absent', async () => {
+  await render(<ChartBar {...props({ ready: false })} />)
+  const indicators = screen.getByTestId('chart-bar-indicators')
+  expect(indicators.props.accessibilityState).toMatchObject({ disabled: true })
+  await fireEvent.press(indicators)
+  expect(onIndicators).not.toHaveBeenCalled()
+  for (const id of ['chart-bar-buy', 'chart-bar-sell', 'chart-bar-divider']) {
+    expect(screen.queryByTestId(id)).toBeNull()
+  }
+  // a tradeable instrument is not enough: the page must be ready, and the screen must say trade
+  await screen.rerender(<ChartBar {...props({ ready: true, trade: false })} />)
+  expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
+  expect(screen.getByTestId('chart-bar-indicators').props.accessibilityState).toMatchObject({
+    disabled: false,
+  })
+  await screen.rerender(<ChartBar {...props({ ready: true, trade: true })} />)
+  expect(screen.getByTestId('chart-bar-buy')).toBeTruthy()
+  await fireEvent.press(screen.getByTestId('chart-bar-indicators'))
+  expect(onIndicators).toHaveBeenCalledTimes(1)
+})

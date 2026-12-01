@@ -1,11 +1,22 @@
-// The chart (design 7.9): openalgo-charts in a DOM page that native feeds through pushes, with the
-// chart's own header and the notices of the writes that start on it, as on Orders.
+// The chart (design 7.9): openalgo-charts in a DOM page that native feeds through pushes. In 0.3.0
+// the chart uses the screen (its design 2): the page shows no chrome of its own, a thin overlay
+// line sits over the plot's top-left (Back, the instrument, its price, the mode and One-tap), the
+// notices of the writes that start here sit under the chart, as on Orders, and the floating bar
+// sits in its own strip under them (ruling V-R2), inside the bottom safe area.
+// - BUY and SELL are the bar's (they were the page's in 0.2.0) and send the page's own trade
+//   intent through the same handler (useChartIntents): the ticket, or one-tap with its checks, and
+//   the ticket whenever the page holds the trader's own code. The lots are One-tap trading's
+//   quantity for the segment (owner 2026-12-01). They show only on a ready page for an instrument
+//   that takes orders (RF 3).
+// - The bar's interval is what the page last said (chartState), a dash until a page says it; its
+//   commands go to the page as chart.command pushes. The page's legend starts under the overlay
+//   line (chart.init's legendTop).
 // - The page gets chart.init once it has loaded, from the route's instrument, the interval list,
 //   the session calendar and the instrument's metadata. A source still out 3 s after the load
 //   goes as its fallback, and the calendar and metadata are pushed when they come. The books'
 //   lines follow whenever they change, and are drawn again each time the chart is back in
 //   front, so a line dragged to a modify that never happened is back at its price (RF 6).
-// - The widget's own symbol box changes the instrument here at once, without a new page; the
+// - A symbol change on the page changes the instrument here at once, without a new page; the
 //   intents then act only on the new one (RF 1).
 // - A page that does not get ready in 20 s, fails its first load, or whose WebView the OS killed
 //   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page, sent
@@ -19,8 +30,8 @@
 //   chartMounted while its page is mounted, and the page is keyed by the chart-storage epoch it
 //   was posted under, so the one apply that may land while a chart is on screen starts a new page.
 //   A page is marked "custom code" before its init when the setup lists an indicator module, and
-//   by the module route; while marked, BUY and SELL open the ticket and links are refused. The
-//   line under the header says where the setup comes from. Without a provider, all of this is
+//   by the module route; while marked, BUY and SELL open the ticket and links are refused. A line
+//   among the notices says where the setup comes from. Without a provider, all of this is
 //   today's code path.
 import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -37,10 +48,13 @@ import { DomHost } from '~/dom/bridge/DomHost'
 import { createOutbox, type Outbox } from '~/dom/bridge/outbox'
 import {
   CHART_TOPICS,
+  type ChartCommand,
   type ChartDomProps,
   type ChartInit,
   type ChartMeta,
   type ChartSetupInit,
+  type ChartState,
+  type ChartTypeChoice,
   type DomEvent,
   type DomIntentMsg,
   type Inst,
@@ -59,16 +73,17 @@ import {
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { useInstrument } from '~/market/instruments/useInstrument'
-import { depthHref, ordersHref } from '~/market/links'
+import { ordersHref } from '~/market/links'
 import { oneTapDefaultsFor } from '~/market/orders/oneTap'
-import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { Skeleton } from '~/ui/Skeleton'
 import { StatusBadges } from '~/ui/StatusBadges'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
-import { ChartHeader } from '../components/ChartHeader'
+import { ChartBar } from '../components/ChartBar'
+import { ChartNotices } from '../components/ChartNotices'
+import { ChartOverlay } from '../components/ChartOverlay'
 import { ChartSetupNote } from '../components/ChartSetupNote'
 import { ChartSetupSheet } from '../components/ChartSetupSheet'
 import { ChartDom } from '../entry'
@@ -76,6 +91,7 @@ import { useChartBooks } from '../hooks/useChartBooks'
 import { type ChartPageSync, useChartGateway } from '../hooks/useChartGateway'
 import { useChartIntents } from '../hooks/useChartIntents'
 import { NO_PAGE_REPORT, type PageReport, useChartSetupNote } from '../hooks/useChartSetupNote'
+import { barLots, legendTopOf, showsTrade } from '../model/bar'
 
 export const CHART_READY_TIMEOUT_MS = 20_000
 export const POLLING_NOTE = 'Polling: the last candle updates every few seconds.'
@@ -99,8 +115,8 @@ const WEBVIEW = { style: { flex: 1 }, containerStyle: { flex: 1 } }
 const sameInst = (a: Inst, b: Inst) => a.exchange === b.exchange && a.symbol === b.symbol
 
 /**
- * What the page is told of an instrument: the trading facts, not its names, and the lots chip's
- * first count from One-tap trading (its segment's quantity).
+ * What the page is told of an instrument: the trading facts, not its names, and the lots BUY and
+ * SELL send from One-tap trading (its segment's quantity, barLots).
  */
 function chartMetaOf(m: InstrumentMeta | undefined, oneTap: OneTapDefaults): ChartMeta | null {
   if (!m) return null
@@ -142,6 +158,10 @@ const LOADING: Phase = { kind: 'loading' }
 /** What the current page was last sent of each topic, as JSON; unset: not yet. */
 type Sent = { init?: true } & Partial<Record<'calendars' | 'meta' | 'orders' | 'positions', string>>
 
+/** What the page said at ready for the bar's sheets: its chart types and the web's favourites. */
+type ReadyFacts = { chartTypes: ChartTypeChoice[]; favourites: string[] | null }
+const NO_READY_FACTS: ReadyFacts = { chartTypes: [], favourites: null }
+
 export function ChartScreen({ initial }: { initial: Inst }): JSX.Element {
   // A later route param is the chart's own symbol change (setParams): the screen already has it.
   const [opening] = useState(initial)
@@ -150,28 +170,29 @@ export function ChartScreen({ initial }: { initial: Inst }): JSX.Element {
   return <Chart opening={opening} />
 }
 
-/** An expired or mistyped contract: said so, with no page and no feed slot. */
+/** An expired or mistyped contract: said so, with no page, no feed slot and no bar. */
 function Unknown({ inst }: { inst: Inst }) {
   const router = useRouter()
   return (
     <Frame>
-      <ChartHeader
-        inst={inst}
-        priced={false}
-        mode="unknown"
-        oneTap={null}
-        onBack={() => router.back()}
-        onDepth={() => {}}
-      />
-      <EmptyState title="Expired or unknown" />
+      <View style={styles.chart}>
+        <EmptyState title="Expired or unknown" />
+        <ChartOverlay
+          inst={inst}
+          priced={false}
+          mode="unknown"
+          oneTap={null}
+          onBack={() => router.back()}
+        />
+      </View>
     </Frame>
   )
 }
 
 /**
- * The screen inside the safe area. The WebView reports no inset to the page (its viewport has no
- * viewport-fit=cover), so the widget's phone footer (Draw, Indicators, Objects, More) would sit
- * under Android's navigation bar or the home indicator without the bottom one.
+ * The screen inside the safe area: the chart from the top inset down to the notices, then the
+ * bar's strip above the navigation bar or the home indicator. The WebView reports no inset to the
+ * page (its viewport has no viewport-fit=cover), so nothing of the page may sit under either.
  */
 function Frame({ children }: { children: ReactNode }) {
   const { c } = useTheme()
@@ -198,7 +219,6 @@ function Chart({ opening }: { opening: Inst }) {
   const epochRef = useRef(epoch)
   epochRef.current = epoch
   const router = useRouter()
-  const openOrBack = useOpenOrBack()
   const { scheme, c } = useTheme()
   const active = useScreenActive()
   const conn = useConnection()
@@ -247,10 +267,18 @@ function Chart({ opening }: { opening: Inst }) {
   activeRef.current = active
   /** The first load failed while the chart was hidden: a new page once it is back in front. */
   const reloadInFront = useRef(false)
+  /** What the bar shows of the page, as the page last said it; null until a page says it. */
+  const [barState, setBarState] = useState<ChartState | null>(null)
+  /** What the page on screen said at ready for the bar's sheets. */
+  const readyFacts = useRef<ReadyFacts>(NO_READY_FACTS)
+  /** The overlay line's height once laid out: the legend goes under it (chart.init's legendTop). */
+  const overlayHeight = useRef<number | null>(null)
 
   const post = useCallback((topic: string, payload: JSONValue) => {
     pageRef.current.outbox.post({ kind: 'push', topic, payload })
   }, [])
+  /** One of the bar's asks of the page: what it shows changes only once the page says so. */
+  const command = useCallback((c: ChartCommand) => post(CHART_TOPICS.command, c), [post])
   /** Posts `payload` unless it is what the page was last sent on `topic`. */
   const offer = useCallback(
     (topic: 'calendars' | 'meta' | 'orders' | 'positions', payload: JSONValue) => {
@@ -307,16 +335,33 @@ function Chart({ opening }: { opening: Inst }) {
     else intents.onIntent(m)
   }
 
+  const ready = phase.kind === 'ready'
+  /**
+   * BUY or SELL from the bar: the trade intent the page's own BUY and SELL sent in 0.2.0, for the
+   * instrument on screen, through the same handler, with One-tap trading's lots.
+   */
+  const onTrade = (side: 'BUY' | 'SELL') => {
+    if (!showsTrade(phaseRef.current.kind === 'ready', meta)) return
+    intents.onIntent({
+      v: 1,
+      kind: 'intent',
+      intent: { type: 'trade', inst: { ...current.current }, side, lots: barLots(meta) },
+    })
+  }
+
   /** The page cannot be shown: its message instead, and what it held is let go of. */
   const fail = useRef<(copy: string) => void>(() => {})
   const onEvent = (e: DomEvent) => {
     switch (e.name) {
       case 'loaded':
-        // a page that loads again on its host is a new widget: init again, and ready again
+        // a page that loads again on its host is a new widget: init again, and ready again, and
+        // the bar knows nothing of it until it says
         sent.current = {}
         pageLoaded.current = true
         setLoads((n) => n + 1)
         setPhase(LOADING)
+        setBarState(null)
+        readyFacts.current = NO_READY_FACTS
         return
       case 'ready': {
         if (phaseRef.current.kind !== 'loading') return
@@ -328,8 +373,15 @@ function Chart({ opening }: { opening: Inst }) {
         // the sheet's list, for the trader only: nothing native decides rests on it
         const customIds = pageRef.current.setup?.customIds ?? {}
         setReport(dropped?.length ? { dropped, customIds } : NO_PAGE_REPORT)
+        readyFacts.current = {
+          chartTypes: e.info.chartTypes ?? [],
+          favourites: e.info.favourites ?? null,
+        }
         return
       }
+      case 'chartState':
+        setBarState(e.state)
+        return
       case 'error': {
         // The library's own words for a failed first load, whatever the server said (preflight
         // conflict 24). A page's own error (a window error, Chromium's harmless ResizeObserver
@@ -450,6 +502,7 @@ function Chart({ opening }: { opening: Inst }) {
         meta,
         ltp: s.store.get(quoteKey(exchange, symbol))?.ltp ?? null,
         polling,
+        legendTop: legendTopOf(overlayHeight.current),
       }
       if (sync) {
         const setup = prepared?.setup ?? null
@@ -495,106 +548,128 @@ function Chart({ opening }: { opening: Inst }) {
   )
 
   const props = useMemo<ChartDomProps>(() => ({ scheme }), [scheme])
+  const onOverlayHeight = useCallback((h: number) => {
+    overlayHeight.current = h
+  }, [])
 
   return (
-    <Frame>
-      <ChartHeader
-        inst={inst}
-        priced
-        mode={conn.analyzer}
-        // what useOneTap sends: the segment's product from One-tap trading, read the same way
-        oneTap={oneTap ? oneTapDefaultsFor(inst.exchange, oneTapDefaults).product : null}
-        onBack={() => router.back()}
-        onDepth={() => openOrBack('depth/[key]', inst, depthHref(inst.exchange, inst.symbol))}
-      />
-      <ChartSetupNote line={note.line} onSheet={() => setSetupSheet(true)} />
-      <View style={styles.badges}>
-        {/* the header shows the mode: one LIVE or ANALYZE badge on the screen */}
-        <StatusBadges
-          transport={conn.transport}
-          feed={conn.feed}
-          brokerSession={conn.brokerSession}
-          analyzer={conn.analyzer}
-          mode={false}
-        />
-      </View>
-      <BrokerBanner />
-      {polling ? (
-        <Text testID="chart-polling-note" variant="caption" tone="muted" style={styles.note}>
-          {POLLING_NOTE}
-        </Text>
-      ) : null}
-      {intents.liveSurprise !== null ? (
-        <View style={styles.notice}>
-          <LiveSurpriseNotice text={intents.liveSurprise} onDismiss={intents.dismissLiveSurprise} />
-        </View>
-      ) : null}
-      {intents.semiBlocked !== null ? (
-        <SemiAutoBlockedBanner message={intents.semiBlocked} />
-      ) : (
-        <SemiAutoBanner />
-      )}
-      {intents.outcome !== null ? (
-        <OutcomeLine
-          outcome={intents.outcome}
-          onDismiss={intents.dismissOutcome}
-          onViewOrderbook={() => router.dismissTo(ordersHref({ segment: 'all' }) as Href)}
-        />
-      ) : null}
-      <View style={styles.chart}>
-        {phase.kind === 'failed' ? (
-          <EmptyState
-            title={phase.copy}
-            action={<Button testID="chart-reload" title="Reload" onPress={reload} />}
-          />
-        ) : (
-          <>
-            <DomHost
-              key={`${page.n}:${page.epoch}`}
-              Dom={ChartDom}
-              props={props}
-              handlers={gateway.handlers}
-              outbox={page.outbox}
-              webview={WEBVIEW}
-              testID="chart-dom"
-              onGone={onGone}
-              linkPolicy={linkPolicy}
+    <View style={[styles.fill, { backgroundColor: c.background }]}>
+      <Frame>
+        <View style={styles.chart}>
+          {phase.kind === 'failed' ? (
+            <EmptyState
+              title={phase.copy}
+              action={<Button testID="chart-reload" title="Reload" onPress={reload} />}
             />
-            {phase.kind === 'ready' ? (
-              // Maestro waits on it: a hidden, zero-size or off-screen view would never be seen.
-              <Text
-                testID="chart-ready"
-                accessibilityLabel={`bars ${phase.bars}`}
-                style={styles.ready}
-              >
-                {`bars ${phase.bars}`}
-              </Text>
-            ) : (
-              <View style={[styles.cover, { backgroundColor: c.background }]}>
-                <Skeleton />
-              </View>
-            )}
-          </>
-        )}
-      </View>
+          ) : (
+            <>
+              <DomHost
+                key={`${page.n}:${page.epoch}`}
+                Dom={ChartDom}
+                props={props}
+                handlers={gateway.handlers}
+                outbox={page.outbox}
+                webview={WEBVIEW}
+                testID="chart-dom"
+                onGone={onGone}
+                linkPolicy={linkPolicy}
+              />
+              {phase.kind === 'ready' ? (
+                // Maestro waits on it: a hidden, zero-size or off-screen view would never be seen.
+                <Text
+                  testID="chart-ready"
+                  accessibilityLabel={`bars ${phase.bars}`}
+                  style={styles.ready}
+                >
+                  {`bars ${phase.bars}`}
+                </Text>
+              ) : (
+                <View style={[styles.cover, { backgroundColor: c.background }]}>
+                  <Skeleton />
+                </View>
+              )}
+            </>
+          )}
+          {/* over the plot, the skeleton and a failed page's message: Back is always there */}
+          <ChartOverlay
+            inst={inst}
+            priced
+            mode={conn.analyzer}
+            // what useOneTap sends: the segment's product from One-tap trading, read the same way
+            oneTap={oneTap ? oneTapDefaultsFor(inst.exchange, oneTapDefaults).product : null}
+            badges={
+              // the line shows the mode: one LIVE or ANALYZE chip on the screen
+              <StatusBadges
+                transport={conn.transport}
+                feed={conn.feed}
+                brokerSession={conn.brokerSession}
+                analyzer={conn.analyzer}
+                mode={false}
+              />
+            }
+            onBack={() => router.back()}
+            onHeight={onOverlayHeight}
+          />
+        </View>
+        <ChartNotices>
+          <BrokerBanner />
+          {polling ? (
+            <Text testID="chart-polling-note" variant="caption" tone="muted" style={styles.note}>
+              {POLLING_NOTE}
+            </Text>
+          ) : null}
+          {intents.liveSurprise !== null ? (
+            <View style={styles.notice}>
+              <LiveSurpriseNotice
+                text={intents.liveSurprise}
+                onDismiss={intents.dismissLiveSurprise}
+              />
+            </View>
+          ) : null}
+          {intents.semiBlocked !== null ? (
+            <SemiAutoBlockedBanner message={intents.semiBlocked} />
+          ) : (
+            <SemiAutoBanner />
+          )}
+          {intents.outcome !== null ? (
+            <OutcomeLine
+              outcome={intents.outcome}
+              onDismiss={intents.dismissOutcome}
+              onViewOrderbook={() => router.dismissTo(ordersHref({ segment: 'all' }) as Href)}
+            />
+          ) : null}
+          <ChartSetupNote line={note.line} onSheet={() => setSetupSheet(true)} />
+        </ChartNotices>
+        <View testID="chart-bar-strip" pointerEvents="box-none" style={styles.strip}>
+          <ChartBar
+            symbol={inst.symbol}
+            interval={barState?.interval ?? null}
+            ready={ready}
+            trade={showsTrade(ready, meta)}
+            onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
+            onTrade={onTrade}
+          />
+        </View>
+      </Frame>
       {intents.sheet}
       {setupSheet && note.line ? (
         <ChartSetupSheet rows={note.rows} left={note.left} onClose={() => setSetupSheet(false)} />
       ) : null}
-    </Frame>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  badges: { paddingHorizontal: 16, paddingBottom: 4 },
-  note: { paddingHorizontal: 16, paddingBottom: 4 },
+  note: { paddingHorizontal: 16, paddingVertical: 4 },
   notice: { paddingHorizontal: 16, paddingTop: 8 },
   chart: { flex: 1 },
+  strip: { paddingHorizontal: 8, paddingVertical: 4 },
   cover: StyleSheet.absoluteFill,
+  // the bottom-left corner: the overlay line holds the top-left, and nothing native covers this
   ready: {
     position: 'absolute',
-    top: 0,
+    bottom: 0,
     left: 0,
     width: 1,
     height: 1,

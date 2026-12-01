@@ -21,6 +21,7 @@ import {
   createWidget,
   DEFAULT_RANGES,
   type Widget,
+  intervalLabel as widgetIntervalLabel,
 } from 'openalgo-charts/widget'
 import { act, createElement, type ReactElement } from 'react'
 import {
@@ -43,6 +44,7 @@ import {
 import { createDomClient } from '~/dom/web/client'
 import { tokens } from '~/ui/tokens'
 import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
+import { HISTORY_INTERVAL_LABELS } from '../../../test/fixtures/intervalLabels'
 import ChartDom from './ChartDom'
 import { sessionCalendarOf } from './calendars'
 import { chartTypeList, savedFavourites } from './commands'
@@ -179,6 +181,20 @@ describe('intervals', () => {
     expect(pickInterval(['1h', 'D'], null)).toBe('1h')
     expect(pickInterval([], null)).toBe('D')
     expect(pickInterval([], '5m')).toBe('D')
+  })
+
+  // The native bundle carries none of openalgo-charts (chart-libraries-in-dom-pages), so the bar
+  // spells the interval itself (market/chart/intervalSheet.ts intervalLabel), and this page may
+  // not import it (dom-content-allowlist): the fixture's literals are the tie, and native's
+  // intervalSheet.test.ts holds the bar's label to the same ones.
+  test("the bar's interval label is the widget's own pill label for every history code", () => {
+    const codes = Object.keys(HISTORY_INTERVAL_LABELS)
+    // market/chart/intervals.ts HISTORY_INTERVALS: every code `history` accepts, 1s to M
+    expect(codes).toHaveLength(21)
+    expect([codes[0], codes.at(-1)]).toEqual(['1s', 'M'])
+    for (const code of codes) {
+      expect([code, widgetIntervalLabel(code)]).toEqual([code, HISTORY_INTERVAL_LABELS[code]])
+    }
   })
 })
 
@@ -952,7 +968,7 @@ describe('ChartDom', () => {
     expect(applied.mock.calls.at(-1)?.[0]?.sessionFrom(FRIDAY_1030)?.date).toBe('2026-11-30')
   })
 
-  test('the trade pushes that come while the widget is being built reach its lines and panel', async () => {
+  test('the trade pushes that come while the widget is being built reach its lines', async () => {
     const added = jest.spyOn(Chart.prototype, 'addPriceLine')
     const page = await mountChart()
     const meta: ChartMeta = {
@@ -971,42 +987,8 @@ describe('ChartDom', () => {
     ])
     await waitFor(page.ready)
     expect(added).toHaveBeenCalledWith(expect.objectContaining({ id: 'order:7', price: 1490 }))
-    const buy = page.container.querySelector<HTMLElement>('.oac-chart #chart-buy')
-    expect(buy?.textContent).toBe('BUY1,500.00')
-    // BUY on the left (ledger 44/46): the row is BUY, lots, SELL, and no rule on the page (the
-    // widget's or the chart's own <style>) reorders it, so it is drawn as it is read
-    const row = buy?.parentElement as HTMLElement
-    expect([...row.children].map((e) => e.id)).toEqual(['chart-buy', 'chart-lots', 'chart-sell'])
-    const flat = (list: CSSRuleList): CSSRule[] =>
-      [...list].flatMap((r) => ('cssRules' in r ? flat((r as CSSGroupingRule).cssRules) : [r]))
-    const rules = [...document.styleSheets].flatMap((s) => flat(s.cssRules))
-    expect(rules.some((r) => r.cssText.includes('.oac-topbar__alerts'))).toBe(true)
-    const matches = (el: Element, selector: string) => {
-      try {
-        return el.matches(selector)
-      } catch {
-        return false
-      }
-    }
-    const reorders = rules.filter((r): r is CSSStyleRule => {
-      if (!(r instanceof CSSStyleRule)) return false
-      const v = (p: string) => r.style.getPropertyValue(p)
-      const moves =
-        v('order') !== '' ||
-        /reverse/.test(`${v('flex-direction')} ${v('flex-flow')}`) ||
-        v('direction') === 'rtl'
-      return moves && [row, ...row.children].some((el) => matches(el, r.selectorText))
-    })
-    expect(reorders.map((r) => r.selectorText)).toEqual([])
-    buy?.click()
-    expect(page.sent).toContainEqual({
-      v: 1,
-      kind: 'intent',
-      intent: { type: 'trade', inst: INIT.inst, side: 'BUY', lots: 1 },
-    })
     expect(page.errors()).toEqual([])
     await page.unmount()
-    expect(page.container.querySelector('#chart-buy')).toBeNull()
   })
 
   test('a new scheme restyles the open chart', async () => {

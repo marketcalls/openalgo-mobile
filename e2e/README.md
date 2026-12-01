@@ -52,7 +52,7 @@ Writing a flow:
 | `gtt-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the header badge reads ANALYZE; a SELL GTT from the instrument sheet reviewed as ANALYZE, listed active as 1001 in the Orders GTT segment, then cancelled |
 | `trading-semiauto.yaml` | `PORT=5000 WS_PORT=8765`, control `semiAuto` | a market buy from the instrument sheet (MARKET tapped: the ticket opens on LIMIT), the install's first LIVE order, shows the one-time notice; after "I understand" it is queued for the web Action Center and the Orders tab shows the Semi-Auto banner |
 | `depth-levels.yaml` | `BROKER=dhan PORT=5000 WS_PORT=8765`, control `maxDepth` 20 | in the instrument sheet at full height, the 20-level switch shows `depth-bid-19` |
-| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its DOM `Chart buy` button opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
+| `chart-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the chart opens from the instrument sheet (`chart-ready`, the ANALYZE badge), its `chart-bar-buy` opens the order ticket on LIMIT at the LTP, reviewed (`ticket-review` once enabled) as ANALYZE and placed, Done returns to the chart |
 | `tools-maxpain.yaml` | `PORT=5000 WS_PORT=8765` | Tools tab, the Max Pain tile opens the tool (`tool-ready`), its figure `Max Pain: {n}` is computed from the on-device route (matched as `Max Pain:.*`: the label and the number are two text nodes) and `tool-csp` reads `violations 0` |
 | `optionchain-analyzer.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | the Option Chain tool shows `oc-ce-ATM`, its leg sheet's BUY opens the order ticket, reviewed as ANALYZE and placed, Done returns to `oc-screen` |
 | `tools-strategy-basket.yaml` | `PORT=5000 WS_PORT=8765`, control `analyzer` (set before onboarding) | Strategy Builder opens (`tool-ready`), `tool-net` reads `ticks {n}` with n above 0, the feed state reads "Prices: Live" (or Stale), `tool-layout` reads `overflow 0` and `tool-csp` `violations 0`; then the Neutral chip, "Short Straddle" typed into "Search strategy...", its card, Add Strategy, a scroll to the Positions panel's Execute, Execute, "Execute (2)": the basket review shows 2 legs as ANALYZE with `basket-legging` and `basket-confirm` in view with no scroll, and Confirm reads `Sandbox · 2 of 2 legs placed`; after Done, a swipe from the payoff's centre scrolls its centred "Profit / Loss" title off the screen and shows "Maximum profit", at font 1 and 1.3 (ux-bar T16F-01, BR-1, F11-03) |
@@ -292,13 +292,24 @@ Portfolio
   `funds-m2m-realised`, `funds-m2m-unrealised`
 
 Chart
-- `chart-screen` *, `chart-ready` *, `chart-mode` *, `chart-back` *, `chart-dom`, `chart-depth`,
+- `chart-screen` *, `chart-ready` *, `chart-mode` *, `chart-back` *, `chart-dom`,
   `chart-onetap`, `chart-polling-note`, `chart-reload`, `chart-price-title`,
   `chart-price-buy-limit`, `chart-price-sell-limit`, `chart-price-buy-stop`,
   `chart-price-sell-stop`, `chart-price-cancel` (the long press's price menu; the widget's own
-  buttons are DOM, with no ids: the flow taps `Chart buy` by its accessibility label)
+  buttons are DOM, with no ids)
+- the overlay line over the plot's top-left, where only `chart-back` takes a touch:
+  `chart-overlay`, `chart-overlay-info` (the text and the chips, touch-through to the chart),
+  `chart-overlay-symbol`, `chart-overlay-price` (the last price, in the colour of the day's
+  change), with `chart-mode` and `chart-onetap` as its chips
+- `chart-notices` (the banners and notes, in flow between the chart and the bar),
+  `chart-bar-strip` (the bar's strip inside the bottom safe area), `chart-bar` (the pill),
+  `chart-bar-symbol`, `chart-bar-interval` (the page's interval as the widget labels it, "—"
+  until the page says), `chart-bar-indicators` (an icon named Indicators under 400 dp or above
+  font scale 1.0; disabled until `chart-ready`), `chart-bar-buy` *, `chart-bar-sell` (words
+  always; only on a ready chart of an instrument that takes orders: the 0.2.0 ticket or one-tap
+  order, with One-tap trading's quantity)
 - chart sync (a device signed in with Charts, OpenAlgo 2.0.3.7): `chart-setup-note` * (the line
-  under the header: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
+  among the notices under the chart: "Chart setup comes from OpenAlgo web", ", as fetched on {day} at {time}" from
   the last copy, "Chart setup from OpenAlgo web will appear when OpenAlgo can be reached", "Open
   the chart on OpenAlgo web once to bring its setup here", "Chart setup changed on OpenAlgo web.
   Reopen the chart to see it.", the no-Charts and update-the-app sentences, and for 4 s after a
