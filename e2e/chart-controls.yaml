@@ -57,8 +57,9 @@ appId: in.openalgo.mobile
 
 # the interval sheet: its row for 15 minutes sits below the fold. The sheet opens at its snap
 # point, so the first swipe expands it, and each look waits for the chart behind it to settle:
-# run 46582022224 took 12.7 s and 20 s to have the row in view, past a 10 s timeout. Every
-# scroll in the sheet has 30 s, and a row it taps is centred, never a sliver at the edge.
+# run 46582022224 took 12.7 s and 20 s to have the row in view, past a 10 s timeout, and run
+# 46597189001 27 s. Every scroll in a sheet has 60 s, and a row it taps is centred, never a
+# sliver at the edge.
 - tapOn:
     id: chart-bar-interval
     waitToSettleTimeoutMs: 500
@@ -70,7 +71,7 @@ appId: in.openalgo.mobile
       id: interval-row-15MIN
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-row-15MIN
@@ -91,7 +92,7 @@ appId: in.openalgo.mobile
       id: interval-star-1H
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - runFlow:
     when:
@@ -107,7 +108,7 @@ appId: in.openalgo.mobile
       id: interval-star-1H
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-star-1H
@@ -116,14 +117,14 @@ appId: in.openalgo.mobile
     element:
       id: interval-fav-1H
     direction: UP
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - scrollUntilVisible:
     element:
       id: interval-star-1H
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: interval-star-1H
@@ -160,12 +161,14 @@ appId: in.openalgo.mobile
       selected: false
     timeout: 10000
 
-# Indicators opens the widget's search, which Close shuts
+# Indicators opens the widget's search, which Close shuts. Its field reads its label and its
+# placeholder together ("Search indicators Search indicators" in run 46597189001's hierarchy), so
+# the words are matched as its start.
 - tapOn:
     id: chart-bar-indicators
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    visible: "Search indicators"
+    visible: "Search indicators.*"
     timeout: 10000
 - tapOn:
     text: "Close"
@@ -185,7 +188,7 @@ appId: in.openalgo.mobile
       id: chart-more-type-HEIKIN-ASHI
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-more-type-HEIKIN-ASHI
@@ -198,7 +201,7 @@ appId: in.openalgo.mobile
       id: chart-more-type-HEIKIN-ASHI
     direction: DOWN
     centerElement: true
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - assertVisible:
     id: chart-more-type-HEIKIN-ASHI
@@ -207,7 +210,7 @@ appId: in.openalgo.mobile
     element:
       id: chart-more-type-CANDLESTICK
     direction: UP
-    timeout: 30000
+    timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-more-type-CANDLESTICK

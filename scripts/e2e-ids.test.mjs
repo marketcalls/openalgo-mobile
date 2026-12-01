@@ -654,10 +654,19 @@ test('chart-sync-device: chart sync on, then the shared onboarding; the line and
   }
   const ready = stepAt(steps, ['- extendedWaitUntil:', 'id: chart-ready'], 2)
   const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ready)
+  // the line is More's last row, below the fold: scrolled to (three swipes at font 1.3, each
+  // look up to 14 s while the chart ticks, run 46597189001), then the sheet swiped to its end
+  const scroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-setup-note', 'timeout: 60000'],
+    more,
+  )
+  const end = stepAt(steps, ['- swipe:'], scroll)
+  assert.equal(scroll + 1, end)
   const line = stepAt(
     steps,
     ['- extendedWaitUntil:', 'id: chart-setup-note', 'text: "Chart setup comes from OpenAlgo web"'],
-    more,
+    end,
   )
   const shot = stepAt(steps, ['- takeScreenshot: chart-setup-note'], line)
   const tap = stepAt(steps, ['- tapOn:', 'id: chart-setup-note'], shot)
@@ -817,7 +826,12 @@ test('chart-controls: the bar, a long press through the overlay, the interval sh
   const open = stepAt(steps, ['- tapOn:', 'id: chart-bar-interval'], cancel)
   const sheet = stepAt(steps, ['- assertVisible:', 'id: interval-sheet'], open)
   const shot = stepAt(steps, ['- takeScreenshot: interval-sheet'], sheet)
-  const scroll = stepAt(steps, ['- scrollUntilVisible:', 'id: interval-row-15MIN'], shot)
+  // each look in a sheet waits for the ticking chart to settle: 27 s for this one in run 46597189001
+  const scroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: interval-row-15MIN', 'timeout: 60000'],
+    shot,
+  )
   const pick = stepAt(steps, ['- tapOn:', 'id: interval-row-15MIN'], scroll)
   assert.equal(scroll + 1, pick)
   const label = stepAt(steps, ['id: chart-bar-interval', 'text: 15m'], pick)
@@ -836,18 +850,38 @@ test('chart-controls: the bar, a long press through the overlay, the interval sh
   const drawOn = stepAt(steps, ['id: chart-bar-draw', 'selected: true'], draw)
   const drawOff = stepAt(steps, ['- tapOn:', 'id: chart-bar-draw'], drawOn)
   stepAt(steps, ['id: chart-bar-draw', 'selected: false'], drawOff)
-  // Indicators opens the widget's search, which Close shuts
+  // Indicators opens the widget's search, which Close shuts. The field reads its label and its
+  // placeholder together, so the words are matched as its start (run 46597189001).
   const ind = stepAt(steps, ['- tapOn:', 'id: chart-bar-indicators'], drawOff)
-  const search = stepAt(steps, ['"Search indicators"', 'timeout: 10000'], ind)
+  const search = stepAt(steps, ['"Search indicators.*"', 'timeout: 10000'], ind)
   stepAt(steps, ['- tapOn:', 'text: "Close"'], search)
-  // More: the sheet, its shot, Heikin Ashi picked; reopened it is the selected type; Candlestick back
+  // More: the sheet, its shot, Heikin Ashi picked; reopened it is the selected type; Candlestick back.
+  // Heikin Ashi is below the fold of the sheet's first snap point: scrolled to before each use.
   const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], search)
   const moreSheet = stepAt(steps, ['- assertVisible:', 'id: chart-more-sheet'], more)
   const moreShot = stepAt(steps, ['- takeScreenshot: chart-more'], moreSheet)
-  const ha = stepAt(steps, ['- tapOn:', 'id: chart-more-type-HEIKIN-ASHI'], moreShot)
+  const haScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
+    moreShot,
+  )
+  const ha = stepAt(steps, ['- tapOn:', 'id: chart-more-type-HEIKIN-ASHI'], haScroll)
+  assert.equal(haScroll + 1, ha)
   const again = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ha)
-  const sel = stepAt(steps, ['id: chart-more-type-HEIKIN-ASHI', 'selected: true'], again)
-  const back = stepAt(steps, ['- tapOn:', 'id: chart-more-type-CANDLESTICK'], sel)
+  const selScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
+    again,
+  )
+  const sel = stepAt(steps, ['id: chart-more-type-HEIKIN-ASHI', 'selected: true'], selScroll)
+  assert.equal(selScroll + 1, sel)
+  const backScroll = stepAt(
+    steps,
+    ['- scrollUntilVisible:', 'id: chart-more-type-CANDLESTICK', 'direction: UP'],
+    sel,
+  )
+  const back = stepAt(steps, ['- tapOn:', 'id: chart-more-type-CANDLESTICK'], backScroll)
+  assert.equal(backScroll + 1, back)
   stepAt(steps, ['- tapOn:', 'id: chart-back'], back)
   // three shots, as the phone pass names them
   const shots = steps.filter((s) => s.startsWith('- takeScreenshot:')).map((s) => s.split(': ')[1])
