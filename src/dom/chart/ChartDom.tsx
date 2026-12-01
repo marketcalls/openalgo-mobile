@@ -303,7 +303,7 @@ function openPage(
     const feeds = createChartFeeds(client)
     const options = widgetOptions(init, {
       scheme: scheme(),
-      feed: feeds.cached,
+      feed: feeds.feed,
       storage: tellingStateWrites(storage, () => stateWritten?.()),
       saved,
     })

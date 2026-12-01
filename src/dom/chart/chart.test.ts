@@ -3,7 +3,9 @@
 // canvas the WebView has.
 import {
   BarCache,
+  type BarsRequest,
   Chart,
+  type DataFeed,
   DataLoadingController,
   darkTheme,
   getIndicator,
@@ -13,6 +15,7 @@ import {
   registeredIndicators,
   registeredSeriesTransforms,
   SessionCalendar,
+  withBarCache,
 } from 'openalgo-charts'
 import { hasDrawingTool } from 'openalgo-charts/draw'
 import {
@@ -49,8 +52,9 @@ import { HISTORY_INTERVAL_LABELS } from '../../../test/fixtures/intervalLabels'
 import ChartDom from './ChartDom'
 import { sessionCalendarOf } from './calendars'
 import { chartTypeList, railFolded, savedFavourites, setRailFolded } from './commands'
-import { createChartFeeds } from './feeds'
+import { createChartFeeds, withFirstLoadWindow } from './feeds'
 import { ensureInterval, pickInterval, widgetIntervals } from './intervals'
+import { DAY_SECONDS as DAY } from './lookback'
 import { DOM_BUNDLE } from './marker'
 import { SETTINGS_EPOCH_KEY } from './setup'
 import { stubCanvas } from './testCanvas'
@@ -495,6 +499,78 @@ describe('feeds', () => {
     })
     live.close()
   })
+
+  // Ruling V-R11: the widget's feed widens a series' first load to the web's lookbackDays, and
+  // nothing else it asks.
+  describe('the first-load window', () => {
+    const to = utc('2026-12-01T04:20:00Z')
+    const NIFTY = { symbol: 'NIFTY29DEC26FUT', exchange: 'NFO' }
+    /** The cache over a source that records what it is asked, and the widget's feed over that. */
+    function over(extra: Partial<DataFeed> = {}) {
+      const asked: BarsRequest[] = []
+      const source: DataFeed = {
+        getBars: async (r) => {
+          asked.push(r)
+          return []
+        },
+        ...extra,
+      }
+      return { asked, feed: withFirstLoadWindow(withBarCache(source)) }
+    }
+
+    test("a load's cache read marks the series: its next history request reaches back the web's days", async () => {
+      const { asked, feed } = over()
+      const load = { ...NIFTY, interval: '15m', from: to - 500 * 900, to }
+      await feed.getCachedBars?.(load)
+      await feed.getBars({ ...load, noCache: true })
+      expect(asked).toEqual([expect.objectContaining({ from: to - 60 * DAY, to })])
+      // the next one, a refresh of the tail, goes as the widget sent it
+      const tail = { ...NIFTY, interval: '15m', from: to - 5 * 900, to, noCache: true }
+      await feed.getBars(tail)
+      expect(asked[1]).toEqual(expect.objectContaining({ from: tail.from, to }))
+      // a load again (another interval, then back) is a first load again
+      for (const interval of ['1h', '15m']) {
+        const again = { ...NIFTY, interval, from: to - 500 * 900, to }
+        await feed.getCachedBars?.(again)
+        await feed.getBars({ ...again, noCache: true })
+      }
+      expect(asked.slice(2).map((r) => [r.interval, (to - (r.from ?? 0)) / DAY])).toEqual([
+        ['1h', 180],
+        ['15m', 60],
+      ])
+    })
+
+    test('a refresh, an older page, another series and a wider window go as sent', async () => {
+      const { asked, feed } = over()
+      // no cache read first: a refresh or a poll
+      await feed.getBars({ ...NIFTY, interval: '5m', from: to - 2_000, to, noCache: true })
+      // an older page while a load of the series is marked
+      const load = { ...NIFTY, interval: '5m', from: to - 500 * 300, to }
+      await feed.getCachedBars?.(load)
+      const page = { ...load, from: to - 900_000, to: to - 450_000, before: to - 450_000 }
+      await feed.getBars(page as BarsRequest)
+      // another series' history while this one is marked
+      await feed.getBars({ symbol: 'INFY', exchange: 'NSE', interval: '5m', from: to - 2_000, to })
+      // the load itself, already wider than 30 days (a date range): kept
+      await feed.getBars({ ...load, from: to - 400 * DAY, noCache: true })
+      expect(asked.map((r) => [r.symbol, to - (r.from ?? 0)])).toEqual([
+        ['NIFTY29DEC26FUT', 2_000],
+        ['NIFTY29DEC26FUT', 900_000],
+        ['INFY', 2_000],
+        ['NIFTY29DEC26FUT', 400 * DAY],
+      ])
+    })
+
+    test("the feed has the cache's other methods, and only those", () => {
+      const { feed } = over({ searchSymbols: async () => [], subscribeBars: () => () => {} })
+      expect(typeof feed.searchSymbols).toBe('function')
+      expect(typeof feed.subscribeBars).toBe('function')
+      expect(feed.subscribeDepth).toBeUndefined()
+      expect(feed.getBarsPage).toBeUndefined()
+      expect(feed.dataVariants).toBeUndefined()
+      expect(typeof over().feed.searchSymbols).toBe('undefined')
+    })
+  })
 })
 
 describe('calendars', () => {
@@ -878,6 +954,123 @@ describe('ChartDom', () => {
     expect(history).toMatchObject({
       body: { apikey: NATIVE_KEY, symbol: 'INFY', exchange: 'NSE', interval: '15m' },
     })
+    expect(page.errors()).toEqual([])
+  })
+
+  // Ruling V-R11: the widget's lookbackBars is 500 bars of clock time, about 78 market bars of 15m
+  // at 09:50 on a Tuesday, under HalfTrend's 100-bar ATR. The first load is the web's window.
+  test("the first load of a series reaches back the web's window, enough for HalfTrend's channels, fills and labels; refresh and scroll-back stay as they were", async () => {
+    // Tuesday 1 December 2026, 09:50 IST, the clock running from there
+    const T = utc('2026-12-01T04:20:00Z')
+    const realNow = Date.now.bind(Date)
+    const started = realNow()
+    jest.spyOn(Date, 'now').mockImplementation(() => T * 1000 + (realNow() - started))
+    const IST = 19_800
+    /** NFO's 15-minute session bars for every weekday from `start` to `end` (IST dates), up to now. */
+    function sessionBars(start: string, end: string, minutes: number): JSONValue {
+      const out: JSONValue[] = []
+      const now = Math.floor(Date.now() / 1000)
+      for (let day = utc(`${start}T00:00:00Z`); day <= utc(`${end}T00:00:00Z`); day += 86_400) {
+        const weekday = new Date(day * 1000).getUTCDay()
+        if (weekday === 0 || weekday === 6) continue
+        // 09:15 to 15:30 IST
+        for (
+          let t = day + 9 * 3600 + 15 * 60 - IST;
+          t < day + 15.5 * 3600 - IST;
+          t += minutes * 60
+        ) {
+          if (t > now) break
+          const i = (t - utc('2026-01-01T00:00:00Z')) / (minutes * 60)
+          const close = 26_000 + 300 * Math.sin(i / 15) + 40 * Math.sin(i / 3)
+          out.push({
+            timestamp: t,
+            open: close - 5,
+            high: close + 12,
+            low: close - 12,
+            close,
+            volume: 100,
+            oi: 1,
+          })
+        }
+      }
+      return out
+    }
+    const body = (m: DomToNative) =>
+      (m.kind === 'request' ? m.body : null) as {
+        interval: string
+        start_date: string
+        end_date: string
+      }
+    const page = await mountChart({
+      answer: (m) => {
+        if (m.kind === 'storage' && m.op === 'get')
+          return { status: 200, body: JSON.stringify({ version: 1, interval: '15m' }) }
+        if (!isHistory(m)) return undefined
+        const b = body(m)
+        const minutes = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }[b.interval] ?? 15
+        return ok(sessionBars(b.start_date, b.end_date, minutes))
+      },
+    })
+    const built = jest.spyOn(glue, 'attachTrading')
+    const NFO: CalendarSpecJson = { ...NSE, sessions: ['0915-1530:23456'] }
+    page.push(CHART_TOPICS.init, {
+      ...INIT,
+      inst: { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' },
+      calendars: { NFO },
+    })
+    await waitFor(page.ready)
+    const w = built.mock.calls[0]?.[0] as Widget
+    expect(w.interval()).toBe('15m')
+    const histories = () => page.sent.filter(isHistory).map(body)
+    // 60 days back, as the web's lookbackDays('15m')
+    expect(histories()[0]).toMatchObject({
+      interval: '15m',
+      start_date: '2026-10-02',
+      end_date: '2026-12-01',
+    })
+    expect(page.ready()?.info.bars).toBeGreaterThan(1_000)
+
+    const study = w.chart.addIndicator('halftrend', {
+      amplitude: 2,
+      channelDeviation: 2,
+      atrPeriod: 100,
+    })
+    await waitFor(() => (study.values().atrHigh ?? []).some((v) => Number.isFinite(v)))
+    const values = study.values()
+    const finite = (k: string, i: number) => Number.isFinite(values[k]?.[i] ?? Number.NaN)
+    const n = values.up?.length ?? 0
+    const channel = [...Array(n).keys()].filter((i) => finite('atrHigh', i) || finite('atrLow', i))
+    expect(channel.length).toBeGreaterThan(0)
+    // a fill is drawn where both its edges are: the line and its channel
+    const fills = [...Array(n).keys()].filter(
+      (i) =>
+        (finite('up', i) && finite('atrLow', i)) || (finite('down', i) && finite('atrHigh', i)),
+    )
+    expect(fills.length).toBeGreaterThan(0)
+    const labels =
+      getIndicator('halftrend')?.markers?.({
+        bars: w.dataController?.bars() ?? [],
+        values,
+        settings: study.settings(),
+      } as never) ?? []
+    expect(labels.length).toBeGreaterThan(0)
+
+    // a refresh asks for the tail only, and an older page for the window before the oldest bar
+    const first = histories().length
+    await act(async () => void (await w.dataController?.refresh()))
+    expect(histories()[first]?.start_date).toBe('2026-12-01')
+    await act(async () => void (await w.dataController?.loadMore()))
+    // 500 bars of clock time before the oldest bar, 2 October 09:15 IST, as before
+    expect(histories()[first + 1]).toMatchObject({
+      interval: '15m',
+      start_date: '2026-09-27',
+      end_date: '2026-10-02',
+    })
+
+    // another interval is a first load of its series: the web's window for it
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '1h' })
+    await waitFor(() => histories().some((h) => h.interval === '1h'))
+    expect(histories().find((h) => h.interval === '1h')?.start_date).toBe('2026-06-04')
     expect(page.errors()).toEqual([])
   })
 

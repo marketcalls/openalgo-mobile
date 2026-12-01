@@ -2,11 +2,21 @@
 // bridge. History and search go through the bridged fetch to native's two allowlisted routes; the
 // socket is native's emulation over the app's own feed. The page sends the placeholder key and
 // URLs that resolve nowhere, so it never holds a sign-in, the server address or a real socket.
-import { type BarCache, OpenAlgoLiveDataFeed, withBarCache } from 'openalgo-charts'
+//
+// The widget's feed is that one behind the warm-load cache, with the first load of each series
+// reaching back OpenAlgo web's window (ruling V-R11, withFirstLoadWindow below).
+import {
+  type BarCache,
+  type BarsRequest,
+  type DataFeed,
+  OpenAlgoLiveDataFeed,
+  withBarCache,
+} from 'openalgo-charts'
 import { DOM_ORIGIN, DOM_WS_URL, NATIVE_KEY } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'
 import { createBridgedFetch } from '~/dom/web/fetch'
 import { createBridgedSocketFactory } from '~/dom/web/socket'
+import { DAY_SECONDS, lookbackDays } from './lookback'
 
 /** The web terminal's warm-load cache (terminal.ts withBarCache, 10 minutes). */
 const BAR_CACHE_TTL_MS = 600_000
@@ -36,9 +46,54 @@ function hasOpenInterest(r: { exchange: string }): boolean | undefined {
   return CASH_SEGMENTS.has(r.exchange) ? false : undefined
 }
 
+/** The series a request is for: its instrument, interval and variant. */
+const seriesOf = (r: BarsRequest): string =>
+  JSON.stringify([r.exchange, r.symbol, r.interval, r.variant ?? null])
+
+/** The request reaching at least `lookbackDays(interval)` back from its `to`; never narrower. */
+function webWindow<R extends BarsRequest>(r: R): R {
+  if (r.from === undefined || r.to === undefined) return r
+  const from = Math.min(r.from, r.to - lookbackDays(r.interval) * DAY_SECONDS)
+  return from === r.from ? r : { ...r, from }
+}
+
+/**
+ * The widget's feed with OpenAlgo web's first-load window (ruling V-R11; the web's terminal.ts
+ * loads `from: to - lookbackDays(interval) * 86400`). The widget asks for `lookbackBars` bars of
+ * clock time, which ignores market hours: about 78 market bars of 15m at 09:50 on a Tuesday, short
+ * of HalfTrend's 100-bar ATR. Only the first load of a series is widened: in openalgo-charts 2.7.5
+ * the data controller's load, and nothing else, reads the cache (`getCachedBars`) and then asks
+ * `getBars` for the series, so that read marks the series and its next `getBars` is the load's.
+ * A refresh or tail (no cache read first) and an older page (`before`) go as the widget sent them,
+ * and the controller's own request stays the widget's window, so an older page's span is too.
+ * A window the widget already asks wider (a date range) is kept.
+ */
+export function withFirstLoadWindow(feed: BarCache): DataFeed {
+  /** The series whose load has read the cache, and whose next history request is the load's. */
+  const loading = new Set<string>()
+  return {
+    getBars: (r) => {
+      const first = !('before' in r) && loading.delete(seriesOf(r))
+      return feed.getBars(first ? webWindow(r) : r)
+    },
+    getCachedBars: (r) => {
+      loading.add(seriesOf(r))
+      return feed.getCachedBars(webWindow(r))
+    },
+    // the rest as the cache has them: the widget asks whether each is there
+    ...(feed.getBarsPage ? { getBarsPage: feed.getBarsPage.bind(feed) } : {}),
+    ...(feed.dataVariants ? { dataVariants: feed.dataVariants.bind(feed) } : {}),
+    ...(feed.subscribeBars ? { subscribeBars: feed.subscribeBars.bind(feed) } : {}),
+    ...(feed.subscribeDepth ? { subscribeDepth: feed.subscribeDepth.bind(feed) } : {}),
+    ...(feed.searchSymbols ? { searchSymbols: feed.searchSymbols.bind(feed) } : {}),
+  }
+}
+
 export function createChartFeeds(client: DomClient): {
   live: OpenAlgoLiveDataFeed
   cached: BarCache
+  /** The widget's feed: the cache, with the web's first-load window. */
+  feed: DataFeed
 } {
   const live = new OpenAlgoLiveDataFeed({
     // Exactly DOM_ORIGIN: the library appends /api/v1/history and /api/v1/search, which native's
@@ -51,5 +106,6 @@ export function createChartFeeds(client: DomClient): {
     timezone: 'Asia/Kolkata',
     hasOpenInterest,
   })
-  return { live, cached: withBarCache(live, { ttlMs: BAR_CACHE_TTL_MS }) }
+  const cached = withBarCache(live, { ttlMs: BAR_CACHE_TTL_MS })
+  return { live, cached, feed: withFirstLoadWindow(cached) }
 }

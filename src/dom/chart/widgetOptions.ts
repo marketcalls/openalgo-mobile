@@ -64,6 +64,7 @@ export function widgetOptions(
     interval: pickInterval(intervals, o.saved ?? null),
     feed: o.feed,
     loading: LOADING,
+    // bars of clock time; the feed widens each series' first load to the web's days (ruling V-R11)
     lookbackBars: 500,
     storage: o.storage,
     persist: PERSIST,
