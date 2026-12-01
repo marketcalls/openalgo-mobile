@@ -6,7 +6,8 @@
 // screen or a large font Draw, Indicators and More are icons with their names; BUY and SELL keep
 // their words, the symbol truncates, and nothing scrolls sideways. A control whose handler is
 // absent is text (the symbol, the interval) or left out (Draw, More). The symbol and the interval
-// read as they show (a flow matches the interval's words), Draw, Indicators and More by name.
+// read as they show (a flow matches the interval's words), Draw, Indicators and More by name. The
+// symbol opens symbol search for this chart, whose pick the chart shows in place (design 8.5).
 import { type JSX, useRef } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
@@ -20,6 +21,8 @@ const MAX_SCALE = 1.3
 /** A 40 dp control reaches 44 dp with this either side (ux-bar G4). */
 const SLOP = { top: 2, bottom: 2, left: 2, right: 2 }
 const NO_INTERVAL = '—'
+/** What the symbol does, after its name: it reads as it shows. */
+export const SYMBOL_HINT = 'Search for another symbol for this chart'
 
 const DRAW: IconName = { ios: 'pencil.and.outline', android: 'draw' }
 const INDICATORS: IconName = { ios: 'function', android: 'function' }
@@ -89,6 +92,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
           <Pressable
             testID="chart-bar-symbol"
             accessibilityRole="button"
+            accessibilityHint={SYMBOL_HINT}
             hitSlop={SLOP}
             onPress={p.onSymbol}
             style={styles.titlePart}

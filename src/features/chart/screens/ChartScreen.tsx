@@ -25,6 +25,10 @@
 //   front, so a line dragged to a modify that never happened is back at its price (RF 6).
 // - A symbol change on the page changes the instrument here at once, without a new page; the
 //   intents then act only on the new one (RF 1).
+// - The bar's symbol opens search for this chart (design 8.5): the chart waits for its pick
+//   under a token in search's route, and asks the page to show what was picked. The screen
+//   follows only the page's own symbol intent, as for a change in the widget's symbol box. The
+//   wait goes when the chart does, and a new press replaces it.
 // - A page that does not get ready in 20 s, fails its first load, or whose WebView the OS killed
 //   (RF 3) gives a message and Reload, which lets go of what it held and starts a new page, sent
 //   nothing before its own 'loaded' (the last load's wait and setup are not its). A first load
@@ -71,6 +75,7 @@ import { DEFAULT_CALENDARS } from '~/market/chart/calendar'
 import { favouritesOf } from '~/market/chart/intervalSheet'
 import { FALLBACK_INTERVALS } from '~/market/chart/intervals'
 import { useChartIntervals, useSessionCalendars } from '~/market/chart/queries'
+import { awaitSymbolPick } from '~/market/chart/symbolPick'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
 import {
@@ -81,7 +86,7 @@ import {
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { useInstrument } from '~/market/instruments/useInstrument'
-import { depthHref, ordersHref } from '~/market/links'
+import { depthHref, ordersHref, searchHref } from '~/market/links'
 import { oneTapDefaultsFor } from '~/market/orders/oneTap'
 import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Button } from '~/ui/Button'
@@ -124,6 +129,9 @@ const EXCHANGES: ReadonlySet<string> = new Set(ALL_EXCHANGES)
 const WEBVIEW = { style: { flex: 1 }, containerStyle: { flex: 1 } }
 
 const sameInst = (a: Inst, b: Inst) => a.exchange === b.exchange && a.symbol === b.symbol
+/** An instrument the screen can follow the page to: an exchange the app knows, a sane symbol. */
+const followable = (i: Inst) =>
+  EXCHANGES.has(i.exchange) && i.symbol !== '' && i.symbol.length <= MAX_SYMBOL
 
 /**
  * What the page is told of an instrument: the trading facts, not its names, and the lots BUY and
@@ -335,8 +343,7 @@ function Chart({ opening }: { opening: Inst }) {
 
   /** The widget's symbol box chose another instrument: the screen follows it, on the same page. */
   const switchTo = (next: Inst) => {
-    if (!EXCHANGES.has(next.exchange) || next.symbol === '' || next.symbol.length > MAX_SYMBOL)
-      return
+    if (!followable(next)) return
     if (sameInst(next, current.current)) return
     current.current = next
     setInst(next)
@@ -365,6 +372,23 @@ function Chart({ opening }: { opening: Inst }) {
       default:
         intents.onIntent(m)
     }
+  }
+
+  /** The symbol button's wait for search's pick, while one is out. */
+  const pickWait = useRef<{ cancel(): void } | null>(null)
+  useEffect(() => () => pickWait.current?.cancel(), [])
+  /**
+   * The bar's symbol: search for this chart. A pick asks the page to show it; the screen changes
+   * once the page says so (switchTo). One the screen could not follow is not asked for.
+   */
+  const onSymbol = () => {
+    pickWait.current?.cancel()
+    const wait = awaitSymbolPick((picked) => {
+      if (followable(picked) && !sameInst(picked, current.current))
+        command({ cmd: 'symbol', inst: picked })
+    })
+    pickWait.current = wait
+    router.push(searchHref({ pick: wait.token }) as Href)
   }
 
   const ready = phase.kind === 'ready'
@@ -679,6 +703,7 @@ function Chart({ opening }: { opening: Inst }) {
             ready={ready}
             trade={showsTrade(ready, meta)}
             drawing={barState?.drawing === true}
+            onSymbol={onSymbol}
             onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
             onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
             onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}

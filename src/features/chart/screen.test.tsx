@@ -37,8 +37,9 @@ import {
 } from '~/dom/bridge/protocol'
 import { DEFAULT_CALENDARS, DEFAULT_TIMINGS, IST_OFFSET_MS } from '~/market/chart/calendar'
 import { FALLBACK_INTERVALS } from '~/market/chart/intervals'
+import { deliverSymbolPick, PICK_TOKEN } from '~/market/chart/symbolPick'
 import type { InstrumentMeta } from '~/market/instruments/meta'
-import { ticketHref } from '~/market/links'
+import { searchHref, ticketHref } from '~/market/links'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
@@ -51,6 +52,7 @@ import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import ChartRoute from '../../app/(app)/chart/[key]'
+import { SYMBOL_HINT } from './components/ChartBar'
 import { WRONG_SYMBOL } from './hooks/useChartIntents'
 import { HINT_MS, SETUP_COPY } from './hooks/useChartSetupNote'
 import { ONE_TAP_BUSY } from './hooks/useOneTap'
@@ -1306,6 +1308,7 @@ describe('the bar', () => {
     expect(buttons('chart-overlay')).toEqual(['chart-back'])
     expect(screen.getByTestId('chart-bar-strip').props.pointerEvents).toBe('box-none')
     expect(buttons('chart-bar')).toEqual([
+      'chart-bar-symbol',
       'chart-bar-interval',
       'chart-bar-draw',
       'chart-bar-indicators',
@@ -1748,6 +1751,75 @@ describe('symbol', () => {
     await intent({ inst: { exchange: 'NASDAQ', symbol: 'AAPL' }, type: 'symbol' })
     expect(mockRouter.setParams).toHaveBeenCalledTimes(1)
     expect(text('chart-overlay-symbol')).toBe('INFY')
+  })
+
+  test('the symbol button opens search for this chart; a pick asks the page to show it, and the screen follows its symbol intent', async () => {
+    await setup({
+      'POST /api/v1/symbol': success({
+        symbol: 'TCS',
+        exchange: 'NSE',
+        name: 'TCS LTD',
+        lotsize: 1,
+        tick_size: 0.1,
+      }),
+    })
+    await open()
+    await load()
+    await ready()
+    // the symbol reads as it shows, and says what it does
+    expect(screen.getByTestId('chart-bar-symbol')).toHaveProp('accessibilityHint', SYMBOL_HINT)
+    await press('chart-bar-symbol')
+    const href = String(mockRouter.push.mock.calls.at(-1)?.[0])
+    const token = /^\/search\?pick=(.*)$/.exec(href)?.[1] ?? ''
+    expect(token).toMatch(PICK_TOKEN)
+    expect(href).toBe(searchHref({ pick: token }))
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
+
+    // search hands the pick back: the page is asked to show it, and nothing else changes yet
+    await act(async () => void expect(deliverSymbolPick(token, TCS)).toBe(true))
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'symbol', inst: TCS }])
+    expect(text('chart-overlay-symbol')).toBe('RELIANCE')
+    expect(mockRouter.setParams).not.toHaveBeenCalled()
+    // a token is good for one pick
+    expect(deliverSymbolPick(token, INFY)).toBe(false)
+
+    // the page shows it and says so: the screen follows, on the same page
+    await intent({ inst: TCS, type: 'symbol' })
+    await settle()
+    expect(text('chart-overlay-symbol')).toBe('TCS')
+    expect(text('chart-bar-symbol')).toBe('TCS')
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ key: 'NSE%3ATCS' })
+    expect(mockDom.mounts).toBe(1)
+
+    // the button again: a new token, and only the newest is waited on
+    await press('chart-bar-symbol')
+    const second = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    await press('chart-bar-symbol')
+    const third = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    expect(new Set([token, second, third]).size).toBe(3)
+    expect(deliverSymbolPick(second, INFY)).toBe(false)
+    // the instrument already on screen asks the page nothing
+    await act(async () => void expect(deliverSymbolPick(third, TCS)).toBe(true))
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toHaveLength(1)
+  })
+
+  test('a pick after the chart has closed goes nowhere', async () => {
+    const s = await setup()
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-symbol')
+    const token = /pick=(.*)$/.exec(String(mockRouter.push.mock.calls.at(-1)?.[0]))?.[1] ?? ''
+    expect(token).toMatch(PICK_TOKEN)
+    // the chart is closed; the app's shell stays
+    await view?.rerender(tree(s, null))
+    await pass(20)
+    expect(screen.queryByTestId('chart-screen')).toBeNull()
+    // search finds nobody waiting, and opens the instrument sheet instead
+    expect(deliverSymbolPick(token, INFY)).toBe(false)
+    expect(pushes(CHART_TOPICS.command)).toEqual([])
   })
 })
 

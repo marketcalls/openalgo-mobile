@@ -184,8 +184,17 @@ Watchlist
   `index-panel-{ID}`, `index-pick-{ID}`, `index-{ID}` *
 
 Search
-- `search-input` *, `search-row-{ID}` *, `search-added-{ID}` *, `search-open-{ID}` (add mode),
-  `search-chip-{EXCHANGE}`, `search-status`
+- `search-input` *, `search-row-{ID}` * (a tap: the instrument sheet; in add mode it adds to that
+  list; opened from the chart's `chart-bar-symbol`, it changes that chart in place and closes),
+  `search-open-{ID}` (add mode), `search-status` (Added, Removed, This list is full (250))
+- the category tabs over one search: `search-tab-{CATEGORY}` (`ALL`, `STOCKS`, `FUTURES`,
+  `OPTIONS`, `INDICES`, `COMMODITIES`, `CURRENCY`; an MCX future is in Futures and Commodities),
+  `search-tab-empty` ("No futures in these results. Type more of the name." when the tab holds
+  none of them)
+- each row's toggle for the current watchlist (the list the Watchlist tab showed last), in any
+  mode: `search-toggle-{ID}` (a checkbox: a tick, which removes, holding `search-added-{ID}` *
+  while the symbol is in that list; else a plus, which adds, disabled on a full list),
+  `search-full` ("This list is full", above the results)
 
 Instrument sheet
 - `instrument-sheet`, `instrument-sheet-handle` * (a button: half or full height),
@@ -303,7 +312,8 @@ Chart
   change), with `chart-mode` and `chart-onetap` as its chips
 - `chart-notices` (the banners and notes, in flow between the chart and the bar),
   `chart-bar-strip` (the bar's strip inside the bottom safe area), `chart-bar` (the pill),
-  `chart-bar-symbol`, `chart-bar-interval` (the page's interval as the widget labels it, "—"
+  `chart-bar-symbol` (opens search for this chart: a picked row is shown on this chart, on the
+  same page), `chart-bar-interval` (the page's interval as the widget labels it, "—"
   until the page says), `chart-bar-draw` (an icon named Draw under 400 dp or above font scale
   1.0; disabled until `chart-ready`; a tap shows or hides the widget's drawing tools, and it is
   selected only once the page says they are out: each page opens with them folded, and a
