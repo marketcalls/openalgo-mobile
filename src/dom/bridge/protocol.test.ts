@@ -1,6 +1,14 @@
 import { type BrokerCaps, brokerCaps } from '~/market/brokers/seed'
 import { TOOLS } from '~/market/tools/registry'
-import { type BrokerCapsJson, CHART_TOPICS, isNativeToDomBatch, TOOL_PAGE_IDS } from './protocol'
+import {
+  type BrokerCapsJson,
+  CHART_PANELS,
+  CHART_RANGE_IDS,
+  CHART_TOPICS,
+  isChartCommand,
+  isNativeToDomBatch,
+  TOOL_PAGE_IDS,
+} from './protocol'
 import { NativeToDomBatchSchema } from './schemas'
 
 const good = [
@@ -49,4 +57,40 @@ test("the seed's broker capabilities are the protocol's BrokerCapsJson, both way
     'leverage_config',
     'supported_exchanges',
   ])
+})
+
+test('chart.command is one topic; its ranges and panels are fixed lists', () => {
+  expect(CHART_TOPICS.command).toBe('chart.command')
+  expect([...CHART_RANGE_IDS]).toEqual(['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '5Y', 'ALL'])
+  expect([...CHART_PANELS]).toEqual(['indicators', 'settings', 'objects', 'dateNavigation'])
+})
+
+test('isChartCommand takes each command as native builds it', () => {
+  const good = [
+    { cmd: 'interval', code: '15m' },
+    { cmd: 'interval', code: 'D' },
+    { cmd: 'range', id: 'YTD' },
+    { cmd: 'chartType', id: 'heikin-ashi' },
+    { cmd: 'open', panel: 'dateNavigation' },
+    { cmd: 'drawing', on: false },
+    { cmd: 'symbol', inst: { exchange: 'NSE_INDEX', symbol: 'NIFTY' } },
+  ]
+  for (const c of good) expect(isChartCommand(c)).toBe(true)
+})
+
+test('isChartCommand refuses an extra key, a wrong type, an unknown value or a malformed instrument', () => {
+  const bad = [
+    { cmd: 'interval', code: '15m', x: 1 },
+    { cmd: 'interval', code: '15 m' },
+    { cmd: 'range', id: '2D' },
+    { cmd: 'chartType', id: 'Heikin Ashi' },
+    { cmd: 'open', panel: 'alerts' },
+    { cmd: 'drawing', on: 'yes' },
+    { cmd: 'symbol', inst: { exchange: 'nse', symbol: 'INFY' } },
+    { cmd: 'symbol', inst: { exchange: 'NSE', symbol: 'X'.repeat(65) } },
+    { cmd: 'placeorder' },
+    null,
+    [],
+  ]
+  for (const c of bad) expect(isChartCommand(c)).toBe(false)
 })

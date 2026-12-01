@@ -79,6 +79,10 @@ export type ChartReady = {
   dropped?: DroppedStudy[]
   /** The custom JavaScript check (chart sync); absent without a setup. */
   customJs?: CustomJsProbe
+  /** The chart types the widget offers, for the bar's menu (id and the widget's label). */
+  chartTypes?: ChartTypeChoice[]
+  /** The web's starred interval codes the page holds; null when it holds none, absent when unknown. */
+  favourites?: string[] | null
 }
 
 export type DomRequest = {
@@ -110,6 +114,8 @@ export type DomIntentMsg = {
 export type DomEvent = { v: typeof BRIDGE_VERSION; kind: 'event' } & (
   | { name: 'loaded' }
   | { name: 'ready'; info: ChartReady }
+  /** What the floating bar shows of the page: sent after ready, then on each change. */
+  | { name: 'chartState'; state: ChartState }
   | { name: 'toolReady'; info: ToolReady }
   /** A CSP violation the tool page saw: its effective directive, never the blocked URL. */
   | { name: 'violation'; directive: string }
@@ -211,6 +217,8 @@ export type ChartInit = {
   polling: boolean
   /** Chart sync's part (absent or null: none). */
   setup?: ChartSetupInit | null
+  /** The top of the plot's legend from the page's top edge, in CSS px (= dp in the WebView). */
+  legendTop?: number
 }
 export type ChartOrder = {
   id: string
@@ -229,7 +237,63 @@ export const CHART_TOPICS = {
   orders: 'chart.orders',
   positions: 'chart.positions',
   redraw: 'chart.redraw',
+  command: 'chart.command',
 } as const
+
+export const CHART_RANGE_IDS = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '5Y', 'ALL'] as const
+export type ChartRangeId = (typeof CHART_RANGE_IDS)[number]
+export const CHART_PANELS = ['indicators', 'settings', 'objects', 'dateNavigation'] as const
+export type ChartPanel = (typeof CHART_PANELS)[number]
+/** What native asks of the chart page. Whatever it asks, the page places nothing. */
+export type ChartCommand =
+  | { cmd: 'interval'; code: string }
+  | { cmd: 'range'; id: ChartRangeId }
+  | { cmd: 'chartType'; id: string }
+  | { cmd: 'open'; panel: ChartPanel }
+  | { cmd: 'drawing'; on: boolean }
+  | { cmd: 'symbol'; inst: Inst }
+/** What the bar shows of the page: sent after ready, then on each change. */
+export type ChartState = { interval: string; chartType: string; drawing: boolean }
+export type ChartTypeChoice = { id: string; label: string }
+export const INTERVAL_CODE = /^\d{0,6}[smhdwDWMQY]$/
+export const CHART_TYPE_ID = /^[a-z0-9-]{1,32}$/
+
+const INST_EXCHANGE = /^[A-Z_]{2,16}$/
+function isInst(x: unknown): x is Inst {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return false
+  const o = x as Record<string, unknown>
+  return (
+    Object.keys(o).length === 2 &&
+    typeof o.exchange === 'string' &&
+    INST_EXCHANGE.test(o.exchange) &&
+    typeof o.symbol === 'string' &&
+    o.symbol.length >= 1 &&
+    o.symbol.length <= 64
+  )
+}
+
+/** The page's check of a command native pushed: exact keys, fixed lists, patterns. */
+export function isChartCommand(x: unknown): x is ChartCommand {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return false
+  const o = x as Record<string, unknown>
+  if (Object.keys(o).length !== 2) return false
+  switch (o.cmd) {
+    case 'interval':
+      return typeof o.code === 'string' && INTERVAL_CODE.test(o.code)
+    case 'range':
+      return (CHART_RANGE_IDS as readonly unknown[]).includes(o.id)
+    case 'chartType':
+      return typeof o.id === 'string' && CHART_TYPE_ID.test(o.id)
+    case 'open':
+      return (CHART_PANELS as readonly unknown[]).includes(o.panel)
+    case 'drawing':
+      return typeof o.on === 'boolean'
+    case 'symbol':
+      return isInst(o.inst)
+    default:
+      return false
+  }
+}
 
 /** The rare prop; everything else reaches the page as pushes. */
 export type ChartDomProps = { scheme: 'dark' | 'light' }
