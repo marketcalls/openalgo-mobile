@@ -52,8 +52,8 @@ const TickDataSchema = z.object({
   last_quantity: num,
   last_trade_quantity: num,
   ltq: num,
-  /** The last trade's time, in epoch seconds or ms. */
-  ltt: num,
+  /** The last trade's time, in epoch seconds or ms, or an ISO string, as the web reads it. */
+  ltt: time,
   // The other times a frame may carry. OpenAlgo web reads last_trade_time, ltt,
   // exchange_timestamp and timestamp, in that order (openalgo-ws.ts:265-273); the stock proxy
   // stamps every frame `timestamp`.

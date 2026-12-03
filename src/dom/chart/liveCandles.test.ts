@@ -668,4 +668,34 @@ describe('re-backfill', () => {
     t.s.depth(101, '09:17:10')
     expect(t.tail()).toMatchObject({ time: at('09:15:00'), close: 101 })
   })
+
+  // The repair's push waits a microtask after the refresh's publish (liveCandles.ts reconcile): a
+  // load another listener starts in that publish is not given the old interval's forming bar.
+  test("a new load started in a refresh's own publish gets no bar of the old interval", async () => {
+    const t = await start({
+      interval: '5m',
+      now: '09:16:00',
+      history: [bar('09:10:00', 98, 100, 98, 99, 10), bar('09:15:00', 100, 102, 99, 101, 1000)],
+    })
+    t.s.depth(103, '09:16:10')
+    t.server.bars = [t.server.bars[0] as Bar, bar('09:15:00', 100.4, 104, 98, 102, 1500)]
+    let switched = false
+    const off = t.c.subscribe((s) => {
+      if (switched || s.reason !== 'refresh') return
+      switched = true
+      t.server.hold = true
+      t.load('15m', at('09:15:00'))
+    })
+    const pushes = t.pushed.mock.calls.length
+    void t.c.refresh()
+    await settle()
+    off()
+    expect(switched).toBe(true)
+    expect(t.c.getState().request?.interval).toBe('15m')
+    expect(t.pushed.mock.calls).toHaveLength(pushes)
+    const fifteen = [bar('09:00:00', 97, 100, 96, 99, 30), bar('09:15:00', 100, 102, 99, 101, 900)]
+    t.release(fifteen)
+    await settle()
+    expect(t.c.bars()).toEqual(fifteen)
+  })
 })

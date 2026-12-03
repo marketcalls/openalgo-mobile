@@ -236,6 +236,19 @@ describe('patches', () => {
     expect(tickOf({ ltt: 1764150000123 }).ltt).toBe(1764150000123)
   })
 
+  // OpenAlgo web reads ltt as it reads the other three times (openalgo-charts openalgo-ws.ts
+  // toSec, 254-263): an ISO string by Date.parse, as the tick time and as the quote's last trade.
+  test('an ltt given as an ISO string is read by Date.parse; an unreadable one is absent', () => {
+    const iso = '2026-12-03T03:49:59Z'
+    expect(tickOf({ ltt: iso }).ltt).toBe(Date.parse(iso))
+    expect(tickOf({ ltt: iso }).tickTime).toBe(Date.parse(iso))
+    expect(tickOf({ ltt: iso, exchange_timestamp: 1764733000 }).tickTime).toBe(Date.parse(iso))
+    expect(tickOf({ ltt: 'soon', exchange_timestamp: 1764733000 })).toEqual({
+      tickTime: 1764733000000,
+    })
+    expect(tickOf({ ltt: ' ' }).ltt).toBeUndefined()
+  })
+
   // OpenAlgo web buckets a tick by the first positive of last_trade_time, ltt, exchange_timestamp
   // and timestamp (openalgo-charts openalgo-ws.ts:254-273): above 1e12 milliseconds, else
   // seconds, a numeric string as a number and an ISO string by Date.parse.
