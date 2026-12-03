@@ -8,17 +8,29 @@ import pkg from '../package.json'
 const root = path.resolve(__dirname, '..')
 const ctx = { config: {} } as ConfigContext
 
-function build(buildNumber?: string) {
-  const saved = process.env.BUILD_NUMBER
-  if (buildNumber === undefined) delete process.env.BUILD_NUMBER
-  else process.env.BUILD_NUMBER = buildNumber
+type BuildEnv = { BUILD_NUMBER?: string; OPENALGO_DISTRIBUTION?: string }
+
+/** The config with exactly these build variables set (an omitted one is unset). */
+function buildWith(env: BuildEnv) {
+  const names = ['BUILD_NUMBER', 'OPENALGO_DISTRIBUTION'] as const
+  const saved = names.map((n) => process.env[n])
+  for (const n of names) {
+    const v = env[n]
+    if (v === undefined) delete process.env[n]
+    else process.env[n] = v
+  }
   try {
     return createConfig(ctx)
   } finally {
-    if (saved === undefined) delete process.env.BUILD_NUMBER
-    else process.env.BUILD_NUMBER = saved
+    names.forEach((n, i) => {
+      const v = saved[i]
+      if (v === undefined) delete process.env[n]
+      else process.env[n] = v
+    })
   }
 }
+
+const build = (buildNumber?: string) => buildWith({ BUILD_NUMBER: buildNumber })
 
 describe('app.config', () => {
   test('identity', () => {
@@ -89,8 +101,42 @@ describe('app.config', () => {
   test('extra and experiments', () => {
     const c = build()
     expect(c.extra?.minServerVersion).toBe('2.0.3.0')
+    expect(c.extra?.distribution).toBe('github')
     expect(c.experiments?.typedRoutes).toBe(true)
     expect(c.experiments?.reactCompiler).toBe(true)
+  })
+})
+
+// The Play build (owner 2026-12-03): OPENALGO_DISTRIBUTION at build time, github when unset or
+// empty, and the app reads extra.distribution (src/core/platform/distribution.ts). CI builds the
+// APK with "github" and the AAB with "play" (.github/actions/android-build).
+describe('OPENALGO_DISTRIBUTION', () => {
+  test.each([
+    [undefined, 'github'],
+    ['', 'github'],
+    ['github', 'github'],
+    ['play', 'play'],
+  ])('%p gives extra.distribution %p', (value, want) => {
+    const c = buildWith({ OPENALGO_DISTRIBUTION: value })
+    expect(c.extra?.distribution).toBe(want)
+    // nothing else in the config moves with it
+    expect({ ...c, extra: { ...c.extra, distribution: 'github' } }).toEqual(build())
+  })
+
+  test.each(['Play', 'PLAY', ' play', 'play ', 'store', 'google', 'apk', 'true', '1'])(
+    '%p throws, as a malformed BUILD_NUMBER does',
+    (value) => {
+      expect(() => buildWith({ OPENALGO_DISTRIBUTION: value })).toThrow(
+        `OPENALGO_DISTRIBUTION must be "github" or "play", got "${value}"`,
+      )
+    },
+  )
+
+  test('it changes neither the version nor the build number', () => {
+    const c = buildWith({ BUILD_NUMBER: '42', OPENALGO_DISTRIBUTION: 'play' })
+    expect(c.version).toBe(pkg.version)
+    expect(c.android?.versionCode).toBe(42)
+    expect(c.android?.package).toBe('in.openalgo.mobile')
   })
 })
 

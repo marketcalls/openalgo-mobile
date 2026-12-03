@@ -10,8 +10,22 @@ function buildNumber(): number {
   return Number(raw)
 }
 
+/**
+ * Where this build is distributed (owner 2026-12-03): "github", the APK on GitHub releases, which
+ * checks GitHub for a newer release, or "play", the Google Play build, which never asks GitHub and
+ * never tells anyone to install an APK (src/core/platform/distribution.ts reads it from
+ * extra.distribution). CI builds the APK with "github" and the AAB with "play".
+ */
+function distribution(): 'github' | 'play' {
+  const raw = process.env.OPENALGO_DISTRIBUTION
+  if (raw === undefined || raw === '') return 'github'
+  if (raw === 'github' || raw === 'play') return raw
+  throw new Error(`OPENALGO_DISTRIBUTION must be "github" or "play", got "${raw}"`)
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const build = buildNumber()
+  const dist = distribution()
   return {
     ...config,
     name: 'OpenAlgo',
@@ -75,6 +89,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     web: { favicon: './assets/images/favicon.png' },
     experiments: { typedRoutes: true, reactCompiler: true },
-    extra: { minServerVersion: '2.0.3.0' },
+    extra: { minServerVersion: '2.0.3.0', distribution: dist },
   }
 }
