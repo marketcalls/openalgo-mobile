@@ -34,7 +34,7 @@ entered.
 
 ## Setup
 
-What the server and the phone need (`docs/releases/v0.3.0.md` gives the same steps for users):
+What the server and the phone need (`docs/releases/v0.4.0.md` gives the same steps for users):
 
 - **OpenAlgo 2.0.3.7 or later**, and **2.0.3.8** recommended: it closes a sign-in gap over HTTPS
   and shows device sign-in events on OpenAlgo web's Diagnostics.
@@ -76,7 +76,7 @@ Key page): signed-in devices use it on the server and never see it.
   included (a lost phone); changing the OpenAlgo password signs out every device. A phone the
   server signed out says so and offers **Sign in again**.
 
-## Features (0.3.0)
+## Features (0.4.0)
 
 - **Watchlist**: Kite-style list tabs, a Search & add bar with the list's count, sort (as added,
   A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
@@ -98,6 +98,10 @@ Key page): signed-in devices use it on the server and never see it.
 
   Open orders and positions are drawn on it, a long press starts an order at a price, and
   one-tap chart trading (Account → One-tap trading, off by default) sends the quantity set there.
+  Its candles are built and repaired as OpenAlgo web's `/trading` builds and repairs them: every
+  price on the candle of its own trade time, in the exchange's session, each closed candle
+  checked against OpenAlgo's history, and the candles missed while the feed was down, the app in
+  the background or the phone asleep fetched at once.
 - **Search**: category tabs (All, Stocks, Futures, Options, Indices, Commodities, Currency) over
   one search, and on each row a tick or a plus that removes it from, or adds it to, the
   watchlist shown last.
@@ -110,27 +114,25 @@ Key page): signed-in devices use it on the server and never see it.
 - **Update check**: once a day the app asks GitHub Releases for a newer version. Turn it off
   with the **Check for app updates** switch on the Account screen.
 
-## What changed since 0.2.0
+## What changed since 0.3.0
 
-- **Chart**: the plot fills the screen. 0.2.0's header band and the widget's top bar, bottom bar
-  and status line are gone; the price line over the plot, the bar at the bottom, the interval
-  sheet and More (above) take their place. The first load of a series reaches back as far as
-  OpenAlgo web's (60 days at 15 minutes, 180 days at an hour), so long studies such as HalfTrend
-  and EMA 200 draw from the first bar shown.
-- **BUY and SELL** moved from the chart into the bar, without their prices, with the same ticket
-  and one-tap rules: one-tap off opens the ticket on LIMIT at the LTP, one-tap on sends a MARKET
-  order at once.
-- **Account's one-tap quantity**: the chart's lots chip is gone. BUY and SELL use the quantity
-  set in Account → One-tap trading for the segment: the order's with one-tap on, the ticket's
-  starting quantity with it off.
-- **Market depth and the chart setup line** are in More.
-- **Search**: the exchange chips are gone. The category tabs replace them, and search no longer
-  asks your server for one exchange: an instrument on an exchange no tab names (such as CRYPTO,
-  NCDEX or GLOBAL_INDEX) is under All. Each row has the watchlist toggle, and from the chart's
-  symbol a pick changes that chart in place.
-- **Over a 0.2.0 install**: 0.3.0 installs over it (same package and certificate), stays signed
-  in, and keeps the watchlists, the chart drawings and the settings. Over a 0.1.0 install it does
-  what 0.2.0 did (`docs/releases/v0.2.0.md`, Upgrading from 0.1.0).
+- **Chart, missed candles at once**: when the live feed comes back, and when the app returns
+  from the background or the phone wakes, the chart asks OpenAlgo's history for its last candles
+  at once and fills in the ones it missed. Hidden behind another screen or in the background, it
+  stops its refreshes, and refreshes once back in front. Its 30-second refresh and the repair of
+  candles a price skipped are as in 0.3.0.
+- **Chart, candles as OpenAlgo web builds them** (`frontend/src/lib/trading/terminal.ts`, with the
+  same openalgo-charts 2.7.5): each price lands on the candle of its own trade time; every price
+  counts, none merged with the next; candles follow the exchange's session from the server's
+  calendar (NSE hourly at 09:15 to 15:15, MCX to 23:00, crypto on the UTC hour), and a price
+  outside it opens none. Tradeables stream market depth and indices their last price; daily and
+  longer candles follow history alone. As in 0.3.0, a closed candle is checked against history
+  2.5 s after it closes (twice more, 5 s apart, while history lags) and the forming one every
+  30 s, keeping its live last price, the wider high and low and the larger volume.
+- **Expo SDK 58 patches** (58.1.1).
+- **Over a 0.3.0 install**: 0.4.0 installs over it (same package and certificate), stays signed
+  in, and keeps the watchlists, the chart drawings and the settings, as it does over 0.2.0. Over
+  a 0.1.0 install it does what 0.2.0 did (`docs/releases/v0.2.0.md`, Upgrading from 0.1.0).
 
 ## Tools
 
@@ -195,12 +197,12 @@ interval favourites and the drawings. The phone follows the first chart of the w
 Each release has `openalgo-mobile-<version>.apk` and `openalgo-mobile-<version>.apk.sha256`.
 
 - **The APK's SHA-256**: with both files in one folder,
-  `shasum -a 256 -c openalgo-mobile-0.3.0.apk.sha256` (macOS) or
-  `sha256sum -c openalgo-mobile-0.3.0.apk.sha256` (Linux). GitHub also shows the digest beside
+  `shasum -a 256 -c openalgo-mobile-0.4.0.apk.sha256` (macOS) or
+  `sha256sum -c openalgo-mobile-0.4.0.apk.sha256` (Linux). GitHub also shows the digest beside
   the APK.
 - **The signing certificate's SHA-256**, the same for every release since 0.1.0:
   `FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55`.
-  `apksigner verify --print-certs openalgo-mobile-0.3.0.apk` prints it in lower case without the
+  `apksigner verify --print-certs openalgo-mobile-0.4.0.apk` prints it in lower case without the
   colons. An APK signed with another certificate is not a release, and it does not install over
   one.
 
@@ -282,7 +284,7 @@ job gates the builds. Open the run under the **Actions** tab and download from
 Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-version-code <n>`
 checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
 signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
-release's (v0.2.0's is 25). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
+release's (v0.3.0's is 33). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
 its `.sha256`, in the release asset's format; it exits 1 on any mismatch.
 
 The **Android e2e** job (`e2e-android`, not on pull requests) runs every Maestro flow on the

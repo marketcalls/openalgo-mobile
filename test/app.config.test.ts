@@ -30,7 +30,7 @@ describe('app.config', () => {
     expect(c.version).toBe(pkg.version)
   })
 
-  test('the 0.3.0 release: package.json, package-lock.json and app.config all say 0.3.0', () => {
+  test('the 0.4.0 release: package.json, package-lock.json and app.config all say 0.4.0', () => {
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
     expect({
       packageJson: pkg.version,
@@ -38,10 +38,10 @@ describe('app.config', () => {
       packageLockRoot: lock.packages[''].version,
       appConfig: build().version,
     }).toEqual({
-      packageJson: '0.3.0',
-      packageLock: '0.3.0',
-      packageLockRoot: '0.3.0',
-      appConfig: '0.3.0',
+      packageJson: '0.4.0',
+      packageLock: '0.4.0',
+      packageLockRoot: '0.4.0',
+      appConfig: '0.4.0',
     })
   })
 
