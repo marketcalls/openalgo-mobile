@@ -49,6 +49,8 @@ What the server and the phone need (`docs/releases/v0.3.0.md` gives the same ste
   `/oauth/device/` through. ngrok, cloudflared quick tunnels and Dev Tunnels carry only the web
   port, so prices refresh every few seconds instead of streaming.
 - **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
+  A Google Play build exists (CI artifact `android-aab`, without the GitHub update check), but the
+  Play listing is not published; `docs/play/README.md` lists what is left.
 
 ## Signing in
 
