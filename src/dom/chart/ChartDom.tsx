@@ -4,6 +4,10 @@
 // history, search, socket and storage cross the same typed bridge. The page holds no key, no
 // server address and no socket, and it places nothing.
 //
+// Its candles are built from ticks and repaired from history as OpenAlgo web's /trading does
+// (liveCandles.ts): the widget's data owner over a history-only feed, one socket for the ticks
+// (liveSocket.ts), and native's chart.visible for the web's visibilitychange.
+//
 // A 'use dom' file exports only its default component (types aside), so the page's lifecycle
 // lives here unexported; the pieces it puts together are in the modules beside it.
 import { PRELUDE } from '~/dom/web/preludeChart'
@@ -11,7 +15,7 @@ import './eagerChunks'
 import './tiers'
 
 import { useDOMImperativeHandle } from 'expo/dom'
-import { type OpenAlgoLiveDataFeed, registeredIndicators } from 'openalgo-charts'
+import { registeredIndicators } from 'openalgo-charts'
 import {
   type AsyncStorageLike,
   createWidget,
@@ -34,6 +38,7 @@ import {
 import { createDomClient, type DomClient } from '~/dom/web/client'
 import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
+import { createBridgedSocketFactory } from '~/dom/web/socket'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
 import type { SessionCalendars } from './calendars'
 import {
@@ -45,6 +50,8 @@ import {
 } from './commands'
 import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
+import { attachLiveCandles, type LiveCandles } from './liveCandles'
+import { createLiveSocket, type LiveSocket } from './liveSocket'
 import { DOM_BUNDLE } from './marker'
 import { createFacts, registerScripts } from './openscript'
 import { checkJournal, type SetupRun, STATE_KEY, startSetup } from './setup'
@@ -173,7 +180,10 @@ function openPage(
   let started = false
   let disposed = false
   let widget: Widget | null = null
-  let live: OpenAlgoLiveDataFeed | null = null
+  let socket: LiveSocket | null = null
+  let candles: LiveCandles | null = null
+  /** Native's chart.visible: the chart in front with the app in the foreground. */
+  let visible = true
   let stopPalette: (() => void) | null = null
   let trading: { dispose(): void } | null = null
   // The floating bar's side (design 4): the intervals the widget offers, the web's interval
@@ -310,13 +320,22 @@ function openPage(
     offered = options.intervals ?? []
     calendars = options.sessionCalendar
     if (pendingCalendars) calendars.replace(pendingCalendars)
-    live = feeds.live
+    const live = createLiveSocket(createBridgedSocketFactory(client))
+    socket = live
     const w = createWidget(root, options)
     widget = w
     withoutDownloads(w)
     // The widget's own Theme control would put the library's teal and off-red on the candles.
     stopPalette = keepAppPalette(w)
-    trading = attachTrading(w, client, feeds.live, held.seed)
+    if (w.dataController) {
+      candles = attachLiveCandles(w.dataController, {
+        socket: live,
+        calendar: options.sessionCalendar.calendarOf,
+      })
+      // a chart.visible that came while the widget was being built
+      if (!visible) candles.setVisible(false)
+    }
+    trading = attachTrading(w, client, live, held.seed)
     held.stop()
     finished = run?.finish(w).catch(() => {}) ?? finished
     const synced = run !== null
@@ -368,6 +387,15 @@ function openPage(
       if (isObj(p)) setCalendars(p as Record<string, CalendarSpecJson>)
     }),
     client.onPush(CHART_TOPICS.redraw, recover),
+    // OpenAlgo web's visibilitychange (terminal.ts:1581-1585) with native's word over it: a
+    // WebView's document can stay visible behind another screen, and shows again before native
+    // does. The candles keep the data owner hidden while native says so (liveCandles.ts), and
+    // show it, with one refresh, when native and the document both show.
+    client.onPush(CHART_TOPICS.visible, (p) => {
+      if (typeof p !== 'boolean' || p === visible) return
+      visible = p
+      candles?.setVisible(p)
+    }),
   ]
 
   return {
@@ -381,9 +409,10 @@ function openPage(
       reporter?.dispose()
       held.stop()
       stopPalette?.()
+      candles?.dispose()
       trading?.dispose()
       widget?.destroy()
-      live?.close()
+      socket?.close()
       custom?.dispose()
     },
   }

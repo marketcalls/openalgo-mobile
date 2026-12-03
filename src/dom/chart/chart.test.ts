@@ -11,6 +11,7 @@ import {
   getIndicator,
   indicatorDefaults,
   lightTheme,
+  OpenAlgoDataFeed,
   registeredChartTypes,
   registeredIndicators,
   registeredSeriesTransforms,
@@ -42,6 +43,7 @@ import {
   DOM_WS_URL,
   type DomReply,
   type DomToNative,
+  FEED_OPEN,
   type JSONValue,
   NATIVE_KEY,
 } from '~/dom/bridge/protocol'
@@ -457,12 +459,10 @@ describe('feeds', () => {
   }
 
   test('history the chart asks for goes over the bridge with the placeholder key', async () => {
-    const { sent, live, cached } = bridged()
+    const { sent, rest, cached, feed } = bridged()
     const bars = await cached.getBars({ symbol: 'NIFTY26DECFUT', exchange: 'NFO', ...window5m })
-    // The feed's socket is native's emulation, never a network socket.
-    expect(sent.filter((m) => m.kind === 'socket')).toEqual([
-      { v: 1, kind: 'socket', sid: expect.any(Number), op: 'open', url: DOM_WS_URL },
-    ])
+    // History only: the page's one socket is liveSocket's (terminal.ts:8004-8015, 8101-8103).
+    expect(sent.filter((m) => m.kind === 'socket')).toEqual([])
     const requests = () => sent.filter((m) => m.kind === 'request')
     expect(requests()).toEqual([
       {
@@ -486,10 +486,15 @@ describe('feeds', () => {
     const cash = await cached.getBars({ symbol: 'INFY', exchange: 'NSE', ...window5m })
     expect(cash[0]?.oi).toBeUndefined()
 
-    // The widget's feed is the warm-load cache over the live feed, which keeps its socket.
+    // The widget's feed is the warm-load cache over OpenAlgo's history, as the web's: no stream
+    // (openalgo-rest.ts:191-194), so the data owner subscribes to nothing (data-controller.ts:624)
+    // and the live candles reach it through pushBar alone.
     expect(cached).toBeInstanceOf(BarCache)
-    expect(cached.source).toBe(live)
-    expect(typeof cached.subscribeBars).toBe('function')
+    expect(cached.source).toBe(rest)
+    expect(rest).toBeInstanceOf(OpenAlgoDataFeed)
+    expect(cached.subscribeBars).toBeUndefined()
+    expect(feed.subscribeBars).toBeUndefined()
+    expect(feed.subscribeDepth).toBeUndefined()
 
     await cached.searchSymbols?.({ query: 'INF' })
     expect(requests().at(-1)).toMatchObject({
@@ -497,7 +502,6 @@ describe('feeds', () => {
       path: '/api/v1/search',
       body: { apikey: NATIVE_KEY, query: 'INF' },
     })
-    live.close()
   })
 
   // Ruling V-R11: the widget's feed widens a series' first load to the web's lookbackDays, and
@@ -561,10 +565,14 @@ describe('feeds', () => {
       ])
     })
 
-    test("the feed has the cache's other methods, and only those", () => {
-      const { feed } = over({ searchSymbols: async () => [], subscribeBars: () => () => {} })
+    test("the feed has the cache's history methods, and no stream even when the source has one", () => {
+      const { feed } = over({
+        searchSymbols: async () => [],
+        subscribeBars: () => () => {},
+        subscribeDepth: () => () => {},
+      })
       expect(typeof feed.searchSymbols).toBe('function')
-      expect(typeof feed.subscribeBars).toBe('function')
+      expect(feed.subscribeBars).toBeUndefined()
       expect(feed.subscribeDepth).toBeUndefined()
       expect(feed.getBarsPage).toBeUndefined()
       expect(feed.dataVariants).toBeUndefined()
@@ -1199,6 +1207,147 @@ describe('ChartDom', () => {
     page.push(CHART_TOPICS.redraw, null)
     stale = false
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * Native's socket emulation, as much as the page's one socket needs: the open, the
+   * authentication, the frames the page sends (kept here), and `frame` to send the page one.
+   */
+  function nativeSocket() {
+    const frames: Record<string, unknown>[] = []
+    let sid = -1
+    const deliver = (m: object) =>
+      setTimeout(() => inject(`window._domRefProxy.deliver(${JSON.stringify([m])})`), 0)
+    const message = (f: object) =>
+      deliver({ kind: 'socket', sid, event: 'message', data: JSON.stringify(f) })
+    const answer: Answer = (m) => {
+      if (m.kind !== 'socket') return undefined
+      if (m.op === 'open') {
+        sid = m.sid
+        deliver({ kind: 'socket', sid, event: 'open' })
+      } else if (m.op === 'send') {
+        const f = JSON.parse(m.data) as Record<string, unknown>
+        frames.push(f)
+        if (f.action === 'authenticate') message({ type: 'auth', status: 'success' })
+      }
+      return ACCEPTED
+    }
+    return {
+      answer,
+      subscribes: () => frames.filter((f) => f.action === 'subscribe'),
+      frame: message,
+    }
+  }
+
+  /** The page up on `init`, its socket authenticated and subscribed, and nothing left to settle. */
+  async function liveChart(init: ChartInit, answer?: Answer) {
+    const socket = nativeSocket()
+    const built = jest.spyOn(glue, 'attachTrading')
+    const page = await mountChart({ answer: (m) => socket.answer(m) ?? answer?.(m) })
+    page.push(CHART_TOPICS.init, init)
+    await waitFor(page.ready)
+    await waitFor(() => socket.subscribes().length > 0)
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    const w = built.mock.calls.at(-1)?.[0] as Widget
+    return { page, socket, w, histories: () => page.sent.filter(isHistory).length }
+  }
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)))
+
+  // OpenAlgo web subscribes one stream per symbol: Depth 5 for a tradeable, LTP for an index
+  // (terminal.ts:964, 6766-6774). The candles are built from it, on the page's one socket.
+  test('the candles subscribe Depth 5 for a tradeable and LTP for an index, on one socket', async () => {
+    const infy = await liveChart(INIT)
+    const opens = infy.page.sent.filter((m) => m.kind === 'socket' && m.op === 'open')
+    expect(opens).toEqual([
+      { v: 1, kind: 'socket', sid: expect.any(Number), op: 'open', url: DOM_WS_URL },
+    ])
+    expect(infy.socket.subscribes()).toEqual([
+      { action: 'subscribe', symbol: 'INFY', exchange: 'NSE', mode: 3, depth: 5, depth_level: 5 },
+    ])
+    await infy.page.unmount()
+
+    const nifty = await liveChart({ ...INIT, inst: { exchange: 'NSE_INDEX', symbol: 'NIFTY' } })
+    expect(nifty.socket.subscribes()).toEqual([
+      { action: 'subscribe', symbol: 'NIFTY', exchange: 'NSE_INDEX', mode: 1 },
+    ])
+  })
+
+  // The web's visibilitychange (terminal.ts:1581-1585) is native's chart.visible here, with the
+  // document's: hidden, no poll or repair; shown again, one refresh. And native's feed live again
+  // (FEED_OPEN) is the web's socket 'open' (terminal.ts:8113-8117): one refresh at once.
+  test('chart.visible false then true refreshes once; the document cannot show it while native hides it; FEED_OPEN refreshes once', async () => {
+    const { page, socket, histories } = await liveChart(INIT)
+    const before = histories()
+    page.push(CHART_TOPICS.visible, false)
+    await pause()
+    // the WebView says visible meanwhile: native's hidden stands
+    document.dispatchEvent(new Event('visibilitychange'))
+    await pause()
+    expect(histories()).toBe(before)
+    page.push(CHART_TOPICS.visible, true)
+    await waitFor(() => histories() > before)
+    await pause()
+    expect(histories()).toBe(before + 1)
+
+    socket.frame(FEED_OPEN)
+    await waitFor(() => histories() > before + 1)
+    await pause()
+    expect(histories()).toBe(before + 2)
+    expect(page.errors()).toEqual([])
+  })
+
+  // Only the data owner waits for native: the event itself reaches every listener, so the
+  // widget's saves on hiding (its persistence and layouts flushes) run while native hides the
+  // chart too, and its clock restarts when the document shows.
+  test('with native hiding the chart, the document’s visibilitychange still reaches the page’s listeners', async () => {
+    const { page, histories } = await liveChart(INIT)
+    const before = histories()
+    page.push(CHART_TOPICS.visible, false)
+    await pause()
+    let state: DocumentVisibilityState = 'hidden'
+    const shown = jest.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+    const hidden = jest
+      .spyOn(document, 'hidden', 'get')
+      .mockImplementation(() => state === 'hidden')
+    const heard: string[] = []
+    const listener = () => heard.push(document.visibilityState)
+    document.addEventListener('visibilitychange', listener)
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+      state = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await pause()
+      expect(heard).toEqual(['hidden', 'visible'])
+      expect(histories()).toBe(before)
+      page.push(CHART_TOPICS.visible, true)
+      await waitFor(() => histories() > before)
+      await pause()
+      expect(histories()).toBe(before + 1)
+    } finally {
+      document.removeEventListener('visibilitychange', listener)
+      shown.mockRestore()
+      hidden.mockRestore()
+    }
+  })
+
+  test('a repair that snaps a closed bar recomputes the studies on it', async () => {
+    const last = Math.floor(Date.now() / 300_000) * 300 - 300
+    let bump = 0
+    const bars = (): JSONValue =>
+      [2, 1, 0].map((k) => {
+        const close = 101 + k + (k === 1 ? bump : 0)
+        const t = last - 300 * k
+        return { timestamp: t, open: 100 + k, high: close + 1, low: 99 + k, close, volume: 10 }
+      })
+    const { socket, w } = await liveChart(INIT, (m) => (isHistory(m) ? ok(bars()) : undefined))
+    const sma = w.chart.addIndicator('sma', { length: 2 })
+    const middle = () => sma.values().ma?.[1] ?? Number.NaN
+    await waitFor(() => Number.isFinite(middle()))
+    const before = middle()
+    bump = 4
+    socket.frame(FEED_OPEN)
+    await waitFor(() => middle() !== before)
+    expect(middle()).toBeCloseTo(before + 2)
   })
 
   test('a calendars push reaches the chart for its instrument', async () => {

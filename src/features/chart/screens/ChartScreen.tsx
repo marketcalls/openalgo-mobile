@@ -174,8 +174,13 @@ type Phase =
   | { kind: 'failed'; copy: string }
 const LOADING: Phase = { kind: 'loading' }
 
-/** What the current page was last sent of each topic, as JSON; unset: not yet. */
-type Sent = { init?: true } & Partial<Record<'calendars' | 'meta' | 'orders' | 'positions', string>>
+/**
+ * What the current page was last sent of each topic, as JSON, and whether it was told it is shown;
+ * unset: not yet.
+ */
+type Sent = { init?: true; visible?: boolean } & Partial<
+  Record<'calendars' | 'meta' | 'orders' | 'positions', string>
+>
 
 /** What the page said at ready for the bar's sheets: its chart types and the web's favourites. */
 type ReadyFacts = { chartTypes: ChartTypeChoice[]; favourites: string[] | null }
@@ -315,6 +320,21 @@ function Chart({ opening }: { opening: Inst }) {
     },
     [post],
   )
+
+  /**
+   * The page hears whether the chart is in front with the app in the foreground (chart.visible):
+   * OpenAlgo web's visibilitychange (terminal.ts:1581-1585), which stops the chart's poll and
+   * repairs while hidden and refreshes it once shown. From its init on, and on each change; the
+   * page starts as shown.
+   */
+  const tellVisible = useCallback(() => {
+    const k = sent.current
+    if (!k.init || k.visible === activeRef.current) return
+    k.visible = activeRef.current
+    post(CHART_TOPICS.visible, activeRef.current)
+  }, [post])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each change of `active` is told
+  useEffect(() => tellVisible(), [active, tellVisible])
 
   const latestBooks = useRef(books)
   latestBooks.current = books
@@ -574,7 +594,10 @@ function Chart({ opening }: { opening: Inst }) {
         init: true,
         calendars: JSON.stringify(init.calendars),
         meta: JSON.stringify(meta),
+        visible: true,
       }
+      // a chart hidden already: the page hears it right after its init
+      tellVisible()
     }
     if (calendars) offer('calendars', calendars.calendars)
     offer('meta', meta)
@@ -595,6 +618,7 @@ function Chart({ opening }: { opening: Inst }) {
     prepared,
     post,
     offer,
+    tellVisible,
   ])
 
   // Back in front (a dismissed modify sheet among others): the page draws its lines again.

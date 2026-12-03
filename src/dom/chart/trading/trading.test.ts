@@ -1,7 +1,7 @@
 // The trading glue (design 7.9.4, 7.9.6) against a fake chart and widget, in the "dom" project
 // (jsdom). Every action the page takes is a ChartIntent sent over the bridge; the page places
 // nothing itself.
-import { createChart, type OpenAlgoLiveDataFeed, type PriceLineOptions } from 'openalgo-charts'
+import { createChart, type PriceLineOptions } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
 import {
   CHART_TOPICS,
@@ -15,6 +15,7 @@ import {
 } from '~/dom/bridge/protocol'
 import { createDomClient } from '~/dom/web/client'
 import { tokens } from '~/ui/tokens'
+import type { LiveSocket } from '../liveSocket'
 import { stubCanvas } from '../testCanvas'
 import { attachTrading, holdTradePushes, type TradeSeed } from './glue'
 import { lineExtent } from './lines'
@@ -215,7 +216,7 @@ function fakeLive() {
     }),
   }
   return {
-    live: live as unknown as Pick<OpenAlgoLiveDataFeed, 'subscribeDepth'>,
+    live: live as unknown as Pick<LiveSocket, 'subscribeDepth'>,
     subs,
     depth: (d: { bids?: { price: number }[]; asks?: { price: number }[]; ltp: number }) =>
       subs.at(-1)?.cb({ bids: [], asks: [], ...d }),

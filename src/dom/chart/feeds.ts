@@ -1,21 +1,24 @@
-// The chart's data (design 7.9.1, 7.9.2): openalgo-charts' own OpenAlgo feed, unchanged, over the
-// bridge. History and search go through the bridged fetch to native's two allowlisted routes; the
-// socket is native's emulation over the app's own feed. The page sends the placeholder key and
-// URLs that resolve nowhere, so it never holds a sign-in, the server address or a real socket.
+// The chart's history (design 7.9.1, 7.9.2): openalgo-charts' own OpenAlgo REST feed, unchanged,
+// over the bridge. History and search go through the bridged fetch to native's two allowlisted
+// routes. The page sends the placeholder key and a URL that resolves nowhere, so it never holds a
+// sign-in or the server address.
 //
-// The widget's feed is that one behind the warm-load cache, with the first load of each series
-// reaching back OpenAlgo web's window (ruling V-R11, withFirstLoadWindow below).
+// History only, as OpenAlgo web's /trading (terminal.ts:8004-8015 at 8ea3b6256): OpenAlgoDataFeed
+// behind the 10-minute warm-load cache, with no stream (openalgo-rest.ts:191-194), so the data
+// owner subscribes to nothing (data-controller.ts:624). The candles are built from the page's one
+// socket and pushed into the data owner by liveCandles.ts, as the web's terminal pushes them. The
+// widget's feed is that cache with the first load of each series reaching back OpenAlgo web's
+// window (ruling V-R11, withFirstLoadWindow below).
 import {
   type BarCache,
   type BarsRequest,
   type DataFeed,
-  OpenAlgoLiveDataFeed,
+  OpenAlgoDataFeed,
   withBarCache,
 } from 'openalgo-charts'
-import { DOM_ORIGIN, DOM_WS_URL, NATIVE_KEY } from '~/dom/bridge/protocol'
+import { DOM_ORIGIN, NATIVE_KEY } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'
 import { createBridgedFetch } from '~/dom/web/fetch'
-import { createBridgedSocketFactory } from '~/dom/web/socket'
 import { DAY_SECONDS, lookbackDays } from './lookback'
 
 /** The web terminal's warm-load cache (terminal.ts withBarCache, 10 minutes). */
@@ -80,32 +83,28 @@ export function withFirstLoadWindow(feed: BarCache): DataFeed {
       loading.add(seriesOf(r))
       return feed.getCachedBars(webWindow(r))
     },
-    // the rest as the cache has them: the widget asks whether each is there
+    // the rest of the history as the cache has it: the widget asks whether each is there. No
+    // stream, as the web's (openalgo-rest.ts:191-194): the candles come from liveCandles.ts.
     ...(feed.getBarsPage ? { getBarsPage: feed.getBarsPage.bind(feed) } : {}),
     ...(feed.dataVariants ? { dataVariants: feed.dataVariants.bind(feed) } : {}),
-    ...(feed.subscribeBars ? { subscribeBars: feed.subscribeBars.bind(feed) } : {}),
-    ...(feed.subscribeDepth ? { subscribeDepth: feed.subscribeDepth.bind(feed) } : {}),
     ...(feed.searchSymbols ? { searchSymbols: feed.searchSymbols.bind(feed) } : {}),
   }
 }
 
 export function createChartFeeds(client: DomClient): {
-  live: OpenAlgoLiveDataFeed
+  rest: OpenAlgoDataFeed
   cached: BarCache
   /** The widget's feed: the cache, with the web's first-load window. */
   feed: DataFeed
 } {
-  const live = new OpenAlgoLiveDataFeed({
+  const rest = new OpenAlgoDataFeed({
     // Exactly DOM_ORIGIN: the library appends /api/v1/history and /api/v1/search, which native's
     // router matches exactly.
     baseUrl: DOM_ORIGIN,
     apiKey: NATIVE_KEY,
-    wsUrl: DOM_WS_URL,
     fetchImpl: createBridgedFetch(client),
-    socketFactory: createBridgedSocketFactory(client),
-    timezone: 'Asia/Kolkata',
     hasOpenInterest,
   })
-  const cached = withBarCache(live, { ttlMs: BAR_CACHE_TTL_MS })
-  return { live, cached, feed: withFirstLoadWindow(cached) }
+  const cached = withBarCache(rest, { ttlMs: BAR_CACHE_TTL_MS })
+  return { rest, cached, feed: withFirstLoadWindow(cached) }
 }

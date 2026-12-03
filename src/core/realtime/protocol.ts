@@ -19,6 +19,22 @@ const str = z
   .optional()
   .catch(undefined)
 
+/**
+ * A market time as OpenAlgo web reads one (openalgo-charts openalgo-ws.ts:254-263): a number, a
+ * numeric string as that number, or an ISO string as its epoch ms; anything else is absent.
+ */
+const time = z
+  .preprocess((v) => {
+    if (typeof v !== 'string') return v
+    const s = v.trim()
+    if (s === '') return undefined
+    if (/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(s)) return Number(s)
+    const ms = Date.parse(s)
+    return Number.isFinite(ms) ? ms : undefined
+  }, z.number().finite())
+  .optional()
+  .catch(undefined)
+
 const reqNum = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v),
   z.number().finite(),
@@ -38,6 +54,12 @@ const TickDataSchema = z.object({
   ltq: num,
   /** The last trade's time, in epoch seconds or ms. */
   ltt: num,
+  // The other times a frame may carry. OpenAlgo web reads last_trade_time, ltt,
+  // exchange_timestamp and timestamp, in that order (openalgo-ws.ts:265-273); the stock proxy
+  // stamps every frame `timestamp`.
+  last_trade_time: time,
+  exchange_timestamp: time,
+  timestamp: time,
   upper_circuit: num,
   lower_circuit: num,
   open: num,
@@ -214,12 +236,19 @@ export type QuotePatch = {
   lastQty?: number
   /** The last trade's time, epoch ms. */
   ltt?: number
+  /**
+   * This tick's own: its market time in epoch ms and its traded quantity, as OpenAlgo web builds
+   * candles from them. The store keeps them with the tick (ticksOf), never on the quote.
+   */
+  tickTime?: number
+  tradeQty?: number
   upperCircuit?: number
   lowerCircuit?: number
   depth?: DepthBook
 }
 
-export type Quote = QuotePatch & {
+/** A tick's own time and quantity stay with the tick (TickStore.ticksOf), never on the quote. */
+export type Quote = Omit<QuotePatch, 'tickTime' | 'tradeQty'> & {
   change?: number
   changePct?: number
   ts: number
@@ -255,6 +284,17 @@ const compact = (p: QuotePatch): QuotePatch => {
   return out as QuotePatch
 }
 
+/**
+ * The tick's market time in epoch ms: the first positive of last_trade_time, ltt,
+ * exchange_timestamp and timestamp, above 1e12 already ms, else seconds (openalgo-ws.ts:254-273).
+ */
+const tickTimeOf = (d: TickData): number | undefined => {
+  for (const v of [d.last_trade_time, d.ltt, d.exchange_timestamp, d.timestamp]) {
+    if (v !== undefined && v > 0) return v > 1e12 ? v : v * 1000
+  }
+  return undefined
+}
+
 export const tickToPatch = (d: TickData): QuotePatch =>
   compact({
     ltp: price(d.ltp),
@@ -271,6 +311,9 @@ export const tickToPatch = (d: TickData): QuotePatch =>
     totalSellQty: d.total_sell_quantity,
     lastQty: price(d.last_quantity ?? d.last_trade_quantity ?? d.ltq),
     ltt: epochMs(d.ltt),
+    tickTime: tickTimeOf(d),
+    // the web's LTP event's ltq (openalgo-ws.ts:393); a 0 adds nothing to a candle, as absent
+    tradeQty: price(d.last_trade_quantity ?? d.ltq),
     upperCircuit: price(d.upper_circuit),
     lowerCircuit: price(d.lower_circuit),
     depth: d.depth ? book(priced(d.depth.buy), priced(d.depth.sell)) : undefined,

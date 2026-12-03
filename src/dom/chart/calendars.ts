@@ -13,6 +13,12 @@ type InstrumentKey = { readonly symbol: string; readonly exchange: string }
 /** The widget's `sessionCalendar`, and `replace` for a push. */
 export type SessionCalendars = ((inst: InstrumentKey) => SessionCalendarSource | null) & {
   replace(calendars: Record<string, CalendarSpecJson>): void
+  /**
+   * The calendar in force for an instrument's exchange, read at each call (a push replaces it),
+   * or null without one: the live candles' session buckets (SessionCalendar.sessionAt), as
+   * OpenAlgo web's sessionCalendar is read at each tick (timeframeFeed.ts:83-99).
+   */
+  calendarOf(inst: InstrumentKey): SessionCalendar | null
 }
 
 /** The exchange whose calendar an instrument follows: an index trades the hours of its exchange
@@ -58,5 +64,7 @@ export function sessionCalendarOf(calendars: Record<string, CalendarSpecJson>): 
     replace(next: Record<string, CalendarSpecJson>) {
       current = build(next)
     },
+    calendarOf: (inst: InstrumentKey): SessionCalendar | null =>
+      current.get(calendarExchange(inst.exchange)) ?? null,
   })
 }

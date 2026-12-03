@@ -3,14 +3,14 @@
 // - drag to modify with a ghost at the old price, snapped to the tick (2706-2745), once the finger
 //   has moved past the chart's own tap slop;
 // - the close buttons (2746-2760);
-// - the depth subscription (6614-6620), which prices the position lines' P&L. Here it is a second
-//   subscription, beside the widget's own bars, and it names the interval (preflight
-//   conflict 22).
+// - the depth subscription (6614-6620), which prices the position lines' P&L. It is a share in
+//   the page's one socket (liveSocket.ts), beside the candles' own (liveCandles.ts): the same
+//   Depth 5 for a tradeable, so one stream feeds both, as the web's one subscription does.
 // The page places nothing: a drag, an X and a long press each become a ChartIntent for native's
 // order flows, always for the instrument the chart shows. Native reads the book fresh before it
 // acts (RF 1, RF 2), and a dragged line goes back to the book price until a push moves it (RF 6).
 // BUY and SELL are the native bar's (0.3.0): the page draws no trade buttons.
-import { type OpenAlgoLiveDataFeed, type PriceLine, roundToTick } from 'openalgo-charts'
+import { type PriceLine, roundToTick } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
 import {
   CHART_TOPICS,
@@ -22,6 +22,7 @@ import {
 } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'
 import { tokens } from '~/ui/tokens'
+import type { LiveSocket } from '../liveSocket'
 import {
   bookPrice,
   CLOSE_SUFFIX,
@@ -121,7 +122,7 @@ export function holdTradePushes(client: DomClient): { seed: TradeSeed; stop(): v
 export function attachTrading(
   widget: Widget,
   client: DomClient,
-  live: Pick<OpenAlgoLiveDataFeed, 'subscribeDepth'>,
+  live: Pick<LiveSocket, 'subscribeDepth'>,
   seed: TradeSeed,
 ): { dispose(): void } {
   const chart = widget.chart

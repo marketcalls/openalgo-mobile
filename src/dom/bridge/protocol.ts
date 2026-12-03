@@ -238,7 +238,21 @@ export const CHART_TOPICS = {
   positions: 'chart.positions',
   redraw: 'chart.redraw',
   command: 'chart.command',
+  /**
+   * Whether the chart is in front with the app in the foreground (useScreenActive), a boolean,
+   * after chart.init and on each change: OpenAlgo web's visibilitychange (terminal.ts:1581-1585).
+   * The page starts as shown.
+   */
+  visible: 'chart.visible',
 } as const
+
+/**
+ * What native's socket emulation sends a chart page's authenticated socket each time the app's
+ * own feed is live again (a reconnect, polling back to live, the app back from the background).
+ * The page's socket never closes for those (RF 4), so this stands in for the socket 'open' OpenAlgo
+ * web reseeds its candles and repairs on (terminal.ts:8113-8117). No server frame has this type.
+ */
+export const FEED_OPEN = { type: 'oa_feed', status: 'open' } as const
 
 export const CHART_RANGE_IDS = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '5Y', 'ALL'] as const
 export type ChartRangeId = (typeof CHART_RANGE_IDS)[number]

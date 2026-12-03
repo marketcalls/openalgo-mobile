@@ -1,8 +1,8 @@
 // The chart's native side against the stock-server mock on 2.0.3.7, signed in with a device:
 // its calendar and interval reads, the two-route gateway, and the socket emulation over the
-// app's own feed, joined to the DOM runtime (T4 client, bridged fetch and socket, openalgo-charts'
-// live feed) by an in-memory loop in place of the WebView.
-import { OpenAlgoLiveDataFeed } from 'openalgo-charts'
+// app's own feed, joined to the DOM runtime (T4 client, bridged fetch and socket, the page's
+// history feed, its one socket and its live candles) by an in-memory loop in place of the WebView.
+import { type Bar, type DataFeed, DataLoadingController } from 'openalgo-charts'
 import { createTickStore } from '~/core/realtime/tickStore'
 import {
   DOM_ORIGIN,
@@ -13,6 +13,9 @@ import {
   NATIVE_KEY,
 } from '~/dom/bridge/protocol'
 import { createChartFeeds } from '~/dom/chart/feeds'
+import { attachLiveCandles } from '~/dom/chart/liveCandles'
+import { createLiveSocket } from '~/dom/chart/liveSocket'
+import { LOADING } from '~/dom/chart/widgetOptions'
 import { createChartRoutes } from '~/dom/gateway/chartRoutes'
 import { createRequestRouter } from '~/dom/gateway/requests'
 import { createWsEmulation, type EmulationDeps } from '~/dom/gateway/wsEmulation'
@@ -65,7 +68,10 @@ async function start(env: Record<string, string> = {}, o: AppOptions = {}) {
   return { mock, app }
 }
 
-/** The page's runtime on the in-memory loop: its calls go to native's handlers, native's posts come back. */
+/**
+ * The page's runtime on the in-memory loop: its calls go to native's handlers, native's posts come
+ * back. The emulation is the chart host's (useChartGateway): every tick, and FEED_OPEN.
+ */
 function page(a: App, o: Partial<EmulationDeps> = {}) {
   const emulation = createWsEmulation({
     realtime: a.realtime,
@@ -76,6 +82,8 @@ function page(a: App, o: Partial<EmulationDeps> = {}) {
     whenPolling: 'relay',
     active: () => true,
     post: (m) => queueMicrotask(() => client.deliver([m])),
+    everyTick: true,
+    feedOpen: true,
     ...o,
   })
   const router = createRequestRouter(createChartRoutes(a.api))
@@ -90,11 +98,12 @@ function page(a: App, o: Partial<EmulationDeps> = {}) {
   }
   const client = createDomClient(bridge)
   const feeds = createChartFeeds(client)
+  const socket = createLiveSocket(createBridgedSocketFactory(client))
   cleanups.push(() => {
-    feeds.live.close()
+    socket.close()
     emulation.closeAll()
   })
-  return { client, emulation, feeds }
+  return { client, emulation, feeds, socket }
 }
 
 describe(`chart on ${PROFILE}`, () => {
@@ -144,7 +153,7 @@ describe(`chart on ${PROFILE}`, () => {
     expect(offered).toEqual(expect.arrayContaining(['5m', 'D']))
     const to = Math.floor(Date.now() / 1000)
     await expect(
-      feeds.live.getBars({ ...BARS, interval: '60m', from: to - 5 * 86_400, to }),
+      feeds.rest.getBars({ ...BARS, interval: '60m', from: to - 5 * 86_400, to }),
     ).rejects.toBeDefined()
     // the server refused it (400) rather than the app dropping it first
     expect((await mock.stats()).requests.history).toBe(1)
@@ -154,7 +163,7 @@ describe(`chart on ${PROFILE}`, () => {
     const { mock, app } = await start()
     const { client, feeds } = page(app)
     const to = Math.floor(Date.now() / 1000)
-    const bars = await feeds.live.getBars({ ...BARS, from: to - 5 * 86_400, to })
+    const bars = await feeds.rest.getBars({ ...BARS, from: to - 5 * 86_400, to })
     expect(bars.length).toBeGreaterThan(10)
     const times = bars.map((b) => b.time)
     expect(times).toEqual([...times].sort((x, y) => x - y))
@@ -172,23 +181,23 @@ describe(`chart on ${PROFILE}`, () => {
 
   test('the emulated socket gets Depth ticks over the real feed', async () => {
     const { app } = await start()
-    const { feeds } = page(app)
+    const { socket } = page(app)
     const depths: unknown[] = []
-    const stop = feeds.live.subscribeDepth(BARS, (d) => depths.push(d), { depthLevel: 5 })
+    const stop = socket.subscribeDepth(BARS, (d) => depths.push(d), { depthLevel: 5 })
     cleanups.push(stop)
     await until(() => depths.length > 0, 5000, 'a Depth tick')
     expect(JSON.stringify(depths[0])).toContain('bids')
     expect(app.realtime.confirmedDepth('NSE', 'RELIANCE')).toBe(5)
   })
 
-  test('ticks carry the trade time: frames hold ltt, and a bar lands on its minute', async () => {
+  test('ticks carry their market time: each frame holds its own, the trade time', async () => {
     const { app } = await start()
     const { client } = page(app)
     const socket = createBridgedSocketFactory(client)(DOM_WS_URL)
     const ltts: number[] = []
     socket.onmessage = (e) => {
-      const m = JSON.parse(e.data as string) as { type?: string; data?: { ltt?: number } }
-      if (m.type === 'market_data' && m.data?.ltt !== undefined) ltts.push(m.data.ltt)
+      const m = JSON.parse(e.data as string) as { type?: string; data?: { timestamp?: number } }
+      if (m.type === 'market_data' && m.data?.timestamp !== undefined) ltts.push(m.data.timestamp)
     }
     socket.onopen = () => {
       socket.send(JSON.stringify({ action: 'authenticate', api_key: NATIVE_KEY }))
@@ -201,7 +210,7 @@ describe(`chart on ${PROFILE}`, () => {
       )
     }
     cleanups.push(() => socket.close())
-    await until(() => ltts.length > 0, 8000, 'a frame with ltt')
+    await until(() => ltts.length > 0, 8000, 'a frame with its time')
     // epoch ms from the store, within the minute of the mock's own clock
     const ltt = ltts[0] ?? 0
     expect(ltt).toBeGreaterThan(1e12)
@@ -218,11 +227,18 @@ describe(`chart on ${PROFILE}`, () => {
     )
     await until(() => app.realtime.status().state === 'polling', 5000, 'polling')
     // the session check is the screen's calendar; the test runs at any hour
-    const { feeds } = page(app, { feedMode: () => 'polling', isOpen: () => true })
-    const bars: number[] = []
-    const stop = feeds.live.subscribeBars(BARS, (b) => bars.push(b.close))
-    cleanups.push(stop)
-    await until(() => bars.length > 0, 5000, 'a bar from a polled quote')
+    const { feeds, socket } = page(app, { feedMode: () => 'polling', isOpen: () => true })
+    // the page's candles: no calendar, so they follow history's grid at any hour
+    const controller = new DataLoadingController(feeds.feed, LOADING)
+    const pushed = jest.spyOn(controller, 'pushBar')
+    const candles = attachLiveCandles(controller, { socket, calendar: () => null })
+    cleanups.push(() => {
+      candles.dispose()
+      controller.destroy()
+    })
+    const to = Math.floor(Date.now() / 1000)
+    void controller.load({ ...BARS, from: to - 5 * 86_400, to })
+    await until(() => pushed.mock.calls.length > 0, 8000, 'a bar from a polled quote')
     expect((await mock.stats()).requests.multiquotes).toBeGreaterThan(0)
     expect((await mock.stats()).wsConnections).toBe(0)
   })
@@ -284,8 +300,11 @@ test('a 1012 close is handled natively and the DOM socket keeps getting ticks', 
   await sleep(0)
 })
 
-/** The T4 client and socket against the emulation, over the app's tick store alone. */
-function memoryFeed() {
+/**
+ * The page's socket and candles against the chart host's emulation, over the app's tick store
+ * alone; history is one bar at `seedAt` (UTC seconds), the last minute by default.
+ */
+function memoryFeed(seedAt = Math.floor(Date.now() / 60_000) * 60 - 60) {
   const store = createTickStore((flush) => void setTimeout(flush, 16))
   const acquired: string[] = []
   const post = (m: Parameters<EmulationDeps['post']>[0]) =>
@@ -312,82 +331,74 @@ function memoryFeed() {
     whenPolling: 'relay',
     active: () => true,
     post,
+    everyTick: true,
+    feedOpen: true,
   })
   const client = createDomClient(async (m) => {
     const msg = m as DomToNative
     if (msg.kind === 'socket') emulation.handle(msg)
     return ACCEPTED as never
   })
+  const seed: Bar = { time: seedAt, open: 1490, high: 1495, low: 1488, close: 1492, volume: 10 }
+  const history: DataFeed = { getBars: async () => [seed] }
+  const socket = createLiveSocket(createBridgedSocketFactory(client))
+  const controller = new DataLoadingController(history, LOADING)
+  const bars: Bar[] = []
+  controller.subscribe((s) => {
+    const tail = s.bars.at(-1)
+    if (s.reason === 'live' && tail) bars.push(tail)
+  })
+  const candles = attachLiveCandles(controller, { socket, calendar: () => null })
+  void controller.load({ ...INFY, from: seedAt - 86_400, to: seedAt + 60 })
   // reset clears the store's eviction timers, which would hold the process for a minute
   cleanups.push(() => {
+    candles.dispose()
+    controller.destroy()
+    socket.close()
     emulation.closeAll()
     store.reset()
   })
-  const feed = new OpenAlgoLiveDataFeed({
-    baseUrl: DOM_ORIGIN,
-    apiKey: NATIVE_KEY,
-    wsUrl: DOM_WS_URL,
-    fetchImpl: createBridgedFetch(client),
-    socketFactory: createBridgedSocketFactory(client),
-    timezone: 'Asia/Kolkata',
-  })
-  return { store, acquired, feed }
+  return { store, acquired, socket, bars }
 }
 const INFY = { symbol: 'INFY', exchange: 'NSE', interval: '1m' }
 
-test('OpenAlgoLiveDataFeed gets live bars through the bridged socket', async () => {
-  const { store, acquired, feed } = memoryFeed()
-  const closes: number[] = []
-  const stop = feed.subscribeBars(INFY, (bar) => closes.push(bar.close))
-  cleanups.push(stop)
-  await until(() => acquired.includes('NSE:INFY:1'), 3000, 'the subscription')
+test("the page's candles get live bars through the bridged socket, on Depth for a tradeable", async () => {
+  const { store, acquired, bars } = memoryFeed()
+  await until(() => acquired.includes('NSE:INFY:3'), 3000, 'the subscription')
   // a tick after the subscribe, as the app's feed would put it
   store.put('NSE:INFY', { ltp: 1500 }, 'ws')
-  await until(() => closes.includes(1500), 3000, 'a bar closing at 1500')
-  feed.close()
+  await until(() => bars.some((b) => b.close === 1500), 3000, 'a bar closing at 1500')
 })
 
-test('a bars and a depth subscription on one symbol feed each tick to the candle builder once', async () => {
-  const { store, acquired, feed } = memoryFeed()
-  const closes: number[] = []
+test("the candles and the glue's book share one Depth subscription; every tick reaches the builder once", async () => {
+  const { store, acquired, socket, bars } = memoryFeed()
   const depths: unknown[] = []
-  cleanups.push(feed.subscribeBars(INFY, (bar) => closes.push(bar.close)))
-  cleanups.push(feed.subscribeDepth(INFY, (d) => depths.push(d), { depthLevel: 5 }))
-  await until(
-    () => acquired.includes('NSE:INFY:1') && acquired.includes('NSE:INFY:3'),
-    3000,
-    'both per-mode holds',
-  )
+  cleanups.push(socket.subscribeDepth(INFY, (d) => depths.push(d), { depthLevel: 5 }))
+  await until(() => acquired.includes('NSE:INFY:3'), 3000, 'the Depth hold')
+  await sleep(60)
+  expect(acquired).toEqual(['NSE:INFY:3'])
   const book = {
     buy: [{ price: 1499.95, quantity: 10, orders: 1 }],
     sell: [{ price: 1500.05, quantity: 12, orders: 2 }],
     levels: 1,
   }
-  // Prices 1501..1503, the first on an empty book (the store merges patches, so only a first
-  // tick has none), the others with one: every frame the
-  // mode-3 hold sends carries a depth object, and none of them may reach the candle builder.
-  for (const [i, ltp] of [1501, 1502, 1503].entries()) {
-    const before = closes.length
-    const depthsBefore = depths.length
-    store.put('NSE:INFY', i === 0 ? { ltp } : { ltp, depth: book }, 'ws')
-    await until(() => closes.includes(ltp) && depths.length > depthsBefore, 3000, `tick ${ltp}`)
-    await sleep(60)
-    expect(closes.slice(before)).toEqual([ltp])
-  }
-  expect(closes).toEqual([1501, 1502, 1503])
-  feed.close()
+  // Prices 1501..1503 in one flush: three frames, each a bar update, in order.
+  store.put('NSE:INFY', { ltp: 1501 }, 'ws')
+  store.put('NSE:INFY', { ltp: 1502, depth: book }, 'ws')
+  store.put('NSE:INFY', { ltp: 1503, depth: book }, 'ws')
+  await until(() => bars.some((b) => b.close === 1503) && depths.length >= 3, 3000, 'tick 1503')
+  await sleep(60)
+  expect(bars.map((b) => b.close)).toEqual([1501, 1502, 1503])
+  expect(depths).toHaveLength(3)
 })
 
-test('a tick time becomes the bar time: the ltt in the frame is the one the library builds on', async () => {
-  const { store, acquired, feed } = memoryFeed()
-  const bars: { time: number; close: number }[] = []
-  cleanups.push(feed.subscribeBars(INFY, (b) => bars.push({ time: b.time, close: b.close })))
-  await until(() => acquired.includes('NSE:INFY:1'), 3000, 'the subscription')
-  // 10:31:30 IST, a minute that is not this one
-  const ltt = Date.parse('2026-11-26T05:01:30Z')
-  store.put('NSE:INFY', { ltp: 1520, ltt }, 'ws')
+test("a tick's market time is the bar's: the frame's timestamp is the one the candles build on", async () => {
+  // history ends 10:25 IST; the tick traded at 10:31:30 IST, a minute that is not this one
+  const { store, acquired, bars } = memoryFeed(Date.parse('2026-11-26T04:55:00Z') / 1000)
+  await until(() => acquired.includes('NSE:INFY:3'), 3000, 'the subscription')
+  const tickTime = Date.parse('2026-11-26T05:01:30Z')
+  store.put('NSE:INFY', { ltp: 1520, tickTime }, 'ws')
   await until(() => bars.some((b) => b.close === 1520), 3000, 'a bar at 1520')
   const bar = bars.find((b) => b.close === 1520)
-  expect(bar?.time).toBe(Math.floor(ltt / 60_000) * 60)
-  feed.close()
+  expect(bar?.time).toBe(Math.floor(tickTime / 60_000) * 60)
 })

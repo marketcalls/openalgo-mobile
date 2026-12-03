@@ -236,6 +236,39 @@ describe('patches', () => {
     expect(tickOf({ ltt: 1764150000123 }).ltt).toBe(1764150000123)
   })
 
+  // OpenAlgo web buckets a tick by the first positive of last_trade_time, ltt, exchange_timestamp
+  // and timestamp (openalgo-charts openalgo-ws.ts:254-273): above 1e12 milliseconds, else
+  // seconds, a numeric string as a number and an ISO string by Date.parse.
+  test('the tick time is the first positive of last_trade_time, ltt, exchange_timestamp, timestamp, in ms', () => {
+    const all = {
+      last_trade_time: 1764733199,
+      ltt: 1764733100,
+      exchange_timestamp: 1764733000,
+      timestamp: 1764733201000,
+    }
+    expect(tickOf(all).tickTime).toBe(1764733199000)
+    expect(tickOf({ ...all, last_trade_time: 0 }).tickTime).toBe(1764733100000)
+    expect(tickOf({ ...all, last_trade_time: 0, ltt: 0 }).tickTime).toBe(1764733000000)
+    expect(tickOf({ timestamp: 1764733201123 }).tickTime).toBe(1764733201123)
+    expect(tickOf({ timestamp: '1764733201123' }).tickTime).toBe(1764733201123)
+    expect(tickOf({ exchange_timestamp: '1764733200' }).tickTime).toBe(1764733200000)
+    expect(tickOf({ timestamp: '2026-12-03T03:49:59Z' }).tickTime).toBe(
+      Date.parse('2026-12-03T03:49:59Z'),
+    )
+    expect(tickOf({ timestamp: 'soon' }).tickTime).toBeUndefined()
+    expect(tickOf({ ltp: 10 }).tickTime).toBeUndefined()
+    // the trade time the quote keeps is read as before
+    expect(tickOf(all).ltt).toBe(1764733100000)
+  })
+
+  test("the tick's own traded quantity is last_trade_quantity, else ltq, as the web reads it", () => {
+    expect(tickOf({ last_trade_quantity: 30, ltq: 5 }).tradeQty).toBe(30)
+    expect(tickOf({ ltq: '5' }).tradeQty).toBe(5)
+    // the web's LTP event does not read last_quantity
+    expect(tickOf({ last_quantity: 25 }).tradeQty).toBeUndefined()
+    expect(tickOf({ last_quantity: 25 }).lastQty).toBe(25)
+  })
+
   test('the circuits are read, from strings too', () => {
     expect(tickOf({ upper_circuit: '1500.5', lower_circuit: 1227.7 })).toEqual({
       upperCircuit: 1500.5,

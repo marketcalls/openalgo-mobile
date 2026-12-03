@@ -4,10 +4,16 @@
 // is a hold on the app's subscription manager, and the tick store's flushes come back as
 // market_data frames. Holds live until the page unsubscribes or closes, or closeAll(): a lock, a
 // 1012 or a reconnect of the app's feed never closes a DOM socket (RF 4).
+//
+// The chart host's page builds its candles from these frames as OpenAlgo web's /trading builds
+// them from the server's (terminal.ts:6636-6664, 8113-8117): `everyTick` sends it one frame per
+// tick, each at the tick's own time, and `feedOpen` tells it each time the app's feed is live
+// again (FEED_OPEN), the reconnect the page's never-closing socket cannot see.
 import { hasExchangeHours, isExchangeOpen } from '~/core/realtime/marketHours'
 import type { OrderEventBus } from '~/core/realtime/orderEvents'
 import type { PollingEngine } from '~/core/realtime/polling'
 import {
+  type DepthBook,
   type DepthLevel,
   type DepthLevels,
   type Mode,
@@ -15,9 +21,15 @@ import {
   type Quote,
   quoteKey,
 } from '~/core/realtime/protocol'
-import type { TickStore } from '~/core/realtime/tickStore'
+import type { StoredTick, TickStore } from '~/core/realtime/tickStore'
 import type { Realtime } from '~/core/realtime/wsClient'
-import { DOM_WS_URL, type DomSocketMsg, type Inst, type NativeToDom } from '~/dom/bridge/protocol'
+import {
+  DOM_WS_URL,
+  type DomSocketMsg,
+  FEED_OPEN,
+  type Inst,
+  type NativeToDom,
+} from '~/dom/bridge/protocol'
 import { ALL_EXCHANGES } from '~/market/instruments/exchanges'
 
 /** The symbols one DOM socket may hold, whatever their modes: the chart's. */
@@ -39,7 +51,7 @@ export const MAX_DOM_PAGE_SYMBOLS = 200
 
 export type EmulationDeps = {
   realtime: Pick<Realtime, 'acquire' | 'status' | 'onStatus'>
-  store: Pick<TickStore, 'get' | 'subscribe'>
+  store: Pick<TickStore, 'get' | 'subscribe' | 'ticksOf'>
   polling: Pick<PollingEngine, 'register'>
   orderEvents: Pick<OrderEventBus, 'subscribe'>
   feedMode: () => 'live' | 'polling'
@@ -69,6 +81,23 @@ export type EmulationDeps = {
    * null (none yet) passes none. Absent, every update goes, as on every other host.
    */
   orderFilter?: () => Inst | null
+  /**
+   * The chart host's: one market_data frame per tick in a flush, in order, where every other host
+   * gets one per flush. OpenAlgo web builds candles from every frame the server sends
+   * (terminal.ts:6636-6664): a coalesced frame loses a bar's extremes and the tick on a bar's
+   * boundary. Each frame carries its tick's price, its time as `timestamp` (a ws tick's market
+   * time; else when native took the tick, as the web stamps a frame without one and a polled
+   * quote with its clock on receipt, terminal.ts:6612, 6649), its traded quantity as `ltq` on an
+   * LTP frame, and on a Depth frame the merged quote's book.
+   * RF 5 holds per tick: none from before the subscribe, a polled one only in session, and a book
+   * only on a ws tick while the feed is live.
+   */
+  everyTick?: boolean
+  /**
+   * The chart host's: FEED_OPEN to each authenticated socket each time the app's feed turns live
+   * from any other state, where OpenAlgo web's socket would open again (terminal.ts:8113-8117).
+   */
+  feedOpen?: boolean
 }
 
 export type WsEmulation = {
@@ -156,6 +185,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
   const maxSymbols = d.maxSymbols ?? MAX_DOM_SYMBOLS
   const sockets = new Map<number, Socket>()
   let unwatch: (() => void) | null = null
+  let unwatchFeed: (() => void) | null = null
   let cappedNow = 0
 
   /** Tells the screen how many symbols the caps leave without prices, when that changes. */
@@ -171,6 +201,30 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
   const send = (sid: number, frame: object) =>
     d.post({ kind: 'socket', sid, event: 'message', data: JSON.stringify(frame) })
 
+  /** A Quote frame's fields past the price, from the merged quote. */
+  const quoteFields = (q: Quote): Json => ({
+    open: q.open,
+    high: q.high,
+    low: q.low,
+    close: q.close,
+    volume: q.volume,
+    oi: q.oi,
+    average_price: q.avgPrice,
+    bid: q.bid,
+    ask: q.ask,
+  })
+
+  /** A Depth frame's book. An empty book is still a depth event to the library, so the panel
+   *  gets the LTP. */
+  const depthFields = (q: Quote, book: DepthBook | undefined): Json =>
+    book
+      ? {
+          depth: { buy: levels(book.buy), sell: levels(book.sell) },
+          total_buy_quantity: q.totalBuyQty,
+          total_sell_quantity: q.totalSellQty,
+        }
+      : { depth: { buy: [], sell: [] } }
+
   /**
    * One hold's frame data, or null when there is nothing to send. JSON.stringify drops the
    * undefined fields, so what the quote lacks is absent from the frame.
@@ -183,26 +237,24 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     // A polled quote's ltt, or one a newer ws price came without, is a trade time the merge
     // kept: the library would put the new price on that trade's bar.
     const out: Json = { ltp: q.ltp, ltt: q.source === 'ws' && !stale ? q.ltt : undefined }
-    if (mode === 2) {
-      Object.assign(out, {
-        open: q.open,
-        high: q.high,
-        low: q.low,
-        close: q.close,
-        volume: q.volume,
-        oi: q.oi,
-        average_price: q.avgPrice,
-        bid: q.bid,
-        ask: q.ask,
-      })
-    } else if (mode === 3) {
-      // An empty book is still a depth event to the library, so the panel gets the LTP.
-      out.depth = book ? { buy: levels(book.buy), sell: levels(book.sell) } : { buy: [], sell: [] }
-      if (book) {
-        out.total_buy_quantity = q.totalBuyQty
-        out.total_sell_quantity = q.totalSellQty
-      }
-    }
+    if (mode === 2) Object.assign(out, quoteFields(q))
+    else if (mode === 3) Object.assign(out, depthFields(q, book))
+    return out
+  }
+
+  /**
+   * One tick's frame data on the chart host (everyTick): its price; its market time when a ws
+   * tick had one, else the time native took it, so a tick delivered late (frames held while the
+   * app's frame loop paused) keeps its own bucket; on LTP its traded quantity, on Quote the merged
+   * quote's fields, on Depth the merged quote's book when the tick came over the live socket (as
+   * dataOf's).
+   */
+  function tickData(q: Quote, t: StoredTick, mode: Mode): Json {
+    const ws = t.source === 'ws'
+    const out: Json = { ltp: t.ltp, timestamp: (ws ? t.time : undefined) ?? t.ts }
+    if (mode === 1) out.ltq = ws ? t.qty : undefined
+    else if (mode === 2) Object.assign(out, quoteFields(q))
+    else Object.assign(out, depthFields(q, ws && d.feedMode() === 'live' ? q.depth : undefined))
     return out
   }
 
@@ -215,19 +267,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     return seen.stale
   }
 
-  /** The store flushed the subscription's key: one frame, if the quote is one it may see. */
-  function onFlush(sid: number, h: Sub) {
-    const q = d.store.get(h.key)
-    const stale = staleLtt(h.seen, q)
-    // RF 5: no stored or seed quote, only ticks from the subscribe on.
-    if (!q || q.source === 'seed' || q.ts < h.since) return
-    // Polling goes on outside the session, only slower: no candle after the close. An exchange
-    // with no known session window is not filtered.
-    if (q.source === 'poll' && d.whenPolling === 'relay' && isOpen(h.exchange, now()) === false) {
-      return
-    }
-    const data = dataOf(q, h.mode, stale)
-    if (!data) return
+  const frame = (sid: number, h: Sub, data: Json) =>
     send(sid, {
       type: 'market_data',
       symbol: h.symbol,
@@ -236,6 +276,30 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
       broker: broker(),
       data,
     })
+
+  /** Polling goes on outside the session, only slower: no candle after the close. An exchange
+   *  with no known session window is not filtered. */
+  const offHours = (source: Quote['source'], exchange: string, at: number) =>
+    source === 'poll' && d.whenPolling === 'relay' && isOpen(exchange, at) === false
+
+  /** The store flushed the subscription's key: one frame, if the quote is one it may see. */
+  function onFlush(sid: number, h: Sub) {
+    const q = d.store.get(h.key)
+    const stale = staleLtt(h.seen, q)
+    // RF 5: no stored or seed quote, only ticks from the subscribe on.
+    if (!q || q.source === 'seed' || q.ts < h.since) return
+    if (d.everyTick) {
+      // A flush with no priced tick (a book or a volume alone) is no trade: no frame.
+      for (const t of d.store.ticksOf(h.key)) {
+        if (t.ts < h.since || offHours(t.source, h.exchange, t.ts)) continue
+        frame(sid, h, tickData(q, t, h.mode))
+      }
+      return
+    }
+    if (offHours(q.source, h.exchange, now())) return
+    const data = dataOf(q, h.mode, stale)
+    if (!data) return
+    frame(sid, h, data)
   }
 
   function hold(
@@ -477,6 +541,8 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     if (sockets.size === 0) {
       unwatch?.()
       unwatch = null
+      unwatchFeed?.()
+      unwatchFeed = null
     }
   }
 
@@ -486,6 +552,18 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     unwatch = d.realtime.onStatus(() => {
       if (!isPolling()) return
       for (const sid of Array.from(sockets.keys())) end(sid, true)
+    })
+  }
+
+  /** With feedOpen, while any socket is open: FEED_OPEN to the authenticated ones at each edge to live. */
+  function watchFeed() {
+    if (!d.feedOpen || unwatchFeed) return
+    let live = d.realtime.status().state === 'live'
+    unwatchFeed = d.realtime.onStatus((st) => {
+      const back = st.state === 'live' && !live
+      live = st.state === 'live'
+      if (!back) return
+      for (const [sid, s] of Array.from(sockets)) if (s.authed) send(sid, FEED_OPEN)
     })
   }
 
@@ -503,6 +581,7 @@ export function createWsEmulation(d: EmulationDeps): WsEmulation {
     }
     sockets.set(sid, { authed: false, holds: new Map(), orders: null, capped: new Set() })
     watch()
+    watchFeed()
     d.post({ kind: 'socket', sid, event: 'open' })
   }
 

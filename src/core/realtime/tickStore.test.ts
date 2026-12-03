@@ -67,6 +67,47 @@ describe('tick store', () => {
     for (const f of fns) expect(f).toHaveBeenCalledTimes(1)
   })
 
+  // The chart's candles are built from every tick, as OpenAlgo web's are from every frame: the
+  // flush keeps one quote per key, and ticksOf the priced puts that made it, in order.
+  test('ticksOf holds every priced put since the last flush, in order, and the quote keeps neither its time nor its quantity', () => {
+    const m = manual()
+    const s = createTickStore(m.schedule)
+    const seen: unknown[] = []
+    s.subscribe('k', () => seen.push(s.ticksOf('k')))
+    s.put('k', { ltp: 10, tickTime: 1_764_733_199_000, tradeQty: 5 }, 'ws')
+    s.put('k', { volume: 7 }, 'ws')
+    s.put('k', { ltp: 11 }, 'poll')
+    s.put('k', { ltp: 12, tickTime: 1_764_733_200_000 }, 'ws')
+    expect(s.get('k')).toMatchObject({ ltp: 12, volume: 7, source: 'ws' })
+    expect(s.get('k')).not.toHaveProperty('tickTime')
+    expect(s.get('k')).not.toHaveProperty('tradeQty')
+    m.flush()
+    expect(seen).toEqual([
+      [
+        { ltp: 10, time: 1_764_733_199_000, qty: 5, source: 'ws', ts: expect.any(Number) },
+        { ltp: 11, source: 'poll', ts: expect.any(Number) },
+        { ltp: 12, time: 1_764_733_200_000, source: 'ws', ts: expect.any(Number) },
+      ],
+    ])
+    // the flush let them go
+    expect(s.ticksOf('k')).toEqual([])
+    s.put('k', { ltp: 13 }, 'ws')
+    s.reset()
+    expect(s.ticksOf('k')).toEqual([])
+  })
+
+  test('ticksOf keeps the last 256 ticks of a key, the oldest dropped first', () => {
+    const m = manual()
+    const s = createTickStore(m.schedule)
+    for (let i = 1; i <= 300; i++) s.put('k', { ltp: i }, 'ws')
+    s.put('j', { ltp: 1 }, 'ws')
+    const ticks = s.ticksOf('k')
+    expect(ticks).toHaveLength(256)
+    expect(ticks[0]?.ltp).toBe(45)
+    expect(ticks.at(-1)?.ltp).toBe(300)
+    expect(s.ticksOf('j')).toHaveLength(1)
+  })
+
   test('a seed never overwrites newer data, a put always overwrites a seed', () => {
     const s = createTickStore(manual().schedule)
     s.seed('k', { ltp: 1 }, 1000)
