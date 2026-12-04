@@ -17,8 +17,11 @@ App content is in Play Console under Monitor and improve > Policy and programs >
 
 ## 1. Privacy policy
 
-- **Answer:** https://openalgo.in/privacy (owner, 4 Dec 2026), where the owner publishes the text
-  of `docs/play/privacy-policy.md`. Before submitting, check that it opens without a login.
+- **Answer:** https://openalgo.in/privacy (owner, 4 Dec 2026). The owner published the text of
+  `docs/play/privacy-policy.md` there on 4 Dec 2026, as the "OpenAlgo Mobile app" section of
+  openalgo.in's privacy policy; the URL redirects to
+  https://openalgo.in/privacy-policy#openalgo-mobile, which opens without a login (checked 4 Dec
+  2026).
 - **Google's rule** ([User Data](https://support.google.com/googleplay/android-developer/answer/10144311)):
   "All apps must post a privacy policy link in the designated field within Play Console" and "a
   privacy policy link or text within the app itself". It must give developer information and "a
@@ -34,7 +37,10 @@ App content is in Play Console under Monitor and improve > Policy and programs >
   and the GitHub build alike (`PRIVACY_POLICY_URL` in `src/core/config/constants.ts`,
   `src/features/account/screens/AccountScreen.tsx`; `src/core/config/constants.test.ts` keeps it
   equal to the URL in these documents).
-- **Open:** the contact email and the developer name (the policy's placeholders).
+- **Open:** the published section names its publisher "the OpenAlgo project (openalgo.in)": check
+  that this is the developer name the Play listing shows, as Google's rule above asks. The
+  contact email stays a placeholder in `privacy-policy.md`; the published page gives one in its
+  own Contact section.
 
 ## 2. Ads
 
@@ -243,6 +249,7 @@ leave those users unable to connect. So the Play build keeps http for home-netwo
 (internet addresses stay https only), with the "Not encrypted" warning, and the Data safety
 answer above is No. The risk under User Data stated above stays.
 
+### Account deletion
 
 [Understanding Google Play's app account deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111):
 "If your app allows users to create an account from within your app", it must let users request

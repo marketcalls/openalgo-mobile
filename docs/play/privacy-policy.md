@@ -1,29 +1,36 @@
 <!--
-Draft for the owner. The owner publishes the text below the line at https://openalgo.in/privacy
-(owner, 4 Dec 2026); this file stays its source text. Google: an active, publicly accessible,
-non-geofenced URL, not a PDF, non-editable, clearly labeled as a privacy policy, with a valid SSL
-certificate and no login (https://support.google.com/googleplay/android-developer/answer/10144311
-and https://support.google.com/googleplay/android-developer/answer/9859455, both read 3 Dec
-2026). The app's Account screen opens that URL ("Privacy policy", `PRIVACY_POLICY_URL` in
-src/core/config/constants.ts), so the page must stay there.
+The source text of the published policy. The owner published it on 4 Dec 2026 as the "OpenAlgo
+Mobile app" section of openalgo.in's privacy policy: https://openalgo.in/privacy answers 307 to
+https://openalgo.in/privacy-policy#openalgo-mobile, which answers 200 with no login (checked 4 Dec
+2026). The text below the line matches that section as published, checked sentence by sentence on
+4 Dec 2026, except the contact email: the published section points to the email under the page's
+own Contact section, and this file keeps it as a placeholder for the owner. Change the published
+section and this file together.
+Google: an active, publicly accessible, non-geofenced URL, not a PDF, non-editable, clearly
+labeled as a privacy policy, with a valid SSL certificate and no login
+(https://support.google.com/googleplay/android-developer/answer/10144311 and
+https://support.google.com/googleplay/android-developer/answer/9859455, both read 3 Dec 2026), and
+"The entity (for example, developer, company) named in the app's Google Play store listing must
+appear in the privacy policy": the published section names "the OpenAlgo project (openalgo.in)".
+The app's Account screen opens https://openalgo.in/privacy ("Privacy policy",
+`PRIVACY_POLICY_URL` in src/core/config/constants.ts), so the page must stay there.
 "Google Play" below: Android vitals collects crash and ANR data "from users who have opted in to
 automatically share usage and diagnostics data", broken down by device model, Android version and
 country (https://support.google.com/googleplay/android-developer/answer/9844486, read 3 Dec 2026).
-Fill every [OWNER: ...] placeholder first. Every statement is checked against the code of
-0.3.0 (origin/main 0c1eddc) and the released 0.3.0 APK, and the privacy policy link and the
-Backups section against 0.4.0; console-answers.md, "Where each answer comes from", lists the
-files. Update this text whenever the app starts storing or
+Every statement is checked against the code of 0.3.0 (origin/main 0c1eddc) and the released 0.3.0
+APK, and the privacy policy link and the Backups section against 0.4.0; console-answers.md, "Where
+each answer comes from", lists the files. Update this text whenever the app starts storing or
 sending anything new.
 -->
 
-# OpenAlgo Mobile privacy policy
+# OpenAlgo Mobile app
 
-Effective date: [OWNER: the date this text is published]
+Effective 4 December 2026
 
-This policy covers the OpenAlgo Mobile app for Android (package `in.openalgo.mobile`), published
-by [OWNER: the developer name exactly as shown on the Google Play listing]. In this policy, "we"
-means that publisher, and "your server" means the OpenAlgo server whose address you enter in the
-app, including its live feed address.
+This part of the policy covers the OpenAlgo Mobile app for Android (package `in.openalgo.mobile`),
+published by the OpenAlgo project (openalgo.in), from Google Play and from GitHub Releases. In it,
+"we" means that publisher, and "your server" means the OpenAlgo server whose address you enter in
+the app, including its live feed address.
 
 ## In short
 
@@ -64,17 +71,17 @@ server, your server and the networks in between see the phone's IP address.
 
 Connections to a server on the internet must use https. The app allows plain http only for
 private and local addresses (for example `192.168.x.x`, `10.x.x.x`, `100.64.x.x` as some VPNs
-use, and `.local` names), and then shows a "Not encrypted" warning: anyone on the networks in
-between could read that traffic.
+use, and `.local` names), so that an OpenAlgo server at home works, and then shows a "Not
+encrypted" warning: anyone on the networks in between could read that traffic.
 
 ### Our demo server
 
-We run one OpenAlgo server, [OWNER: demo server address], for Google Play's review of the app and
-for demonstrations. It is in OpenAlgo's sandbox (Analyze) mode. If you sign in to it, it receives
+We run one OpenAlgo server, demo.openalgo.in, for Google Play's review of the app and for
+demonstrations. It runs in OpenAlgo's sandbox (Analyze) mode. If you sign in to it, it receives
 what any server receives (above): this phone's name, the permissions asked for, your requests and
 the sandbox orders you place, and the phone's IP address. We use that data only to run the demo
-server, share it with no one, and keep it [OWNER: how long, for example until the demo server is
-reset, and at most N days]. Signing out of the app ends the sign-in there.
+server, share it with no one, and delete it whenever the demo server is reset. Signing out of the
+app ends the sign-in there.
 
 ### Google Play
 
@@ -94,10 +101,9 @@ the release page on github.com in your browser.
 ### Links you open
 
 Some buttons open a page in your browser rather than in the app: your server's approval page
-for the sign-in code, its login, Action Center, admin and home pages, and links on the chart and
-tool pages (for example the "Chart by OpenAlgo" link to openalgo.in), and this privacy policy
-(Account, "Privacy policy"). The browser and that website's own policy apply to those pages. The
-app cannot read them.
+for the sign-in code, its login, Action Center, admin and home pages, this privacy policy, and
+links on the chart and tool pages (for example the "Chart by OpenAlgo" link to openalgo.in). The
+browser and that website's own policy apply to those pages. The app cannot read them.
 
 The chart and tool pages inside the app run with no network access of their own: everything
 they show comes through the app from your server.
@@ -109,7 +115,7 @@ Everything below lives in the app's private storage, which other apps cannot rea
 | Where | What |
 |---|---|
 | Android secure storage (encrypted with a key in the Android Keystore) | Your sign-in tokens for your server. |
-| The app's storage database | Your server's address and live feed address, its version and broker name, the sign-in record (this phone's name, the device id your server issued, the permissions granted, the sign-in addresses, when you signed in); your settings; your watchlists, chart drawings and chart settings, and saved strategies; data from your server kept to load faster (recent candle history for the tools, what the server supports); in the GitHub version, the last update check. |
+| The app's storage database | Your server's address and live feed address, its version and broker name; the sign-in record (this phone's name, the device id your server issued, the permissions granted, the sign-in addresses, when you signed in); your settings; your watchlists, chart drawings, chart settings and saved strategies; data from your server kept to load faster (recent candle history for the tools, what the server supports); in the GitHub version, the last update check. |
 | A database file | The instrument lists from your server, used for search. |
 | The app's files | A copy of the chart setup from your OpenAlgo web, and the chart's study code from your server (in the cache folder). |
 | The app's cache folder | A backup file or a tool's export, written only when you choose to share it. |
@@ -126,13 +132,12 @@ only when you tap it, and nothing is sent anywhere.
 
 ### Backups
 
-Android's backup is turned off for this app, and the app tells Android to leave all of its data
-out of both cloud backup and the phone-to-phone transfer when you move to a new phone. So none of
-its data goes into your Google backup or to a new phone: on a new phone you install the app and
-sign in to your server again.
+Android's cloud backup is turned off for this app, so none of its data goes into your Google
+backup. From version 0.4.0 the app's data is also left out of direct phone-to-phone transfers when
+you move to a new phone.
 
 The app's own backup (Account, "Back up and restore") writes a file only when you ask for it. The
-file holds your watchlists, chart drawings and chart settings, and saved strategies; it never
+file holds your watchlists, chart drawings, chart settings and saved strategies; it never
 holds the sign-in or the server address. Android's share sheet then lets you choose where it goes
 (for example Files, Google Drive or email); that destination's terms apply.
 
@@ -156,15 +161,15 @@ photos or shared storage, and it does not use the advertising ID.
 - **On your phone.** Until you remove it. Account, "Sign out of this device" deletes the sign-in
   on the phone and asks your server to end it; tick "Also delete watchlists and saved data on this
   phone" to delete your content as well. The server address and your settings stay, so you can
-  sign in again; clearing the app's storage in Android's settings, or uninstalling the app,
+  sign in again. Clearing the app's storage in Android's settings, or uninstalling the app,
   deletes everything the app keeps.
 - **On your server.** What your server keeps (for example its order logs and its list of signed-in
   devices) is up to whoever runs it. Your OpenAlgo web's Connected devices page signs this phone
   out at any time.
 - **With us.** Unless you sign in to our demo server, the app sends us nothing, so we hold
   nothing of yours from it. Data on our demo server is kept as described under "Our demo server"
-  above; to have it deleted sooner, write to us (Contact, below). Google Play's statistics and reports are kept by Google under its own
-  policy.
+  above; to have it deleted sooner, write to us (Contact, below). Google Play's statistics and
+  reports are kept by Google under its own policy.
 
 ## Security
 
@@ -180,16 +185,17 @@ photos or shared storage, and it does not use the advertising ID.
 OpenAlgo Mobile is meant for adults who hold a broker account and run OpenAlgo. It is not directed
 to children.
 
-## Changes to this policy
+## Changes and contact
 
-This policy is published at https://openalgo.in/privacy, and the app opens it from Account,
-"Privacy policy". When the app's handling of data changes, this page changes with a new effective
-date. The history of this text is public in the app's source repository.
+When the app's handling of data changes, this section changes with a new effective date; the
+history of the text is public in the app's source repository, github.com/marketcalls/openalgo-mobile,
+where questions and reports can also be filed as issues. For privacy questions you can also write
+to the email address under Contact, below. OpenAlgo Mobile is free software under the AGPL-3.0
+licence.
 
-## Contact
+<!--
+"Contact, below" is the Contact section of openalgo.in's privacy policy page, outside this
+section. This file keeps its email as a placeholder for the owner.
+-->
 
-- Questions and reports: https://github.com/marketcalls/openalgo-mobile/issues
-- Email: [OWNER: contact email address for privacy questions]
-
-OpenAlgo Mobile is free software under the AGPL-3.0 licence; its source code is at
-https://github.com/marketcalls/openalgo-mobile.
+Contact email: [OWNER: contact email address for privacy questions]

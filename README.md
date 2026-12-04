@@ -143,7 +143,7 @@ Key page): signed-in devices use it on the server and never see it.
   builds the app without the GitHub update check or any APK wording; CI's `android` job builds it
   as an AAB next to the APK, signed with the same key, checks it (`scripts/check-aab.mjs`: the
   certificate, versions, Play's target SDK, 16 KB pages) and uploads it as `android-aab`. The
-  GitHub APK is unchanged and still checks GitHub for updates.
+  APK is still the GitHub build and still checks GitHub for updates.
 - **Privacy policy link**: Account → Privacy policy opens https://openalgo.in/privacy, in both
   builds.
 - **No app data in backups or device transfer**: `android:dataExtractionRules` (Android 12+) and

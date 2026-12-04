@@ -7,10 +7,13 @@ of the paperwork. The listing is not published.
 The owner's decisions of 4 Dec 2026:
 
 - **The Play build ships in 0.4.0, and 0.4.0's AAB is the first Play upload** ("Release both",
-  "Yes, include it", and "today we will be uploading it to the play store console"). The GitHub
-  APK of 0.4.0 is unchanged for its users and still checks GitHub for updates.
-- **The privacy policy is at https://openalgo.in/privacy.** The owner publishes the text there;
-  `privacy-policy.md` stays its source text, and the app's "Privacy policy" link opens that URL.
+  "Yes, include it", and "today we will be uploading it to the play store console"). 0.4.0's APK
+  on GitHub is still the GitHub build and still checks GitHub for updates.
+- **The privacy policy is at https://openalgo.in/privacy.** The owner published the text there on
+  4 Dec 2026, as the "OpenAlgo Mobile app" section of openalgo.in's privacy policy (the URL
+  redirects to https://openalgo.in/privacy-policy#openalgo-mobile and opens without a login).
+  `privacy-policy.md` is its source text and matches the published section, and the app's
+  "Privacy policy" link opens that URL.
 - **Keep home-network http** in the Play build. The Data safety answer to "Is all of the user data
   collected by your app encrypted in transit?" is No: OpenAlgo is self-hosted, and on a home
   network it is usually reached over plain http, with no certificate (`console-answers.md`
@@ -18,7 +21,7 @@ The owner's decisions of 4 Dec 2026:
 
 | File | What it is |
 |---|---|
-| `privacy-policy.md` | The public privacy policy, true to the code, with placeholders for the owner |
+| `privacy-policy.md` | The public privacy policy, true to the code, as published on 4 Dec 2026; the contact email stays a placeholder |
 | `console-answers.md` | Every App content answer with the code that makes it true, the store listing text and the graphics still needed |
 | `signing.md` | The owner's steps to give Play the existing release key, and the upload key |
 
@@ -48,9 +51,9 @@ later, `fullBackupContent` for Android 11 and lower, with `allowBackup` false as
 | 2a | Claude | The in-app privacy policy link; no app data in backups or device transfer | Done in 0.4.0 (4 Dec 2026) |
 | 3 | Owner | A securities-law (SEBI) opinion on publishing this app, before submitting | Open |
 | 4 | Owner | The demo server for reviewers (below) | Open: `demo.openalgo.in` answered 404 on `/.well-known/openalgo-device` at 14:09 IST, and `/auth/app-info` named 2.0.3.5 |
-| 5 | Owner | Publish the privacy policy at https://openalgo.in/privacy; fill its placeholders | URL decided (4 Dec 2026); publishing the text and its placeholders open |
+| 5 | Owner | Publish the privacy policy at https://openalgo.in/privacy; fill its placeholders | Done (4 Dec 2026): published, opens without a login, `privacy-policy.md` matches it. Open: check that its publisher, "the OpenAlgo project (openalgo.in)", is the developer name the Play listing shows |
 | 6 | Owner | Create the app in Play Console; give Play the release key before the first upload (`signing.md` steps 1 to 3) | Open |
-| 7 | Owner | App content forms from `console-answers.md` (Data safety's first answer is a decision, below) | Open |
+| 7 | Owner | App content forms from `console-answers.md` (Data safety's first answer is a decision, below) | Open: the policy page's general section says "Our commitment to zero data collection is permanent", and option A declares collection; reconcile the two first (open item 1) |
 | 8 | Owner | Store listing text and graphics (`console-answers.md` section 13) | Open: no 512 px icon, no feature graphic, no screenshots yet |
 | 9 | Owner | Upload the CI AAB to internal testing; check signing and updates on phones (`signing.md` steps 4 and 5) | Open: 0.4.0's AAB, to be uploaded 4 Dec 2026 |
 | 10 | Owner | Production release, with the version chosen for Play | Open: 0.4.0 ships first (4 Dec 2026) |
@@ -84,7 +87,11 @@ That means, beyond the brief:
    a user's device", with no exception for a server the user runs. The app sends orders, symbol
    searches, watchlist symbols and tool inputs to the user's server, so "No data collected" is not
    supported by Google's text. Recommended: declare it (`console-answers.md` section 6, option A),
-   as not shared under Google's user-initiated exception.
+   as not shared under Google's user-initiated exception. The published policy page's general
+   section (outside the app's section) says "Our commitment to zero data collection is
+   permanent"; a reviewer may read that against a declaration of collection, so the owner
+   reconciles the two before filling the form. The app's own section says what goes where and
+   is true under option A.
 2. **Done (4 Dec 2026): http on home networks stays** ("Keep home-network http"), with the Data
    safety answer No to "encrypted in transit", for self-hosted servers on a home network. What
    was weighed: Google's User Data policy: "Handle all personal and sensitive user
@@ -112,11 +119,12 @@ That means, beyond the brief:
    other on Android 17 and later is not known (`signing.md`, step 5 tests it).
 6. **Upload key.** Google: the upload key and the app signing key "should be different". Create
    one, or accept the release key for both (`signing.md` step 3). CI's secrets are unchanged.
-7. **Placeholders:** the developer name, the contact email (`[OWNER: contact email address for
-   privacy questions]` in the policy, `[CONTACT_EMAIL]` in the store listing), the demo server
-   address and how long the demo server keeps data in the privacy policy, the demo server URL and
-   web login in the App access text. The privacy policy URL is no longer one: it is
-   https://openalgo.in/privacy (4 Dec 2026).
+7. **Placeholders:** the contact email (`[OWNER: contact email address for privacy questions]` in
+   the policy, `[CONTACT_EMAIL]` in the store listing), the demo server URL and web login in the
+   App access text. No longer placeholders (4 Dec 2026): the privacy policy URL,
+   https://openalgo.in/privacy, and, as published there, the developer name, the demo server
+   address (demo.openalgo.in) and how long it keeps data (until it is reset). The published page
+   gives a contact email in its own Contact section; the repo keeps the placeholder.
 8. **Store listing:** the name ("OpenAlgo Mobile" proposed; the launcher label stays "OpenAlgo"),
    the five tags, the graphics.
 9. **Securities law:** Google's Financial Services policy says "you must comply with state and
