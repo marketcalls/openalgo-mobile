@@ -49,8 +49,9 @@ What the server and the phone need (`docs/releases/v0.4.0.md` gives the same ste
   `/oauth/device/` through. ngrok, cloudflared quick tunnels and Dev Tunnels carry only the web
   port, so prices refresh every few seconds instead of streaming.
 - **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
-  A Google Play build exists (CI artifact `android-aab`, without the GitHub update check), but the
-  Play listing is not published; `docs/play/README.md` lists what is left.
+  From 0.4.0 there is a Google Play build too: CI builds it as an AAB next to the APK (artifact
+  `android-aab`), without the GitHub update check, and 0.4.0's AAB is the first Play upload. The
+  Play listing is not published yet; `docs/play/README.md` lists what is left.
 
 ## Signing in
 
@@ -113,8 +114,14 @@ Key page): signed-in devices use it on the server and never see it.
   review.
 - **Strategy Portfolio in Backup**: a backup holds the watchlists, the chart drawings and the
   strategies saved on the phone, never the sign-in or the server address.
-- **Update check**: once a day the app asks GitHub Releases for a newer version. Turn it off
-  with the **Check for app updates** switch on the Account screen.
+- **Update check** (the GitHub APK): once a day the app asks GitHub Releases for a newer version.
+  Turn it off with the **Check for app updates** switch on the Account screen. The Play build has
+  neither the check nor the switch: Play updates it.
+- **Privacy policy**: Account → **Privacy policy** opens https://openalgo.in/privacy in the
+  browser (`PRIVACY_POLICY_URL`, `src/core/config/constants.ts`), in both builds.
+- **No app data in Android backups**: `allowBackup` is off, and the data extraction rules keep
+  every file, database and setting out of cloud backup and device-to-device transfer
+  (`plugins/withNoBackup.js`).
 
 ## What changed since 0.3.0
 
@@ -132,6 +139,17 @@ Key page): signed-in devices use it on the server and never see it.
   2.5 s after it closes (twice more, 5 s apart, while history lags) and the forming one every
   30 s, keeping its live last price, the wider high and low and the larger volume.
 - **Expo SDK 58 patches** (58.1.1).
+- **The Play build** (`docs/play/`, owner 2026-12-03 and 2026-12-04): `OPENALGO_DISTRIBUTION=play`
+  builds the app without the GitHub update check or any APK wording; CI's `android` job builds it
+  as an AAB next to the APK, signed with the same key, checks it (`scripts/check-aab.mjs`: the
+  certificate, versions, Play's target SDK, 16 KB pages) and uploads it as `android-aab`. The
+  GitHub APK is unchanged and still checks GitHub for updates.
+- **Privacy policy link**: Account → Privacy policy opens https://openalgo.in/privacy, in both
+  builds.
+- **No app data in backups or device transfer**: `android:dataExtractionRules` (Android 12+) and
+  `android:fullBackupContent` (11 and lower) exclude every storage domain from cloud backup and
+  device-to-device transfer, which `allowBackup` false alone does not stop on Android 12+. A new
+  phone signs in again; Backup and restore moves the watchlists, drawings and strategies.
 - **Over a 0.3.0 install**: 0.4.0 installs over it (same package and certificate), stays signed
   in, and keeps the watchlists, the chart drawings and the settings, as it does over 0.2.0. Over
   a 0.1.0 install it does what 0.2.0 did (`docs/releases/v0.2.0.md`, Upgrading from 0.1.0).
@@ -278,6 +296,11 @@ job gates the builds. Open the run under the **Actions** tab and download from
   release certificate (`expect-cert-sha256`, `RELEASE_CERT_SHA256` in `scripts/lib/release.mjs`).
   Without them (and on pull requests from forks) it is signed with the debug key and named
   `...-debugkey.apk`; that build will not update a release-signed install.
+- **`android-aab`**: the Google Play build (`OPENALGO_DISTRIBUTION=play`), an App Bundle for the
+  Play Console upload, signed with the same key and named like the APK, ending `-release.aab` (or
+  `-debugkey.aab`, which Play refuses). `scripts/check-aab.mjs` checks its certificate, package,
+  versions, Play's target SDK, distribution play and 16 KB page alignment, and fails the job on
+  any miss.
 - **`ios-simulator-app`**: the app for the iOS Simulator on an Apple Silicon Mac. Unzip it,
   then `xcrun simctl install booted <name>.app`.
 - **`ios-ipa-unsigned`** (not built for pull requests): an unsigned iPhone build. Re-sign it
@@ -287,7 +310,9 @@ Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-
 checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
 signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
 release's (v0.3.0's is 33). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
-its `.sha256`, in the release asset's format; it exits 1 on any mismatch.
+its `.sha256`, in the release asset's format; it exits 1 on any mismatch. Given an `.aab` and
+`--bundletool <bundletool-all jar>`, it checks the Play build the same way, with Play's target SDK
+and distribution play, and writes `openalgo-mobile-<x.y.z>.aab` and its `.sha256`.
 
 The **Android e2e** job (`e2e-android`, not on pull requests) runs every Maestro flow on the
 mock's 2.0.3.7 profile, each signing in with a code the mock approves, then again at 360 dp, dark,
