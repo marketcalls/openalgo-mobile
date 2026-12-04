@@ -1,5 +1,5 @@
 name: Android build
-description: Prebuild the Android project and assemble a release APK (release keystore, or the debug key when no keystore is given).
+description: Prebuild the Android project and assemble a release APK (release keystore, or the debug key when no keystore is given), and with aab "true" the Google Play App Bundle too.
 inputs:
   abis:
     description: Comma-separated ABIs to build
@@ -32,6 +32,10 @@ inputs:
     description: SHA-256 of the release signing certificate (colons or none, any case); with has-keystore "true" the APK must be signed by exactly this certificate
     required: false
     default: ""
+  aab:
+    description: '"true" also builds the Google Play App Bundle after the APK (OPENALGO_DISTRIBUTION=play, bundleRelease, the same ABIs and key), verifies it (scripts/check-aab.mjs) and uploads it as android-aab'
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -47,13 +51,27 @@ runs:
       shell: bash
       run: npx expo prebuild --platform android --no-install
 
-    - name: Build release APK
+    - name: Build release APK and AAB
       shell: bash
       working-directory: android
       # The release plugin picks the key: OA_KEYSTORE_PATH set -> release key, else the debug key.
       # The keystore and its passwords exist only inside this step: they are never written to
       # GITHUB_ENV, so no later step (or third-party action) sees them, and the .jks is deleted
-      # however gradle ends.
+      # however gradle ends. The AAB is signed here too, with the same key.
+      #
+      # The APK is the GitHub build and the AAB the Play build: app.config.ts reads
+      # OPENALGO_DISTRIBUTION into extra.distribution, and expo-constants embeds that config as an
+      # asset. Its Gradle script (expo-constants/scripts/get-app-config-android.gradle) gives each
+      # of its library variants one Exec task, create<Variant>ExpoConfig, that runs getAppConfig.js
+      # in Gradle's environment and writes app.config into the library's "release" assets, which
+      # the APK and the AAB both merge. One Gradle run that builds both runs that task once, so
+      # both would carry the same config: hence two runs. The task is never up to date
+      # (outputs.upToDateWhen { false }), so the second run writes the play config, the asset
+      # merges see the changed file and run again, and the bundle packs it; the JS bundle does not
+      # hold the config on Android (Constants reads the embedded asset at run time), so the JS and
+      # the native libraries are reused. --no-configuration-cache keeps an Exec environment stored
+      # by an earlier run out of it. The verify steps then read assets/app.config from the APK and
+      # base/assets/app.config from the AAB, and fail unless they say github and play.
       env:
         HAS_KEYSTORE: ${{ inputs.has-keystore }}
         KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
@@ -61,6 +79,7 @@ runs:
         KEY_ALIAS: ${{ inputs.key-alias }}
         KEY_PASSWORD: ${{ inputs.key-password }}
         ABIS: ${{ inputs.abis }}
+        AAB: ${{ inputs.aab }}
       run: |
         if [ "$HAS_KEYSTORE" = "true" ]; then
           trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
@@ -71,7 +90,10 @@ runs:
           export OA_KEY_PASSWORD="$KEY_PASSWORD"
         fi
         unset KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_PASSWORD
-        ./gradlew assembleRelease -PreactNativeArchitectures="$ABIS" --no-daemon
+        OPENALGO_DISTRIBUTION=github ./gradlew assembleRelease -PreactNativeArchitectures="$ABIS" --no-daemon
+        if [ "$AAB" = "true" ]; then
+          OPENALGO_DISTRIBUTION=play ./gradlew bundleRelease -PreactNativeArchitectures="$ABIS" --no-daemon --no-configuration-cache
+        fi
 
     - name: Verify signature and rename APK
       shell: bash
@@ -109,12 +131,24 @@ runs:
           SUFFIX=debugkey
           NOTE="Release keystore secrets not set: APK signed with the debug key; it will not update a release-signed install."
         fi
+        # The embedded app config (expo-constants): the APK is the GitHub build, never the Play one.
+        if ! DIST=$(unzip -p "$APK" assets/app.config | node --input-type=module -e '
+          import { readFileSync } from "node:fs"
+          import { appDistribution } from "./scripts/lib/release.mjs"
+          const d = appDistribution(readFileSync(0, "utf8"))
+          if (d !== "github") throw new Error(`distribution ${d}, expected github`)
+          console.log(d)'); then
+          echo "::error::The APK's app config does not say distribution github"
+          exit 1
+        fi
         {
           echo "### Android APK ($SUFFIX)"
           echo "$NOTE"
           echo
           echo "Certificate SHA-256: \`$SHA\`"
           if [ -n "$CHECK" ]; then echo; echo "$CHECK"; fi
+          echo
+          echo "Distribution: \`$DIST\` (assets/app.config)"
         } >> "$GITHUB_STEP_SUMMARY"
         mkdir -p dist
         cp "$APK" "dist/openalgo-${VERSION}-b${BUILD_NUMBER}-${GITHUB_SHA::7}-${SUFFIX}.apk"
@@ -124,5 +158,73 @@ runs:
       with:
         name: ${{ inputs.artifact }}
         path: dist/*.apk
+        if-no-files-found: error
+        retention-days: 30
+
+    - name: Download bundletool
+      # Reads the AAB as Play does (its manifest, config and split APKs): a release jar, pinned by
+      # version and by the SHA-256 GitHub lists for it (github.com/google/bundletool/releases).
+      if: inputs.aab == 'true'
+      shell: bash
+      env:
+        BUNDLETOOL_VERSION: 1.18.3
+        BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/bundletool.jar" "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+        echo "${BUNDLETOOL_SHA256}  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+
+    - name: Verify and rename AAB
+      # scripts/check-aab.mjs: the certificate (jarsigner verifies every entry; one signer, the
+      # expected one), package, versionName, versionCode = BUILD_NUMBER, targetSdk at Play's floor,
+      # distribution play in base/assets/app.config, the ABIs, and 16 KB page sizes as Google's
+      # page-sizes guide checks them (LOAD and GNU_RELRO of every 64-bit library, the bundle's
+      # PAGE_ALIGNMENT_16K, zipalign -c -P 16 on the split APKs bundletool builds from it).
+      if: inputs.aab == 'true'
+      shell: bash
+      env:
+        KEYSTORE: ${{ inputs.has-keystore }}
+        EXPECT_CERT_SHA256: ${{ inputs.expect-cert-sha256 }}
+        ABIS: ${{ inputs.abis }}
+      run: |
+        VERSION=$(node -p "require('./package.json').version")
+        AAB=android/app/build/outputs/bundle/release/app-release.aab
+        if [ "$KEYSTORE" = "true" ]; then
+          if [ -z "$EXPECT_CERT_SHA256" ]; then
+            echo "::error::expect-cert-sha256 is not set: a release-keystore build must name its certificate"
+            exit 1
+          fi
+          CERT=(--expect-cert "$EXPECT_CERT_SHA256")
+          SUFFIX=release
+          NOTE="Signed with the release key: the bundle to upload to Google Play."
+        else
+          CERT=(--debug-key)
+          SUFFIX=debugkey
+          NOTE="Release keystore secrets not set: AAB signed with the debug key: Play would refuse it."
+        fi
+        STATUS=0
+        CHECKS=$(node scripts/check-aab.mjs "$AAB" --bundletool "$RUNNER_TEMP/bundletool.jar" \
+          --version "$VERSION" --version-code "$BUILD_NUMBER" --abis "$ABIS" "${CERT[@]}" 2>&1) || STATUS=$?
+        printf '%s\n' "$CHECKS"
+        {
+          echo "### Android App Bundle ($SUFFIX, Google Play)"
+          echo "$NOTE"
+          echo
+          echo '```'
+          printf '%s\n' "$CHECKS"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        if [ "$STATUS" -ne 0 ]; then
+          echo "::error::The AAB failed its checks"
+          exit 1
+        fi
+        mkdir -p dist
+        cp "$AAB" "dist/openalgo-${VERSION}-b${BUILD_NUMBER}-${GITHUB_SHA::7}-${SUFFIX}.aab"
+
+    - name: Upload AAB
+      if: inputs.aab == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-aab
+        path: dist/*.aab
         if-no-files-found: error
         retention-days: 30

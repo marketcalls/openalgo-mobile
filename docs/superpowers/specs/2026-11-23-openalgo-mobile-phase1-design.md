@@ -114,6 +114,7 @@ The product owner wants a complete rebuild:
 | **No app stores.** Android ships as a signed APK on GitHub Releases. The iPhone route is still open | 2026-11-25 |
 | **v0.1.0 released** (M0–M2), signed with a new release key | 2026-11-26 |
 | **0.2.0 scope:** Zerodha (Kite)-style watchlist and instrument sheet, GTT, the chart with standard indicators, Option Chain and all remaining tools, plus the pending items (section 17). BUY stays **green**, as on the OpenAlgo web. No price alerts or notes | 2026-11-26 |
+| **Prepare the Google Play listing** ("yes, start your part now", to "can we now publish openalgo mobile app in google console?"). Claude's part: a Play build (`OPENALGO_DISTRIBUTION=play`: no GitHub update check, no APK wording), an AAB from CI signed like the APK, the privacy policy draft and the Play Console answers (`docs/play/`). The owner's part: the demo server for reviewers, the Play Console app and its forms, the signing key upload, a securities-law opinion before submitting. Not decided: Play App Signing with the existing release key (recommended), which version ships first. *Reopens "No app stores" (2026-11-25) for Android; the APK on GitHub Releases stays. The listing is not published* | 2026-12-03 |
 
 ## 4. Approaches
 

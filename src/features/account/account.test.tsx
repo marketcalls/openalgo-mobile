@@ -48,6 +48,7 @@ import {
   ServicesProvider,
   useSession,
 } from '~/core/services/services'
+import * as updateModule from '~/core/update/check'
 import { COPY, DISCLOSURE_LINES } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
@@ -422,6 +423,36 @@ describe('useAnalyzer', () => {
   })
 })
 
+/**
+ * Runs `fn` as the Play build (or the GitHub one): the embedded config's extra.distribution, which
+ * a build takes from OPENALGO_DISTRIBUTION (app.config.ts). Jest has no embedded config.
+ */
+async function asBuild(d: 'github' | 'play', fn: () => Promise<void>) {
+  const config = Constants.expoConfig as unknown as Record<string, unknown>
+  const had = 'extra' in config
+  const saved = config.extra
+  config.extra = { minServerVersion: '2.0.3.0', distribution: d }
+  try {
+    await fn()
+  } finally {
+    if (had) config.extra = saved
+    else delete config.extra
+  }
+}
+
+/** A newer release, as the last check stored it at T0. */
+const storeNewerRelease = () =>
+  kv.set(
+    'oa.update.v1',
+    JSON.stringify({
+      checkedAt: T0,
+      latest: {
+        version: '99.0.0',
+        url: 'https://github.com/marketcalls/openalgo-mobile/releases/tag/v99.0.0',
+      },
+    }),
+  )
+
 // before any renderRouter test: renderHook does not render once the router test library has run
 describe('useUpdateNotice', () => {
   const releaseFetch = () =>
@@ -471,6 +502,33 @@ describe('useUpdateNotice', () => {
       hydrated.mockRestore()
       onFinish.mockRestore()
     }
+  })
+
+  test('the Play build never checks: no request to GitHub, with the switch on and the prefs loaded', async () => {
+    await setup()
+    const f = releaseFetch()
+    mockDeps.fetch = f
+    const check = jest.spyOn(updateModule, 'checkForUpdate')
+    await asBuild('play', async () => {
+      const { result } = await renderHook(() => useUpdateNotice())
+      await act(async () => {})
+      expect(result.current?.notice).toBeNull()
+    })
+    expect(check).not.toHaveBeenCalled()
+    expect(f.calls).toHaveLength(0)
+  })
+
+  test('the GitHub build checks, with the same switch and prefs', async () => {
+    await setup()
+    const f = releaseFetch()
+    mockDeps.fetch = f
+    await asBuild('github', async () => {
+      const { result } = await renderHook(() => useUpdateNotice())
+      await waitFor(() => expect(result.current?.notice?.version).toBe('99.0.0'))
+    })
+    expect(f.calls.map((c) => c.url)).toEqual([
+      'https://api.github.com/repos/marketcalls/openalgo-mobile/releases/latest',
+    ])
   })
 
   test('two concurrent mounts send one request and both get the notice', async () => {
@@ -583,6 +641,42 @@ describe('account screen', () => {
     await act(async () => fireEvent(sw, 'valueChange', false))
     expect(usePrefs.getState().updateCheck).toBe(false)
     expect(screen.queryByTestId('account-update')).toBeNull()
+  })
+
+  test('the Play build: no update setting, no stored notice, and no GitHub on Account', async () => {
+    await setup()
+    await storeNewerRelease()
+    usePrefs.setState({ updateCheck: true })
+    await asBuild('play', async () => {
+      await renderRouter(ROUTES, { initialUrl: '/' })
+      const page = await screen.findByTestId('account-screen')
+      await act(async () => {})
+      expect(screen.queryByTestId('pref-update-check')).toBeNull()
+      expect(screen.queryByTestId('account-update')).toBeNull()
+      expect(screen.queryByText('Check for app updates')).toBeNull()
+      expect(page).not.toHaveTextContent(/github|\bapk\b|latest release/i)
+      // the settings around it stay
+      expect(screen.getByTestId('pref-app-lock')).toBeOnTheScreen()
+      expect(screen.getByTestId('account-about')).toBeOnTheScreen()
+    })
+  })
+
+  test('the GitHub build keeps the update setting and its stored notice', async () => {
+    await setup()
+    await storeNewerRelease()
+    usePrefs.setState({ updateCheck: true })
+    await asBuild('github', async () => {
+      await renderRouter(ROUTES, { initialUrl: '/' })
+      expect(await screen.findByTestId('pref-update-check')).toBeOnTheScreen()
+      expect(await screen.findByTestId('account-update')).toHaveTextContent(
+        'Version 99.0.0 is available',
+      )
+      expect(
+        screen.getByText(
+          'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
+        ),
+      ).toBeOnTheScreen()
+    })
   })
 
   test('owner 2026-11-28: Account opens One-tap trading, which reads Off by default', async () => {
@@ -1136,6 +1230,33 @@ describe('server settings', () => {
     // the frame carried the access token and no key
     expect(ws.frames()[0]).toEqual({ action: 'authenticate', access_token: seed.accessToken })
     for (const s of sockets.sockets) expect(s.sent.join('\n')).not.toMatch(/api_?key/i)
+  })
+})
+
+describe('the update banner over the tabs', () => {
+  test.each([
+    ['github', true],
+    ['play', false],
+  ] as const)('a stored newer release in the %s build: banner %p', async (d, shown) => {
+    usePrefs.setState({ updateCheck: true })
+    await setup({}, PROFILE, true)
+    await storeNewerRelease()
+    const check = jest.spyOn(updateModule, 'checkForUpdate')
+    await asBuild(d, async () => {
+      await renderRouter(ROUTES, { initialUrl: '/watch' })
+      expect(await screen.findByText('watchlist')).toBeOnTheScreen()
+      if (shown) {
+        expect(await screen.findByTestId('update-banner')).toHaveTextContent(
+          'Version 99.0.0 is availableViewDismiss',
+        )
+      } else {
+        await waitFor(() => expect(screen.getByTestId('mode-badge')).toHaveTextContent('LIVE'))
+        expect(screen.queryByTestId('update-banner')).toBeNull()
+        expect(check).not.toHaveBeenCalled()
+      }
+    })
+    // nothing reached GitHub: the stored check is a day fresh, and Play never asks
+    expect(fetchFake.calls.filter((c) => c.url.includes('github'))).toEqual([])
   })
 })
 

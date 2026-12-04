@@ -9,6 +9,7 @@ import { usePrefs } from '~/core/config/prefs'
 import { PRODUCT_NAMES } from '~/core/config/product'
 import { profileProduct } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
+import { hasUpdateCheck } from '~/core/platform/distribution'
 import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
@@ -178,20 +179,25 @@ export function AccountScreen() {
           </>
         ) : null}
 
-        <View style={styles.rowBetween}>
-          <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
-          <Switch
-            testID="pref-update-check"
-            accessibilityLabel={ACCOUNT_COPY.updateCheck}
-            value={prefs.updateCheck}
-            onValueChange={(v) => prefs.setPrefs({ updateCheck: v })}
-          />
-        </View>
-        <Text variant="caption" tone="muted">
-          {ACCOUNT_COPY.updateCaption}
-        </Text>
-        {update && prefs.updateCheck ? (
-          <Text testID="account-update">{`Version ${update.version} is available`}</Text>
+        {/* the GitHub build's update check; Play updates the Play build (owner 2026-12-03) */}
+        {hasUpdateCheck() ? (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
+              <Switch
+                testID="pref-update-check"
+                accessibilityLabel={ACCOUNT_COPY.updateCheck}
+                value={prefs.updateCheck}
+                onValueChange={(v) => prefs.setPrefs({ updateCheck: v })}
+              />
+            </View>
+            <Text variant="caption" tone="muted">
+              {ACCOUNT_COPY.updateCaption}
+            </Text>
+            {update && prefs.updateCheck ? (
+              <Text testID="account-update">{`Version ${update.version} is available`}</Text>
+            ) : null}
+          </>
         ) : null}
         {Platform.OS === 'android' ? (
           <View style={styles.rowBetween}>
