@@ -36,12 +36,13 @@ import { type Inbound, parseInbound } from '~/core/realtime/protocol'
 import type { WebSocketCtor } from '~/core/realtime/wsClient'
 import { createServices, disposeServices, type Services } from '~/core/services/services'
 import type { DomToNative } from '~/dom/bridge/protocol'
-import { createChartFeeds } from '~/dom/chart/feeds'
+import { createLiveSocket } from '~/dom/chart/liveSocket'
 import { createChartRoutes } from '~/dom/gateway/chartRoutes'
 import { createRequestRouter } from '~/dom/gateway/requests'
 import { createWsEmulation } from '~/dom/gateway/wsEmulation'
 import { createDeviceRoutes } from '~/dom/routes'
 import { createDomClient } from '~/dom/web/client'
+import { createBridgedSocketFactory } from '~/dom/web/socket'
 import { capabilityReport } from '~/features/account/diagnostics'
 import { startDevicePoll } from '~/features/onboarding/devicePoll'
 import {
@@ -848,13 +849,14 @@ function suite(testEnv: TestEnv) {
           if (msg.kind === 'socket') emulation.handle(msg)
           return { status: 202, body: null } as never
         })
-        const feeds = createChartFeeds(client)
+        // the chart page's one socket, as its trading glue holds its book
+        const socket = createLiveSocket(createBridgedSocketFactory(client))
         const depths: unknown[] = []
         try {
           realtime.start()
-          feeds.live.subscribeDepth({ symbol: 'RELIANCE', exchange: 'NSE', interval: '5m' }, (d) =>
-            depths.push(d),
-          )
+          socket.subscribeDepth({ symbol: 'RELIANCE', exchange: 'NSE' }, (d) => depths.push(d), {
+            depthLevel: 5,
+          })
           await until(() => depths.length > 0, TICK_WITHIN_MS, 'a Depth tick')
           expect(depths.length).toBeGreaterThan(0)
           // ltt per adapter: the broker's trade time rides the depth stream too, else the library
@@ -868,7 +870,7 @@ function suite(testEnv: TestEnv) {
           console.info(`chart depth ltt: ${Math.round((Date.now() - ltt) / 1000)} s old`)
           expect(Math.abs(Date.now() - ltt)).toBeLessThan(10 * 60_000)
         } finally {
-          feeds.live.close()
+          socket.close()
           emulation.closeAll()
         }
       })

@@ -268,6 +268,8 @@ jobs:
           key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
           # RELEASE_CERT_SHA256 in scripts/lib/release.mjs (scripts/release.test.mjs keeps them equal)
           expect-cert-sha256: "FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55"
+          # and the Google Play App Bundle, with the same key (artifact android-aab)
+          aab: "true"
 
   ios-simulator:
     name: iOS Simulator app

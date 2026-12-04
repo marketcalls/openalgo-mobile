@@ -19,6 +19,9 @@
 //   today's code.
 // - Order frames reach the page only for the instrument of its current history request (task
 //   M7b): the page draws its own instrument's orders and never sees the rest of the day's.
+// - The page's socket gets every tick as its own frame, and FEED_OPEN each time the app's feed
+//   is live again (wsEmulation's everyTick and feedOpen): its candles are built and repaired as
+//   OpenAlgo web's /trading builds and repairs them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChartSync } from '~/core/chartsync/contract'
 import { useServices } from '~/core/services/services'
@@ -124,6 +127,10 @@ export function useChartGateway(o: Options): { handlers: DomHandlers; reset(): v
         return spec ? inSession(spec, now) : null
       },
       orderFilter: () => onScreen.current,
+      // The page builds its candles and repairs them as OpenAlgo web's /trading does: from every
+      // tick at its own time, and again at once when the app's feed is live again.
+      everyTick: true,
+      feedOpen: true,
     }),
   )
 

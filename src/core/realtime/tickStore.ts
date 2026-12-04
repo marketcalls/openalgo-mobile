@@ -5,13 +5,30 @@ export type { Quote }
 type Schedule = (flush: () => void) => void
 type Source = Quote['source']
 
+/**
+ * One priced put, as it came: its price, its own market time (epoch ms) and traded quantity when
+ * the frame had them, where it came from, and when the store took it.
+ */
+export type StoredTick = {
+  ltp: number
+  time?: number
+  qty?: number
+  source: 'ws' | 'poll'
+  ts: number
+}
+
+/** The ticks kept per key between two flushes: about 4 s of a busy symbol at a frame's pace. */
+export const MAX_TICKS_PER_FLUSH = 256
+
 const defaultSchedule: Schedule = (fn) => {
   requestAnimationFrame(fn)
 }
 
 /**
  * External quote store. Ticks land in a Map outside React and subscribers are told at most once
- * per key per flush, so a burst of ticks is one render per visible row, not one per tick.
+ * per key per flush, so a burst of ticks is one render per visible row, not one per tick. A
+ * subscriber that needs every tick (the chart's candles, which OpenAlgo web builds from every
+ * frame) reads them with ticksOf during the flush; they go once it is over.
  */
 export const createTickStore = (
   schedule: Schedule = defaultSchedule,
@@ -21,6 +38,7 @@ export const createTickStore = (
   const listeners = new Map<string, Set<() => void>>()
   const evictTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const dirty = new Set<string>()
+  const ticks = new Map<string, StoredTick[]>()
   const staleListeners = new Set<() => void>()
   let scheduled = false
   let stale = false
@@ -36,7 +54,22 @@ export const createTickStore = (
     const keys = Array.from(dirty)
     dirty.clear()
     keysPublished += keys.length
-    for (const k of keys) for (const fn of Array.from(listeners.get(k) ?? [])) fn()
+    for (const k of keys) {
+      for (const fn of Array.from(listeners.get(k) ?? [])) fn()
+      ticks.delete(k)
+    }
+  }
+
+  /** Keeps a priced put for the next flush, the oldest dropped past MAX_TICKS_PER_FLUSH. */
+  const record = (key: string, patch: QuotePatch, source: 'ws' | 'poll', ts: number) => {
+    if (patch.ltp === undefined) return
+    const tick: StoredTick = { ltp: patch.ltp, source, ts }
+    if (patch.tickTime !== undefined) tick.time = patch.tickTime
+    if (patch.tradeQty !== undefined) tick.qty = patch.tradeQty
+    const list = ticks.get(key) ?? []
+    list.push(tick)
+    if (list.length > MAX_TICKS_PER_FLUSH) list.splice(0, list.length - MAX_TICKS_PER_FLUSH)
+    ticks.set(key, list)
   }
 
   const mark = (key: string) => {
@@ -71,7 +104,10 @@ export const createTickStore = (
       ticksIn++
       const ts = Date.now()
       if (source === 'ws') wsAt = ts
-      merge(key, patch, source, ts)
+      record(key, patch, source, ts)
+      // a tick's own time and quantity are the tick's, not the quote's
+      const { tickTime: _time, tradeQty: _qty, ...quote } = patch
+      merge(key, quote, source, ts)
     },
     /** Fills a quote from a snapshot taken at `ts`; skipped if the store already holds newer data. */
     seed(key: string, patch: QuotePatch, ts: number) {
@@ -80,6 +116,8 @@ export const createTickStore = (
       merge(key, patch, 'seed', ts)
     },
     get: (key: string): Quote | undefined => quotes.get(key),
+    /** The priced puts on `key` since the last flush, oldest first (at most MAX_TICKS_PER_FLUSH). */
+    ticksOf: (key: string): readonly StoredTick[] => ticks.get(key) ?? [],
     /** The last subscriber leaving starts the eviction clock; the first one back stops it. */
     subscribe(key: string, fn: () => void) {
       const set = listeners.get(key) ?? new Set<() => void>()
@@ -98,6 +136,7 @@ export const createTickStore = (
           evictTimers.delete(key)
           quotes.delete(key)
           dirty.delete(key)
+          ticks.delete(key)
         }, evictAfterMs)
         evictTimers.set(key, t)
       }
@@ -114,6 +153,7 @@ export const createTickStore = (
       evictTimers.clear()
       quotes.clear()
       dirty.clear()
+      ticks.clear()
       wsAt = 0
       stale = false
     },

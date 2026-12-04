@@ -1090,6 +1090,33 @@ describe('focus', () => {
     expect(pushes(CHART_TOPICS.orders)).toHaveLength(lines)
   })
 
+  // OpenAlgo web's chart follows the tab's visibility (terminal.ts:1581-1585): hidden, no poll or
+  // repair; shown again, one refresh. The phone's is the chart in front with the app in the
+  // foreground (useScreenActive), which the page hears as chart.visible.
+  test('the page hears whether the chart is in front: hidden behind another screen, then back', async () => {
+    await setup()
+    await open()
+    await load()
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    // in front from the start, as the page assumes: nothing to say
+    expect(pushes(CHART_TOPICS.visible)).toEqual([])
+    await setFocus(false)
+    expect(pushes(CHART_TOPICS.visible)).toEqual([false])
+    await setFocus(true)
+    expect(pushes(CHART_TOPICS.visible)).toEqual([false, true])
+  })
+
+  test('a page that gets its init while the chart is hidden hears so right after it', async () => {
+    await setup()
+    await open()
+    await setFocus(false)
+    await load()
+    expect(pushes(CHART_TOPICS.init)).toHaveLength(1)
+    expect(pushes(CHART_TOPICS.visible)).toEqual([false])
+    await setFocus(true)
+    expect(pushes(CHART_TOPICS.visible)).toEqual([false, true])
+  })
+
   test('hidden behind the ticket: no quotes poll and no history call until focus', async () => {
     await setup({ 'POST /api/v1/multiquotes': quoted(1402.5) }, { feedMode: 'polling' })
     await open()
@@ -1098,8 +1125,8 @@ describe('focus', () => {
     await pass(6_000)
     const polled = requests('multiquotes').length
     expect(polled).toBeGreaterThan(0)
-    // in session, the polled price forms the bar
-    expect(marketData(1)).toContainEqual({ ltp: 1402.5 })
+    // in session, the polled price forms the bar, at the time native took it
+    expect(marketData(1)).toContainEqual({ ltp: 1402.5, timestamp: expect.any(Number) })
 
     await setFocus(false)
     const history = request(7, '/api/v1/history', {

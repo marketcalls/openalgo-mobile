@@ -1,14 +1,16 @@
 // The Account tab (design 7.2): the connection, this phone's device sign-in (device sign-in design
 // 12.1), the analyzer mode (read, never switched here: design 8.5), the broker, settings, the way
-// to the other account screens, and the app's name and version.
+// to the other account screens, the privacy policy (in the browser), and the app's name and version.
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
+import { PRIVACY_POLICY_URL } from '~/core/config/constants'
 import { usePrefs } from '~/core/config/prefs'
 import { PRODUCT_NAMES } from '~/core/config/product'
 import { profileProduct } from '~/core/config/profile'
 import { log } from '~/core/log/logger'
+import { hasUpdateCheck } from '~/core/platform/distribution'
 import { useConnection } from '~/core/services/connection'
 import { defaultDeps } from '~/core/services/deps'
 import { useServices } from '~/core/services/services'
@@ -35,6 +37,7 @@ export const ACCOUNT_COPY = {
     'Once a day the app asks GitHub for the latest release. Nothing about you or your server is sent.',
   oneTap: 'One-tap trading',
   help: 'Help & about',
+  privacy: 'Privacy policy',
 } as const
 
 const LOCK_AFTER = [
@@ -76,6 +79,11 @@ export function AccountScreen() {
   const openLogin = () => {
     Linking.openURL(`${profile.restOrigin.replace(/\/+$/, '')}/login`).catch((e) =>
       log.warn('account', 'could not open the browser', e),
+    )
+  }
+  const openPrivacy = () => {
+    Linking.openURL(PRIVACY_POLICY_URL).catch((e) =>
+      log.warn('account', 'could not open the privacy policy', e),
     )
   }
 
@@ -178,20 +186,25 @@ export function AccountScreen() {
           </>
         ) : null}
 
-        <View style={styles.rowBetween}>
-          <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
-          <Switch
-            testID="pref-update-check"
-            accessibilityLabel={ACCOUNT_COPY.updateCheck}
-            value={prefs.updateCheck}
-            onValueChange={(v) => prefs.setPrefs({ updateCheck: v })}
-          />
-        </View>
-        <Text variant="caption" tone="muted">
-          {ACCOUNT_COPY.updateCaption}
-        </Text>
-        {update && prefs.updateCheck ? (
-          <Text testID="account-update">{`Version ${update.version} is available`}</Text>
+        {/* the GitHub build's update check; Play updates the Play build (owner 2026-12-03) */}
+        {hasUpdateCheck() ? (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.fill}>{ACCOUNT_COPY.updateCheck}</Text>
+              <Switch
+                testID="pref-update-check"
+                accessibilityLabel={ACCOUNT_COPY.updateCheck}
+                value={prefs.updateCheck}
+                onValueChange={(v) => prefs.setPrefs({ updateCheck: v })}
+              />
+            </View>
+            <Text variant="caption" tone="muted">
+              {ACCOUNT_COPY.updateCaption}
+            </Text>
+            {update && prefs.updateCheck ? (
+              <Text testID="account-update">{`Version ${update.version} is available`}</Text>
+            ) : null}
+          </>
         ) : null}
         {Platform.OS === 'android' ? (
           <View style={styles.rowBetween}>
@@ -239,6 +252,8 @@ export function AccountScreen() {
           title={ACCOUNT_COPY.help}
           onPress={() => router.push('/help')}
         />
+        {/* in the browser, in both builds (owner 2026-12-04; Play asks for it in the app) */}
+        <ListRow testID="link-privacy" title={ACCOUNT_COPY.privacy} onPress={openPrivacy} />
       </View>
       <View style={styles.group} testID="account-about">
         <Text variant="heading">About</Text>

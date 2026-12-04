@@ -8,17 +8,29 @@ import pkg from '../package.json'
 const root = path.resolve(__dirname, '..')
 const ctx = { config: {} } as ConfigContext
 
-function build(buildNumber?: string) {
-  const saved = process.env.BUILD_NUMBER
-  if (buildNumber === undefined) delete process.env.BUILD_NUMBER
-  else process.env.BUILD_NUMBER = buildNumber
+type BuildEnv = { BUILD_NUMBER?: string; OPENALGO_DISTRIBUTION?: string }
+
+/** The config with exactly these build variables set (an omitted one is unset). */
+function buildWith(env: BuildEnv) {
+  const names = ['BUILD_NUMBER', 'OPENALGO_DISTRIBUTION'] as const
+  const saved = names.map((n) => process.env[n])
+  for (const n of names) {
+    const v = env[n]
+    if (v === undefined) delete process.env[n]
+    else process.env[n] = v
+  }
   try {
     return createConfig(ctx)
   } finally {
-    if (saved === undefined) delete process.env.BUILD_NUMBER
-    else process.env.BUILD_NUMBER = saved
+    names.forEach((n, i) => {
+      const v = saved[i]
+      if (v === undefined) delete process.env[n]
+      else process.env[n] = v
+    })
   }
 }
+
+const build = (buildNumber?: string) => buildWith({ BUILD_NUMBER: buildNumber })
 
 describe('app.config', () => {
   test('identity', () => {
@@ -30,7 +42,7 @@ describe('app.config', () => {
     expect(c.version).toBe(pkg.version)
   })
 
-  test('the 0.3.0 release: package.json, package-lock.json and app.config all say 0.3.0', () => {
+  test('the 0.4.0 release: package.json, package-lock.json and app.config all say 0.4.0', () => {
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
     expect({
       packageJson: pkg.version,
@@ -38,10 +50,10 @@ describe('app.config', () => {
       packageLockRoot: lock.packages[''].version,
       appConfig: build().version,
     }).toEqual({
-      packageJson: '0.3.0',
-      packageLock: '0.3.0',
-      packageLockRoot: '0.3.0',
-      appConfig: '0.3.0',
+      packageJson: '0.4.0',
+      packageLock: '0.4.0',
+      packageLockRoot: '0.4.0',
+      appConfig: '0.4.0',
     })
   })
 
@@ -89,8 +101,42 @@ describe('app.config', () => {
   test('extra and experiments', () => {
     const c = build()
     expect(c.extra?.minServerVersion).toBe('2.0.3.0')
+    expect(c.extra?.distribution).toBe('github')
     expect(c.experiments?.typedRoutes).toBe(true)
     expect(c.experiments?.reactCompiler).toBe(true)
+  })
+})
+
+// The Play build (owner 2026-12-03): OPENALGO_DISTRIBUTION at build time, github when unset or
+// empty, and the app reads extra.distribution (src/core/platform/distribution.ts). CI builds the
+// APK with "github" and the AAB with "play" (.github/actions/android-build).
+describe('OPENALGO_DISTRIBUTION', () => {
+  test.each([
+    [undefined, 'github'],
+    ['', 'github'],
+    ['github', 'github'],
+    ['play', 'play'],
+  ])('%p gives extra.distribution %p', (value, want) => {
+    const c = buildWith({ OPENALGO_DISTRIBUTION: value })
+    expect(c.extra?.distribution).toBe(want)
+    // nothing else in the config moves with it
+    expect({ ...c, extra: { ...c.extra, distribution: 'github' } }).toEqual(build())
+  })
+
+  test.each(['Play', 'PLAY', ' play', 'play ', 'store', 'google', 'apk', 'true', '1'])(
+    '%p throws, as a malformed BUILD_NUMBER does',
+    (value) => {
+      expect(() => buildWith({ OPENALGO_DISTRIBUTION: value })).toThrow(
+        `OPENALGO_DISTRIBUTION must be "github" or "play", got "${value}"`,
+      )
+    },
+  )
+
+  test('it changes neither the version nor the build number', () => {
+    const c = buildWith({ BUILD_NUMBER: '42', OPENALGO_DISTRIBUTION: 'play' })
+    expect(c.version).toBe(pkg.version)
+    expect(c.android?.versionCode).toBe(42)
+    expect(c.android?.package).toBe('in.openalgo.mobile')
   })
 })
 
@@ -168,19 +214,42 @@ describe('Android permissions of the release build', () => {
   })
 })
 
-// Android 14+ samples about 1% of launches with Recoverable GWP-ASan when the manifest sets no
-// gwpAsanMode, and its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js): CI
-// run 46091731232 lost two launches to it. The app manifest prebuild writes, as introspected.
-describe('Android: GWP-ASan is off in the app manifest', () => {
-  test('<application android:gwpAsanMode="never">, from plugins/withGwpAsanNever', () => {
+/** The app manifest prebuild writes, as `expo config --type introspect` makes it (read once). */
+let introspected: { application: { $: Record<string, string> }[] } | undefined
+function appManifest() {
+  if (!introspected) {
     const out = execFileSync(
       process.execPath,
       [require.resolve('expo/bin/cli'), 'config', '--type', 'introspect', '--json'],
       { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
     )
-    const manifest = JSON.parse(out)._internal.modResults.android.manifest.manifest
-    expect(manifest.application[0].$['android:gwpAsanMode']).toBe('never')
+    introspected = JSON.parse(out)._internal.modResults.android.manifest.manifest
+  }
+  return introspected as { application: { $: Record<string, string> }[] }
+}
+
+// Android 14+ samples about 1% of launches with Recoverable GWP-ASan when the manifest sets no
+// gwpAsanMode, and its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js): CI
+// run 46091731232 lost two launches to it. The app manifest prebuild writes, as introspected.
+describe('Android: GWP-ASan is off in the app manifest', () => {
+  test('<application android:gwpAsanMode="never">, from plugins/withGwpAsanNever', () => {
+    expect(appManifest().application[0]?.$['android:gwpAsanMode']).toBe('never')
     expect(build().plugins).toContain('./plugins/withGwpAsanNever')
+  })
+})
+
+// owner 2026-12-04 (the Play build): no app data leaves the phone in a backup. allowBackup="false"
+// stops cloud backup, but on Android 12+ not device-to-device transfer, which dataExtractionRules
+// must exclude; fullBackupContent says the same to Android 11 and lower. plugins/backupRules.test.js
+// reads the rules files the plugin writes.
+describe('Android: no app data in backups or device transfer', () => {
+  test('<application> turns backup off and names both rules files, from plugins/withNoBackup', () => {
+    const app = appManifest().application[0]?.$
+    expect(app?.['android:allowBackup']).toBe('false')
+    expect(app?.['android:dataExtractionRules']).toBe('@xml/data_extraction_rules')
+    expect(app?.['android:fullBackupContent']).toBe('@xml/backup_rules')
+    expect(build().android?.allowBackup).toBe(false)
+    expect(build().plugins).toContain('./plugins/withNoBackup')
   })
 })
 

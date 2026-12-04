@@ -4,7 +4,7 @@ import type { OrderUpdate } from '~/core/realtime/protocol'
 import type { SubRequest } from '~/core/realtime/subscriptions'
 import { createTickStore } from '~/core/realtime/tickStore'
 import type { FeedStatus } from '~/core/realtime/wsClient'
-import { DOM_WS_URL, type NativeToDom } from '~/dom/bridge/protocol'
+import { DOM_WS_URL, FEED_OPEN, type NativeToDom } from '~/dom/bridge/protocol'
 import {
   createWsEmulation,
   type EmulationDeps,
@@ -119,6 +119,8 @@ function setup(
     maxSymbols?: number
     onCapped?: EmulationDeps['onCapped']
     orderFilter?: EmulationDeps['orderFilter']
+    everyTick?: boolean
+    feedOpen?: boolean
   } = {},
 ) {
   let pending: (() => void) | null = null
@@ -144,6 +146,8 @@ function setup(
     ...(o.maxSymbols ? { maxSymbols: o.maxSymbols } : {}),
     ...(o.onCapped ? { onCapped: o.onCapped } : {}),
     ...(o.orderFilter ? { orderFilter: o.orderFilter } : {}),
+    ...(o.everyTick ? { everyTick: true } : {}),
+    ...(o.feedOpen ? { feedOpen: true } : {}),
   })
 
   const open = (sid: number, url = DOM_WS_URL) =>
@@ -1309,4 +1313,136 @@ test('modes and missing symbols follow the server (conflict 15)', () => {
     mode: 1,
   })
   expect(t.reply(1)).toMatchObject({ type: 'unsubscribe', status: 'success', successful: [] })
+})
+
+// The chart host (everyTick): OpenAlgo web builds its candles from every frame the server sends
+// (terminal.ts:6636-6664), so the chart's socket gets one frame per tick, in order, each with its
+// own time, where a tool page's still gets one per flush.
+describe('every tick, for the chart', () => {
+  const book = {
+    buy: [{ price: 2499.5, quantity: 3 }],
+    sell: [{ price: 2500.5, quantity: 2 }],
+    levels: 1,
+  }
+
+  test("two ticks in one flush are two frames, each with its own time; the book is the merged quote's", () => {
+    const t = setup({ everyTick: true })
+    t.authed(1)
+    t.sub(1, 'RELIANCE', 3)
+    t.replies(1)
+    // 09:19:59.400 and 09:20:00.100 IST: the second opens the next 5-minute bar
+    t.store.put(KEY, { ltp: 2500, tickTime: OPEN_AT - 1_800_600, depth: book }, 'ws')
+    t.store.put(KEY, { ltp: 2501, tickTime: OPEN_AT - 1_799_900 }, 'ws')
+    t.flush()
+    const depth = { buy: [{ price: 2499.5, quantity: 3 }], sell: [{ price: 2500.5, quantity: 2 }] }
+    expect(t.replies(1)).toEqual([
+      tick('RELIANCE', 3, { ltp: 2500, timestamp: OPEN_AT - 1_800_600, depth }),
+      tick('RELIANCE', 3, { ltp: 2501, timestamp: OPEN_AT - 1_799_900, depth }),
+    ])
+    // nothing new, nothing sent
+    t.flush()
+    expect(t.posts).toEqual([])
+  })
+
+  test('a traded quantity goes on the LTP frame only; a tick without a time has the time native took it', () => {
+    const t = setup({ everyTick: true })
+    t.authed(1)
+    t.sub(1, 'NIFTY', 1, 'NSE_INDEX')
+    t.authed(2)
+    t.sub(2, 'NIFTY', 3, 'NSE_INDEX')
+    t.replies(1)
+    t.replies(2)
+    t.store.put('NSE_INDEX:NIFTY', { ltp: 26000, tradeQty: 75, tickTime: OPEN_AT - 2_000 }, 'ws')
+    // taken at OPEN_AT + 1 s, delivered with the flush 4 s later: its own time stands
+    jest.advanceTimersByTime(1_000)
+    t.store.put('NSE_INDEX:NIFTY', { ltp: 26001 }, 'ws')
+    jest.advanceTimersByTime(4_000)
+    t.flush()
+    expect(t.replies(1)).toEqual([
+      tick('NIFTY', 1, { ltp: 26000, timestamp: OPEN_AT - 2_000, ltq: 75 }, 'NSE_INDEX'),
+      tick('NIFTY', 1, { ltp: 26001, timestamp: OPEN_AT + 1_000 }, 'NSE_INDEX'),
+    ])
+    expect(t.replies(2)).toEqual([
+      tick(
+        'NIFTY',
+        3,
+        { ltp: 26000, timestamp: OPEN_AT - 2_000, depth: { buy: [], sell: [] } },
+        'NSE_INDEX',
+      ),
+      tick(
+        'NIFTY',
+        3,
+        { ltp: 26001, timestamp: OPEN_AT + 1_000, depth: { buy: [], sell: [] } },
+        'NSE_INDEX',
+      ),
+    ])
+  })
+
+  test('a polled tick carries the time native took it and is framed only in session (RF 5)', () => {
+    const t = setup({ everyTick: true, feedMode: 'polling' })
+    t.authed(1)
+    t.sub(1, 'RELIANCE', 1)
+    t.replies(1)
+    t.store.put(KEY, { ltp: 2500, ltt: OPEN_AT - 60_000 }, 'poll')
+    t.flush()
+    expect(t.replies(1)).toEqual([tick('RELIANCE', 1, { ltp: 2500, timestamp: OPEN_AT })])
+    jest.setSystemTime(CLOSED_AT)
+    t.store.put(KEY, { ltp: 2501 }, 'poll')
+    t.flush()
+    expect(t.replies(1)).toEqual([])
+  })
+
+  test('a tick from before the subscribe is not framed (RF 5)', () => {
+    const t = setup({ everyTick: true })
+    t.authed(1)
+    t.store.put(KEY, { ltp: 2499, tickTime: OPEN_AT - 1_000 }, 'ws')
+    jest.advanceTimersByTime(5)
+    t.sub(1, 'RELIANCE', 1)
+    t.replies(1)
+    t.store.put(KEY, { ltp: 2500, tickTime: OPEN_AT }, 'ws')
+    t.flush()
+    expect(t.replies(1)).toEqual([tick('RELIANCE', 1, { ltp: 2500, timestamp: OPEN_AT })])
+  })
+
+  test("a tool page's socket is as before: one frame per flush, the quote's ltt, no FEED_OPEN", () => {
+    const t = setup()
+    t.authed(1)
+    t.sub(1, 'RELIANCE', 1)
+    t.replies(1)
+    t.store.put(KEY, { ltp: 2500, ltt: OPEN_AT - 500, tickTime: OPEN_AT - 500, tradeQty: 5 }, 'ws')
+    t.store.put(KEY, { ltp: 2501, ltt: OPEN_AT, tickTime: OPEN_AT, tradeQty: 2 }, 'ws')
+    t.flush()
+    expect(t.replies(1)).toEqual([tick('RELIANCE', 1, { ltp: 2501, ltt: OPEN_AT })])
+    t.rt.set({ state: 'reconnecting' })
+    t.rt.set({ state: 'live' })
+    expect(t.replies(1)).toEqual([])
+  })
+
+  // The web reseeds its builder and repairs at once when its socket opens again (terminal.ts:
+  // 8113-8117). Native keeps the page's socket open through its own feed's drops (RF 4), so it
+  // says so: FEED_OPEN, each time the app's feed is live again.
+  test('FEED_OPEN goes to each authenticated socket once each time the feed is live again', () => {
+    const t = setup({ feedOpen: true })
+    t.authed(1)
+    t.open(2)
+    t.replies(2)
+    t.rt.set({ state: 'live' })
+    expect(t.replies(1)).toEqual([])
+    t.rt.set({ state: 'reconnecting' })
+    t.rt.set({ state: 'authenticating' })
+    expect(t.replies(1)).toEqual([])
+    t.rt.set({ state: 'live' })
+    t.rt.set({ state: 'live', broker: 'zerodha' })
+    expect(t.replies(1)).toEqual([{ type: 'oa_feed', status: 'open' }])
+    expect(FEED_OPEN).toEqual({ type: 'oa_feed', status: 'open' })
+    // not authenticated yet: nothing
+    expect(t.replies(2)).toEqual([])
+    t.rt.set({ state: 'polling' })
+    t.rt.set({ state: 'live' })
+    expect(t.replies(1)).toEqual([{ type: 'oa_feed', status: 'open' }])
+    // the last socket gone: the watch goes with it
+    t.close(1)
+    t.close(2)
+    expect(t.rt.watchers()).toBe(0)
+  })
 })

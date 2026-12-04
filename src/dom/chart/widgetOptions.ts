@@ -1,6 +1,7 @@
 // How the chart page builds its openalgo-charts widget: its chrome (off but for the drawing rail,
 // design 4), the bridged feed and storage, the session calendar and the theme. The loading options
-// are the web terminal's (terminal.ts:7897-7906, c8b2896) with a lower bar ceiling for a phone.
+// are the web terminal's (terminal.ts:8055-8064 at 8ea3b6256) with a lower bar ceiling and
+// native's history timeout, the two device differences.
 import type { DataFeed, DataLoadingOptions } from 'openalgo-charts'
 import {
   type AsyncStorageLike,
@@ -19,8 +20,11 @@ export const PERSIST = 'chart'
 const MAX_LEGEND_TOP = 240
 
 export const LOADING: Readonly<DataLoadingOptions> = Object.freeze({
-  // A tail request every 30 s, one after each bar closes and one when the stream skips a bucket:
-  // history is the only source of the forming bar's volume on a depth-only stream.
+  // OpenAlgo web's re-backfill (terminal.ts:8055-8064): a tail request 30 s after the last refresh
+  // settled, one 2.5 s after each bar closes (again twice, 5 s apart, while history lags), and one
+  // at once when the stream skips a bucket, each asking from 5 bars before the tail. History is
+  // the only source of the forming bar's volume on a depth-only stream. liveCandles.ts pushes
+  // the stream's bars in and adds the web's other repairs: the socket open again, shown again.
   pollIntervalMs: 30_000,
   refreshOnBarClose: true,
   refreshOnGap: true,
