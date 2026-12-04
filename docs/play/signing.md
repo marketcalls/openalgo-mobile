@@ -15,7 +15,7 @@ unless another page is linked, all read on 3 Dec 2026.
   v2 scheme only, one signer).
 - CI decodes the keystore from the repository secrets only inside the build step, signs the APK
   with it, and fails unless the certificate is that one (`RELEASE_CERT_SHA256` in
-  `scripts/lib/release.mjs`). On this branch the same step also builds and signs the Play AAB with
+  `scripts/lib/release.mjs`). From 0.4.0 the same step also builds and signs the Play AAB with
   it.
 
 ## Google's two keys

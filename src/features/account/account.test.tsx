@@ -33,7 +33,7 @@ import {
   type DeviceKit,
   DeviceKitContext,
 } from '~/core/auth/contract'
-import { MIN_SERVER_VERSION } from '~/core/config/constants'
+import { MIN_SERVER_VERSION, PRIVACY_POLICY_URL } from '~/core/config/constants'
 import { PREFS_DEFAULTS, usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
 import { ApiError } from '~/core/http/errors'
@@ -943,6 +943,45 @@ describe('account screen', () => {
     await act(async () => router.back())
     await userEvent.press(await screen.findByTestId('link-lost-phone'))
     expect(screen).toHavePathname('/account/lost-phone')
+  })
+
+  // owner 2026-12-04: the privacy policy is at openalgo.in/privacy, and Play wants it in the app
+  test.each(['github', 'play'] as const)(
+    'the %s build lists "Privacy policy" after Help & about, opening https://openalgo.in/privacy in the browser',
+    async (d) => {
+      await setup()
+      await asBuild(d, async () => {
+        await renderRouter(ROUTES, { initialUrl: '/' })
+        const row = await screen.findByTestId('link-privacy')
+        expect(row).toHaveTextContent('Privacy policy')
+        // in the list of links, right after Help & about
+        const links = screen.getAllByTestId(/^link-/).map((r) => r.props.testID)
+        expect(links.slice(links.indexOf('link-help'))).toEqual(['link-help', 'link-privacy'])
+        // the spy keeps the earlier tests' calls: count from here
+        jest.mocked(Linking.openURL).mockClear()
+        await userEvent.press(row)
+        expect(jest.mocked(Linking.openURL).mock.calls).toEqual([['https://openalgo.in/privacy']])
+        expect(Linking.openURL).toHaveBeenCalledWith(PRIVACY_POLICY_URL)
+        // the browser opens it: the app stays where it was
+        expect(screen).toHavePathname('/')
+      })
+    },
+  )
+
+  test('a browser that will not open the privacy policy is logged, not thrown', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('no browser'))
+    const warn = jest.spyOn(log, 'warn')
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await userEvent.press(await screen.findByTestId('link-privacy'))
+    await waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        'account',
+        'could not open the privacy policy',
+        expect.any(Error),
+      ),
+    )
+    expect(screen.getByTestId('account-screen')).toBeOnTheScreen()
   })
 })
 

@@ -1,14 +1,18 @@
 <!--
-Draft for the owner. Publish the text below the line at a public https URL (Google: an active,
-publicly accessible, non-geofenced URL, not a PDF, non-editable, clearly labeled as a privacy
-policy; https://support.google.com/googleplay/android-developer/answer/10144311 and
-https://support.google.com/googleplay/android-developer/answer/9859455, both read 3 Dec 2026).
+Draft for the owner. The owner publishes the text below the line at https://openalgo.in/privacy
+(owner, 4 Dec 2026); this file stays its source text. Google: an active, publicly accessible,
+non-geofenced URL, not a PDF, non-editable, clearly labeled as a privacy policy, with a valid SSL
+certificate and no login (https://support.google.com/googleplay/android-developer/answer/10144311
+and https://support.google.com/googleplay/android-developer/answer/9859455, both read 3 Dec
+2026). The app's Account screen opens that URL ("Privacy policy", `PRIVACY_POLICY_URL` in
+src/core/config/constants.ts), so the page must stay there.
 "Google Play" below: Android vitals collects crash and ANR data "from users who have opted in to
 automatically share usage and diagnostics data", broken down by device model, Android version and
 country (https://support.google.com/googleplay/android-developer/answer/9844486, read 3 Dec 2026).
 Fill every [OWNER: ...] placeholder first. Every statement is checked against the code of
-0.3.0 (origin/main 0c1eddc) and the released 0.3.0 APK; console-answers.md, "Where each
-answer comes from", lists the files. Update this text whenever the app starts storing or
+0.3.0 (origin/main 0c1eddc) and the released 0.3.0 APK, and the privacy policy link and the
+Backups section against 0.4.0; console-answers.md, "Where each answer comes from", lists the
+files. Update this text whenever the app starts storing or
 sending anything new.
 -->
 
@@ -91,8 +95,9 @@ the release page on github.com in your browser.
 
 Some buttons open a page in your browser rather than in the app: your server's approval page
 for the sign-in code, its login, Action Center, admin and home pages, and links on the chart and
-tool pages (for example the "Chart by OpenAlgo" link to openalgo.in). The browser and that
-website's own policy apply to those pages. The app cannot read them.
+tool pages (for example the "Chart by OpenAlgo" link to openalgo.in), and this privacy policy
+(Account, "Privacy policy"). The browser and that website's own policy apply to those pages. The
+app cannot read them.
 
 The chart and tool pages inside the app run with no network access of their own: everything
 they show comes through the app from your server.
@@ -121,10 +126,10 @@ only when you tap it, and nothing is sent anywhere.
 
 ### Backups
 
-Android's cloud backup is turned off for this app, so none of its data goes into your Google
-backup. Google notes that on some phones a direct phone-to-phone transfer can still copy an
-app's local data when you move to a new phone.
-[OWNER: delete the previous sentence once the app also excludes its data from device transfers.]
+Android's backup is turned off for this app, and the app tells Android to leave all of its data
+out of both cloud backup and the phone-to-phone transfer when you move to a new phone. So none of
+its data goes into your Google backup or to a new phone: on a new phone you install the app and
+sign in to your server again.
 
 The app's own backup (Account, "Back up and restore") writes a file only when you ask for it. The
 file holds your watchlists, chart drawings and chart settings, and saved strategies; it never
@@ -177,8 +182,9 @@ to children.
 
 ## Changes to this policy
 
-When the app's handling of data changes, this page changes with a new effective date. The
-history of this text is public in the app's source repository.
+This policy is published at https://openalgo.in/privacy, and the app opens it from Account,
+"Privacy policy". When the app's handling of data changes, this page changes with a new effective
+date. The history of this text is public in the app's source repository.
 
 ## Contact
 

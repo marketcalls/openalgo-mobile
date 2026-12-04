@@ -214,19 +214,42 @@ describe('Android permissions of the release build', () => {
   })
 })
 
-// Android 14+ samples about 1% of launches with Recoverable GWP-ASan when the manifest sets no
-// gwpAsanMode, and its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js): CI
-// run 46091731232 lost two launches to it. The app manifest prebuild writes, as introspected.
-describe('Android: GWP-ASan is off in the app manifest', () => {
-  test('<application android:gwpAsanMode="never">, from plugins/withGwpAsanNever', () => {
+/** The app manifest prebuild writes, as `expo config --type introspect` makes it (read once). */
+let introspected: { application: { $: Record<string, string> }[] } | undefined
+function appManifest() {
+  if (!introspected) {
     const out = execFileSync(
       process.execPath,
       [require.resolve('expo/bin/cli'), 'config', '--type', 'introspect', '--json'],
       { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
     )
-    const manifest = JSON.parse(out)._internal.modResults.android.manifest.manifest
-    expect(manifest.application[0].$['android:gwpAsanMode']).toBe('never')
+    introspected = JSON.parse(out)._internal.modResults.android.manifest.manifest
+  }
+  return introspected as { application: { $: Record<string, string> }[] }
+}
+
+// Android 14+ samples about 1% of launches with Recoverable GWP-ASan when the manifest sets no
+// gwpAsanMode, and its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js): CI
+// run 46091731232 lost two launches to it. The app manifest prebuild writes, as introspected.
+describe('Android: GWP-ASan is off in the app manifest', () => {
+  test('<application android:gwpAsanMode="never">, from plugins/withGwpAsanNever', () => {
+    expect(appManifest().application[0]?.$['android:gwpAsanMode']).toBe('never')
     expect(build().plugins).toContain('./plugins/withGwpAsanNever')
+  })
+})
+
+// owner 2026-12-04 (the Play build): no app data leaves the phone in a backup. allowBackup="false"
+// stops cloud backup, but on Android 12+ not device-to-device transfer, which dataExtractionRules
+// must exclude; fullBackupContent says the same to Android 11 and lower. plugins/backupRules.test.js
+// reads the rules files the plugin writes.
+describe('Android: no app data in backups or device transfer', () => {
+  test('<application> turns backup off and names both rules files, from plugins/withNoBackup', () => {
+    const app = appManifest().application[0]?.$
+    expect(app?.['android:allowBackup']).toBe('false')
+    expect(app?.['android:dataExtractionRules']).toBe('@xml/data_extraction_rules')
+    expect(app?.['android:fullBackupContent']).toBe('@xml/backup_rules')
+    expect(build().android?.allowBackup).toBe(false)
+    expect(build().plugins).toContain('./plugins/withNoBackup')
   })
 })
 

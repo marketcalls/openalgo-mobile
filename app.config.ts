@@ -85,6 +85,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withReleaseSigning',
       // GWP-ASan off: its free-site stack walk faults on Hermes' own stacks (plugins/gwpAsan.js)
       './plugins/withGwpAsanNever',
+      // no app data in backups or device-to-device transfer, on every Android (plugins/backupRules.js)
+      './plugins/withNoBackup',
       ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     ],
     web: { favicon: './assets/images/favicon.png' },

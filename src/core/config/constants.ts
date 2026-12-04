@@ -10,3 +10,8 @@ export const DEFAULT_REST_PORT = 5000
 export const DEFAULT_WS_PORT = 8765
 export const WS_PATH = '/ws'
 export const DEFAULT_LOCK_AFTER_MS = 300_000
+/**
+ * The privacy policy (owner 2026-12-04): Account's "Privacy policy" opens it in the browser, and the
+ * Play listing names it. docs/play/privacy-policy.md is its source text.
+ */
+export const PRIVACY_POLICY_URL = 'https://openalgo.in/privacy'

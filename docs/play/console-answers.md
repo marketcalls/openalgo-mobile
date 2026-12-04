@@ -2,21 +2,23 @@
 
 What to enter in Play Console for `in.openalgo.mobile`, the answer for each App content item, and
 the code that makes it true. The code facts are from 0.3.0 (origin/main 0c1eddc) and from the
-released 0.3.0 APK (`aapt2 dump permissions` and `dump badging`, build-tools 37.0.0); the Play
-build differs from it only where `docs/play/README.md` says. Each Google rule quoted here is
+released 0.3.0 APK (`aapt2 dump permissions` and `dump badging`, build-tools 37.0.0), and from
+0.4.0 for the privacy policy link and backups; the Play build differs from the GitHub one only
+where `docs/play/README.md` says. 0.4.0's AAB is the first Play upload (owner, 4 Dec 2026). Each Google rule quoted here is
 from the Google page linked beside it, read on 3 Dec 2026. Where a page did not say something,
 this file says so instead of stating the rule from memory.
 
 Placeholders the owner fills: `[DEMO_SERVER_URL]`, `[WEB_LOGIN_USERNAME]`,
-`[WEB_LOGIN_PASSWORD]`, `[PRIVACY_POLICY_URL]`, `[CONTACT_EMAIL]`.
+`[WEB_LOGIN_PASSWORD]`, `[CONTACT_EMAIL]`. The privacy policy URL is decided:
+https://openalgo.in/privacy (owner, 4 Dec 2026).
 
 App content is in Play Console under Monitor and improve > Policy and programs > App content
 (the path the Financial features, Health apps and Government pages give).
 
 ## 1. Privacy policy
 
-- **Answer:** `[PRIVACY_POLICY_URL]`, the text of `docs/play/privacy-policy.md` published at a
-  public https URL.
+- **Answer:** https://openalgo.in/privacy (owner, 4 Dec 2026), where the owner publishes the text
+  of `docs/play/privacy-policy.md`. Before submitting, check that it opens without a login.
 - **Google's rule** ([User Data](https://support.google.com/googleplay/android-developer/answer/10144311)):
   "All apps must post a privacy policy link in the designated field within Play Console" and "a
   privacy policy link or text within the app itself". It must give developer information and "a
@@ -27,10 +29,12 @@ App content is in Play Console under Monitor and improve > Policy and programs >
   must be on "an active, publicly accessible and non-geofenced URL (no PDFs)".
   [Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)
   adds a valid SSL certificate and no login.
-- **Open:** where to host it (a GitHub page of this repository, or the owner's site), the contact
-  email and the developer name. **The app has no privacy policy link today** (no such link or
-  text anywhere in `src/`), which the User Data rule above requires. A Help & about row that opens
-  the URL is a code change for a later commit on this branch, once the URL exists.
+- **Done (4 Dec 2026):** where it is hosted (the URL above), and the link in the app: from 0.4.0,
+  Account's "Privacy policy" row, under "Help & about", opens it in the browser, in the Play build
+  and the GitHub build alike (`PRIVACY_POLICY_URL` in `src/core/config/constants.ts`,
+  `src/features/account/screens/AccountScreen.tsx`; `src/core/config/constants.test.ts` keeps it
+  equal to the URL in these documents).
+- **Open:** the contact email and the developer name (the policy's placeholders).
 
 ## 2. Ads
 
@@ -153,7 +157,7 @@ answer. It stays the owner's call (option B below); the privacy policy is true e
 | Question | Answer | Code that makes it true |
 |---|---|---|
 | Does your app collect or share any of the required user data types? | Yes | `src/core/http/client.ts` (every request goes to the profile's origin), `src/market/orders/`, `src/features/search/api.ts` |
-| Is all of the user data collected by your app encrypted in transit? | **No**, as the Play build is today | http is allowed for home-network addresses: `classifyHost` in `src/core/config/urlRules.ts` (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, `.local`), and the manifest sets `usesCleartextTraffic="true"`. This is more than a label: see "http and Google's User Data rule" below. Answering Yes needs a Play build that refuses http and ws, a code change not made. |
+| Is all of the user data collected by your app encrypted in transit? | **No** (owner, 4 Dec 2026: "Keep home-network http") | http is allowed for home-network addresses: `classifyHost` in `src/core/config/urlRules.ts` (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, `.local`), and the manifest sets `usesCleartextTraffic="true"`. Why it stays: see "http and Google's User Data rule" below. |
 | Do you provide a way for users to request that their data is deleted? | No | The developer holds no data, so there is no request to receive (Google's FAQ: the section is "a surface for you to share if you provide a mechanism to receive data deletion requests"). Phone data: Account > Sign out of this device, with "Also delete watchlists and saved data on this phone" (`src/features/account/signOut.ts`), or uninstall. Server data: the user's own server. |
 | Account creation (if the form asks) | The app does not let users create an account | No sign-up anywhere in `src/`. The OpenAlgo account is created on the user's own server's web. See "Account deletion" below. |
 
@@ -213,7 +217,7 @@ process", the page also speaks of the case "When Google becomes aware of a discr
 your app behavior and your declaration", and the definition above names no exception for a server
 the user runs.
 
-### http and Google's User Data rule (decide before submitting)
+### http and Google's User Data rule (decided 4 Dec 2026: keep home-network http)
 
 [User Data](https://support.google.com/googleplay/android-developer/answer/10144311): "Handle all
 personal and sensitive user data securely, including transmitting it using modern cryptography"
@@ -231,6 +235,13 @@ later under User Data. The owner chooses, before submitting:
   behind https. This is the choice that matches Google's text.
 - **(b) Submit with http allowed**, answering No, knowing the rule above. The app's "Not
   encrypted" warning and the privacy policy's sentence about it stay.
+
+**Decided: (b).** The owner, 4 Dec 2026: "Keep home-network http". OpenAlgo is self-hosted: it
+runs on the user's own PC or server, and on a home network the phone usually reaches it at an
+address such as `http://192.168.1.20:5000`, with no certificate. A Play build without http would
+leave those users unable to connect. So the Play build keeps http for home-network addresses only
+(internet addresses stay https only), with the "Not encrypted" warning, and the Data safety
+answer above is No. The risk under User Data stated above stays.
 
 
 [Understanding Google Play's app account deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111):
@@ -325,7 +336,7 @@ release notes "up to 500 Unicode characters per language".
 Watchlists, charts, option chain and orders from your own OpenAlgo server.
 ```
 
-- **Full description** (3,007 of 4,000 with the placeholder in; plain text, no claims of rank):
+- **Full description** (3,014 of 4,000; plain text, no claims of rank):
 
 ```
 OpenAlgo Mobile is the phone app for OpenAlgo, the open-source trading platform you run yourself. It connects to your own OpenAlgo server and brings its watchlists, charts, option chains, orders and portfolio to your phone.
@@ -355,13 +366,13 @@ What you need
 Some features need a newer OpenAlgo or a broker that supports them; the app says when one is missing.
 
 Privacy
-The app talks only to the OpenAlgo server you enter. There are no ads, no analytics and no tracking, and the developer receives none of your data unless you sign in to our demo server. Privacy policy: [PRIVACY_POLICY_URL]
+The app talks only to the OpenAlgo server you enter. There are no ads, no analytics and no tracking, and the developer receives none of your data unless you sign in to our demo server. Privacy policy: https://openalgo.in/privacy
 
 Open source
 OpenAlgo Mobile is free software under the AGPL-3.0 licence. Source code: https://github.com/marketcalls/openalgo-mobile
 ```
 
-- **Release notes** for the first Play release (240 of 500), version not decided:
+- **Release notes** for the first Play release, 0.4.0 (owner, 4 Dec 2026) (240 of 500):
 
 ```
 <en-US>
@@ -390,7 +401,8 @@ First release on Google Play. Sign in with a code you approve on your OpenAlgo w
 | Fact | Where |
 |---|---|
 | Hosts the app reaches: the profile's origin and live feed only | `src/core/http/client.ts`, `src/core/auth/wire.ts` (validated endpoints, `isOriginPath`), `src/core/realtime/handshake.ts` |
-| GitHub update check (GitHub build only) | `src/core/update/check.ts`, `src/features/account/update.tsx`; gated by `src/core/platform/distribution.ts` on this branch |
+| GitHub update check (GitHub build only) | `src/core/update/check.ts`, `src/features/account/update.tsx`; gated by `src/core/platform/distribution.ts` from 0.4.0 |
+| The privacy policy link (both builds) | `PRIVACY_POLICY_URL` in `src/core/config/constants.ts`, Account's "Privacy policy" row (`src/features/account/screens/AccountScreen.tsx`), from 0.4.0 |
 | Pages in WebViews reach no network | `src/dom/web/csp.ts` (`connect-src 'none'`), `src/dom/web/network.ts`, `src/dom/web/request.ts` (only app paths are bridged), `src/dom/gateway/requests.ts` (only listed routes answered) |
 | Links open in the system browser, https only | `src/dom/web/links.ts`, `src/dom/bridge/DomHost.tsx`, `src/core/auth/bindings.ts` |
 | Hosts named in the bundled pages | `http(s)://` strings in the 0.3.0 APK's `assets/www.bundle`: documentation and licence URLs in library comments and error text, plus `https://openalgo.in` (the chart's "Chart by OpenAlgo" link); none is fetched, by the CSP above |
@@ -400,4 +412,4 @@ First release on Google Play. Sign in with a code you approve on your OpenAlgo w
 | Logs in memory only, masked | `src/core/log/logger.ts`, `src/features/account/diagnostics.ts` |
 | Backup content | `src/features/backup/format.ts`, `src/features/backup/io.ts` |
 | Permissions | 0.3.0 APK: `INTERNET`, `USE_BIOMETRIC`, `USE_FINGERPRINT`, `VIBRATE`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `DETECT_SCREEN_CAPTURE`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, `BIND_GET_INSTALL_REFERRER_SERVICE` (from `com.android.installreferrer`, a dependency of expo-application, which `src/` never imports). `test/app.config.test.ts` pins the first seven. |
-| Backups | `app.config.ts` `allowBackup: false` (in the APK's manifest); no `dataExtractionRules` |
+| Backups | `app.config.ts` `allowBackup: false` (in the APK's manifest); from 0.4.0, `plugins/withNoBackup.js` sets `android:dataExtractionRules` (Android 12+) and `android:fullBackupContent` (Android 11 and lower), whose rules (`plugins/backupRules.js`) exclude every storage domain from cloud backup and device-to-device transfer; `plugins/backupRules.test.js` reads the generated manifest and rules files |
