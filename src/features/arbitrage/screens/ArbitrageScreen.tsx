@@ -96,11 +96,15 @@ function istTime(ms: number): string {
 
 const blank = (pair: ArbPair): SpreadRow => ({ pair, fresh: false, liquid: false, hasData: false })
 
-/** The feed's label and tone: Live and Connecting neutral, Polling a warning (ARB-L7). */
+/**
+ * The feed's label and tone: live and connecting neutral, polling a warning (ARB-L7). Each names
+ * the feed, so beside the ANALYZE or LIVE badge it never reads as a second trading mode (UX
+ * re-score 2026-12-07).
+ */
 function connOf(feed: FeedState): { label: string; tone: Tone } {
-  if (feed === 'live') return { label: 'Live', tone: 'neutral' }
-  if (feed === 'polling') return { label: 'Polling', tone: 'warning' }
-  return { label: 'Connecting', tone: 'neutral' }
+  if (feed === 'live') return { label: 'Feed: live', tone: 'neutral' }
+  if (feed === 'polling') return { label: 'Feed: polling', tone: 'warning' }
+  return { label: 'Feed: connecting', tone: 'neutral' }
 }
 
 /** ARB-L10: after NFO closes while MCX trades, the scanner opens on MCX. */

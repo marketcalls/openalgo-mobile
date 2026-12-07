@@ -421,8 +421,9 @@ Option chain (`/optionchain/{key}`, and the Option Chain tool)
 
 Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
 - `arb-screen`, the header `arb-header`: `arb-back`, `arb-mode` (LIVE or ANALYZE), `arb-conn`
-  ("Live", "Polling" or "Connecting"; it stands in for the Polling badge), `arb-refresh` (within
-  10 s of the last snapshot it sends nothing and the status line says "Updated 4 s ago");
+  ("Feed: live", "Feed: polling" or "Feed: connecting"; it stands in for the Polling badge),
+  `arb-refresh` (within 10 s of the last snapshot it sends nothing and the status line says
+  "Updated 4 s ago");
   `arb-status` (the line under it, with `badge-http` and `badge-broker` at its end),
   `arb-status-text` ("212 of 604 pairs · ranked 14:32:05", " · visible rows every 5 s" when
   polling, "NFO closed · showing MCX" after NFO's close), `arb-legend` (the marks' legend at the
