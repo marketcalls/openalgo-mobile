@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AccessibilityInfo, Linking, Platform } from 'react-native'
+import { type AuthControl, AuthControlContext } from '~/core/auth/contract'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { VIEW_ONLY_REASON } from '../tradeAccess'
@@ -204,6 +205,22 @@ describe('view only (one source of truth: the sign-in the tabs header reads)', (
     expect(screen.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
     await act(async () => h.set(false))
     expect(screen.queryByTestId('view-only-note')).toBeNull()
+  })
+
+  test("the app shell's sign-in (AuthControlContext, the header's) is the one read when provided", async () => {
+    const h = signIn(false)
+    const shell = {
+      getState: () => ({ viewOnly: true }),
+      subscribe: () => () => {},
+    } as unknown as AuthControl
+    await render(
+      h.ui(
+        <AuthControlContext.Provider value={shell}>
+          <ViewOnlyNote />
+        </AuthControlContext.Provider>,
+      ),
+    )
+    expect(screen.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
   })
 
   test('a services container without a sign-in trades as before', async () => {
