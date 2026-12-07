@@ -112,12 +112,17 @@ Key page): signed-in devices use it on the server and never see it.
   checked against OpenAlgo's history, and the candles missed while the feed was down, the app in
   the background or the phone asleep fetched at once.
 - **Search**: category tabs (All, Stocks, Futures, Options, Indices, Commodities, Currency) over
-  one search, and on each row a tick or a plus that removes it from, or adds it to, the
-  watchlist shown last.
+  one search, ranked by match, the last ten searches before a query, and on each row a tick or a
+  plus that removes it from, or adds it to, the watchlist shown last.
 - **Chart sync**: the chart opens with the setup made on OpenAlgo web (below).
 - **Option Chain**: native, with live prices, a Greeks view and BUY or SELL from any strike.
 - **Tools**: 18 tools in the Tools tab (below), with baskets and tool orders through the app's
-  review.
+  review. Every tool chart pinches, pans and double-taps to zoom, with zoom in, zoom out and
+  reset buttons at its top right (`src/dom/tools/plotlyPinch.ts`).
+- **Portfolio and Orders**: a tapped position, holding or order opens its sheet or details; a
+  phone signed in without Trading shows every order control disabled with the reason
+  (`src/market/tradeAccess.ts`).
+- **Light and dark themes**: Account → Theme: System (the phone's), Dark or Light.
 - **Strategy Portfolio in Backup**: a backup holds the watchlists, the chart drawings and the
   strategies saved on the phone, never the sign-in or the server address.
 - **Update check** (the GitHub APK): once a day the app asks GitHub Releases for a newer version.
