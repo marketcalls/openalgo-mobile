@@ -1,6 +1,6 @@
-import { act, render, screen } from '@testing-library/react-native'
+import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AccessibilityInfo, Platform } from 'react-native'
-import { LONG_TOAST_MS, TOAST_MS, ToastHost, toast } from './Toast'
+import { ACTION_TOAST_MS, LONG_TOAST_MS, TOAST_MS, ToastHost, toast } from './Toast'
 
 beforeEach(() => jest.useFakeTimers())
 afterEach(() => jest.useRealTimers())
@@ -67,5 +67,47 @@ describe('Toast', () => {
     } finally {
       jest.restoreAllMocks()
     }
+  })
+
+  // UX review 2026-12-07: a removed watchlist row is undone from here, as a snackbar
+  describe('with an action (a snackbar)', () => {
+    test('shows its button for 5 s; a press runs it once and closes the toast', async () => {
+      const undo = jest.fn()
+      await render(<ToastHost />)
+      await act(async () => toast('Removed TCS from Watchlist', { label: 'Undo', onPress: undo }))
+      const button = screen.getByRole('button', { name: 'Undo' })
+      expect(screen.getByTestId('toast')).toHaveTextContent('Removed TCS from WatchlistUndo')
+      // a 44 dp target
+      expect(button).toHaveStyle({ minHeight: 44, minWidth: 44 })
+      await act(async () => jest.advanceTimersByTime(TOAST_MS))
+      expect(screen.getByTestId('toast')).toBeOnTheScreen()
+      await fireEvent.press(button)
+      expect(undo).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId('toast')).toBeNull()
+    })
+
+    test('it goes by itself after ACTION_TOAST_MS without running the action', async () => {
+      const undo = jest.fn()
+      await render(<ToastHost />)
+      await act(async () => toast('Removed TCS', { label: 'Undo', onPress: undo }))
+      await act(async () => jest.advanceTimersByTime(ACTION_TOAST_MS - 1))
+      expect(screen.getByTestId('toast')).toBeOnTheScreen()
+      await act(async () => jest.advanceTimersByTime(1))
+      expect(screen.queryByTestId('toast')).toBeNull()
+      expect(undo).not.toHaveBeenCalled()
+    })
+
+    test('a toast after it drops its action: the button cannot act on the newer message', async () => {
+      await render(<ToastHost />)
+      await act(async () => toast('Removed TCS', { label: 'Undo', onPress: jest.fn() }))
+      await act(async () => toast('Could not save your lists. Try again.'))
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
+
+    test('the bar takes touches only on its button: the rest of the screen stays usable', async () => {
+      await render(<ToastHost />)
+      await act(async () => toast('Removed TCS', { label: 'Undo', onPress: jest.fn() }))
+      expect(screen.getByTestId('toast-wrap').props.pointerEvents).toBe('box-none')
+    })
   })
 })
