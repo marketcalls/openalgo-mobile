@@ -293,15 +293,21 @@ Modify
   `modify-refused`, `modify-issue-{ISSUE}`
 
 Portfolio
-- `portfolio-screen`, `portfolio-list`, `pf-total-pnl`, `pf-close-all`, `pf-seg-holdings` *, `pf-seg-funds` (and pf-seg-positions, which the tests
-  name but src builds from the segment id)
-- `pos-row-{ID}`, `pos-qty-{ID}` *, `pos-ltp-{ID}`, `pos-pnl-{ID}`, `pos-close-{ID}` *,
-  `pos-chart-{ID}`
-- `hold-row-{ID}`, `hold-qty-{ID}`, `hold-avg-{ID}`, `hold-ltp-{ID}`, `hold-pnl-{ID}`,
-  `hold-pct-{ID}`, `hold-sell-{ID}` *, `hold-chart-{ID}`, `hold-stats`, `hold-stat-invested`,
-  `hold-stat-value`, `hold-stat-pnl`, `hold-stat-pct`
-- `funds-view`, `funds-{ID}`, `funds-cash`, `funds-collateral`, `funds-margin-used`,
-  `funds-m2m-realised`, `funds-m2m-unrealised`
+- `portfolio-screen`, `portfolio-list`, `pf-total-pnl`, `pf-open-count`, `pf-more` (the
+  positions' overflow), `pf-more-sheet`, `pf-close-all` (in that sheet), `pf-seg-holdings` *,
+  `pf-seg-funds` (and pf-seg-positions, which the tests name but src builds from the segment id)
+- `pos-row-{ID}` * (a tap opens `pos-sheet`), `pos-qty-{ID}` *, `pos-ltp-{ID}`, `pos-pnl-{ID}`;
+  in the sheet `pos-close-{ID}` *, `pos-add-{ID}`, `pos-chart-{ID}`, `pos-sheet-qty`,
+  `pos-sheet-avg`, `pos-sheet-ltp`, `pos-sheet-pnl`, `pos-sheet-close`, `pf-sheet-out`
+- `hold-row-{ID}` * (a tap opens `hold-sheet`), `hold-qty-{ID}`, `hold-avg-{ID}`,
+  `hold-ltp-{ID}`, `hold-pnl-{ID}`, `hold-pct-{ID}`, `hold-stats`, `hold-stat-invested`,
+  `hold-stat-value`, `hold-stat-pnl`, `hold-stat-pct`, `hold-stat-day`; in the sheet
+  `hold-sell-{ID}` *, `hold-add-{ID}`, `hold-chart-{ID}`, `hold-sheet-day`, `hold-sheet-value`,
+  `hold-sheet-invested`
+- `funds-view`, `funds-available` (the headline), `funds-updated`, `funds-{ID}`,
+  `funds-collateral`, `funds-margin-used`, `funds-m2m-realised`, `funds-m2m-unrealised`
+- `view-only-note` (any trading screen: the reason beside the controls a view-only phone cannot
+  use), `mode-chips` (the header's chips on a screen that covers the header)
 
 Chart
 - `chart-screen` *, `chart-ready` *, `chart-mode` *, `chart-back` *, `chart-dom`,

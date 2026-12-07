@@ -133,13 +133,15 @@ appId: in.openalgo.mobile
 - tapOn:
     id: ticket-done
 
-# Portfolio: close the position, then sell a holding
+# Portfolio: close the position from its row's sheet, then sell a holding from its sheet
 - tapOn: Portfolio
 - scrollUntilVisible:
     element:
-      id: pos-close-NSE-ITC-CNC
+      id: pos-row-NSE-ITC-CNC
     direction: DOWN
     timeout: 15000
+- tapOn:
+    id: pos-row-NSE-ITC-CNC
 - tapOn:
     id: pos-close-NSE-ITC-CNC
 - tapOn: Close position
@@ -163,9 +165,11 @@ appId: in.openalgo.mobile
     id: pf-seg-holdings
 - scrollUntilVisible:
     element:
-      id: hold-sell-NSE-RELIANCE
+      id: hold-row-NSE-RELIANCE
     direction: DOWN
     timeout: 15000
+- tapOn:
+    id: hold-row-NSE-RELIANCE
 - tapOn:
     id: hold-sell-NSE-RELIANCE
 - assertVisible:

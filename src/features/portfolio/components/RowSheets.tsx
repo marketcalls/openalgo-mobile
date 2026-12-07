@@ -1,0 +1,216 @@
+// The sheets a Portfolio row opens (Kite's): a position's figures with Close, Add and Chart, a
+// holding's with Sell, Add and Chart, and the positions' overflow with Close all. Each order
+// button takes the colour of the side it sends (a long's Close is a SELL, a short's a BUY), so
+// BUY is green and SELL red everywhere. A view-only phone, a blocked broker or a close still out
+// disables the order buttons, and the sheet says why.
+import type { ReactNode } from 'react'
+import { StyleSheet } from 'react-native'
+import type { LivePnl } from '~/market/books/livePnl'
+import type { HoldingRow, PositionRow } from '~/market/books/schemas'
+import { ActionSheet, type SheetAction, SheetFigures } from '~/market/components/ActionSheet'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
+import type { Side } from '~/market/types'
+import { fmtPct, fmtPrice, fmtQty, fmtRupee, fmtSignedRupee } from '~/ui/format'
+import { Text } from '~/ui/Text'
+import { CLOSE_ALL_OUT, CLOSE_OUT } from '../hooks/usePositionWrites'
+import { holdingId } from './HoldingRow'
+import { pnlTone, positionId } from './PositionRow'
+
+/** `+₹9.00 (+0.90%)`, or the amount alone when the percentage is not known. */
+const pnlText = (live: LivePnl) =>
+  live.pnlPct === undefined
+    ? fmtSignedRupee(live.pnl)
+    : `${fmtSignedRupee(live.pnl)} (${fmtPct(live.pnlPct)})`
+
+const variantOf = (side: Side) => (side === 'BUY' ? 'buy' : 'sell')
+const other = (side: Side): Side => (side === 'BUY' ? 'SELL' : 'BUY')
+
+/** Why the order buttons wait, beside the view-only reason. */
+function Notes({ out }: { out: string | null }) {
+  return (
+    <>
+      <ViewOnlyNote />
+      {out ? (
+        <Text testID="pf-sheet-out" variant="caption" tone="muted" style={styles.note}>
+          {out}
+        </Text>
+      ) : null}
+    </>
+  )
+}
+
+export function PositionSheet(p: {
+  row: PositionRow
+  live: LivePnl
+  /** Blocked, view only, a write of the tab's on its way, or this position's close out. */
+  ordersDisabled: boolean
+  /** A close of this position (or close all) is out: Close waits for it. */
+  closeOut: boolean
+  onCloseOne: () => void
+  onAdd: (side: Side) => void
+  onChart: () => void
+  onClose: () => void
+}) {
+  const { row: r, live } = p
+  const id = positionId(r)
+  const open = r.quantity !== 0
+  // a long is closed by a SELL and added to by a BUY; a short the other way round
+  const side: Side = r.quantity > 0 ? 'BUY' : 'SELL'
+  const orders: SheetAction[] = open
+    ? [
+        {
+          testID: `pos-close-${id}`,
+          label: `Close (${other(side)} ${fmtQty(Math.abs(r.quantity))})`,
+          variant: variantOf(other(side)),
+          disabled: p.ordersDisabled || p.closeOut,
+          onPress: p.onCloseOne,
+        },
+        {
+          testID: `pos-add-${id}`,
+          label: `Add (${side})`,
+          variant: variantOf(side),
+          disabled: p.ordersDisabled,
+          onPress: () => p.onAdd(side),
+        },
+      ]
+    : []
+  return (
+    <ActionSheet
+      testID="pos-sheet"
+      title={r.symbol}
+      subtitle={`${r.exchange} · ${r.product}${open ? '' : ' · closed'}`}
+      note={open ? <Notes out={p.closeOut ? CLOSE_OUT : null} /> : null}
+      actions={[
+        ...(orders.length ? [orders] : []),
+        [{ testID: `pos-chart-${id}`, label: 'Chart', variant: 'secondary', onPress: p.onChart }],
+      ]}
+      onClose={p.onClose}
+    >
+      <SheetFigures
+        figures={[
+          { testID: 'pos-sheet-qty', label: 'Net qty', value: fmtQty(r.quantity) },
+          { testID: 'pos-sheet-avg', label: 'Avg price', value: fmtPrice(r.average_price) },
+          { testID: 'pos-sheet-ltp', label: 'LTP', value: fmtPrice(live.ltp) },
+          {
+            testID: 'pos-sheet-pnl',
+            label: 'P&L',
+            value: pnlText(live),
+            tone: pnlTone(live.pnl),
+          },
+        ]}
+      />
+    </ActionSheet>
+  )
+}
+
+export function HoldingSheet(p: {
+  row: HoldingRow
+  live: LivePnl
+  /** The holding's P&L on the day, when its previous close is known. */
+  dayPnl: number | undefined
+  /** Blocked or view only. */
+  ordersDisabled: boolean
+  onSell: () => void
+  onAdd: () => void
+  onChart: () => void
+  onClose: () => void
+}) {
+  const { row: r, live } = p
+  const id = holdingId(r)
+  const value = live.ltp === undefined ? undefined : live.ltp * r.quantity
+  const invested = r.average_price === undefined ? undefined : r.average_price * r.quantity
+  return (
+    <ActionSheet
+      testID="hold-sheet"
+      title={r.symbol}
+      subtitle={`${r.exchange} · ${r.product}`}
+      note={<Notes out={null} />}
+      actions={[
+        [
+          {
+            testID: `hold-sell-${id}`,
+            label: `Sell (${fmtQty(r.quantity)})`,
+            variant: 'sell',
+            disabled: p.ordersDisabled,
+            onPress: p.onSell,
+          },
+          {
+            testID: `hold-add-${id}`,
+            label: 'Add (BUY)',
+            variant: 'buy',
+            disabled: p.ordersDisabled,
+            onPress: p.onAdd,
+          },
+        ],
+        [{ testID: `hold-chart-${id}`, label: 'Chart', variant: 'secondary', onPress: p.onChart }],
+      ]}
+      onClose={p.onClose}
+    >
+      <SheetFigures
+        figures={[
+          { testID: 'hold-sheet-qty', label: 'Qty', value: fmtQty(r.quantity) },
+          { testID: 'hold-sheet-avg', label: 'Avg price', value: fmtPrice(r.average_price) },
+          { testID: 'hold-sheet-ltp', label: 'LTP', value: fmtPrice(live.ltp) },
+          {
+            testID: 'hold-sheet-pnl',
+            label: 'P&L',
+            value: pnlText(live),
+            tone: pnlTone(live.pnl),
+          },
+          {
+            testID: 'hold-sheet-day',
+            label: "Day's P&L",
+            value: fmtSignedRupee(p.dayPnl),
+            tone: pnlTone(p.dayPnl),
+          },
+          { testID: 'hold-sheet-value', label: 'Current value', value: fmtRupee(value) },
+          { testID: 'hold-sheet-invested', label: 'Invested', value: fmtRupee(invested) },
+        ]}
+      />
+    </ActionSheet>
+  )
+}
+
+/**
+ * The positions' overflow: Close all, out of the tab's prime position. Its confirm says what it
+ * does; a close still out holds it.
+ */
+export function PositionsMoreSheet(p: {
+  open: number
+  disabled: boolean
+  closeOut: boolean
+  onCloseAll: () => void
+  onClose: () => void
+}): ReactNode {
+  return (
+    <ActionSheet
+      testID="pf-more-sheet"
+      title="Positions"
+      subtitle={`${p.open} open`}
+      note={
+        <>
+          <Text variant="caption" tone="muted" style={styles.note}>
+            Close all sends a MARKET order for every open position in the account, after a confirm.
+          </Text>
+          <Notes out={p.closeOut ? CLOSE_ALL_OUT : null} />
+        </>
+      }
+      actions={[
+        [
+          {
+            testID: 'pf-close-all',
+            label: `Close all ${p.open} ${p.open === 1 ? 'position' : 'positions'}`,
+            variant: 'sell',
+            disabled: p.disabled || p.closeOut,
+            onPress: p.onCloseAll,
+          },
+        ],
+      ]}
+      onClose={p.onClose}
+    />
+  )
+}
+
+const styles = StyleSheet.create({
+  note: { lineHeight: 18 },
+})
