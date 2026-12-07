@@ -1,6 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AccessibilityInfo, Platform } from 'react-native'
-import { ACTION_TOAST_MS, LONG_TOAST_MS, TOAST_MS, ToastHost, toast } from './Toast'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import {
+  ACTION_TOAST_MS,
+  LONG_TOAST_MS,
+  SNACKBAR_CLEARANCE,
+  TOAST_MS,
+  ToastHost,
+  toast,
+} from './Toast'
 
 beforeEach(() => jest.useFakeTimers())
 afterEach(() => jest.useRealTimers())
@@ -102,6 +110,19 @@ describe('Toast', () => {
       await act(async () => toast('Removed TCS', { label: 'Undo', onPress: jest.fn() }))
       await act(async () => toast('Could not save your lists. Try again.'))
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
+
+    test('it sits above a bottom tab bar and the safe area, so no tab is under it', async () => {
+      await render(
+        <SafeAreaInsetsContext.Provider value={{ top: 0, right: 0, bottom: 24, left: 0 }}>
+          <ToastHost />
+        </SafeAreaInsetsContext.Provider>,
+      )
+      await act(async () => toast('Removed TCS', { label: 'Undo', onPress: jest.fn() }))
+      expect(screen.getByTestId('toast-wrap')).toHaveStyle({ bottom: SNACKBAR_CLEARANCE + 24 })
+      // a plain toast stays where it was
+      await act(async () => toast('Added ITC to Watchlist'))
+      expect(screen.getByTestId('toast-wrap')).toHaveStyle({ bottom: 48 })
     })
 
     test('the bar takes touches only on its button: the rest of the screen stays usable', async () => {

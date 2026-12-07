@@ -2,9 +2,11 @@
 // anywhere; the host mounted once in the app shell shows it. A new toast replaces the one on
 // screen. A screen reader hears each one: TalkBack through the live region, VoiceOver, which
 // ignores live regions, through `announce`. With an action it is a snackbar: its button (Undo)
-// stays five seconds, and a press runs it once and closes it.
-import { useEffect } from 'react'
+// stays five seconds, and a press runs it once and closes it. It sits above a bottom tab bar, so
+// for those five seconds no tab is under it.
+import { useContext, useEffect } from 'react'
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { create } from 'zustand'
 import { Text } from './Text'
 import { useTheme } from './theme'
@@ -14,6 +16,8 @@ export const TOAST_MS = 2000
 export const LONG_TOAST_MS = 4000
 /** A toast with an action stays long enough to reach for it. */
 export const ACTION_TOAST_MS = 5000
+/** A snackbar's height over the bottom safe area: clear of an 80 dp bottom tab bar. */
+export const SNACKBAR_CLEARANCE = 88
 
 export type ToastAction = { label: string; onPress: () => void }
 
@@ -46,6 +50,8 @@ const close = () => useToastStore.setState({ text: null, action: null })
 export function ToastHost({ hold = false }: { hold?: boolean }) {
   const { id, text, action } = useToastStore()
   const { c } = useTheme()
+  // read without the throwing hook: a host without a provider (tests) is insetless
+  const inset = useContext(SafeAreaInsetsContext)?.bottom ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: `id` restarts the timer for a new toast
   useEffect(() => {
     if (text === null || hold) return
@@ -54,7 +60,11 @@ export function ToastHost({ hold = false }: { hold?: boolean }) {
   }, [id, text, action, hold])
   if (text === null || hold) return null
   return (
-    <View testID="toast-wrap" pointerEvents={action ? 'box-none' : 'none'} style={styles.wrap}>
+    <View
+      testID="toast-wrap"
+      pointerEvents={action ? 'box-none' : 'none'}
+      style={[styles.wrap, action && { bottom: SNACKBAR_CLEARANCE + inset }]}
+    >
       <View
         testID="toast"
         accessibilityLiveRegion="polite"
