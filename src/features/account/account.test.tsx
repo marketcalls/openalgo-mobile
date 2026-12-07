@@ -53,6 +53,7 @@ import { COPY, DISCLOSURE_LINES } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
@@ -641,6 +642,17 @@ describe('account screen', () => {
     await act(async () => fireEvent(sw, 'valueChange', false))
     expect(usePrefs.getState().updateCheck).toBe(false)
     expect(screen.queryByTestId('account-update')).toBeNull()
+  })
+
+  test('UX review 2026-12-07: in the dark theme an off switch shows its track, not black on black', async () => {
+    // the tests render without a provider: the dark theme
+    const off = buildTheme('dark').ui.switchOff as { track: string; thumb: string }
+    usePrefs.setState({ appLock: false, hideContentAndroid: false })
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const lock = await screen.findByTestId('pref-app-lock')
+    expect(lock.props.tintColor ?? lock.props.trackColorForFalse).toBe(off.track)
+    expect(lock.props.thumbTintColor ?? lock.props.thumbColor).toBe(off.thumb)
   })
 
   test('the Play build: no update setting, no stored notice, and no GitHub on Account', async () => {
