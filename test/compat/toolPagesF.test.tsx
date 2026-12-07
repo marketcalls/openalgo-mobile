@@ -603,6 +603,10 @@ const STATES: Record<FPage, (scan: () => void) => Promise<void>> = {
     scan()
     await addSpread(scan)
     scan()
+    // a view-only phone (seed.ts): Execute disabled, the reason under its row
+    document.documentElement.setAttribute('data-oa-view-only', '')
+    scan()
+    document.documentElement.removeAttribute('data-oa-view-only')
     // the edit dialog of a leg, with its delete
     await click(q('[aria-label="Edit position"]'))
     await waitFor(() => q('[data-slot="dialog-content"]'), 'the edit dialog')

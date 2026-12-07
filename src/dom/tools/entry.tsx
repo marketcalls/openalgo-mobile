@@ -63,10 +63,11 @@ function isToolInit(x: unknown): x is ToolInit {
   if (!isObj(x) || !(TOOL_PAGE_IDS as readonly unknown[]).includes(x.page) || !isObj(x.seed)) {
     return false
   }
-  const { broker, capabilities: c } = x.seed
+  const { broker, capabilities: c, viewOnly } = x.seed
   return (
     (x.search === undefined || (typeof x.search === 'string' && TOOL_SEARCH.test(x.search))) &&
     (broker === null || typeof broker === 'string') &&
+    (viewOnly === undefined || typeof viewOnly === 'boolean') &&
     isObj(c) &&
     typeof c.broker_name === 'string' &&
     (c.broker_type === 'IN_stock' || c.broker_type === 'crypto') &&

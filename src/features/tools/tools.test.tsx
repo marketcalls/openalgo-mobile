@@ -886,7 +886,7 @@ describe('the tool screen', () => {
     const caps = brokerCaps('zerodha', '2.0.3.5', 'web')
     expect(caps.supported_exchanges).toContain('NFO')
     expect(pushes('tool.init')).toEqual([
-      { page: 'maxpain', seed: { broker: 'zerodha', capabilities: caps } },
+      { page: 'maxpain', seed: { broker: 'zerodha', capabilities: caps, viewOnly: false } },
     ])
     // a page that loads again on its host gets its init again
     await load()

@@ -66,6 +66,7 @@ import { brokerCaps } from '~/market/brokers/seed'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { toolHref } from '~/market/links'
 import { currentBroker } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { Button } from '~/ui/Button'
 import { confirm } from '~/ui/confirm'
@@ -209,6 +210,9 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
   const { scheme, c } = useTheme()
   const active = useScreenActive()
   const reduceMotion = useReduceMotion()
+  // read when the page loads: a sign-in changes on a new code, which opens the tool again
+  const viewOnly = useRef(false)
+  viewOnly.current = useViewOnly()
   const keyboardPad = useKeyboardPad(insets.bottom)
   const { width } = useWindowDimensions()
   /** The page the header names: the one its entry shows (toolRoute), first the one it opened. */
@@ -275,6 +279,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
               s.caps.get()?.version ?? null,
               productOf(s.caps.get()),
             ),
+            viewOnly: viewOnly.current,
           },
           // checked here as well as by the route: only a query a page may take reaches it
           ...(search !== undefined && isToolSearch(search) ? { search } : {}),

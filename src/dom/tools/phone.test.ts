@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOOL_PAGE_IDS } from '~/dom/bridge/protocol'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 
 const FILES = [
   'phone.css',
@@ -137,4 +138,10 @@ test('every rule names the pages it is for, and only pages there are (G19)', () 
       for (const id of tagged) expect({ f, id, page: ids.has(id) }).toEqual({ f, id, page: true })
     }
   }
+})
+
+test("Strategy Builder's view-only line is the app's own reason, word for word (re-score)", () => {
+  const css = read('strategy.phone.css')
+  const line = /data-oa-view-only\][^{]*::after\s*\{[^}]*content:\s*"([^"]+)"/.exec(css)
+  expect(line?.[1]).toBe(VIEW_ONLY_REASON)
 })

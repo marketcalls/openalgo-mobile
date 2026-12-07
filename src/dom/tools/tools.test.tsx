@@ -23,7 +23,9 @@ import {
   type ToolIntent,
   type ToolPageId,
 } from '~/dom/bridge/protocol'
+import { tokens } from '~/ui/tokens'
 import type { PageSet } from './pages'
+import { seedStores } from './seed'
 
 jest.mock('./tool.css', () => ({}))
 jest.mock('./options.phone.css', () => ({}))
@@ -2745,4 +2747,18 @@ describe('polling mode (plan F RF 6)', () => {
       MarketDataManager.resetInstance()
     }
   })
+})
+
+test("a view-only seed marks the page, with the warning tone's colours, and a trading seed clears it (re-score)", () => {
+  const html = document.documentElement
+  seedStores({ broker: 'zerodha', capabilities: CAPS, viewOnly: true }, 'light', 'strategybuilder')
+  expect(html.hasAttribute('data-oa-view-only')).toBe(true)
+  expect(html.style.getPropertyValue('--oa-warning')).toBe(tokens.status.light.warning)
+  expect(html.style.getPropertyValue('--oa-on-warning')).toBe(tokens.status.light.onWarning)
+  seedStores({ broker: 'zerodha', capabilities: CAPS, viewOnly: false }, 'dark', 'strategybuilder')
+  expect(html.hasAttribute('data-oa-view-only')).toBe(false)
+  expect(html.style.getPropertyValue('--oa-warning')).toBe(tokens.status.dark.warning)
+  // a native build before 0.5.0 sends no flag: a page that trades
+  seedStores({ broker: 'zerodha', capabilities: CAPS }, 'dark', 'strategybuilder')
+  expect(html.hasAttribute('data-oa-view-only')).toBe(false)
 })
