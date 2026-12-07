@@ -65,6 +65,7 @@ import {
   filesAnswer,
   fixtureInfyDrawings,
   fixtureSetup,
+  fixtureState,
   fixtureStore,
   SYNC,
   serveRuntime,
@@ -978,7 +979,14 @@ describe('ChartDom', () => {
    * there, over a history that answers session bars (09:15 to 15:30 IST, weekdays) for exactly the
    * dates asked, up to now.
    */
-  async function openNifty15m(o: { width?: number } = {}) {
+  async function openNifty15m(
+    o: {
+      width?: number
+      sync?: { store: Map<string, string>; setup: ChartSetupInit }
+      /** The widget's own saved state, without chart sync (default: the interval only). */
+      saved?: Record<string, JSONValue>
+    } = {},
+  ) {
     // with a width, the plot is that wide before the first bars come, as in a WebView
     let size = () => {}
     const sized = new Promise<void>((resolve) => {
@@ -1015,8 +1023,16 @@ describe('ChartDom', () => {
     }
     const page = await mountChart({
       answer: (m) => {
-        if (m.kind === 'storage' && m.op === 'get')
-          return { status: 200, body: JSON.stringify({ version: 1, interval: '15m' }) }
+        // with chart sync, native's storage holds the setup's state (design 8.2)
+        if (o.sync !== undefined && !isHistory(m)) return storageAnswer(o.sync.store, m)
+        // the widget loads its namespace once (entries), as from native's store
+        if (m.kind === 'storage' && m.op === 'entries' && o.saved !== undefined) {
+          return { status: 200, body: [[WIDGET_KEYS.state, JSON.stringify(o.saved)]] }
+        }
+        if (m.kind === 'storage' && m.op === 'get') {
+          const saved = m.key === WIDGET_KEYS.state ? o.saved : undefined
+          return { status: 200, body: JSON.stringify(saved ?? { version: 1, interval: '15m' }) }
+        }
         if (!isHistory(m)) return undefined
         return sized.then(() => {
           const b = historyBody(m)
@@ -1031,7 +1047,8 @@ describe('ChartDom', () => {
       ...INIT,
       inst: { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' },
       calendars: { NFO },
-    })
+      ...(o.sync === undefined ? {} : { setup: o.sync.setup }),
+    } as never)
     await waitFor(() => built.mock.calls.length > 0)
     const w = built.mock.calls[0]?.[0] as Widget
     if (o.width !== undefined) {
@@ -1144,6 +1161,83 @@ describe('ChartDom', () => {
     await act(() => new Promise((r) => setTimeout(r, 50)))
     expect(bars()).toBeGreaterThan(120)
     expectDefault(bars())
+  })
+
+  // The web's /trading saves its view with its layout: the visible bars as logical positions
+  // (viewport), the bar spacing, and its navigation defaults, which OpenAlgo web 2.0.4.0 stores
+  // as { defaultVisibleBars: 0 } with no defaultBarSpacing (demo.openalgo.in, 7 December 2026).
+  // Restored on the phone over a forced instrument, they kept the desktop's bar positions and,
+  // with no default spacing left (openalgo-charts chart-input.ts _patchNavigation), every reset
+  // fitted the whole history at the minimum spacing: about 330 hairline candles on any interval.
+  // A phone chart opens on its own latest bars at its own 8 px, whatever the saved view says.
+  test("with chart sync, the web's saved view (bar positions, spacing, navigation defaults) never sets the phone's: it opens on its latest bars at 8 px, and so does a new interval", async () => {
+    const state = fixtureState()
+    const chart = state.chart as Record<string, JSONValue>
+    state.interval = '15m'
+    // no study: this test is about the view, and the fixture's OpenScript study needs its runtime
+    chart.indicators = []
+    chart.navigation = {
+      defaultVisibleBars: 0,
+      mousePan: 'both',
+      panEnabled: true,
+      zoomEnabled: true,
+    }
+    chart.viewport = { from: 3, to: 300 }
+    chart.barSpacing = 1.2
+    const store = new Map([[WIDGET_KEYS.state, JSON.stringify(state)]])
+    const setup: ChartSetupInit = {
+      ...fixtureSetup(),
+      // a setup pane's flat settings can carry the same navigation default
+      settings: { 'navigation.defaultVisibleBars': 0 },
+      modules: { indicators: [], openscript: [] },
+    }
+    const { w, histories } = await openNifty15m({ width: 360, sync: { store, setup } })
+    const bars = () => w.dataController?.bars().length ?? 0
+    const view = () => w.chart.getVisibleLogicalRange()
+    const scale = w.chart.timeScale
+    const expectDefault = (count: number) => {
+      expect(scale.barSpacing).toBe(8)
+      expect(scale.rightOffset).toBe(4)
+      expect(view().to).toBeCloseTo(count - 1 + 4, 0)
+      expect(view().to - view().from).toBeLessThan(60)
+    }
+    expect(bars()).toBeGreaterThan(1_000)
+    expectDefault(bars())
+    // a reset (the widget's Reset view) is the same view
+    await act(async () => w.chart.resetScale())
+    expectDefault(bars())
+    // another interval is a new load: the default view again
+    const asked = histories().length
+    await act(async () => void (await w.setInterval('1h')))
+    await waitFor(() => histories().length > asked && bars() > 0 && w.interval() === '1h')
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expectDefault(bars())
+    // and the state the phone saves carries no view for the next chart to open on
+    await waitFor(() => store.get(WIDGET_KEYS.state) !== JSON.stringify(state))
+    const saved = JSON.parse(store.get(WIDGET_KEYS.state) as string)
+    expect(saved.chart.navigation?.defaultBarSpacing).toBe(8)
+  })
+
+  // Without chart sync the widget reads its own saved state, and keeps its view when the saved
+  // instrument and interval are the ones opening (openalgo-charts widget-persist.ts): bar positions
+  // from an earlier day's series. The phone reads it without the view (phoneView.ts).
+  test("without chart sync, the phone's own saved view of this instrument does not move the next open: it is on its latest bars at 8 px", async () => {
+    // a whole state the widget restores (the fixture's), saved on this instrument and interval
+    const saved = fixtureState()
+    const chart = saved.chart as Record<string, JSONValue>
+    Object.assign(saved, { symbol: 'NIFTY29DEC26FUT', exchange: 'NFO', interval: '15m' })
+    chart.indicators = []
+    chart.viewport = { from: 3, to: 300 }
+    chart.barSpacing = 1.2
+    chart.navigation = { defaultVisibleBars: 0, panEnabled: true, zoomEnabled: true }
+    // (without phoneViewStorage the widget restores it whole: 1.02 px on bars 3 to 300)
+    const { w } = await openNifty15m({ width: 360, saved })
+    const n = w.dataController?.bars().length ?? 0
+    const view = w.chart.getVisibleLogicalRange()
+    expect(n).toBeGreaterThan(1_000)
+    expect(w.chart.timeScale.barSpacing).toBe(8)
+    expect(view.to).toBeCloseTo(n - 1 + 4, 0)
+    expect(view.to - view.from).toBeLessThan(60)
   })
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {

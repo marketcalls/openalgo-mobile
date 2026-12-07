@@ -54,6 +54,7 @@ import { attachLiveCandles, type LiveCandles } from './liveCandles'
 import { createLiveSocket, type LiveSocket } from './liveSocket'
 import { DOM_BUNDLE } from './marker'
 import { createFacts, registerScripts } from './openscript'
+import { phoneViewStorage } from './phoneView'
 import { checkJournal, type SetupRun, STATE_KEY, startSetup } from './setup'
 import { chartTheme, keepAppPalette } from './theme'
 import { attachTrading, holdTradePushes } from './trading/glue'
@@ -303,7 +304,8 @@ function openPage(
       setup === null
         ? null
         : await startSetup({ setup, bridged, register: () => registerCode(setup) })
-    const storage = run?.storage ?? bridged
+    // the phone's own view on every open (phoneView.ts): the saved state is read without its view
+    const storage = phoneViewStorage(run?.storage ?? bridged)
     const [saved, stars] = await Promise.all([
       run === null ? savedInterval(storage) : run.interval,
       savedFavourites(storage),
