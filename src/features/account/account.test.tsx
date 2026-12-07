@@ -13,7 +13,16 @@ import { router, Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Dimensions, Keyboard, Linking, Platform, StyleSheet, Text } from 'react-native'
+import {
+  Alert,
+  Dimensions,
+  Keyboard,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+} from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import TabsLayout from '~/app/(app)/(tabs)/_layout'
 import AccountTab from '~/app/(app)/(tabs)/account'
@@ -65,6 +74,7 @@ import {
   signedIn,
 } from '../../../test/helpers/signedIn'
 import { useAnalyzer } from './api'
+import { USING_THE_APP } from './components/UsingTheApp'
 import { ONE_TAP_COPY } from './screens/OneTapScreen'
 import { SIGN_OUT_COPY } from './screens/SignOutScreen'
 import { signOut } from './signOut'
@@ -1252,6 +1262,68 @@ const confirmEveryAlert = () =>
   })
 
 // UX review 2026-12-07: two equal black buttons, and Save live with nothing changed
+// UX review 2026-12-07: Help & about was the setup matrix alone, with no way in
+describe('Help & about', () => {
+  test('a contents list first, then "Using the app" with its five questions, then the setup matrix', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/help' })
+    const contents = await screen.findByTestId('help-contents')
+    expect(
+      within(contents)
+        .getAllByRole('button')
+        .map((b) => b.props.accessibilityLabel),
+    ).toEqual([
+      'Go to Using the app',
+      'Go to What works where',
+      'Go to OpenAlgo on your PC',
+      'Go to Device sign-in',
+      'Go to Tunnels',
+      'Go to About',
+    ])
+    const using = screen.getByTestId('help-using')
+    for (const { q, a } of USING_THE_APP) {
+      expect(within(using).getByText(q)).toBeOnTheScreen()
+      expect(within(using).getByText(a)).toBeOnTheScreen()
+    }
+    expect(USING_THE_APP.map((x) => x.q)).toEqual([
+      'How does this phone sign in?',
+      'What does View only mean?',
+      'LIVE or ANALYZE?',
+      'How do I open a chart?',
+      'Where do my orders go?',
+    ])
+    // the matrix and the disclosure stay
+    expect(screen.getByTestId('help-where')).toHaveTextContent(/^What works where.*VPS installers/)
+    expect(screen.getByTestId('help-disclosure')).toBeOnTheScreen()
+    // in that order
+    const order = screen
+      .getAllByTestId(/^help-(contents|using|where|device|disclosure)$/)
+      .map((n) => n.props.testID)
+    expect(order).toEqual([
+      'help-contents',
+      'help-using',
+      'help-where',
+      'help-device',
+      'help-disclosure',
+    ])
+    // never the phrase the owner retired (2026-12-04)
+    expect(using).not.toHaveTextContent(/algorithmic/i)
+  })
+
+  test('a contents entry scrolls to its section', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/help' })
+    const lay = (y: number) => ({ nativeEvent: { layout: { x: 0, y, width: 400, height: 300 } } })
+    await fireEvent(await screen.findByTestId('help-device'), 'layout', lay(1840))
+    const scrollTo = jest.spyOn(
+      ScrollView.prototype as unknown as { scrollTo: () => void },
+      'scrollTo',
+    )
+    await userEvent.press(screen.getByRole('button', { name: 'Go to Device sign-in' }))
+    expect(scrollTo).toHaveBeenCalledWith({ y: 1840, animated: true })
+  })
+})
+
 // UX review 2026-12-07: Copy under 200 lines, times in UTC, and "mode live" read as trading
 describe('diagnostics: the screen', () => {
   test('Copy and Refresh come first, before the sections', async () => {
