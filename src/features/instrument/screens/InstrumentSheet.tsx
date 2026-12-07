@@ -1,22 +1,28 @@
 // The instrument sheet (design 17.2), Kite's: it opens at half height, and its header drags, or
-// its handle taps, it to full height. The header holds the symbol, the price and the watchlist
-// toggle; the body BUY and SELL, the chart, option chain (an NSE stock's once it is known to list
-// options) and GTT links, the depth, and at full height the day's quote. The depth panel holds the
-// sheet's one subscription (an index, with no book, holds its mode-2 quote instead); the rest only
-// read its quote. An expired or unknown contract shows only that, and takes no feed slot.
+// its handle taps, it to full height. The header holds the tabs header's chips, the symbol, the
+// price and the watchlist toggle; the body what the account holds in it, one row of actions (the
+// chart, option chain where the instrument lists options, GTT where the server serves it, and the
+// market depth page), the depth, and at full height the day's quote. BUY and SELL are pinned in
+// the footer, above the gesture bar, at any height; a view-only phone has them (and Create GTT)
+// disabled, with the reason over them. An index shows its day's quote at any height instead of
+// the depth. The depth panel holds the sheet's one subscription (an index, with no book, holds
+// its mode-2 quote instead); the rest only read its quote. An expired or unknown contract shows
+// only that, and takes no feed slot.
 import { type Href, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { DepthPanel } from '~/features/depth'
 import { BrokerBanner } from '~/market/components/SessionBanners'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { useGttSupport } from '~/market/gtt/queries'
 import { isQuoteOnly } from '~/market/instruments/exchanges'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { useInstrument, useIsUnknown } from '~/market/instruments/useInstrument'
-import { chartHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
+import { chartHref, depthHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
 import { useOptionChainTarget } from '~/market/optionChain'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import type { Side } from '~/market/types'
 import { Badge } from '~/ui/Badge'
 import { BottomSheet } from '~/ui/BottomSheet'
@@ -25,6 +31,7 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { HeldLine } from '../components/HeldLine'
 import { QuoteDetails } from '../components/QuoteDetails'
 import { SheetHeader } from '../components/SheetHeader'
 
@@ -32,6 +39,10 @@ const SNAP_POINTS = [0.5, 1] as const
 const CHART: IconName = { ios: 'chart.xyaxis.line', android: 'show_chart' }
 const CHAIN: IconName = { ios: 'list.bullet.rectangle', android: 'view_list' }
 const GTT: IconName = { ios: 'clock', android: 'schedule' }
+const DEPTH: IconName = { ios: 'chart.bar.xaxis', android: 'stacked_bar_chart' }
+
+/** The action labels grow with the OS font only this far, so four share one row (ux-bar G9). */
+const MAX_SCALE = 1.3
 
 type Key = { exchange: string; symbol: string }
 
@@ -41,6 +52,9 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
   const inst = useInstrument(exchange, symbol)
   const unknown = refused || inst.unknown
   const [expanded, setExpanded] = useState(false)
+  // The sheet is replaced, not stacked under: a push after a modal would sit beneath it on iOS.
+  const go = (href: string) => router.replace(href as Href)
+  const trades = !unknown && !inst.loading && !isQuoteOnly(exchange)
   return (
     <BottomSheet
       testID="instrument-sheet"
@@ -48,6 +62,7 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
       onClose={router.back}
       onSnap={(index) => setExpanded(index === 1)}
       header={<SheetHeader exchange={exchange} symbol={symbol} priced={!unknown} />}
+      footer={trades ? <Trade exchange={exchange} symbol={symbol} go={go} /> : undefined}
     >
       <View style={styles.body}>
         <BrokerBanner />
@@ -61,6 +76,7 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
             symbol={symbol}
             meta={inst.meta ?? { exchange, symbol, name: '' }}
             expanded={expanded}
+            go={go}
           />
         )}
       </View>
@@ -69,27 +85,27 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
 }
 
 function Body(
-  p: Key & { meta: Pick<InstrumentMeta, 'exchange' | 'symbol' | 'name'>; expanded: boolean },
+  p: Key & {
+    meta: Pick<InstrumentMeta, 'exchange' | 'symbol' | 'name'>
+    expanded: boolean
+    go: (href: string) => void
+  },
 ) {
-  const { exchange, symbol } = p
-  const router = useRouter()
+  const { exchange, symbol, go } = p
   const gtt = useGttSupport(exchange)
-  // The sheet is replaced, not stacked under: a push after a modal would sit beneath it on iOS.
-  const go = (href: string) => router.replace(href as Href)
+  const viewOnly = useViewOnly()
+  const blocked = useBrokerBlocked()
   const quoteOnly = isQuoteOnly(exchange)
   const chain = useOptionChainTarget(p.meta)
   return (
     <>
-      {quoteOnly ? (
-        <IndexQuote exchange={exchange} symbol={symbol} />
-      ) : (
-        <Trade exchange={exchange} symbol={symbol} go={go} />
-      )}
-      <View style={styles.actions}>
+      {quoteOnly ? <IndexQuote exchange={exchange} symbol={symbol} /> : null}
+      {quoteOnly ? null : <HeldLine exchange={exchange} symbol={symbol} />}
+      <View testID="inst-actions" style={styles.actions}>
         <Action
           testID="inst-chart"
           icon={CHART}
-          title="View chart"
+          title="Chart"
           onPress={() => go(chartHref(exchange, symbol))}
         />
         {chain ? (
@@ -105,14 +121,23 @@ function Body(
             testID="inst-gtt"
             icon={GTT}
             title="Create GTT"
+            disabled={viewOnly || blocked}
             onPress={() => go(gttHref({ exchange, symbol }))}
           />
         ) : null}
+        {quoteOnly ? null : (
+          <Action
+            testID="inst-depth"
+            icon={DEPTH}
+            title="Depth"
+            onPress={() => go(depthHref(exchange, symbol))}
+          />
+        )}
       </View>
       {quoteOnly ? null : (
         <DepthPanel exchange={exchange} symbol={symbol} onLevel={(t) => go(ticketHref(t))} />
       )}
-      {p.expanded ? <QuoteDetails exchange={exchange} symbol={symbol} /> : null}
+      {quoteOnly || p.expanded ? <QuoteDetails exchange={exchange} symbol={symbol} /> : null}
     </>
   )
 }
@@ -123,62 +148,98 @@ function IndexQuote({ exchange, symbol }: Key) {
   return null
 }
 
-/** BUY (green) and SELL (red), side by side; disabled while the broker is blocked. */
+/**
+ * BUY (green) and SELL (red), side by side in the footer; disabled while the broker is blocked
+ * (its banner says why) or the phone is view only (the reason shows over them).
+ */
 function Trade({ exchange, symbol, go }: Key & { go: (href: string) => void }) {
+  const { c } = useTheme()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const trade = (action: Side) => go(ticketHref({ exchange, symbol, action }))
   return (
-    <View style={styles.pair}>
-      <View style={styles.fill}>
-        <Button
-          testID="inst-buy"
-          title="BUY"
-          variant="buy"
-          disabled={blocked}
-          onPress={() => trade('BUY')}
-        />
-      </View>
-      <View style={styles.fill}>
-        <Button
-          testID="inst-sell"
-          title="SELL"
-          variant="sell"
-          disabled={blocked}
-          onPress={() => trade('SELL')}
-        />
+    <View style={[styles.footer, { borderTopColor: c.border }]}>
+      <ViewOnlyNote />
+      <View style={styles.pair}>
+        <View style={styles.fill}>
+          <Button
+            testID="inst-buy"
+            title="BUY"
+            variant="buy"
+            disabled={blocked || viewOnly}
+            onPress={() => trade('BUY')}
+          />
+        </View>
+        <View style={styles.fill}>
+          <Button
+            testID="inst-sell"
+            title="SELL"
+            variant="sell"
+            disabled={blocked || viewOnly}
+            onPress={() => trade('SELL')}
+          />
+        </View>
       </View>
     </View>
   )
 }
 
-function Action(p: { testID: string; icon: IconName; title: string; onPress: () => void }) {
+/** One of the row's actions: its icon over its label, an equal share of the row. */
+function Action(p: {
+  testID: string
+  icon: IconName
+  title: string
+  disabled?: boolean
+  onPress: () => void
+}) {
   const { c } = useTheme()
   return (
     <Pressable
       testID={p.testID}
       accessibilityRole="button"
+      accessibilityLabel={p.title}
+      accessibilityState={{ disabled: p.disabled === true }}
+      disabled={p.disabled}
       onPress={p.onPress}
-      style={[styles.action, { borderColor: c.border }]}
+      style={[styles.action, { borderColor: c.border }, p.disabled && styles.off]}
     >
-      <Icon name={p.icon} size={16} color={c.primary} />
-      <Text style={[styles.actionLabel, { color: c.primary }]}>{p.title}</Text>
+      <Icon name={p.icon} size={20} color={c.primary} />
+      <Text
+        variant="caption"
+        numberOfLines={2}
+        maxFontSizeMultiplier={MAX_SCALE}
+        style={[styles.actionLabel, { color: c.primary }]}
+      >
+        {p.title}
+      </Text>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: 16, paddingBottom: 16, gap: 16 },
+  footer: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   pair: { flexDirection: 'row', gap: 12 },
   fill: { flex: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // one row whatever the count: each action takes an equal share
+  actions: { flexDirection: 'row', gap: 8 },
   action: {
-    minHeight: 44,
-    flexDirection: 'row',
+    flex: 1,
+    minHeight: 56,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
   },
-  actionLabel: { fontWeight: '600' },
+  actionLabel: { fontWeight: '600', textAlign: 'center' },
+  off: { opacity: 0.5 },
 })
