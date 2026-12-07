@@ -63,8 +63,11 @@ describe('phoneFigure', () => {
     // labels on screen instead.
     expect(xaxis.tickvals).toEqual(range(0, 47, 1))
     expect(xaxis.ticktext).toEqual(range(23_000, 47, 50).map(String))
-    // the hidden end labels never widen the plot's side margins
-    expect(xaxis.automargin).toBe('height')
+    // nothing measures every label: Plotly's per-label overflow check measures them all again after
+    // each one, and automargin each label's group, which over GEX's 81 strikes on two charts
+    // took a first draw 6.6 s and timed out CI's e2e (run 47806030490)
+    expect(xaxis.automargin).toBe(false)
+    expect(xaxis.ticklabeloverflow).toBe('allow')
     // the index axis stays: the line and its label keep their x
     expect(xaxis.tickmode).toBe('array')
     expect(out.shapes).toEqual(fig.layout.shapes)
@@ -93,9 +96,10 @@ describe('phoneFigure', () => {
       expect(ax.tickangle).toBe(0)
       expect(ax.exponentformat).toBe('none')
     }
-    // the strike axis grows the bottom margin only (its end labels would widen the sides)
-    expect(xaxis.automargin).toBe('height')
+    // the strike axis's one row of labels fits the bottom margin; the y axis's grow the left
+    expect(xaxis.automargin).toBe(false)
     expect(yaxis.automargin).toBe(true)
+    expect((out.margin as Obj).b).toBeGreaterThanOrEqual(64)
     expect(((out.legend as Obj).font as Obj).size).toBe(12)
     expect(((out.hoverlabel as Obj).font as Obj).size).toBe(13)
     expect((out.hoverlabel as Obj).bgcolor).toBe('#1e293b')

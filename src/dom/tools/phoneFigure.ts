@@ -212,8 +212,19 @@ export function phoneFigure<F extends Figure>(fig: F, width: number, tool = ''):
     // the hover's x label from the ticks: axes.js tickText). strikeLabels.ts shows a readable few
     // of them on screen, more as the trader zooms in.
     const all = bars.labels.map((_, i) => i)
-    // the end strikes' labels, hidden or not, would widen the side margins: only the height grows
-    layout.xaxis = { ...xaxis, tickvals: all, ticktext: bars.labels, automargin: 'height' }
+    // Nothing measures every label. Plotly's default overflow check measures them all again after
+    // placing each one (axes.js drawLabels: positionLabels runs _adjustTickLabelsOverflow per label),
+    // and automargin measures each label's group, uncached (calcLabelLevelBbox). Over 81 strikes on
+    // GEX's two charts a first draw took 6.6 s on a fast emulator and timed out CI's e2e (run
+    // 47806030490); without both it takes 45 ms. strikeLabels.ts hides a shown label past the
+    // plot's edge instead, and one row of labels fits the bottom margin (64 px, or a page's 80).
+    layout.xaxis = {
+      ...xaxis,
+      tickvals: all,
+      ticktext: bars.labels,
+      automargin: false,
+      ticklabeloverflow: 'allow',
+    }
     layout.bargap = 0.08
     layout.bargroupgap = 0
   }
