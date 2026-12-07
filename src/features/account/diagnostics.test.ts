@@ -1,6 +1,6 @@
 import type { AuthDiagnostics } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
-import { buildDiagnostics, capabilityReport, serializeDiagnostics } from './diagnostics'
+import { buildDiagnostics, capabilityReport, istLogLine, serializeDiagnostics } from './diagnostics'
 
 // a key-shaped value a server message or a log line may still carry (device-only design 7)
 const KEY = 'ab'.repeat(32)
@@ -24,6 +24,34 @@ describe('capabilityReport', () => {
     expect(row('orderStream')?.on).toBe(true)
     expect(row('optionchainGreeks')).toMatchObject({ on: false })
     expect(row('optionchainGreeks')?.reason).toContain('needs 2.0.2.0')
+  })
+})
+
+// UX review 2026-12-07: the log read in UTC on a phone in India
+describe('istLogLine', () => {
+  test("a line's leading UTC time (the logger's) reads in IST, to the millisecond", () => {
+    expect(istLogLine('2026-12-07T05:25:28.363Z DEBUG [ws] ← auth_ok')).toBe(
+      '2026-12-07 10:55:28.363 IST DEBUG [ws] ← auth_ok',
+    )
+  })
+
+  test('past 18:30 UTC it is the next IST day', () => {
+    expect(istLogLine('2026-12-07T20:00:00.000Z INFO [x] y')).toBe(
+      '2026-12-08 01:30:00.000 IST INFO [x] y',
+    )
+  })
+
+  test('a line of no leading time, or a time inside it, stays as it is', () => {
+    expect(istLogLine('line 5')).toBe('line 5')
+    expect(istLogLine('INFO at 2026-12-07T05:25:28.363Z')).toBe('INFO at 2026-12-07T05:25:28.363Z')
+  })
+
+  test('the report carries the log lines in IST, for the screen and the copy alike', () => {
+    const r = buildDiagnostics({
+      ...base(),
+      logs: ['2026-12-07T05:25:28.363Z INFO [ws] state live'],
+    })
+    expect(r.logs).toEqual(['2026-12-07 10:55:28.363 IST INFO [ws] state live'])
   })
 })
 

@@ -1252,6 +1252,52 @@ const confirmEveryAlert = () =>
   })
 
 // UX review 2026-12-07: two equal black buttons, and Save live with nothing changed
+// UX review 2026-12-07: Copy under 200 lines, times in UTC, and "mode live" read as trading
+describe('diagnostics: the screen', () => {
+  test('Copy and Refresh come first, before the sections', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    await screen.findByTestId('diag-signin')
+    const order = screen
+      .getAllByTestId(/^(diagnostics-copy|diagnostics-refresh|diag-signin|diag-log-toggle)$/)
+      .map((n) => n.props.testID)
+    expect(order).toEqual([
+      'diagnostics-copy',
+      'diagnostics-refresh',
+      'diag-signin',
+      'diag-log-toggle',
+    ])
+  })
+
+  test('the log is folded until asked for, and its times read in IST', async () => {
+    await setup()
+    log.info('test', 'a line to find')
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const toggle = await screen.findByTestId('diag-log-toggle')
+    expect(toggle).toHaveProp('accessibilityState', expect.objectContaining({ expanded: false }))
+    expect(toggle).toHaveTextContent(/^Show/)
+    expect(screen.queryByText(/a line to find/)).toBeNull()
+    await userEvent.press(toggle)
+    expect(screen.getByTestId('diag-log-toggle')).toHaveProp(
+      'accessibilityState',
+      expect.objectContaining({ expanded: true }),
+    )
+    expect(screen.getByText(/a line to find/)).toHaveTextContent(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} IST INFO \[test\] a line to find$/,
+    )
+    await userEvent.press(screen.getByTestId('diag-log-toggle'))
+    expect(screen.queryByText(/a line to find/)).toBeNull()
+  })
+
+  test('the live feed line names the feed setting "feed:", never a "mode" that reads as trading', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const feed = await screen.findByTestId('diag-feed')
+    expect(feed).toHaveTextContent(/, feed: live$/)
+    expect(feed).not.toHaveTextContent(/mode/)
+  })
+})
+
 describe('server settings: what it shows and asks', () => {
   const NEW = 'https://algo2.example.com'
 
