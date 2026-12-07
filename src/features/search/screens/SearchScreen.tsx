@@ -3,7 +3,8 @@
 // (`pick` = the token of the chart that opened it) hands the row back to that chart, which changes
 // its instrument in place, and closes. Category tabs filter one search on the phone (0.3.0 design
 // 8.3), and each row's toggle adds to or removes from the current watchlist (design 8.4). Before
-// a query, the last ten instruments opened, added or picked here show as recent searches.
+// a query, the last ten instruments opened, added (by the row or its toggle) or picked here show
+// as recent searches.
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -117,8 +118,12 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     say(result === 'added' ? `Added ${symbol} to ${name ?? 'the list'}` : ADD_RESULT[result])
   }
 
-  /** The row's toggle: in the current list it goes, else it is added, as the store has it now. */
-  const onToggle = async ({ exchange, symbol }: Instrument) => {
+  /**
+   * The row's toggle: in the current list it goes, else it is added, as the store has it now. An
+   * add is remembered as a recent search.
+   */
+  const onToggle = async (row: Instrument) => {
+    const { exchange, symbol } = row
     const key = `${exchange}:${symbol}`
     if (toggling.current.has(key)) return
     toggling.current.add(key)
@@ -132,6 +137,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
         say(result === 'ok' ? `Removed ${symbol} from ${list.name}` : ADD_RESULT.missing)
       } else {
         const result = await watchlists.getState().apply(addItem, list.id, item)
+        if (result === 'added') recents.remember(row)
         say(result === 'added' ? `Added ${symbol} to ${list.name}` : ADD_RESULT[result])
       }
     } catch (e) {

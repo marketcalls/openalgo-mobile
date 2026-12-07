@@ -1,6 +1,7 @@
 // Recent searches (UX review 2026-12-07): the last ten instruments opened, added or picked from
 // search, newest first, kept in this profile's storage as `recentSearches` and shown while the
-// query is empty. A toggle alone is not remembered: it changes a list, it is not a look-up.
+// query is empty. A row's toggle that adds it to the watchlist is a search found, so it is
+// remembered too (UX re-score 2026-12-07); one that removes it is not.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import type { ProfileStorage } from '~/core/config/storage'

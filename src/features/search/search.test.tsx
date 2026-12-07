@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
+import { createTickStore } from '~/core/realtime/tickStore'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { awaitSymbolPick } from '~/market/chart/symbolPick'
 import { instrumentHref } from '~/market/links'
@@ -43,6 +44,8 @@ const CE: Row = { symbol: 'NIFTY30DEC2624000CE', exchange: 'NFO', instrumenttype
 
 const setup = (o: { rows?: Row[]; fail?: boolean } = {}) => {
   const kv = memoryKV()
+  // the quote store the ranking reads an underlying's last price from
+  const store = createTickStore((fn) => fn(), { evictAfterMs: 0 })
   const storage = profileStorage(kv, 'p1')
   const call = jest.fn(async (_id: string, _body: unknown, _schema: unknown) => {
     if (o.fail) throw new ApiError({ kind: 'Server', status: 500, endpoint: 'search' })
@@ -50,6 +53,7 @@ const setup = (o: { rows?: Row[]; fail?: boolean } = {}) => {
   })
   const services = {
     api: { call },
+    store,
     storage,
     caps: { get: () => ({ version: '2.0.3.5' }) },
     profile: { get: () => ({ id: 'p1' }) },
@@ -69,7 +73,7 @@ const setup = (o: { rows?: Row[]; fail?: boolean } = {}) => {
   const ui = (addTo?: string, pick?: string) => wrap(<SearchScreen addTo={addTo} pick={pick} />)
   /** The route itself, which reads its params. */
   const route = () => wrap(<SearchRoute />)
-  return { kv, call, ui, route }
+  return { kv, call, ui, route, store }
 }
 
 const type = (t: string) => fireEvent.changeText(screen.getByTestId('search-input'), t)
@@ -448,6 +452,32 @@ describe('SearchScreen', () => {
     )
   })
 
+  // UX re-score 2026-12-07: NIFTY's options started at deep in-the-money strikes
+  test("the options list nearest the money first when the quote store holds the underlying's price", async () => {
+    const ce = (k: number) => ({
+      symbol: `NIFTY08DEC26${k}CE`,
+      exchange: 'NFO',
+      name: 'NIFTY',
+      expiry: '08-DEC-26',
+      strike: k,
+      instrumenttype: 'CE',
+    })
+    const h = setup({ rows: [NIFTY, ce(22050), ce(22100), ce(25700), ce(25750), ce(25800)] })
+    // the watchlist's index strip had NIFTY a moment ago
+    h.store.put('NSE_INDEX:NIFTY', { ltp: 25763.85 }, 'ws')
+    await render(h.ui())
+    await type('nifty')
+    await settle()
+    await fireEvent.press(screen.getByTestId('search-tab-OPTIONS'))
+    expect(listed()).toEqual([
+      'NFO-NIFTY08DEC2625750CE',
+      'NFO-NIFTY08DEC2625800CE',
+      'NFO-NIFTY08DEC2625700CE',
+      'NFO-NIFTY08DEC2622100CE',
+      'NFO-NIFTY08DEC2622050CE',
+    ])
+  })
+
   test('shows at most 100 rows', async () => {
     const many = Array.from({ length: 130 }, (_, i) => ({ symbol: `S${i}`, exchange: 'NSE' }))
     const h = setup({ rows: many })
@@ -644,14 +674,33 @@ describe('SearchScreen', () => {
       expect(h.kv.data.has('oa.p1.recentSearches')).toBe(false)
     })
 
-    test('a toggle alone (add or remove) is not a search the phone remembers', async () => {
+    // UX re-score 2026-12-07: only a row opened was remembered, not one added to the watchlist
+    test('a toggle that adds to the watchlist is remembered as a search; one that removes is not', async () => {
       const h = setup()
       await render(h.ui())
       await type('it')
       await settle()
       await act(async () => void fireEvent.press(screen.getByTestId('search-toggle-NSE-ITC')))
       await settle(0)
-      expect(stored(h.kv)).toBeNull()
+      expect(stored(h.kv)?.map((r) => r.symbol)).toEqual(['ITC'])
+      // it shows as a recent once the query is cleared
+      await type('')
+      await settle(0)
+      expect(
+        within(screen.getByTestId('search-recents')).getByTestId('search-row-NSE-ITC'),
+      ).toBeOnTheScreen()
+      // a removal is not a search: NIFTY, added then removed, is remembered once, for its add
+      await type('ni')
+      await settle()
+      await act(
+        async () => void fireEvent.press(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')),
+      )
+      await settle(0)
+      await act(
+        async () => void fireEvent.press(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')),
+      )
+      await settle(0)
+      expect(stored(h.kv)?.map((r) => r.symbol)).toEqual(['NIFTY', 'ITC'])
     })
   })
 })
