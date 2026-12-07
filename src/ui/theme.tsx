@@ -30,6 +30,12 @@ export type ChromePalette = {
   /** The tint behind a price that just ticked up or down. */
   flashUp: string
   flashDown: string
+  /**
+   * A neutral tint behind a price that just ticked, either way: for a cell whose figures are
+   * already in the profit or loss colour (the option chain's LTP over its red or green change),
+   * where a red tint under red text read poorly in dark (UX re-score 2026-12-07).
+   */
+  flash: string
 }
 
 /** `#rrggbb` at `alpha` (0 to 1) as `#rrggbbaa`. */
@@ -54,6 +60,8 @@ function chrome(scheme: Scheme): ChromePalette {
     // light enough that the profit or loss text on it keeps four fifths of its contrast
     flashUp: withAlpha(trade.profit, dark ? 0.15 : 0.1),
     flashDown: withAlpha(trade.loss, dark ? 0.15 : 0.1),
+    // the foreground, faint: seen on the background, and the red or green on it keeps its contrast
+    flash: withAlpha(c.foreground, dark ? 0.14 : 0.08),
   }
 }
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { withTiming } from 'react-native-reanimated'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -31,6 +32,7 @@ import { ARB_MAX_LIVE } from '~/market/arbitrage/spread'
 import type { MasterRow } from '~/market/master/db'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { LEGGING_RISK } from '~/market/orders/basket'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
 import { tokens } from '~/ui/tokens'
@@ -320,7 +322,13 @@ async function fillMaster(db = masterDb, day = istDate(T0)) {
 }
 
 async function setup(
-  o: { routes?: Record<string, Route>; profile?: Partial<ServerProfile>; master?: boolean } = {},
+  o: {
+    routes?: Record<string, Route>
+    profile?: Partial<ServerProfile>
+    master?: boolean
+    /** What the sign-in granted; without write:orders the phone is view only. */
+    scopes?: readonly DeviceScope[]
+  } = {},
 ) {
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...o.routes })
   sockets = fakeSockets()
@@ -328,7 +336,7 @@ async function setup(
   if (o.master !== false) await fillMaster()
   const profile = { ...PROFILE, ...o.profile }
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(profile)
+  const seed = signedIn(profile, { scopes: o.scopes })
   bearer = seed.accessToken
   const kv = memoryKV({
     [`oa.${PID}.hasDevice`]: '1',
@@ -585,8 +593,9 @@ test('polling mode, home network: one multiquotes per 5 s for the visible rows; 
     },
   })
   await open()
-  expect(text('arb-conn')).toBe('Polling')
-  expect(screen.getAllByText('Polling')).toHaveLength(1)
+  expect(text('arb-conn')).toBe('Feed: polling')
+  // it stands in for the Polling badge: never both
+  expect(screen.queryByTestId('badge-polling')).toBeNull()
   expect(text('arb-status-text')).toContain('visible rows every 5 s')
   expect(acquired).toEqual([])
   const snapshots = quoted().length
@@ -958,7 +967,9 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     await setup()
     await open()
     expect(screen.getAllByText('LIVE')).toHaveLength(1)
-    expect(text('arb-conn')).toBe('Live')
+    // the feed, named so (UX re-score 2026-12-07): beside ANALYZE or LIVE a bare "Live" read as a
+    // second trading mode
+    expect(text('arb-conn')).toBe('Feed: live')
     expect(screen.getByTestId('arb-conn')).toHaveStyle({ backgroundColor: tokens.dark.muted })
     expect(text('arb-status-text')).toMatch(/^604 of 604 pairs · ranked 10:00:0\d$/)
     expect(screen.queryByTestId('badge-http')).toBeNull()
@@ -1080,6 +1091,38 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     await pass(20)
     expect(screen.getByTestId('arb-limit').props.accessibilityState).toEqual({ selected: true })
     expect(screen.getByTestId('arb-far-price').props.value).toBe('26180.9')
+  })
+
+  // UX re-score 2026-12-07: Review spread was live on a view-only phone, with no reason
+  test('a view-only phone: Review spread is disabled with the reason over it, and the sheet carries the mode chips', async () => {
+    await setup({ scopes: ['read:market', 'read:account'] })
+    await act(async () => useConnection.getState().set({ analyzer: 'analyze' }))
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    const sheet = within(screen.getByTestId('arb-trade-sheet'))
+    expect(sheet.getByTestId('mode-chips')).toBeTruthy()
+    expect(sheet.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(sheet.getByTestId('badge-view-only')).toBeTruthy()
+    const footer = within(screen.getByTestId('arb-trade-sheet-footer'))
+    expect(footer.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    // the prices are two-sided: only the sign-in holds Review
+    expect(screen.queryByTestId('arb-issue')).toBeNull()
+    expect(disabled('arb-review')).toBe(true)
+    await press('arb-review')
+    expect(screen.queryByTestId('basket-review')).toBeNull()
+  })
+
+  test('a phone that may trade: no reason, and Review spread is live', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), 'NIFTY')
+    await pass(20)
+    await press('arb-row-NFO-NIFTY-NEAR-NEXT')
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
+    expect(disabled('arb-review')).toBe(false)
   })
 
   test('prices read as the ticket reads them; a refusal is the web sentence and holds Review (ARB-T4, ARB-T5)', async () => {

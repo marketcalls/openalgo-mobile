@@ -4,8 +4,10 @@
 // a long underlying ellipsizes first (G9). Then the connection badges when any is true (the mode is
 // not among them: one badge per screen, G16) and, under polling, how often prices refresh. Row 2
 // (44 dp): the two nearest expiries (they scroll when they do not fit), then More, the Price/Greeks
-// switch and the strike count, always in view (OC-1). The Greeks view adds its five chips, and the
-// column heads close the header.
+// switch and the strike count, always in view (OC-1). The Greeks view adds its five chips; then a
+// CALLS | PUTS line names each half of the ladder, and the column heads close the header. The rows
+// keep the screen's 16 dp gutter, so the strike count never touches the edge (UX re-score
+// 2026-12-07).
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useQuoteFrom } from '~/core/realtime/useQuote'
 import { useConnection } from '~/core/services/connection'
@@ -33,6 +35,8 @@ import { MAX_SCALE, STRIKE_WIDTH } from './StrikeRow'
 const BACK: IconName = { ios: 'chevron.left', android: 'arrow_back' }
 /** The expiries shown as chips; More lists them all. */
 const CHIPS = 2
+/** The screen's gutter: the header's rows keep it at both edges. */
+const GUTTER = 16
 
 export function ChainHeader(p: {
   topInset: number
@@ -156,7 +160,29 @@ export function ChainHeader(p: {
           ))}
         </View>
       ) : null}
+      <SideHeads />
       <ColumnHeads view={p.view} greeks={p.greeks} />
+    </View>
+  )
+}
+
+/** CALLS over the left half, PUTS over the right, either side of the strike column. */
+function SideHeads() {
+  const head = (label: string) => (
+    <Text
+      tone="muted"
+      maxFontSizeMultiplier={MAX_SCALE}
+      numberOfLines={1}
+      style={[styles.sideHead, styles.center]}
+    >
+      {label}
+    </Text>
+  )
+  return (
+    <View testID="oc-sides" style={styles.sides}>
+      <View style={styles.side}>{head('CALLS')}</View>
+      <View style={styles.strike} />
+      <View style={styles.side}>{head('PUTS')}</View>
     </View>
   )
 }
@@ -264,19 +290,19 @@ function Chip(p: {
 }
 
 const styles = StyleSheet.create({
-  row1: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 12 },
+  row1: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: GUTTER },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   underlying: { flexShrink: 1, minHeight: 44, justifyContent: 'center', paddingRight: 8 },
   big: { fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
   // its own width, at the row's end: the underlying, not the price, gives way (G9)
   spot: { marginLeft: 'auto', flexShrink: 0, alignItems: 'flex-end', paddingRight: 8 },
   change: { fontSize: 12, fontVariant: ['tabular-nums'] },
-  badges: { paddingHorizontal: 12, paddingBottom: 4 },
-  note: { fontSize: 12, paddingHorizontal: 12, paddingBottom: 4 },
-  row2: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 12 },
+  badges: { paddingHorizontal: GUTTER, paddingBottom: 4 },
+  note: { fontSize: 12, paddingHorizontal: GUTTER, paddingBottom: 4 },
+  row2: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: GUTTER },
   fill: { flex: 1 },
-  chipRow: { alignItems: 'center', gap: 6, paddingLeft: 12, paddingRight: 6 },
-  greekRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
+  chipRow: { alignItems: 'center', gap: 6, paddingLeft: GUTTER, paddingRight: 6 },
+  greekRow: { flexDirection: 'row', gap: 6, paddingHorizontal: GUTTER, paddingBottom: 6 },
   chip: {
     minHeight: 32,
     paddingHorizontal: 10,
@@ -285,6 +311,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipText: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  sides: { flexDirection: 'row', alignItems: 'center', minHeight: 20, paddingTop: 4 },
+  sideHead: { flex: 1, fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
   colhead: {
     height: 24,
     flexDirection: 'row',

@@ -1,6 +1,7 @@
-// Diagnostics (design 7.2): what the app sees, as one redacted report that can be copied. Copy
-// and Refresh come first; the log lines, in IST, stay folded until asked for (UX review
-// 2026-12-07).
+// Diagnostics (design 7.2): what the app sees, as one redacted report that can be copied. A plain
+// line comes first, "All checks OK" or the problems named in plain words (UX re-score 2026-12-07),
+// then Copy and Refresh; the server's feature list (its gate names are the app's own words) and
+// the log lines, in IST, stay folded until asked for, each behind a 44 dp button.
 
 import * as Clipboard from 'expo-clipboard'
 import Constants from 'expo-constants'
@@ -14,6 +15,7 @@ import { getLogLines } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
 import { useGttSupport } from '~/market/gtt/queries'
 import type { GttSupport } from '~/market/gtt/support'
+import { useToneColors } from '~/ui/Badge'
 import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
@@ -24,6 +26,7 @@ import {
   type DiagnosticsInput,
   type SignInReport,
   serializeDiagnostics,
+  summaryLine,
 } from '../diagnostics'
 
 const GTT_MARK: Record<GttSupport['state'], string> = { yes: 'on ', no: 'off', unknown: '?  ' }
@@ -45,6 +48,7 @@ export function DiagnosticsScreen() {
   const { c } = useTheme()
   const [copied, setCopied] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
+  const [capsOpen, setCapsOpen] = useState(false)
   // a snapshot, taken when the screen opens or "Refresh" is pressed; GTT support stays live, as
   // opening the screen may be what settles it (one read of the GTT book)
   const [taken, setTaken] = useState(() => snapshot(s, auth))
@@ -59,6 +63,7 @@ export function DiagnosticsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.body}>
       <ScreenHeader title="Diagnostics" />
+      <Summary problems={report.problems} />
       <View style={styles.actions}>
         <View style={styles.fill}>
           <Button
@@ -91,19 +96,37 @@ export function DiagnosticsScreen() {
           </Text>
         ))}
       </Section>
-      <Section title="Capabilities">
-        {report.capabilities.length === 0 ? <Text tone="muted">Not probed yet</Text> : null}
-        {report.capabilities.map((row) => (
-          <Text key={row.feature} variant="caption" testID={`cap-${row.feature}`}>
-            {`${row.on ? 'on ' : 'off'}  ${row.feature}: ${row.reason}`}
+      <View style={styles.section}>
+        <View style={styles.foldHead}>
+          <Text variant="heading" style={styles.fill}>
+            Server features
           </Text>
-        ))}
-        {report.gtt ? (
+          {report.capabilities.length > 0 || report.gtt ? (
+            <Toggle
+              testID="diag-caps-toggle"
+              open={capsOpen}
+              label={capsOpen ? 'Hide' : 'Show'}
+              hint={`${capsOpen ? 'Hide' : 'Show'} the server's features`}
+              onPress={() => setCapsOpen((o) => !o)}
+            />
+          ) : null}
+        </View>
+        <Text testID="diag-caps-summary" variant="caption" tone="muted">
+          {capsLine(report)}
+        </Text>
+        {capsOpen
+          ? report.capabilities.map((row) => (
+              <Text key={row.feature} variant="caption" testID={`cap-${row.feature}`}>
+                {`${row.on ? 'on ' : 'off'}  ${row.feature}: ${row.reason}`}
+              </Text>
+            ))
+          : null}
+        {capsOpen && report.gtt ? (
           <Text variant="caption" testID="cap-gtt">
             {`${GTT_MARK[report.gtt.state]}  gtt: ${report.gtt.reason}`}
           </Text>
         ) : null}
-      </Section>
+      </View>
       <Section title="Live feed">
         {/* the profile's feed setting, live or polling: never "mode", which reads as trading */}
         <Text variant="mono" testID="diag-feed">
@@ -118,22 +141,17 @@ export function DiagnosticsScreen() {
         <Text variant="caption">{`${report.store.keys} keys, ${report.store.ticksIn} ticks, ${report.store.flushes} flushes`}</Text>
       </Section>
       <View style={styles.section}>
-        <View style={styles.logHead}>
+        <View style={styles.foldHead}>
           <Text variant="heading" style={styles.fill}>
             {`Last ${DIAGNOSTIC_LOG_LINES} log lines`}
           </Text>
-          <Pressable
+          <Toggle
             testID="diag-log-toggle"
-            accessibilityRole="button"
-            accessibilityLabel={`${logOpen ? 'Hide' : 'Show'} the log lines`}
-            accessibilityState={{ expanded: logOpen }}
+            open={logOpen}
+            label={logOpen ? 'Hide' : `Show ${report.logs.length}`}
+            hint={`${logOpen ? 'Hide' : 'Show'} the log lines`}
             onPress={() => setLogOpen((o) => !o)}
-            style={styles.toggle}
-          >
-            <Text style={styles.toggleLabel}>
-              {logOpen ? 'Hide' : `Show ${report.logs.length}`}
-            </Text>
-          </Pressable>
+          />
         </View>
         <Text variant="caption" tone="muted">
           Times in IST. Copy diagnostics includes them.
@@ -150,6 +168,57 @@ export function DiagnosticsScreen() {
           : null}
       </View>
     </ScrollView>
+  )
+}
+
+/** The report's first line: all well, or what is wrong, in the warning colours. */
+function Summary({ problems }: { problems: readonly string[] }) {
+  const { c } = useTheme()
+  const ok = problems.length === 0
+  const warning = useToneColors('warning')
+  const [bg, fg] = ok ? [c.muted, c.foreground] : [warning.bg, warning.fg]
+  return (
+    <View style={[styles.summary, { backgroundColor: bg }]}>
+      <Text
+        testID="diag-summary"
+        accessibilityRole="summary"
+        style={[styles.summaryText, { color: fg }]}
+      >
+        {summaryLine(problems)}
+      </Text>
+    </View>
+  )
+}
+
+/** "9 of 10 on", with GTT's state when the server's GTT support is settled. */
+function capsLine(r: ReturnType<typeof buildDiagnostics>): string {
+  const rows = r.capabilities
+  if (rows.length === 0) return 'Not checked yet'
+  const on = rows.filter((x) => x.on).length
+  const gtt = r.gtt?.state === 'yes' ? ', GTT on' : r.gtt?.state === 'no' ? ', GTT off' : ''
+  return `${on} of ${rows.length} on${gtt}`
+}
+
+/** A 44 dp bordered button that folds or unfolds a section. */
+function Toggle(p: {
+  testID: string
+  open: boolean
+  label: string
+  hint: string
+  onPress(): void
+}) {
+  const { c } = useTheme()
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      accessibilityLabel={p.hint}
+      accessibilityState={{ expanded: p.open }}
+      onPress={p.onPress}
+      style={[styles.toggle, { backgroundColor: c.secondary, borderColor: c.border }]}
+    >
+      <Text style={[styles.toggleLabel, { color: c.secondaryForeground }]}>{p.label}</Text>
+    </Pressable>
   )
 }
 
@@ -197,7 +266,17 @@ const styles = StyleSheet.create({
   section: { gap: 4 },
   actions: { flexDirection: 'row', gap: 12 },
   fill: { flex: 1 },
-  logHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  toggle: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' },
+  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  summary: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  summaryText: { fontWeight: '600' },
+  toggle: {
+    minHeight: 44,
+    minWidth: 72,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   toggleLabel: { fontWeight: '600' },
 })

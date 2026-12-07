@@ -7,6 +7,20 @@ import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import type { LadderRow, LadderSide } from '../model'
 
+/** A level's least height: a 44 dp target (ux-bar G4). */
+const LEVEL_MIN = 44
+
+/**
+ * The height of the ladder's column heads and its first `levels` levels at the OS font scale (a
+ * caption line over its 4 dp gap, each level 44 dp unless its 13 sp line grows past it): what the
+ * instrument sheet keeps in view at half height.
+ */
+export function ladderPeek(levels: number, fontScale: number): number {
+  const head = Math.ceil(16 * fontScale) + 5
+  const level = Math.max(LEVEL_MIN, Math.ceil(18 * fontScale) + 4)
+  return head + levels * level
+}
+
 type Props = {
   bids: LadderRow[]
   asks: LadderRow[]
@@ -124,7 +138,7 @@ const styles = StyleSheet.create({
   // a 44 px target (ux-bar G4); the text clears the bar under it by its bottom padding
   cell: {
     flex: 1,
-    minHeight: 44,
+    minHeight: LEVEL_MIN,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 6,

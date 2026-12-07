@@ -1220,6 +1220,8 @@ describe('diagnostics screen', () => {
       probedAt: 0,
     })
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    // folded behind its button (UX re-score 2026-12-07)
+    await userEvent.press(await screen.findByTestId('diag-caps-toggle'))
     expect(await screen.findByTestId('cap-optionchainGreeks')).toHaveTextContent(/needs 2\.0\.2\.0/)
     expect(screen.getByTestId('diagnostics-copy')).toBeOnTheScreen()
   })
@@ -1240,6 +1242,7 @@ describe('diagnostics screen', () => {
     })
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
     expect(await screen.findByText(`${ORIGIN} (OpenAlgo Desktop 1.0.11)`)).toBeOnTheScreen()
+    await userEvent.press(screen.getByTestId('diag-caps-toggle'))
     expect(screen.getByTestId('cap-optionchainGreeks')).toHaveTextContent(
       /the server is OpenAlgo Desktop 1\.0\.11/,
     )
@@ -1264,6 +1267,7 @@ describe('diagnostics screen', () => {
       probedAt: 0,
     })
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    await userEvent.press(await screen.findByTestId('diag-caps-toggle'))
     await waitFor(() =>
       expect(screen.getByTestId('cap-gtt')).toHaveTextContent(
         'on   gtt: The server serves GTT for zerodha in LIVE',
@@ -1345,14 +1349,17 @@ describe('Help & about', () => {
 
 // UX review 2026-12-07: Copy under 200 lines, times in UTC, and "mode live" read as trading
 describe('diagnostics: the screen', () => {
-  test('Copy and Refresh come first, before the sections', async () => {
+  test('the summary line, then Copy and Refresh, come first, before the sections', async () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
     await screen.findByTestId('diag-signin')
     const order = screen
-      .getAllByTestId(/^(diagnostics-copy|diagnostics-refresh|diag-signin|diag-log-toggle)$/)
+      .getAllByTestId(
+        /^(diag-summary|diagnostics-copy|diagnostics-refresh|diag-signin|diag-log-toggle)$/,
+      )
       .map((n) => n.props.testID)
     expect(order).toEqual([
+      'diag-summary',
       'diagnostics-copy',
       'diagnostics-refresh',
       'diag-signin',
@@ -1378,6 +1385,45 @@ describe('diagnostics: the screen', () => {
     )
     await userEvent.press(screen.getByTestId('diag-log-toggle'))
     expect(screen.queryByText(/a line to find/)).toBeNull()
+  })
+
+  // UX re-score 2026-12-07: gate names first (json404, close1012), no verdict, and a text-only Show
+  test('a plain one-line verdict first; the server features folded behind a 44 dp button', async () => {
+    await setup()
+    await services?.caps.save({
+      host: ORIGIN,
+      version: '2.0.4.0',
+      versionSource: 'app-info',
+      endpoints: null,
+      probed: {},
+      fields: {},
+      features: {},
+      ws: { orderStream: true, ping: true, close1012: true, authDeadline: true },
+      probedAt: 0,
+    })
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const summary = await screen.findByTestId('diag-summary')
+    expect(summary).toHaveTextContent(/^(All checks OK|[1-9]\d* problems?: [a-z].+)$/)
+    // the screen's own words, never a gate name or a close code
+    expect(summary).not.toHaveTextContent(/json404|close1012|authDeadline|orderStream|_/)
+    // folded: a count, and no gate names until asked for
+    expect(screen.getByTestId('diag-caps-summary')).toHaveTextContent(/^\d+ of \d+ on/)
+    expect(screen.queryByText(/json404|close1012/)).toBeNull()
+    const toggle = screen.getByTestId('diag-caps-toggle')
+    expect(toggle).toHaveProp('accessibilityState', expect.objectContaining({ expanded: false }))
+    await userEvent.press(toggle)
+    expect(screen.getByTestId('cap-close1012')).toBeOnTheScreen()
+    await userEvent.press(screen.getByTestId('diag-caps-toggle'))
+    expect(screen.queryByTestId('cap-close1012')).toBeNull()
+    // both folds are 44 dp buttons that look like buttons: a fill and a border
+    for (const id of ['diag-caps-toggle', 'diag-log-toggle']) {
+      const style = StyleSheet.flatten(screen.getByTestId(id).props.style)
+      expect(style.minHeight).toBeGreaterThanOrEqual(44)
+      expect(style.minWidth).toBeGreaterThanOrEqual(44)
+      expect(style.backgroundColor).toBeDefined()
+      expect(style.borderWidth).toBeGreaterThan(0)
+      expect(screen.getByTestId(id)).toHaveProp('accessibilityRole', 'button')
+    }
   })
 
   test('the live feed line names the feed setting "feed:", never a "mode" that reads as trading', async () => {
@@ -1433,6 +1479,8 @@ describe('server settings: what it shows and asks', () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     expect(await screen.findByTestId('feed-test')).toHaveStyle({ backgroundColor: c.secondary })
+    // read once Save is live: a disabled button in dark dims its fill (UX re-score 2026-12-07)
+    await fireEvent.changeText(screen.getByTestId('server-url'), 'https://algo2.example.com')
     expect(screen.getByTestId('server-save')).toHaveStyle({ backgroundColor: c.primary })
   })
 

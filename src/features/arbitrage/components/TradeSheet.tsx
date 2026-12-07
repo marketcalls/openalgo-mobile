@@ -7,7 +7,8 @@
 // read on its leg's tick wherever it is used, so a press with the field still focused reviews and
 // sends what the blur would have shown. A focused price scrolls into view above the keyboard. The
 // best bid and ask are 44 dp cells (a tap makes one the leg's limit) that flash as they move
-// (ARB-L11).
+// (ARB-L11). Its header carries the mode chips (LIVE or ANALYZE, View only) the scrim hides, and a
+// view-only phone has Review disabled with the reason over it, as the order ticket does.
 import { type Href, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -40,9 +41,12 @@ import {
   spreadBasket,
 } from '~/market/arbitrage/spread'
 import type { ArbLeg, ArbPair } from '~/market/arbitrage/universe'
+import { ModeChips } from '~/market/components/ModeChips'
 import { numberOf } from '~/market/components/OrderFields'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { orderBookHref } from '~/market/links'
 import type { BasketSpec } from '~/market/orders/basket'
+import { useViewOnly } from '~/market/tradeAccess'
 import type { Side } from '~/market/types'
 import { BottomSheet } from '~/ui/BottomSheet'
 import { Button } from '~/ui/Button'
@@ -174,6 +178,7 @@ export function TradeSheet(p: {
   const s = useServices()
   const router = useRouter()
   const { c } = useTheme()
+  const viewOnly = useViewOnly()
   const [step, setStep] = useState<'form' | 'review'>('form')
   const [dir, setDir] = useState<Direction>(row?.direction ?? 'SHORT_SPREAD')
   const [lotsText, setLotsText] = useState('1')
@@ -316,7 +321,7 @@ export function TradeSheet(p: {
 
   const title = `${pair.underlying} calendar spread`
   const review = () => {
-    if (issue !== null || typeof built === 'string') return
+    if (viewOnly || issue !== null || typeof built === 'string') return
     Keyboard.dismiss()
     setSpec(built)
     setStep('review')
@@ -392,6 +397,9 @@ export function TradeSheet(p: {
         onClose={close}
         header={
           <View style={styles.head}>
+            <View style={styles.chips}>
+              <ModeChips />
+            </View>
             <Text
               testID="arb-trade-title"
               variant="heading"
@@ -412,6 +420,7 @@ export function TradeSheet(p: {
         }
         footer={
           <View style={[styles.footer, { borderColor: c.border }]}>
+            <ViewOnlyNote />
             {issue !== null ? (
               <Text testID="arb-issue" tone="loss" style={styles.issue}>
                 {issue}
@@ -420,7 +429,7 @@ export function TradeSheet(p: {
             <Button
               testID="arb-review"
               title="Review spread"
-              disabled={issue !== null}
+              disabled={issue !== null || viewOnly}
               onPress={review}
             />
           </View>
@@ -811,6 +820,7 @@ function useFlash(key: string, price: number | undefined, reduceMotion: boolean)
 
 const styles = StyleSheet.create({
   head: { paddingHorizontal: 16, paddingBottom: 8, gap: 2 },
+  chips: { paddingBottom: 6 },
   form: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   footer: {
     paddingHorizontal: 16,

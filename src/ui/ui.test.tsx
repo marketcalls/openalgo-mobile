@@ -4,6 +4,7 @@ import { ApiError } from '~/core/http/errors'
 import { tapLight } from '~/core/platform/haptics'
 import { Button } from './Button'
 import { Change } from './Change'
+import { contrastRatio } from './contrast'
 import { ErrorState } from './ErrorState'
 import { NotYetAvailable } from './NotYetAvailable'
 import { Price } from './Price'
@@ -78,6 +79,49 @@ describe('Button', () => {
     await userEvent.press(screen.getByTestId('b'))
     expect(onPress).toHaveBeenCalledTimes(1)
     expect(tapLight).toHaveBeenCalled()
+  })
+
+  // UX re-score 2026-12-07: in dark a disabled BUY or SELL at half opacity still read as live
+  test('dark: a disabled BUY, SELL or primary dims both its fill and its label', async () => {
+    const t = buildTheme('dark')
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    for (const [variant, live] of [
+      ['buy', t.trade.buy],
+      ['sell', t.trade.sell],
+      ['primary', t.c.primary],
+    ] as const) {
+      const { unmount } = await render(
+        <>
+          <Button title="On" variant={variant} onPress={() => {}} testID="on" />
+          <Button title="Off" variant={variant} disabled onPress={() => {}} testID="off" />
+        </>,
+      )
+      expect(style('on').backgroundColor).toBe(live)
+      const off = style('off')
+      // no half opacity over it: the colours themselves are dim
+      expect(off.opacity).toBeUndefined()
+      // the fill dims to under a third of the live one's contrast with the sheet (the card); a
+      // BUY or SELL all but merges into it
+      const dim = contrastRatio(off.backgroundColor as string, t.c.card)
+      expect(dim).toBeLessThan(contrastRatio(live, t.c.card) / 3)
+      if (variant !== 'primary') expect(dim).toBeLessThan(1.6)
+      // the label in the muted text colour, still legible on the dimmed fill
+      const label = screen.getByText('Off')
+      expect(colorOf(label)).toBe(t.c.mutedForeground)
+      expect(colorOf(screen.getByText('On'))).not.toBe(t.c.mutedForeground)
+      expect(
+        contrastRatio(t.c.mutedForeground, off.backgroundColor as string, t.c.card),
+      ).toBeGreaterThanOrEqual(3)
+      expect(screen.getByTestId('off')).toBeDisabled()
+      await unmount()
+    }
+  })
+
+  test('light: a disabled button keeps half opacity over its own colours', async () => {
+    mockedTheme.mockReturnValue(buildTheme('light'))
+    await render(<Button title="Buy" variant="buy" disabled onPress={() => {}} testID="b" />)
+    const style = StyleSheet.flatten(screen.getByTestId('b').props.style)
+    expect(style).toMatchObject({ backgroundColor: tokens.trade.light.buy, opacity: 0.5 })
   })
 
   test('a loading button ignores presses', async () => {

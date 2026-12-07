@@ -356,3 +356,43 @@ test('the scrolling body tells its height as laid out and its offset as it scrol
   expect(onBodyScroll).toHaveBeenCalledWith(116)
   expect(body.props.scrollEventThrottle).toBe(16)
 })
+
+// UX re-score 2026-12-07: the instrument sheet's half height showed its depth's head and no level
+describe('minFirstBody', () => {
+  test('the first snap point grows to show that much of the body, and back to it from full height', async () => {
+    const onBodySpace = jest.fn()
+    await renderSheet({ minFirstBody: 500, onBodySpace })
+    await layOut(800, 60)
+    // (60 + 500) / 800: 0.7 of the height, not half
+    expect(screen.getByTestId('s-body')).toHaveStyle({ maxHeight: 500 })
+    expect(openedAt()).toBeCloseTo(240, 6)
+    expect(onBodySpace).toHaveBeenLastCalledWith(500)
+    await fireEvent.press(screen.getByTestId('s-handle'))
+    expect(onBodySpace).toHaveBeenLastCalledWith(740)
+    await fireEvent.press(screen.getByTestId('s-handle'))
+    expect(springTo()).toBeCloseTo(240, 6)
+    expect(onBodySpace).toHaveBeenLastCalledWith(500)
+  })
+
+  test('never past three quarters of the height; a smaller need keeps the snap point as given', async () => {
+    const onBodySpace = jest.fn()
+    const { rerender, onClose } = await renderSheet({ minFirstBody: 900, onBodySpace })
+    await layOut(800, 60)
+    expect(openedAt()).toBe(200)
+    expect(onBodySpace).toHaveBeenLastCalledWith(540)
+    // the owner's need shrinks while the sheet rests at its first point: it follows
+    await rerender(
+      <BottomSheet
+        testID="s"
+        header={<Text>H</Text>}
+        onClose={onClose}
+        minFirstBody={100}
+        onBodySpace={onBodySpace}
+      >
+        <Text>B</Text>
+      </BottomSheet>,
+    )
+    expect(springTo()).toBe(400)
+    expect(onBodySpace).toHaveBeenLastCalledWith(340)
+  })
+})

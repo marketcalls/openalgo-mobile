@@ -19,6 +19,7 @@ import { type Services, ServicesProvider } from '~/core/services/services'
 import { chartHref, depthHref, optionChainHref, ticketHref } from '~/market/links'
 import { liveChain } from '~/market/options/live'
 import { type ChainLeg, type OptionChain, OptionChainSchema } from '~/market/options/schemas'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { fmtOi, fmtPrice } from '~/ui/format'
 import { ToastHost } from '~/ui/Toast'
@@ -103,6 +104,8 @@ type SetupOptions = {
   /** Server minus device, as the clock read it from the `Date` header. */
   offsetMs?: number
   answers?: Record<string, Answer>
+  /** A phone signed in without Trading (tradeAccess). */
+  viewOnly?: boolean
 }
 
 function setup(o: SetupOptions = {}) {
@@ -167,6 +170,7 @@ function setup(o: SetupOptions = {}) {
     storage: profileStorage(memoryKV(), PID),
     profile: { get: () => ({ id: PID, broker: null, restOrigin: o.origin ?? HOME }) },
     orderEvents: createOrderEventBus(),
+    auth: { getState: () => ({ viewOnly: o.viewOnly ?? false }), subscribe: () => () => {} },
   } as unknown as Services
   const tree = (node: ReactElement) => (
     <ServicesProvider value={services}>
@@ -418,6 +422,29 @@ describe('the screen', () => {
     expect(screen.getByTestId('oc-expiry')).toBeTruthy()
   })
 
+  // UX re-score 2026-12-07: no CALLS | PUTS line, and the strike count touched the right edge
+  test('CALLS and PUTS name the halves over the column heads; the chips keep the 16 dp gutter', async () => {
+    const h = setup()
+    await h.show()
+    const sides = screen.getByTestId('oc-sides')
+    expect(within(sides).getByText('CALLS')).toBeTruthy()
+    expect(within(sides).getByText('PUTS')).toBeTruthy()
+    // CALLS on the left, PUTS on the right, the strike column's width between them
+    expect(text('oc-sides')).toBe('CALLS PUTS')
+    // just above the column heads
+    const header = sides.parent
+    const kids = header?.children.filter((n) => typeof n !== 'string') ?? []
+    const ids = kids.map((n) => (typeof n === 'string' ? n : n.props.testID))
+    expect(ids.indexOf('oc-colhead') - ids.indexOf('oc-sides')).toBe(1)
+    // the row of chips: the count ends on the gutter, the first expiry starts on it
+    let row = screen.getByTestId('oc-count').parent
+    while (row && StyleSheet.flatten(row.props.style)?.height !== 44) row = row.parent
+    expect(StyleSheet.flatten(row?.props.style).paddingRight).toBe(16)
+    let scroll = screen.getByTestId('oc-expiry-0').parent
+    while (scroll && !scroll.props.horizontal) scroll = scroll.parent
+    expect(StyleSheet.flatten(scroll?.props.contentContainerStyle).paddingLeft).toBe(16)
+  })
+
   test('a cell reads as a sentence; OI bars are neutral and the largest OI is bold', async () => {
     const h = setup()
     await h.show()
@@ -560,6 +587,37 @@ describe('the screen', () => {
     expect(StyleSheet.flatten(screen.getByTestId('oc-leg-buy').props.style).backgroundColor).toBe(
       trade.buy,
     )
+  })
+
+  // UX re-score 2026-12-07: BUY and SELL were bright and live on a view-only phone, no reason
+  test("a view-only phone: the leg sheet's BUY and SELL are disabled, with the reason and the header's chips", async () => {
+    useConnection.getState().set({ analyzer: 'analyze' })
+    const h = setup({ viewOnly: true })
+    await h.show()
+    await press('oc-ce-ATM')
+    const sheet = within(screen.getByTestId('oc-leg-sheet'))
+    // the chips the scrim hides: ANALYZE and View only, in the sheet's own header
+    expect(sheet.getByTestId('mode-chips')).toBeTruthy()
+    expect(sheet.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(sheet.getByTestId('badge-view-only')).toBeTruthy()
+    expect(sheet.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('oc-leg-buy')).toBeDisabled()
+    expect(screen.getByTestId('oc-leg-sell')).toBeDisabled()
+    await press('oc-leg-buy')
+    await press('oc-leg-sell')
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    // the chart and the depth still open
+    await press('oc-leg-chart')
+    expect(mockRouter.push).toHaveBeenCalledTimes(1)
+  })
+
+  test('a phone that may trade: the leg sheet shows no reason and BUY is live', async () => {
+    const h = setup()
+    await h.show()
+    await press('oc-ce-ATM')
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
+    expect(screen.getByTestId('oc-leg-buy')).toBeEnabled()
   })
 
   test('chart and depth open from the leg sheet', async () => {
@@ -819,10 +877,12 @@ describe('the screen', () => {
     const leg = legAt(chainOf(), ATM, 'ce')
     const key = `NFO:${leg.symbol}`
     const tintOf = () => cellTint(`oc-ce-ltp-${ATM}`)
-    // the theme's flash tints (0.5.0), legible behind the red and green figures in both themes
+    // the theme's neutral flash, either way (UX re-score 2026-12-07): never a red tint under the
+    // cell's red change, which read poorly in dark
     const { ui } = buildTheme('dark')
-    const up = ui.flashUp
-    const down = ui.flashDown
+    const up = ui.flash
+    const down = ui.flash
+    expect([up, down]).not.toContain(ui.flashDown)
     expect(tintOf()).toBeNull()
     await h.tick(key, { ltp: leg.ltp + 1 })
     expect(tintOf()).toBe(up)

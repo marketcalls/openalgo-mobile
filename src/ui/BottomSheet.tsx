@@ -4,7 +4,9 @@
 // it is not `dismissible` (an order on its way) nothing closes it: not the backdrop, not a drag
 // down (it springs back), not the screen reader's escape, and not a close begun before: if it
 // stops being dismissible while it slides out, it springs back and onClose never runs. A footer
-// (a form's one action) stays pinned below the scrolling body, above the safe area.
+// (a form's one action) stays pinned below the scrolling body, above the safe area. A sheet may ask
+// its first snap point to show at least so much of its body (`minFirstBody`): it grows to, up to
+// three quarters of the height, and moves with it while it rests there.
 import { type ReactNode, type Ref, useContext, useEffect, useRef, useState } from 'react'
 import {
   type LayoutChangeEvent,
@@ -35,6 +37,8 @@ import { useReduceMotionRef } from './useReduceMotion'
 
 const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 const HALF_AND_FULL = [0.5, 1] as const
+/** The share of the height the first snap point grows to at most for `minFirstBody`. */
+export const FIRST_SNAP_MAX = 0.75
 
 type Props = {
   testID: string
@@ -70,6 +74,13 @@ type Props = {
   onBodyLayout?(height: number): void
   /** The scrolling body's offset as it scrolls. */
   onBodyScroll?(offsetY: number): void
+  /**
+   * How much of the body (dp, below the header and above the footer) the first snap point shows
+   * at least: it grows to show it, never past FIRST_SNAP_MAX of the height nor the next point.
+   */
+  minFirstBody?: number
+  /** What the snap point in use shows of the body, above the footer, as it changes. */
+  onBodySpace?(height: number): void
   children: ReactNode
 }
 
@@ -87,6 +98,8 @@ export function BottomSheet({
   bodyRef,
   onBodyLayout,
   onBodyScroll,
+  minFirstBody,
+  onBodySpace,
   children,
 }: Props) {
   const { c } = useTheme()
@@ -99,12 +112,23 @@ export function BottomSheet({
   const [index, setIndex] = useState(initial)
   // The panel runs from below the status bar to the bottom; snap points are shares of that.
   const height = (boxHeight ?? windowHeight) - insets.top
-  const offsets = sheetOffsets(snapPoints, height)
+  const pinned = footer ? footerHeight : 0
+  /** The snap points at panel height `h`, the first grown to show `minFirstBody` of the body. */
+  const pointsFor = (h: number): readonly number[] => {
+    const [first = 1, ...rest] = snapPoints
+    if (minFirstBody === undefined || h <= 0) return snapPoints
+    const cap = Math.max(first, Math.min(FIRST_SNAP_MAX, rest[0] ?? 1))
+    const fitted = Math.min(cap, Math.max(first, (headerHeight + pinned + minFirstBody) / h))
+    return fitted === first ? snapPoints : [fitted, ...rest]
+  }
+  const points = pointsFor(height)
+  const offsets = sheetOffsets(points, height)
   const offsetOf = (i: number) => offsets[i] ?? 0
   const top = Math.min(...offsets)
 
   const y = useSharedValue(offsetOf(initial))
   const start = useSharedValue(0)
+  const dragging = useSharedValue(false)
   const closing = useRef(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reduceMotion = useReduceMotionRef()
@@ -113,6 +137,19 @@ export function BottomSheet({
   canClose.current = dismissible
 
   useEffect(() => () => clearTimeout(closeTimer.current), [])
+
+  // The first snap point grew or shrank (`minFirstBody`, or the header or footer it adds to
+  // changed): a sheet resting there moves with it, unless a drag or a close has it. A new height
+  // is the box layout's to place.
+  const firstShare = points[0] ?? 1
+  const firstAt = offsetOf(0)
+  const placedShare = useRef(firstShare)
+  useEffect(() => {
+    if (placedShare.current === firstShare) return
+    placedShare.current = firstShare
+    if (index !== 0 || closing.current || dragging.value) return
+    y.value = reduceMotion.current ? firstAt : withSpring(firstAt, SnappySpringConfig)
+  }, [firstShare, firstAt, index, y, dragging, reduceMotion])
 
   function snapTo(i: number) {
     if (closing.current) return
@@ -160,12 +197,14 @@ export function BottomSheet({
     testID: `${testID}-pan`,
     activeOffsetY: [-10, 10],
     onActivate: () => {
+      dragging.value = true
       start.value = y.value
     },
     onUpdate: (e) => {
       y.value = Math.max(top, start.value + e.translationY)
     },
     onDeactivate: (e) => {
+      dragging.value = false
       scheduleOnRN(release, y.value, e.velocityY)
     },
   })
@@ -175,13 +214,18 @@ export function BottomSheet({
   function onBoxLayout(e: LayoutChangeEvent) {
     const box = e.nativeEvent.layout.height
     setBoxHeight(box)
-    if (!closing.current) y.value = sheetOffsets(snapPoints, box - insets.top)[index] ?? 0
+    const h = box - insets.top
+    if (!closing.current) y.value = sheetOffsets(pointsFor(h), h)[index] ?? 0
   }
 
   const last = snapPoints.length - 1
   /** What the snap point shows below the header (and above the footer). */
-  const pinned = footer ? footerHeight : 0
-  const bodyHeight = Math.max(0, height * (snapPoints[index] ?? 1) - headerHeight - pinned)
+  const bodyHeight = Math.max(0, height * (points[index] ?? 1) - headerHeight - pinned)
+  const tellSpace = useRef(onBodySpace)
+  tellSpace.current = onBodySpace
+  useEffect(() => {
+    tellSpace.current?.(bodyHeight)
+  }, [bodyHeight])
   /** The safe area goes under the footer when there is one, else under the body. */
   const bodyInset = footer ? 0 : insets.bottom
   return (

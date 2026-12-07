@@ -1,15 +1,20 @@
-// One leg's sheet (design 17.4, ux OC-6): the contract and its live LTP, a lots stepper, BUY (green,
-// left) and SELL (red, right), each captioned with the price its ticket opens at, the chart and the
-// depth, then the leg's facts and its five Greeks. It follows the leg's own ticks. BUY and SELL
-// open the order ticket (its review is where an order is checked and sent).
+// One leg's sheet (design 17.4, ux OC-6): the tabs header's chips (LIVE or ANALYZE, View only),
+// which the sheet's scrim would otherwise hide, the contract and its live LTP, a lots stepper, BUY
+// (green, left) and SELL (red, right), each captioned with the price its ticket opens at, the chart
+// and the depth, then the leg's facts and its five Greeks. It follows the leg's own ticks. BUY and
+// SELL open the order ticket (its review is where an order is checked and sent); a view-only phone
+// has them disabled, with the reason over them, as the ticket and the instrument sheet do.
 import { useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { quoteKey } from '~/core/realtime/protocol'
 import { useQuoteFrom } from '~/core/realtime/useQuote'
 import { useServices } from '~/core/services/services'
+import { ModeChips } from '~/market/components/ModeChips'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { type ChainPricing, mergeLeg, priceRow } from '~/market/options/live'
 import type { ChainLeg } from '~/market/options/schemas'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import type { Side as OrderSide } from '~/market/types'
 import { BottomSheet } from '~/ui/BottomSheet'
 import { Button } from '~/ui/Button'
@@ -51,6 +56,7 @@ export function LegSheet(p: {
   const { c } = useTheme()
   const { store, realtime } = useServices()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   // The sheet holds its own leg, as the chain does (mode 3, 5 levels): a refresh that drops the
   // strike from the chain's window releases the chain's hold, never the open sheet's prices.
   useEffect(() => {
@@ -97,6 +103,9 @@ export function LegSheet(p: {
         onClose={p.onClose}
         header={
           <View style={styles.head}>
+            <View style={styles.chips}>
+              <ModeChips />
+            </View>
             <Text testID="oc-leg-title" maxFontSizeMultiplier={MAX_SCALE} style={styles.title}>
               {`${p.underlying} ${fmtStrike(p.strike)} ${p.side === 'ce' ? 'CE' : 'PE'}`}
             </Text>
@@ -135,6 +144,7 @@ export function LegSheet(p: {
             />
           </View>
 
+          <ViewOnlyNote />
           <View testID="oc-leg-trade" style={styles.pair}>
             {(['BUY', 'SELL'] as const).map((side) => (
               <View key={side} style={styles.fill}>
@@ -142,7 +152,7 @@ export function LegSheet(p: {
                   testID={side === 'BUY' ? 'oc-leg-buy' : 'oc-leg-sell'}
                   title={side}
                   variant={side === 'BUY' ? 'buy' : 'sell'}
-                  disabled={blocked}
+                  disabled={blocked || viewOnly}
                   onPress={() => p.onTrade(leg, side)}
                 />
                 <Text
@@ -225,6 +235,7 @@ function Chip(p: { testID: string; label: string; onPress(): void }) {
 
 const styles = StyleSheet.create({
   head: { paddingHorizontal: 16, paddingBottom: 12, gap: 2 },
+  chips: { paddingBottom: 6 },
   title: { fontSize: 18, fontWeight: '700' },
   ltpLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 4 },
   ltp: { fontSize: 17, fontWeight: '700' },

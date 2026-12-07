@@ -1,16 +1,20 @@
 // Symbol search (C1): rows carry the instrument fields, so each result a tab can show also warms
 // the metadata cache and the sheet it opens needs no `/symbol` call. One search serves every
 // category tab (0.3.0 design 8.3): the screen filters what the server answered, which the phone
-// ranks first (rank.ts: exact and prefix matches, NSE, the nearest expiry).
+// ranks first (rank.ts: exact and prefix matches, NSE, the nearest expiry, and the strikes nearest
+// the money when the quote store holds the underlying's last price).
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { type Instrument, SearchSchema } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
 import { qk } from '~/core/query/keys'
+import { quoteKey } from '~/core/realtime/protocol'
+import type { TickStore } from '~/core/realtime/tickStore'
 import { useServices } from '~/core/services/services'
+import { optionChainTarget } from '~/market/optionChain'
 import { useTrading } from '~/market/trading'
 import { inCategory, SEARCH_CATEGORIES, type SearchCategory } from './categories'
-import { rankResults } from './rank'
+import { rankResults, type SpotOf } from './rank'
 
 export const MIN_QUERY = 2
 export const MAX_QUERY = 40
@@ -36,6 +40,17 @@ function tabHeads(rows: readonly Instrument[]): Instrument[] {
     return shown
   })
 }
+
+/**
+ * An option's underlying's last price as the quote store holds it (an index or a stock on the
+ * watchlist, its strip or a screen open a moment ago): NFO's NSE index or stock, BFO's BSE index.
+ */
+export const spotFrom =
+  (store: Pick<TickStore, 'get'>): SpotOf =>
+  (base, exchange) => {
+    const u = optionChainTarget({ exchange, symbol: base, name: base })
+    return u ? store.get(quoteKey(u.exchange, u.symbol))?.ltp : undefined
+  }
 
 /** Trimmed, single-spaced, upper case, at most 40 characters. */
 export const normalizeQuery = (raw: string): string =>
@@ -77,7 +92,7 @@ export function useSymbolSearch(
       const body = exchange ? { query: settled, exchange } : { query: settled }
       // ranked before the cut, so an exact or prefix match past the server's 500th row is kept
       const answered = await s.api.call('search', body, SearchSchema)
-      const rows = rankResults(answered, settled).slice(0, MAX_FETCHED)
+      const rows = rankResults(answered, settled, spotFrom(s.store)).slice(0, MAX_FETCHED)
       // the cache is a convenience: rows show without waiting for its write
       instruments
         .putMany(tabHeads(rows))
