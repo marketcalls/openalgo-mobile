@@ -1,4 +1,14 @@
-import { fmtOi, fmtPct, fmtPrice, fmtQty, fmtSigned, fmtStrike, signOf } from './format'
+import {
+  fmtOi,
+  fmtPct,
+  fmtPrice,
+  fmtQty,
+  fmtRupee,
+  fmtSigned,
+  fmtSignedRupee,
+  fmtStrike,
+  signOf,
+} from './format'
 
 test('prices use Indian grouping and two decimals', () => {
   expect(fmtPrice(1569.9)).toBe('1,569.90')
@@ -39,4 +49,16 @@ test('a strike has decimals only when it has a fraction', () => {
   expect(fmtStrike(12345.5)).toBe('12,345.50')
   expect(fmtStrike(83.25)).toBe('83.25')
   expect(fmtStrike(Number.NaN)).toBe('--')
+})
+
+test('an amount of money carries the rupee sign, after any sign, with Indian grouping', () => {
+  expect(fmtRupee(134690)).toBe('₹1,34,690.00')
+  expect(fmtRupee(-149)).toBe('-₹149.00')
+  expect(fmtRupee(0)).toBe('₹0.00')
+  expect(fmtRupee(undefined)).toBe('--')
+  expect(fmtSignedRupee(1120)).toBe('+₹1,120.00')
+  expect(fmtSignedRupee(-233.15)).toBe('-₹233.15')
+  // a value that rounds to zero carries no sign
+  expect(fmtSignedRupee(-0.001)).toBe('₹0.00')
+  expect(fmtSignedRupee(Number.NaN)).toBe('--')
 })
