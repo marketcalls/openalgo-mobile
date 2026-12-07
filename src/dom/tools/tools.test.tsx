@@ -679,8 +679,14 @@ test('adaptPlotly turns off drag, zoom and the mode bar and keeps hover', () => 
     [fig.layout, fig.config],
     [newPlot.mock.calls[0][2], newPlot.mock.calls[0][3]],
   ] as [Record<string, unknown>, Record<string, unknown>][]) {
-    // and one ui revision, so a redraw keeps the trader's zoom (plotlyPinch.ts)
-    expect(l).toEqual({ hovermode: 'x unified', dragmode: false, uirevision: 'oa-phone' })
+    // and one ui revision, so a redraw keeps the trader's zoom (plotlyPinch.ts), and a band for
+    // the zoom buttons over Plotly's default 100 px top margin
+    expect(l).toEqual({
+      hovermode: 'x unified',
+      dragmode: false,
+      uirevision: 'oa-phone',
+      margin: { t: 140 },
+    })
     expect(c).toEqual({
       displayModeBar: false,
       scrollZoom: false,

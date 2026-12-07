@@ -1,5 +1,5 @@
 // Pinch, pan, double tap and the zoom buttons on a tool page's Plotly chart (plotlyPinch.ts).
-import { attachPinch, panRange, pinchRange, ZOOM_STEP } from './plotlyPinch'
+import { attachPinch, panRange, pinchRange, ZOOM_BAND, ZOOM_STEP } from './plotlyPinch'
 
 const FULL: [number, number] = [0, 100]
 
@@ -163,4 +163,13 @@ test('a chart drawn again is set up once', () => {
   const { gd } = chart()
   attachPinch(gd as never, () => {})
   expect(gd.querySelectorAll('.oa-zoom')).toHaveLength(1)
+})
+
+test("the buttons sit in the band over the plot, at the plot's right edge, never on its data", () => {
+  const { gd } = chart()
+  const bar = gd.querySelector('.oa-zoom') as HTMLElement
+  // plotlyTouch.ts adds ZOOM_BAND px over the plot; the bar is 36 px tall at 2 px from the top
+  expect(ZOOM_BAND).toBeGreaterThanOrEqual(2 + 36)
+  expect(bar.style.top).toBe('2px')
+  expect(bar.style.left).toBe('200px')
 })

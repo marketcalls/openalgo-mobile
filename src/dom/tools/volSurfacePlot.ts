@@ -115,6 +115,8 @@ export function surfaceAsHeatmap(
   const { scene, ...rest } = layout
   const sceneAxes = isObj(scene) ? scene : {}
   const xaxis = axis2d(sceneAxes.xaxis, phone)
+  // a value box names its strike in full, 25,400 (en-IN), as the ticks' 24k would not
+  xaxis.hoverformat = ',.2~f'
   if (phone) {
     xaxis.nticks = PHONE_STRIKE_TICKS
     // the strikes say what the axis is (as phoneFigure has it), and below 768 px its title

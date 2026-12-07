@@ -7,7 +7,8 @@
 // - one finger dragged sideways pans a zoomed chart (a vertical drag stays the page's scroll: the
 //   chart is `touch-action: pan-y`, so the browser scrolls and hands the sideways move to us);
 // - a double tap gives the chart its whole range back;
-// - and, for a trader who does not know the gestures, three small buttons at the plot's top right:
+// - and, for a trader who does not know the gestures, three small buttons over the plot's top
+//   right, in a band of their own that plotlyTouch.ts adds to the layout so they never cover data:
 //   zoom in, zoom out and reset ("all the charts i should be able to zoom in, zoom out and reset").
 // A zoom never goes wider than the chart's whole range, nor narrower than a fiftieth of it. The
 // y axis autoranges on each change. A 3D scene (Vol Surface) keeps its own rotation and gets none of
@@ -70,6 +71,10 @@ export type Relayout = (gd: HTMLElement, update: Record<string, unknown>) => unk
 
 /** How much one press of zoom in or out narrows or widens the view. */
 export const ZOOM_STEP = 1.5
+/** The band plotlyTouch.ts adds over every 2D plot, in px, where the zoom buttons sit. */
+export const ZOOM_BAND = 40
+/** The buttons' distance from the chart's top edge, in px. */
+const BAR_TOP = 2
 const DOUBLE_TAP_MS = 300
 const TAP_SLOP_PX = 16
 const PAN_PX = 8
@@ -234,7 +239,7 @@ export function attachPinch(
     }
     lastTap = { at: now, x: t.clientX, y: t.clientY }
   }
-  // the buttons: over the plot's top right corner, placed again after each draw
+  // the buttons: in the band over the plot, at its right edge, placed again after each draw
   const bar = document.createElement('div')
   bar.className = 'oa-zoom'
   bar.setAttribute('role', 'toolbar')
@@ -262,8 +267,8 @@ export function attachPinch(
     const size = gd._fullLayout?._size
     bar.style.display = usable() && size !== undefined ? 'flex' : 'none'
     if (size === undefined) return
-    bar.style.top = `${Math.round(size.t + 4)}px`
-    bar.style.left = `${Math.round(size.l + size.w - 4)}px`
+    bar.style.top = `${BAR_TOP}px`
+    bar.style.left = `${Math.round(size.l + size.w)}px`
   }
   place()
   gd.on?.('plotly_afterplot', place)

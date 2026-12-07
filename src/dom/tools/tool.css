@@ -23,10 +23,9 @@
   z-index: 3;
   transform: translateX(-100%);
   gap: 4px;
-  padding: 4px;
+  padding: 2px;
   border-radius: 10px;
-  background: rgb(255 255 255 / 0.88);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.16);
+  background: #fff;
 }
 .oa-zoom button {
   width: 32px;
@@ -41,7 +40,7 @@
   padding: 0;
 }
 html.dark .oa-zoom {
-  background: rgb(23 23 23 / 0.88);
+  background: #171717;
 }
 html.dark .oa-zoom button {
   border-color: rgb(255 255 255 / 0.16);
