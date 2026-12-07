@@ -1398,8 +1398,15 @@ describe('ChartDom', () => {
       lots: true,
       quoteOnly: false,
     })
+    // a candle picked before replay goes when it starts
+    await act(async () => {
+      touch(plotOf(w), 'pointerdown', 120, 200)
+      touch(plotOf(w), 'pointerup', 120, 200)
+    })
+    expect(cardOf(w).style.display).toBe('block')
     page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'arm' })
     await waitFor(() => last()?.phase === 'picking')
+    expect(cardOf(w).style.display).toBe('none')
     expect(last()).toMatchObject({ index: -1, total: full, playing: false, speed: 1 })
 
     // a tap on a candle: that candle is the last one shown, and no candle card opens

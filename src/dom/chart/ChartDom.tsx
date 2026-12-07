@@ -202,6 +202,7 @@ function openPage(
   let aids: TouchAids | null = null
   // bar replay (replay.ts)
   let replay: PhoneReplay | null = null
+  let lastReplayPhase: string = 'off'
   // The floating bar's side (design 4): the intervals the widget offers, the web's interval
   // favourites for ready, and the state it reports from ready on.
   let offered: readonly string[] = []
@@ -443,7 +444,12 @@ function openPage(
       // finer candles from the resampler, as every other history request
       feed: feeds.timeframes?.feed ?? feeds.cached,
       setLive: (on) => candles?.setLive(on),
-      report: (state) => send({ v: 1, kind: 'event', name: 'replay', state }),
+      report: (state) => {
+        // a candle picked before replay, or in it, does not stay over a chart that changed under it
+        if (state.phase !== lastReplayPhase) aids?.clear()
+        lastReplayPhase = state.phase
+        send({ v: 1, kind: 'event', name: 'replay', state })
+      },
       blocked: () => w.draw.activeTool() !== null,
     })
     held.stop()

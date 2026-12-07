@@ -107,6 +107,8 @@ export type TouchAids = {
   setScheme(scheme: Scheme): void
   /** The inspected bar, if any, as the widget's time; for tests and the page's own reads. */
   inspected(): number | null
+  /** Lets the inspected bar go (bar replay takes the chart over). */
+  clear(): void
   dispose(): void
 }
 
@@ -306,6 +308,7 @@ export function attachTouchAids(
       paint()
     },
     inspected: () => picked,
+    clear: () => pick(null),
     dispose() {
       disposed = true
       for (const off of offs) off()
