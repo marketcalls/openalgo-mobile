@@ -91,6 +91,7 @@ import {
   UNREADABLE_ORDER,
 } from './model'
 import { BACK_WAIT_MS, COVER_HOLD_MS, TOOL_WEBVIEW } from './screens/ToolScreen'
+import { TILE_COPY } from './tiles'
 
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
 let mockParams: Record<string, string> = {}
@@ -622,12 +623,49 @@ describe('the Tools tab', () => {
     expect(text('tool-tile-note-PORTFOLIO-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SIP-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SECTOR-ROTATION')).toBe('Needs OpenAlgo 2.0.3.0')
-    // the open ones show their description, the title and initials in the web colour
+    // the open ones show their line, the title and initials in the web colour
     expect(screen.queryByTestId('tool-tile-note-MAXPAIN')).toBeNull()
     const maxpain = within(screen.getByTestId('tool-tile-MAXPAIN'))
     expect(maxpain.getByText('Max Pain')).toBeTruthy()
-    expect(maxpain.getByText(TOOLS.find((t) => t.id === 'maxpain')?.description ?? '')).toBeTruthy()
+    expect(maxpain.getByText(TILE_COPY.maxpain?.line ?? '')).toBeTruthy()
     expect(maxpain.getByText('MP')).toBeTruthy()
+  })
+
+  // UX review 2026-12-07: no title, GD, SP and SB twice each, lines cut mid-word, and Option
+  // Chain promising "quick order placement"
+  test('a "Tools" title heads the list', async () => {
+    await setup()
+    await show(<ToolsTab />)
+    const title = screen.getByTestId('tools-title')
+    expect(title).toHaveTextContent('Tools')
+    expect(title).toHaveProp('accessibilityRole', 'header')
+  })
+
+  test('every tool has its own two-letter mark, and a line that may take two lines, never cut to one', async () => {
+    expect(Object.keys(TILE_COPY).sort()).toEqual(TOOLS.map((t) => t.id).sort())
+    const marks = Object.values(TILE_COPY).map((t) => t.initials)
+    expect(new Set(marks).size).toBe(marks.length)
+    for (const m of marks) expect(m).toMatch(/^[A-Z]{2}$/)
+    // short enough for two lines of a 412 dp phone at font scale 1.3
+    for (const [id, t] of Object.entries(TILE_COPY))
+      expect([id, t.line.length < 80]).toEqual([id, true])
+    for (const [id, t] of Object.entries(TILE_COPY))
+      expect([id, t.line]).not.toEqual([id, expect.stringMatching(/algorithmic/i)])
+
+    await setup()
+    await show(<ToolsTab />)
+    for (const [id, t] of Object.entries(TILE_COPY)) {
+      const tile = within(screen.getByTestId(`tool-tile-${id.toUpperCase()}`))
+      expect(tile.getByText(t.initials)).toBeTruthy()
+      expect(tile.getByText(t.line).props.numberOfLines).toBe(2)
+    }
+  })
+
+  test("Option Chain's line says what the phone does: a strike opens its order ticket", () => {
+    expect(TILE_COPY.optionchain?.line).toBe(
+      'Live chain with Greeks and OI; tap a strike for its order ticket',
+    )
+    expect(TILE_COPY.optionchain?.line).not.toMatch(/quick order/i)
   })
 
   test('tileState: open, needs with the version and why, later; no caps yet is needs', () => {

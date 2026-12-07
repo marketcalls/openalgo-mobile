@@ -1,5 +1,5 @@
 // The Tools tab (design 7.8): every tool the web frontend lists, in dense rows grouped as a trader
-// looks for them, Option Chain first. A tool opens when this build hosts it and the server has
+// looks for them, Option Chain first, under a "Tools" title as Account has its own. A tool opens when this build hosts it and the server has
 // what it needs; otherwise its row says why, and a tap says it in full without opening anything.
 import { type Href, useRouter } from 'expo-router'
 import { useMemo, useSyncExternalStore } from 'react'
@@ -50,6 +50,11 @@ export function ToolsScreen() {
       initialNumToRender={COUNT + 2 * SECTIONS.length}
       stickySectionHeadersEnabled={false}
       style={{ backgroundColor: c.background }}
+      ListHeaderComponent={
+        <Text testID="tools-title" variant="title" accessibilityRole="header" style={styles.title}>
+          Tools
+        </Text>
+      }
       renderSectionHeader={({ section }) => (
         <View style={[styles.header, { backgroundColor: c.background }]}>
           <Text tone="muted" maxFontSizeMultiplier={1.3} style={styles.headerText}>
@@ -69,6 +74,7 @@ export function ToolsScreen() {
 }
 
 const styles = StyleSheet.create({
+  title: { paddingHorizontal: 16, paddingTop: 16 },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
   headerText: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, textTransform: 'uppercase' },
 })

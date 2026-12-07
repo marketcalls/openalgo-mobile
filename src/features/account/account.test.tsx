@@ -6,13 +6,23 @@ import {
   renderHook,
   userEvent,
   waitFor,
+  within,
 } from '@testing-library/react-native'
 import Constants from 'expo-constants'
 import { router, Stack } from 'expo-router'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
-import { Alert, Dimensions, Keyboard, Linking, Platform, StyleSheet, Text } from 'react-native'
+import {
+  Alert,
+  Dimensions,
+  Keyboard,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+} from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import TabsLayout from '~/app/(app)/(tabs)/_layout'
 import AccountTab from '~/app/(app)/(tabs)/account'
@@ -53,6 +63,7 @@ import { COPY, DISCLOSURE_LINES } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { createTrading, TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import { type Route, scriptedFetch } from '../../../test/helpers/fakeFetch'
 import { AUTH_OK, fakeSockets, PONG } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
@@ -63,6 +74,7 @@ import {
   signedIn,
 } from '../../../test/helpers/signedIn'
 import { useAnalyzer } from './api'
+import { USING_THE_APP } from './components/UsingTheApp'
 import { ONE_TAP_COPY } from './screens/OneTapScreen'
 import { SIGN_OUT_COPY } from './screens/SignOutScreen'
 import { signOut } from './signOut'
@@ -101,12 +113,17 @@ jest.mock('expo-clipboard', () => ({
   getStringAsync: jest.fn(async () => ''),
   setStringAsync: jest.fn(async () => true),
 }))
-// The native tab bar has no jest renderer: its screens render in a plain slot under the header.
+// The native tab bar has no jest renderer: its screens render in a plain slot under the header,
+// and the props the bar was given are kept for the tests to read.
+const mockTabBar: { props: Record<string, unknown> | null } = { props: null }
 jest.mock('expo-router/native-tabs', () => {
   const { createElement } = jest.requireActual('react')
   const { Slot } = jest.requireActual('expo-router')
   const none = () => null
-  const NativeTabs = () => createElement(Slot)
+  const NativeTabs = (p: Record<string, unknown>) => {
+    mockTabBar.props = p
+    return createElement(Slot)
+  }
   NativeTabs.Trigger = Object.assign(none, { Label: none, Icon: none })
   return { NativeTabs }
 })
@@ -643,6 +660,17 @@ describe('account screen', () => {
     expect(screen.queryByTestId('account-update')).toBeNull()
   })
 
+  test('UX review 2026-12-07: in the dark theme an off switch shows its track, not black on black', async () => {
+    // the tests render without a provider: the dark theme
+    const off = buildTheme('dark').ui.switchOff as { track: string; thumb: string }
+    usePrefs.setState({ appLock: false, hideContentAndroid: false })
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const lock = await screen.findByTestId('pref-app-lock')
+    expect(lock.props.tintColor ?? lock.props.trackColorForFalse).toBe(off.track)
+    expect(lock.props.thumbTintColor ?? lock.props.thumbColor).toBe(off.thumb)
+  })
+
   test('the Play build: no update setting, no stored notice, and no GitHub on Account', async () => {
     await setup()
     await storeNewerRelease()
@@ -955,7 +983,11 @@ describe('account screen', () => {
         const row = await screen.findByTestId('link-privacy')
         expect(row).toHaveTextContent('Privacy policy')
         // in the list of links, right after Help & about
-        const links = screen.getAllByTestId(/^link-/).map((r) => r.props.testID)
+        // the rows, not their chevron and link icons
+        const links = screen
+          .getAllByTestId(/^link-/)
+          .map((r) => String(r.props.testID))
+          .filter((id) => !/-(chevron|external)$/.test(id))
         expect(links.slice(links.indexOf('link-help'))).toEqual(['link-help', 'link-privacy'])
         // the spy keeps the earlier tests' calls: count from here
         jest.mocked(Linking.openURL).mockClear()
@@ -982,6 +1014,73 @@ describe('account screen', () => {
       ),
     )
     expect(screen.getByTestId('account-screen')).toBeOnTheScreen()
+  })
+})
+
+// UX review 2026-12-07: Account's rows say where they go, and signing out reads as what it is
+describe('Account rows', () => {
+  const { c } = buildTheme('dark')
+  const NAV = ['link-server', 'link-one-tap', 'link-diagnostics', 'link-backup', 'link-lost-phone']
+
+  test('each navigation row ends in a chevron; Privacy policy in an external-link icon, as a link', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('link-server')
+    for (const id of [...NAV, 'link-help']) {
+      expect(screen.getByTestId(id)).toContainElement(screen.getByTestId(`${id}-chevron`))
+      expect(screen.queryByTestId(`${id}-external`)).toBeNull()
+    }
+    const privacy = screen.getByTestId('link-privacy')
+    expect(privacy).toContainElement(screen.getByTestId('link-privacy-external'))
+    expect(screen.queryByTestId('link-privacy-chevron')).toBeNull()
+    expect(privacy).toHaveProp('accessibilityRole', 'link')
+    expect(privacy).toHaveProp('accessibilityHint', 'Opens in the browser')
+  })
+
+  test('"Sign out of this device" is red, set apart, has no chevron, and opens a confirmation, signing nothing out', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const out = await screen.findByTestId('device-sign-out')
+    expect(within(out).getByText('Sign out of this device')).toHaveStyle({ color: c.destructive })
+    expect(screen.queryByTestId('device-sign-out-chevron')).toBeNull()
+    // a hairline above it as well as below: apart from the lines over it
+    expect(StyleSheet.flatten(out.props.style)).toMatchObject({
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    })
+    expect(out).toHaveProp('accessibilityHint', 'Asks before signing out')
+    await userEvent.press(out)
+    expect(screen).toHavePathname('/account/sign-out')
+    // only the screen's own red button signs out: nothing has happened yet
+    expect(auth.control.revokeAtServer).not.toHaveBeenCalled()
+    expect(auth.control.wipe).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('sign-out-confirm')).toHaveStyle({
+      backgroundColor: c.destructive,
+    })
+  })
+
+  test('the rows line their text up with the headings', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const rows = await screen.findByTestId('account-links')
+    // the screen pads 16; the rows' own 16 sits at the edge instead of doubling it
+    expect(rows).toHaveStyle({ marginHorizontal: -16 })
+    expect(rows).toContainElement(screen.getByTestId('link-diagnostics'))
+  })
+
+  test('the theme buttons tell a screen reader which one is chosen', async () => {
+    usePrefs.setState({ theme: 'dark' })
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const selected = () =>
+      ['system', 'dark', 'light'].map(
+        (t) => screen.getByTestId(`theme-${t}`).props.accessibilityState?.selected,
+      )
+    await screen.findByTestId('theme-dark')
+    expect(selected()).toEqual([false, true, false])
+    await userEvent.press(screen.getByTestId('theme-light'))
+    expect(selected()).toEqual([false, false, true])
+    usePrefs.setState({ theme: PREFS_DEFAULTS.theme })
   })
 })
 
@@ -1156,7 +1255,188 @@ describe('diagnostics screen', () => {
   })
 })
 
+/** Answers every Alert with its button that is not Cancel: a server change's confirm. */
+const confirmEveryAlert = () =>
+  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+    buttons?.find((b) => b.style !== 'cancel')?.onPress?.()
+  })
+
+// UX review 2026-12-07: two equal black buttons, and Save live with nothing changed
+// UX review 2026-12-07: Help & about was the setup matrix alone, with no way in
+describe('Help & about', () => {
+  test('a contents list first, then "Using the app" with its five questions, then the setup matrix', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/help' })
+    const contents = await screen.findByTestId('help-contents')
+    expect(
+      within(contents)
+        .getAllByRole('button')
+        .map((b) => b.props.accessibilityLabel),
+    ).toEqual([
+      'Go to Using the app',
+      'Go to What works where',
+      'Go to OpenAlgo on your PC',
+      'Go to Device sign-in',
+      'Go to Tunnels',
+      'Go to About',
+    ])
+    const using = screen.getByTestId('help-using')
+    for (const { q, a } of USING_THE_APP) {
+      expect(within(using).getByText(q)).toBeOnTheScreen()
+      expect(within(using).getByText(a)).toBeOnTheScreen()
+    }
+    expect(USING_THE_APP.map((x) => x.q)).toEqual([
+      'How does this phone sign in?',
+      'What does View only mean?',
+      'LIVE or ANALYZE?',
+      'How do I open a chart?',
+      'Where do my orders go?',
+    ])
+    // the matrix and the disclosure stay
+    expect(screen.getByTestId('help-where')).toHaveTextContent(/^What works where.*VPS installers/)
+    expect(screen.getByTestId('help-disclosure')).toBeOnTheScreen()
+    // in that order
+    const order = screen
+      .getAllByTestId(/^help-(contents|using|where|device|disclosure)$/)
+      .map((n) => n.props.testID)
+    expect(order).toEqual([
+      'help-contents',
+      'help-using',
+      'help-where',
+      'help-device',
+      'help-disclosure',
+    ])
+    // never the phrase the owner retired (2026-12-04)
+    expect(using).not.toHaveTextContent(/algorithmic/i)
+  })
+
+  test('a contents entry scrolls to its section', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/help' })
+    const lay = (y: number) => ({ nativeEvent: { layout: { x: 0, y, width: 400, height: 300 } } })
+    await fireEvent(await screen.findByTestId('help-device'), 'layout', lay(1840))
+    const scrollTo = jest.spyOn(
+      ScrollView.prototype as unknown as { scrollTo: () => void },
+      'scrollTo',
+    )
+    await userEvent.press(screen.getByRole('button', { name: 'Go to Device sign-in' }))
+    expect(scrollTo).toHaveBeenCalledWith({ y: 1840, animated: true })
+  })
+})
+
+// UX review 2026-12-07: Copy under 200 lines, times in UTC, and "mode live" read as trading
+describe('diagnostics: the screen', () => {
+  test('Copy and Refresh come first, before the sections', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    await screen.findByTestId('diag-signin')
+    const order = screen
+      .getAllByTestId(/^(diagnostics-copy|diagnostics-refresh|diag-signin|diag-log-toggle)$/)
+      .map((n) => n.props.testID)
+    expect(order).toEqual([
+      'diagnostics-copy',
+      'diagnostics-refresh',
+      'diag-signin',
+      'diag-log-toggle',
+    ])
+  })
+
+  test('the log is folded until asked for, and its times read in IST', async () => {
+    await setup()
+    log.info('test', 'a line to find')
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const toggle = await screen.findByTestId('diag-log-toggle')
+    expect(toggle).toHaveProp('accessibilityState', expect.objectContaining({ expanded: false }))
+    expect(toggle).toHaveTextContent(/^Show/)
+    expect(screen.queryByText(/a line to find/)).toBeNull()
+    await userEvent.press(toggle)
+    expect(screen.getByTestId('diag-log-toggle')).toHaveProp(
+      'accessibilityState',
+      expect.objectContaining({ expanded: true }),
+    )
+    expect(screen.getByText(/a line to find/)).toHaveTextContent(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} IST INFO \[test\] a line to find$/,
+    )
+    await userEvent.press(screen.getByTestId('diag-log-toggle'))
+    expect(screen.queryByText(/a line to find/)).toBeNull()
+  })
+
+  test('the live feed line names the feed setting "feed:", never a "mode" that reads as trading', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/diagnostics' })
+    const feed = await screen.findByTestId('diag-feed')
+    expect(feed).toHaveTextContent(/, feed: live$/)
+    expect(feed).not.toHaveTextContent(/mode/)
+  })
+})
+
+describe('server settings: what it shows and asks', () => {
+  const NEW = 'https://algo2.example.com'
+
+  test('Save waits for an address that differs from the one in use', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    const save = await screen.findByTestId('server-save')
+    expect(save).toBeDisabled()
+    // the same address, written another way, is no change
+    await fireEvent.changeText(screen.getByTestId('server-url'), `${ORIGIN}/`)
+    expect(screen.getByTestId('server-save')).toBeDisabled()
+    await fireEvent.changeText(screen.getByTestId('server-url'), NEW)
+    expect(screen.getByTestId('server-save')).toBeEnabled()
+  })
+
+  test('a change asks first, naming the new host; Cancel checks and changes nothing', async () => {
+    await setup()
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('server-url'), NEW)
+    await userEvent.press(screen.getByTestId('server-save'))
+    expect(alert).toHaveBeenCalledTimes(1)
+    const [title, body, buttons] = alert.mock.calls[0] ?? []
+    expect(title).toBe('Change the server to algo2.example.com?')
+    expect(body).toBe(
+      "The app checks the new address and moves this phone's sign-in there. Your watchlists stay.",
+    )
+    expect((buttons ?? []).map((b) => b.text)).toEqual(['Cancel', 'Change server'])
+    await act(async () => buttons?.[0]?.onPress?.())
+    expect(kit.readDiscovery).not.toHaveBeenCalled()
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect(fetchFake.calls.some((c) => c.url.startsWith(NEW))).toBe(false)
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+    // and Change server goes on to check it
+    await userEvent.press(screen.getByTestId('server-save'))
+    await act(async () => (alert.mock.calls[1]?.[2] ?? [])[1]?.onPress?.())
+    await waitFor(() => expect(kit.readDiscovery).toHaveBeenCalledWith(NEW))
+  })
+
+  test('Test live feed is the secondary button, under the primary Save', async () => {
+    const { c } = buildTheme('dark')
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    expect(await screen.findByTestId('feed-test')).toHaveStyle({ backgroundColor: c.secondary })
+    expect(screen.getByTestId('server-save')).toHaveStyle({ backgroundColor: c.primary })
+  })
+
+  test('a summary at the top: the server and its version, the live feed now, and the encryption', async () => {
+    await setup()
+    useConnection.getState().set({ feed: 'live', transport: 'https' })
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    const status = await screen.findByTestId('server-status')
+    expect(status).toHaveTextContent('Serveralgo.example.com · OpenAlgo 2.0.3.7', { exact: false })
+    expect(screen.getByTestId('server-status-feed')).toHaveTextContent('Streaming')
+    expect(screen.getByTestId('server-status-transport')).toHaveTextContent('Encrypted (https)')
+    await act(async () => useConnection.getState().set({ feed: 'polling', transport: 'http' }))
+    expect(screen.getByTestId('server-status-feed')).toHaveTextContent(
+      'Polling: prices refresh every few seconds',
+    )
+    expect(screen.getByTestId('server-status-transport')).toHaveTextContent('Not encrypted (http)')
+  })
+})
+
 describe('server settings', () => {
+  beforeEach(() => {
+    confirmEveryAlert()
+  })
   test('a new URL keeps the id, watchlist and sign-in, and stores the probe it ran', async () => {
     // the old server was a tunnel: polling, with a live-feed retry a moment ago
     await setup({}, { ...PROFILE, feedMode: 'polling', lastFeedRetryAt: T0 })
@@ -1296,6 +1576,40 @@ describe('the update banner over the tabs', () => {
     })
     // nothing reached GitHub: the stored check is a day fresh, and Play never asks
     expect(fetchFake.calls.filter((c) => c.url.includes('github'))).toEqual([])
+  })
+})
+
+describe('the tab bar and its pinned header (UX review 2026-12-07)', () => {
+  // the tests render without a provider: the dark theme, where the review found them faint
+  const { c, ui } = buildTheme('dark')
+
+  test('all five tabs show their label always, as Kite does, in colours that read in the theme', async () => {
+    usePrefs.setState({ updateCheck: false })
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/watch' })
+    expect(await screen.findByText('watchlist')).toBeOnTheScreen()
+    const bar = mockTabBar.props as Record<string, unknown>
+    expect(bar.labelVisibilityMode).toBe('labeled')
+    expect(bar.iconColor).toEqual({ default: ui.tabInactive, selected: ui.tabActive })
+    expect(bar.labelStyle).toEqual({
+      default: expect.objectContaining({ color: ui.tabInactive }),
+      selected: expect.objectContaining({ color: ui.tabActive }),
+    })
+    expect(bar.indicatorColor).toBe(ui.tabPill)
+    expect(bar.backgroundColor).toBe(c.background)
+  })
+
+  test('the pinned badges sit on a solid background over a hairline, so a heading scrolls under an edge, not under the chips', async () => {
+    usePrefs.setState({ updateCheck: false })
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/watch' })
+    const header = await screen.findByTestId('tabs-header')
+    expect(header).toContainElement(await screen.findByTestId('mode-badge'))
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({
+      backgroundColor: c.background,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: ui.divider,
+    })
   })
 })
 
@@ -1565,6 +1879,9 @@ describe('sign out of this device (design 12.4)', () => {
 })
 
 describe('server settings with a sign-in (design 12.5, device-only design 3)', () => {
+  beforeEach(() => {
+    confirmEveryAlert()
+  })
   const NEW = 'https://algo2.example.com'
   const NOT_THIS =
     'This address is a different OpenAlgo server, or it does not know this phone. Check the address.'
@@ -1652,7 +1969,11 @@ describe('server settings with a sign-in (design 12.5, device-only design 3)', (
       ),
     ).toBeOnTheScreen()
     expect(screen.queryByText(/Update OpenAlgo to|install\/update\.sh|docker pull/)).toBeNull()
-    expect(screen.queryByText(new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.')))).toBeNull()
+    // the floor is named nowhere; the summary's line is the server in use, which runs it
+    const floor = new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.'))
+    expect(
+      screen.queryAllByText(floor).filter((n) => n.props.testID !== 'server-status-server'),
+    ).toEqual([])
     expect(auth.control.moveTo).not.toHaveBeenCalled()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
@@ -1783,6 +2104,46 @@ describe('lost phone (design 12.6, device-only design 4.2)', () => {
     expect(screen.queryByText(/regenerate/i)).toBeNull()
     expect(screen.queryByText(/Device sign-in avoids this/)).toBeNull()
     expect(screen.getByTestId('lost-step-1')).not.toHaveTextContent(/all devices/i)
+  })
+
+  // UX review 2026-12-07: the steps named the page; now the phone opens it, and copies the name
+  test("a button opens the web's Connected devices page at this server, in the browser", async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    const open = await screen.findByTestId('lost-open-devices')
+    expect(open).toHaveProp('accessibilityRole', 'link')
+    // the address it opens, under its name
+    expect(open).toHaveTextContent(`Open Connected devices${ORIGIN}/devices`)
+    jest.mocked(Linking.openURL).mockClear()
+    await userEvent.press(open)
+    expect(jest.mocked(Linking.openURL).mock.calls).toEqual([[`${ORIGIN}/devices`]])
+    // the app stays where it was
+    expect(screen).toHavePathname('/account/lost-phone')
+  })
+
+  test("Copy device name puts this phone's name on the clipboard, to find it in the list", async () => {
+    const clipboard: { setStringAsync: jest.Mock } = jest.requireMock('expo-clipboard')
+    clipboard.setStringAsync.mockClear()
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    await userEvent.press(await screen.findByTestId('lost-copy-name'))
+    expect(clipboard.setStringAsync).toHaveBeenCalledWith('Pixel 8')
+    expect(await screen.findByTestId('lost-copy-name')).toHaveTextContent('Copied')
+  })
+
+  test('a browser that will not open is logged, not thrown', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('no browser'))
+    const warn = jest.spyOn(log, 'warn')
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    await userEvent.press(await screen.findByTestId('lost-open-devices'))
+    await waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        'account',
+        'could not open Connected devices',
+        expect.any(Error),
+      ),
+    )
   })
 })
 

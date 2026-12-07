@@ -4,7 +4,7 @@
 // until then (nothing the server says meanwhile signs the phone out under this screen), and a
 // screen left without signing out gives it back.
 import { useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, Switch, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 import { useAuthControl, useAuthState } from '~/core/auth/contract'
 import { log } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
@@ -12,6 +12,7 @@ import { backupNow, droppedNotice } from '~/features/backup'
 import { useTrading } from '~/market/trading'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
+import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { ScreenHeader } from '../components/ScreenHeader'

@@ -3,15 +3,16 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { WATCH_SORTS, type WatchGroup, type WatchSort } from '~/market/watchlists/model'
 import { Button } from '~/ui/Button'
-import type { IconName } from '~/ui/Icon'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Sheet } from '~/ui/Sheet'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
-import { EditButton } from './EditControls'
+import { DOWN, EditButton, UP } from './EditControls'
 import { ListNameForm } from './ListTabs'
 
 const RENAME: IconName = { ios: 'pencil', android: 'edit' }
 const DELETE: IconName = { ios: 'trash', android: 'delete' }
+export const CHECK: IconName = { ios: 'checkmark', android: 'check' }
 
 export function ManageListsSheet(p: {
   lists: readonly { id: string; name: string }[]
@@ -47,14 +48,14 @@ export function ManageListsSheet(p: {
                 </Text>
                 <EditButton
                   testID={`wl-list-up-${i}`}
-                  glyph="↑"
+                  icon={UP}
                   label={`Move ${l.name} up`}
                   disabled={i === 0}
                   onPress={() => p.onMove(l.id, -1)}
                 />
                 <EditButton
                   testID={`wl-list-down-${i}`}
-                  glyph="↓"
+                  icon={DOWN}
                   label={`Move ${l.name} down`}
                   disabled={i === last}
                   onPress={() => p.onMove(l.id, 1)}
@@ -79,7 +80,7 @@ export function ManageListsSheet(p: {
           </ScrollView>
           <View style={styles.buttons}>
             <View style={styles.button}>
-              <Button testID="wl-new" title="New list" variant="secondary" onPress={p.onNew} />
+              <Button testID="wl-new" title="New watchlist" variant="secondary" onPress={p.onNew} />
             </View>
             <View style={styles.button}>
               <Button testID="wl-manage-done" title="Done" onPress={p.onClose} />
@@ -172,7 +173,7 @@ function Choice(p: { testID: string; label: string; checked: boolean; onPress: (
       <Text style={styles.name} numberOfLines={1}>
         {p.label}
       </Text>
-      {p.checked ? <Text>✓</Text> : null}
+      {p.checked ? <Icon testID={`${p.testID}-check`} name={CHECK} color={c.foreground} /> : null}
     </Pressable>
   )
 }

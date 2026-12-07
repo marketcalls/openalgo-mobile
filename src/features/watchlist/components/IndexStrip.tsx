@@ -1,6 +1,9 @@
 // The strip of index chips above the watchlist. A tap opens a panel with that index's day range
-// and the account's funds; Edit picks which indices show (one to four). The chevron collapses it
-// to a 32 px "Indices" bar (design 17.1): the chips unmount, and so release their feed slots.
+// and the account's funds; Edit picks which indices show (one to four). The cards share the row and
+// wrap to a second one, so at font scale 1.3 none is cut off at the edge. The chevron collapses it
+// to a 32 px bar (design 17.1) that is a one-line ticker of the same indices, each with its price
+// and day change (UX review 2026-12-07: a bare "Indices" told nothing); a tap on it opens the
+// strip again.
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { log } from '~/core/log/logger'
@@ -9,7 +12,7 @@ import { useServices } from '~/core/services/services'
 import { useFunds } from '~/market/books/queries'
 import { useIsUnknown } from '~/market/instruments/useInstrument'
 import { Change } from '~/ui/Change'
-import { fmtPrice } from '~/ui/format'
+import { fmtPct, fmtPrice, signOf } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Price } from '~/ui/Price'
 import { Sheet } from '~/ui/Sheet'
@@ -26,6 +29,7 @@ import {
   saveIndexStripOpen,
   toggleIndex,
 } from '../indexStrip'
+import { CHECK } from './ListSheets'
 
 const find = (key: string) => INDEX_CHOICES.find((i) => i.key === key)
 const COLLAPSE: IconName = { ios: 'chevron.up', android: 'expand_less' }
@@ -88,7 +92,7 @@ export function IndexStrip() {
       <View style={styles.row}>
         {shown ? (
           <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips}>
+            <View testID="index-chips" style={styles.chips}>
               {ready
                 ? chips.map((i) => (
                     <Chip
@@ -99,7 +103,7 @@ export function IndexStrip() {
                     />
                   ))
                 : null}
-            </ScrollView>
+            </View>
             <Pressable
               testID="index-edit"
               accessibilityRole="button"
@@ -113,9 +117,24 @@ export function IndexStrip() {
             </Pressable>
           </>
         ) : (
-          <Text variant="caption" tone="muted" style={styles.barLabel}>
-            Indices
-          </Text>
+          // a ticker wider than the phone scrolls; a tap anywhere on it opens the strip
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.ticker}
+            contentContainerStyle={styles.tickerContent}
+          >
+            <Pressable
+              testID="index-ticker"
+              accessibilityRole="button"
+              accessibilityLabel={`Show indices: ${chips.map((i) => i.symbol).join(', ')}`}
+              disabled={!ready}
+              onPress={toggleShown}
+              style={styles.tickerRow}
+            >
+              {ready ? chips.map((i) => <TickerItem key={i.key} index={i} />) : null}
+            </Pressable>
+          </ScrollView>
         )}
         <Pressable
           testID="index-toggle"
@@ -142,8 +161,10 @@ export function IndexStrip() {
             onPress={() => toggle(i.key)}
             style={styles.pick}
           >
-            <Text>{strip.includes(i.key) ? '✓ ' : '    '}</Text>
-            <Text>{i.symbol}</Text>
+            <Text style={styles.pickName}>{i.symbol}</Text>
+            {strip.includes(i.key) ? (
+              <Icon testID={`index-pick-${i.symbol}-check`} name={CHECK} color={c.foreground} />
+            ) : null}
           </Pressable>
         ))}
         <Pressable
@@ -156,6 +177,30 @@ export function IndexStrip() {
         </Pressable>
       </Sheet>
     </View>
+  )
+}
+
+/** One index in the collapsed bar: its name, price and day change in one line. */
+function TickerItem({ index }: { index: IndexChoice }) {
+  const unknown = useIsUnknown(index.exchange, index.symbol)
+  return unknown ? <TickerText index={index} /> : <LiveTickerItem index={index} />
+}
+
+function LiveTickerItem({ index }: { index: IndexChoice }) {
+  const q = useLiveQuote(index.exchange, index.symbol, 2)
+  return <TickerText index={index} ltp={q?.ltp} change={q?.change} pct={q?.changePct} />
+}
+
+function TickerText(p: { index: IndexChoice; ltp?: number; change?: number; pct?: number }) {
+  const sign = signOf(p.change ?? p.pct)
+  return (
+    <Text testID={`index-ticker-${p.index.symbol}`} variant="caption" numberOfLines={1}>
+      <Text variant="caption" tone="muted">{`${p.index.symbol} `}</Text>
+      {`${fmtPrice(p.ltp)} `}
+      <Text variant="caption" tone={sign > 0 ? 'profit' : sign < 0 ? 'loss' : 'muted'}>
+        {fmtPct(p.pct)}
+      </Text>
+    </Text>
   )
 }
 
@@ -242,22 +287,34 @@ function Figure(p: { label: string; id: string; value: number | undefined }) {
 const styles = StyleSheet.create({
   wrap: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  chips: { flex: 1, paddingLeft: 16 },
+  // two cards a row on a phone; a third and fourth wrap under them
+  chips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 16 },
   chip: {
+    flexGrow: 1,
+    flexBasis: 120,
+    minWidth: 0,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    marginRight: 8,
-    minWidth: 104,
   },
   collapsed: { height: 32, paddingVertical: 0, justifyContent: 'center' },
-  barLabel: { flex: 1, paddingLeft: 16 },
+  ticker: { flex: 1, height: 32 },
+  tickerContent: { flexGrow: 1 },
+  tickerRow: {
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingLeft: 16,
+    paddingRight: 8,
+  },
   edit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
   toggle: { minHeight: 44, justifyContent: 'center', paddingRight: 12, paddingLeft: 4 },
   toggleBar: { minHeight: 32 },
   editLabel: { fontWeight: '600' },
   pick: { minHeight: 48, flexDirection: 'row', alignItems: 'center' },
+  pickName: { flex: 1 },
   panel: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, paddingTop: 8, gap: 16 },
   figure: { minWidth: 80 },
 })

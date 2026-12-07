@@ -13,8 +13,13 @@ import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { instrumentHref, searchHref } from '~/market/links'
-import { TradingProvider } from '~/market/trading'
-import { DEFAULT_WATCHLISTS, type Watchlists, WatchlistsSchema } from '~/market/watchlists/model'
+import { type Trading, TradingProvider, useTrading } from '~/market/trading'
+import {
+  addItem,
+  DEFAULT_WATCHLISTS,
+  type Watchlists,
+  WatchlistsSchema,
+} from '~/market/watchlists/model'
 import { loadWatchlists, saveWatchlists } from '~/market/watchlists/store'
 import { ToastHost } from '~/ui/Toast'
 import { buildTheme } from '~/ui/theme'
@@ -202,6 +207,13 @@ const tick = async (h: ReturnType<typeof setup>, ltp: number) => {
   await h.flush()
 }
 
+/** The trading container the screen under test uses, for a change made outside it. */
+const grabbed: { trading: Trading | null } = { trading: null }
+const Grab = () => {
+  grabbed.trading = useTrading()
+  return null
+}
+
 /** Answers the next Alert with the button labelled `label`. */
 const answerAlert = (label: string) =>
   jest.spyOn(Alert, 'alert').mockImplementationOnce((_t, _m, buttons?: AlertButton[]) => {
@@ -329,6 +341,22 @@ describe('WatchRow', () => {
     expect(screen.getByTestId('watch-flash-NSE-RELIANCE')).toBeTruthy()
     await act(async () => void jest.advanceTimersByTime(400))
     expect(screen.queryByTestId('watch-flash-NSE-RELIANCE')).toBeNull()
+
+    // UX review 2026-12-07, Kite style: only the price flashes, never the whole row
+    const { ui } = buildTheme('dark')
+    const price = screen.getByTestId('watch-price-NSE-RELIANCE')
+    expect(price).toContainElement(screen.getByTestId('watch-ltp-NSE-RELIANCE'))
+    expect(price).not.toHaveTextContent(/RELIANCE|NSE/)
+    await tick(h, 1499)
+    const down = screen.getByTestId('watch-flash-NSE-RELIANCE')
+    expect(price).toContainElement(down)
+    expect(down).toHaveStyle({ backgroundColor: ui.flashDown })
+    await act(async () => void jest.advanceTimersByTime(400))
+    await tick(h, 1503)
+    expect(screen.getByTestId('watch-flash-NSE-RELIANCE')).toHaveStyle({
+      backgroundColor: ui.flashUp,
+    })
+    await act(async () => void jest.advanceTimersByTime(400))
 
     await rerender(h.wrap(<WatchRow exchange="NSE" symbol="RELIANCE" reduceMotion />))
     await tick(h, 1502)
@@ -574,9 +602,10 @@ describe('WatchlistScreen', () => {
     expect(screen.getByTestId('wl-count')).toHaveTextContent('7/250')
     const tab = screen.getByTestId('wl-tab-default')
     expect(tab).toBeSelected()
+    // the theme's tab underline, as Search's categories have (UX review 2026-12-07)
     expect(tab).toHaveStyle({
       borderBottomWidth: 2,
-      borderBottomColor: buildTheme('dark').c.primary,
+      borderBottomColor: buildTheme('dark').ui.tabIndicator,
     })
     expect(tab).toHaveTextContent('Watchlist')
   })
@@ -885,40 +914,96 @@ describe('WatchlistScreen', () => {
     expect(screen.getByTestId('wl-list-delete-0')).toBeDisabled()
   })
 
-  test('the remove action confirms, removes and saves', async () => {
+  // UX review 2026-12-07: a remove is undone from a snackbar, not asked about first
+  test('the remove action removes at once and saves; Undo puts the row back where it was', async () => {
     const h = setup()
     await render(h.wrap(<WatchlistScreen />))
     await settle()
-    const alert = answerAlert('Remove')
+    const alert = jest.spyOn(Alert, 'alert')
     await fireEvent(screen.getByTestId('watch-row-NSE-TCS'), 'accessibilityAction', {
       nativeEvent: { actionName: 'remove' },
     })
     await settle()
-    expect(alert).toHaveBeenCalledWith(
-      'Remove TCS from Watchlist?',
-      undefined,
-      expect.any(Array),
-      expect.anything(),
-    )
+    expect(alert).not.toHaveBeenCalled()
     expect(screen.queryByTestId('watch-row-NSE-TCS')).toBeNull()
     expect(h.saved().lists[0]?.items.map((i) => i.symbol)).not.toContain('TCS')
     expect(h.saved().lists[0]?.items).toHaveLength(6)
+    expect(screen.getByTestId('toast')).toHaveTextContent('Removed TCS from WatchlistUndo')
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }))
+    await settle()
+    expect(screen.queryByTestId('toast')).toBeNull()
+    expect(h.saved().lists[0]?.items.map((i) => i.symbol)).toEqual(DEFAULT_ORDER)
+    expect(symbols()).toEqual(DEFAULT_ORDER)
   })
 
-  test('a cancelled remove keeps the row', async () => {
-    const h = setup()
-    await render(h.wrap(<WatchlistScreen />))
+  test('Undo puts a grouped symbol back in its group; a symbol added again meanwhile is not doubled', async () => {
+    const h = setup({
+      seed: {
+        'oa.p1.watchlists': JSON.stringify({
+          version: 2,
+          activeId: 'a',
+          lists: [
+            {
+              id: 'a',
+              name: 'Mine',
+              sort: 'added',
+              groups: [{ id: 'g1', name: 'Banks' }],
+              items: [
+                { exchange: 'NSE', symbol: 'ITC' },
+                { exchange: 'NSE', symbol: 'HDFCBANK', group: 'g1' },
+                { exchange: 'NSE', symbol: 'SBIN', group: 'g1' },
+              ],
+            },
+          ],
+        }),
+      },
+    })
+    await render(
+      h.wrap(
+        <>
+          <WatchlistScreen />
+          <Grab />
+        </>,
+      ),
+    )
     await settle()
-    answerAlert('Cancel')
-    await fireEvent(screen.getByTestId('watch-row-NSE-TCS'), 'accessibilityAction', {
+    await fireEvent(screen.getByTestId('watch-row-NSE-HDFCBANK'), 'accessibilityAction', {
       nativeEvent: { actionName: 'remove' },
     })
     await settle()
-    expect(screen.getByTestId('watch-row-NSE-TCS')).toBeOnTheScreen()
-    expect(h.saved().lists[0]?.items).toHaveLength(7)
+    expect(screen.getByTestId('toast')).toHaveTextContent('Removed HDFCBANK from MineUndo')
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }))
+    await settle()
+    expect(h.saved().lists[0]?.items).toEqual([
+      { exchange: 'NSE', symbol: 'ITC' },
+      { exchange: 'NSE', symbol: 'HDFCBANK', group: 'g1' },
+      { exchange: 'NSE', symbol: 'SBIN', group: 'g1' },
+    ])
+    expect(layout()).toEqual([
+      'watch-row-NSE-ITC',
+      'wl-group-0',
+      'watch-row-NSE-HDFCBANK',
+      'watch-row-NSE-SBIN',
+    ])
+
+    // removed, then added back from search before the Undo: the Undo leaves it once
+    await fireEvent(screen.getByTestId('watch-row-NSE-ITC'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'remove' },
+    })
+    await settle()
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    await act(async () => {
+      await grabbed.trading?.watchlists
+        .getState()
+        .apply(addItem, 'a', { exchange: 'NSE', symbol: 'ITC' })
+    })
+    await fireEvent.press(undo)
+    await settle()
+    expect(h.saved().lists[0]?.items.filter((i) => i.symbol === 'ITC')).toHaveLength(1)
   })
 
-  test('a left swipe past the threshold asks to remove; a short one does nothing', async () => {
+  test('a left swipe past the threshold removes, with Undo; a short one does nothing', async () => {
     const h = setup()
     await render(h.wrap(<WatchlistScreen />))
     await settle()
@@ -927,11 +1012,10 @@ describe('WatchlistScreen', () => {
     expect(alert).not.toHaveBeenCalled()
     alert.mockRestore()
 
-    const confirmed = answerAlert('Remove')
     await swipe('NSE-INFY', -150)
-    expect(confirmed.mock.calls[0]?.[0]).toBe('Remove INFY from Watchlist?')
     expect(screen.queryByTestId('watch-row-NSE-INFY')).toBeNull()
     expect(h.saved().lists[0]?.items.map((i) => i.symbol)).not.toContain('INFY')
+    expect(screen.getByTestId('toast')).toHaveTextContent('Removed INFY from WatchlistUndo')
   })
 
   test('edit mode moves rows up and down and saves; regrouping needs a group', async () => {
@@ -955,15 +1039,58 @@ describe('WatchlistScreen', () => {
     expect(order()?.slice(0, 3)).toEqual(['TCS', 'INFY', 'RELIANCE'])
     expect(screen.getByTestId('wl-up-NSE-TCS')).toBeDisabled()
 
-    const alert = answerAlert('Remove')
     await fireEvent.press(screen.getByTestId('wl-remove-NSE-SBIN'))
     await settle()
-    expect(alert.mock.calls[0]?.[0]).toBe('Remove SBIN from Watchlist?')
     expect(order()).not.toContain('SBIN')
+    expect(screen.getByTestId('toast')).toHaveTextContent('Removed SBIN from WatchlistUndo')
 
     await fireEvent.press(screen.getByTestId('wl-edit'))
     expect(screen.queryByTestId('wl-up-NSE-TCS')).toBeNull()
     expect(screen.queryByTestId('wl-new-group')).toBeNull()
+  })
+
+  test('UX review 2026-12-07: edit mode says how it works, draws icons, not text arrows, and tells a watchlist from a group', async () => {
+    const h = setup()
+    await render(h.wrap(<WatchlistScreen />))
+    await settle()
+    expect(screen.queryByTestId('wl-edit-hint')).toBeNull()
+    await fireEvent.press(screen.getByTestId('wl-edit'))
+    expect(screen.getByTestId('wl-edit-hint')).toHaveTextContent(
+      'Use the arrows to reorder. Groups are headings inside Watchlist.',
+    )
+    expect(screen.getByTestId('wl-edit')).toHaveAccessibleName('Done editing')
+    for (const id of ['wl-up-NSE-TCS', 'wl-down-NSE-TCS', 'wl-remove-NSE-TCS']) {
+      expect(screen.getByTestId(id)).toContainElement(screen.getByTestId(`${id}-icon`))
+    }
+    expect(screen.getByTestId('wl-remove-NSE-TCS')).toHaveAccessibleName('Remove TCS')
+    expect(screen.queryByText(/[↑↓✕✓]/)).toBeNull()
+    expect(screen.getByTestId('wl-new-group')).toHaveTextContent('New group')
+
+    // a list is a watchlist wherever the screen names it
+    await fireEvent.press(screen.getByTestId('wl-manage'))
+    expect(screen.getByTestId('wl-new')).toHaveTextContent('New watchlist')
+    expect(screen.getByTestId('wl-list-up-0')).toContainElement(
+      screen.getByTestId('wl-list-up-0-icon'),
+    )
+    expect(screen.queryByText(/[↑↓✕✓]/)).toBeNull()
+    await fireEvent.press(screen.getByTestId('wl-new'))
+    expect(screen.getByText('New watchlist')).toBeOnTheScreen()
+    expect(screen.getByTestId('wl-name-input').props.placeholder).toBe('Watchlist name')
+    void h
+  })
+
+  test('the sort sheet marks its choice with an icon, not a text tick', async () => {
+    const h = setup()
+    await render(h.wrap(<WatchlistScreen />))
+    await settle()
+    await fireEvent.press(screen.getByTestId('wl-sort'))
+    expect(screen.getByTestId('wl-sort-ADDED')).toBeChecked()
+    expect(screen.getByTestId('wl-sort-ADDED')).toContainElement(
+      screen.getByTestId('wl-sort-ADDED-check'),
+    )
+    expect(screen.queryByTestId('wl-sort-AZ-check')).toBeNull()
+    expect(screen.queryByText(/[↑↓✕✓]/)).toBeNull()
+    void h
   })
 
   test('in edit mode a row is its symbol and the controls: the price column goes, so the symbol keeps its width', async () => {
@@ -986,7 +1113,8 @@ describe('WatchlistScreen', () => {
     await settle()
     await fireEvent.press(screen.getByTestId('wl-edit'))
     await fireEvent.press(screen.getByTestId('wl-new-group'))
-    expect(screen.getByText('New group')).toBeOnTheScreen()
+    // the sheet's title, over the row that opened it
+    expect(screen.getAllByText('New group')).toHaveLength(2)
     expect(screen.getByTestId('wl-name-input').props.value).toBe('')
     await fireEvent.changeText(screen.getByTestId('wl-name-input'), 'Banks')
     await fireEvent.press(screen.getByTestId('wl-name-save'))
@@ -1064,7 +1192,7 @@ describe('WatchlistScreen', () => {
     await settle()
     expect(confirmed.mock.calls.at(-1)?.slice(0, 2)).toEqual([
       'Delete group Banks?',
-      'Its symbols stay in the list.',
+      'Its symbols stay in the watchlist.',
     ])
     const doc = h.saved().lists[0]
     expect(doc?.groups.map((g) => g.id)).toEqual(['g2'])
@@ -1130,7 +1258,7 @@ describe('WatchlistScreen', () => {
     expect(screen.queryByTestId('wl-name-input')).toBeNull()
     // the sheet closed on the new list
     expect(screen.queryByTestId('wl-manage-done')).toBeNull()
-    expect(screen.getByText('This list is empty')).toBeOnTheScreen()
+    expect(screen.getByText('This watchlist is empty')).toBeOnTheScreen()
     expect(screen.getByTestId('wl-count')).toHaveTextContent('0/250')
     await fireEvent.press(screen.getByTestId('wl-empty-add'))
     expect(mockPush).toHaveBeenCalledWith(searchHref({ addTo: id }))
@@ -1177,7 +1305,7 @@ describe('WatchlistScreen', () => {
     expect(screen.queryByTestId('wl-name-input')).toBeNull()
     // closed, so the toast is not hidden under it
     expect(screen.queryByTestId('wl-manage-done')).toBeNull()
-    expect(screen.getByTestId('toast')).toHaveTextContent('You can keep up to 50 lists.')
+    expect(screen.getByTestId('toast')).toHaveTextContent('You can keep up to 50 watchlists.')
   })
 
   test('a failed save says so and keeps the row', async () => {
@@ -1188,12 +1316,13 @@ describe('WatchlistScreen', () => {
     h.kv.set = async () => {
       throw new Error('disk full')
     }
-    answerAlert('Remove')
     await fireEvent(screen.getByTestId('watch-row-NSE-TCS'), 'accessibilityAction', {
       nativeEvent: { actionName: 'remove' },
     })
     await settle()
+    // no Undo for a remove that did not happen
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not save your lists. Try again.')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     expect(screen.getByTestId('watch-row-NSE-TCS')).toBeOnTheScreen()
     expect(warned).toHaveLength(1)
   })
@@ -1237,7 +1366,7 @@ describe('WatchlistScreen', () => {
     expect(h.saved().lists.map((l) => l.id)).toEqual(['a'])
   })
 
-  test('deleting the last list shows "Keep at least one list." and asks nothing more', async () => {
+  test('deleting the last list shows "Keep at least one watchlist." and asks nothing more', async () => {
     const h = setup()
     await render(h.wrap(<WatchlistScreen />))
     await settle()
@@ -1245,7 +1374,7 @@ describe('WatchlistScreen', () => {
     await fireEvent(screen.getByTestId('wl-tab-default'), 'longPress')
     await settle()
     expect(alert).toHaveBeenCalledTimes(1) // the menu; no delete confirm
-    expect(screen.getByTestId('toast')).toHaveTextContent('Keep at least one list.')
+    expect(screen.getByTestId('toast')).toHaveTextContent('Keep at least one watchlist.')
     expect(screen.getByTestId('wl-tab-default')).toBeOnTheScreen()
     expect(h.saved().lists).toHaveLength(1)
   })

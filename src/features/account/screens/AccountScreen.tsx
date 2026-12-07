@@ -4,7 +4,7 @@
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native'
+import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native'
 import { PRIVACY_POLICY_URL } from '~/core/config/constants'
 import { usePrefs } from '~/core/config/prefs'
 import { PRODUCT_NAMES } from '~/core/config/product'
@@ -18,6 +18,7 @@ import { backupHref } from '~/market/links'
 import { BrandMark } from '~/ui/BrandMark'
 import { Button } from '~/ui/Button'
 import { ListRow } from '~/ui/ListRow'
+import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
 import { useAnalyzer } from '../api'
 import { SignInGroup } from '../components/SignInGroup'
@@ -102,10 +103,11 @@ export function AccountScreen() {
           {profile.feedMode === 'live' ? 'Live feed' : 'Polling: prices refresh every few seconds'}
         </Text>
       </View>
-      <View>
+      <View style={styles.rows}>
         <ListRow
           testID="link-server"
           title="Server settings"
+          accessory="chevron"
           onPress={() => router.push('/account/server')}
         />
       </View>
@@ -146,6 +148,7 @@ export function AccountScreen() {
               <Button
                 testID={`theme-${t}`}
                 title={t[0]?.toUpperCase() + t.slice(1)}
+                selected={prefs.theme === t}
                 variant={prefs.theme === t ? 'primary' : 'secondary'}
                 onPress={() => prefs.setPrefs({ theme: t })}
               />
@@ -177,6 +180,7 @@ export function AccountScreen() {
                   <Button
                     testID={`lock-after-${o.ms}`}
                     title={o.label}
+                    selected={prefs.lockAfterMs === o.ms}
                     variant={prefs.lockAfterMs === o.ms ? 'primary' : 'secondary'}
                     onPress={() => prefs.setPrefs({ lockAfterMs: o.ms })}
                   />
@@ -219,11 +223,12 @@ export function AccountScreen() {
         ) : null}
       </View>
 
-      <View>
+      <View testID="account-links" style={styles.rows}>
         {/* the chart's one-tap switch and its defaults: its own screen (owner, 2026-11-28) */}
         <ListRow
           testID="link-one-tap"
           title={ACCOUNT_COPY.oneTap}
+          accessory="chevron"
           right={
             <Text tone="muted" testID="link-one-tap-state">
               {prefs.chartOneTap ? 'On' : 'Off'}
@@ -234,26 +239,35 @@ export function AccountScreen() {
         <ListRow
           testID="link-diagnostics"
           title="Diagnostics"
+          accessory="chevron"
           onPress={() => router.push('/account/diagnostics')}
         />
         <ListRow
           testID="link-backup"
           title="Back up and restore"
+          accessory="chevron"
           onPress={() => router.push(backupHref())}
         />
         <ListRow
           testID="link-lost-phone"
           title="Lost phone"
+          accessory="chevron"
           onPress={() => router.push('/account/lost-phone')}
         />
         {/* Help, whose About keeps the disclosure reachable after onboarding (controller ruling) */}
         <ListRow
           testID="link-help"
           title={ACCOUNT_COPY.help}
+          accessory="chevron"
           onPress={() => router.push('/help')}
         />
         {/* in the browser, in both builds (owner 2026-12-04; Play asks for it in the app) */}
-        <ListRow testID="link-privacy" title={ACCOUNT_COPY.privacy} onPress={openPrivacy} />
+        <ListRow
+          testID="link-privacy"
+          title={ACCOUNT_COPY.privacy}
+          accessory="external"
+          onPress={openPrivacy}
+        />
       </View>
       <View style={styles.group} testID="account-about">
         <Text variant="heading">About</Text>
@@ -283,5 +297,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   fill: { flex: 1 },
+  // the screen pads 16; a row's own 16 sits at the edge, its text in line with the headings
+  rows: { marginHorizontal: -16 },
   about: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })

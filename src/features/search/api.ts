@@ -1,6 +1,7 @@
 // Symbol search (C1): rows carry the instrument fields, so each result a tab can show also warms
 // the metadata cache and the sheet it opens needs no `/symbol` call. One search serves every
-// category tab (0.3.0 design 8.3): the screen filters what the server answered.
+// category tab (0.3.0 design 8.3): the screen filters what the server answered, which the phone
+// ranks first (rank.ts: exact and prefix matches, NSE, the nearest expiry).
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { type Instrument, SearchSchema } from '~/core/http/schemas'
@@ -9,6 +10,7 @@ import { qk } from '~/core/query/keys'
 import { useServices } from '~/core/services/services'
 import { useTrading } from '~/market/trading'
 import { inCategory, SEARCH_CATEGORIES, type SearchCategory } from './categories'
+import { rankResults } from './rank'
 
 export const MIN_QUERY = 2
 export const MAX_QUERY = 40
@@ -52,7 +54,7 @@ export function useSymbolSearch(
   raw: string,
   exchange?: string,
 ): {
-  /** What the server answered, in its order, up to MAX_FETCHED rows. */
+  /** What the server answered, in search order (rank.ts), up to MAX_FETCHED rows. */
   all: readonly Instrument[]
   /** The first MAX_RESULTS of `all`. */
   rows: readonly Instrument[]
@@ -73,7 +75,9 @@ export function useSymbolSearch(
     queryKey: qk.search(pid, settled, exchange),
     queryFn: async () => {
       const body = exchange ? { query: settled, exchange } : { query: settled }
-      const rows = (await s.api.call('search', body, SearchSchema)).slice(0, MAX_FETCHED)
+      // ranked before the cut, so an exact or prefix match past the server's 500th row is kept
+      const answered = await s.api.call('search', body, SearchSchema)
+      const rows = rankResults(answered, settled).slice(0, MAX_FETCHED)
       // the cache is a convenience: rows show without waiting for its write
       instruments
         .putMany(tabHeads(rows))

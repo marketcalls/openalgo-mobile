@@ -2,13 +2,14 @@
 // moves the group up or down and offers Rename and Delete; `NewGroupRow` ends edit mode's list.
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { WatchGroup } from '~/market/watchlists/model'
-import type { IconName } from '~/ui/Icon'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { GROUP_HEIGHT, NEW_GROUP_HEIGHT } from '../rows'
-import { EditButton } from './EditControls'
+import { DOWN, EditButton, UP } from './EditControls'
 
 const MENU: IconName = { ios: 'ellipsis', android: 'more_horiz' }
+const ADD: IconName = { ios: 'plus', android: 'add' }
 
 export function GroupHeader(p: {
   group: WatchGroup
@@ -37,7 +38,7 @@ export function GroupHeader(p: {
         <>
           <EditButton
             testID={`wl-group-up-${index}`}
-            glyph="↑"
+            icon={UP}
             label={`Move group ${group.name} up`}
             disabled={index === 0}
             style={styles.control}
@@ -45,7 +46,7 @@ export function GroupHeader(p: {
           />
           <EditButton
             testID={`wl-group-down-${index}`}
-            glyph="↓"
+            icon={DOWN}
             label={`Move group ${group.name} down`}
             disabled={p.last}
             style={styles.control}
@@ -64,6 +65,7 @@ export function GroupHeader(p: {
   )
 }
 
+/** Adds a group: a heading inside this watchlist (edit mode's hint says so). */
 export function NewGroupRow({ onPress }: { onPress: () => void }) {
   const { c } = useTheme()
   return (
@@ -74,7 +76,8 @@ export function NewGroupRow({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={[styles.add, { borderBottomColor: c.border }]}
     >
-      <Text style={styles.addLabel}>+ New group</Text>
+      <Icon name={ADD} size={18} color={c.foreground} />
+      <Text style={styles.addLabel}>New group</Text>
     </Pressable>
   )
 }
@@ -93,7 +96,9 @@ const styles = StyleSheet.create({
   control: { height: GROUP_HEIGHT },
   add: {
     height: NEW_GROUP_HEIGHT,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },

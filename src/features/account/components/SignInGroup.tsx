@@ -50,10 +50,15 @@ export function SignInGroup() {
           </>
         ) : null}
       </View>
-      <View>
+      {/* Red and ruled off: it ends this phone's sign-in. The screen it opens explains what
+          stays and asks; nothing happens until its own Sign out (UX review 2026-12-07). */}
+      <View style={styles.rows}>
         <ListRow
           testID="device-sign-out"
           title={SIGN_IN_COPY.signOutDevice}
+          destructive
+          separated
+          accessibilityHint="Asks before signing out"
           onPress={() => router.push('/account/sign-out')}
         />
       </View>
@@ -65,4 +70,6 @@ const styles = StyleSheet.create({
   // the Account screen's gap between a group's lines and its rows (AccountScreen `body`)
   signin: { gap: 20 },
   group: { gap: 8 },
+  // the screen pads 16; the row's own 16 sits at the edge, its text in line with the headings
+  rows: { marginHorizontal: -16 },
 })
