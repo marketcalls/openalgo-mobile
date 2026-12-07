@@ -1021,6 +1021,17 @@ describe('modify', () => {
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
   })
 
+  test('a view-only phone (a modify link from the chart): Modify order is disabled, with the reason', async () => {
+    await setup({}, { scopes: ['read:market', 'read:account'] })
+    await show(['orders'])
+    await openModify('A1', { alone: true })
+    await type('modify-price', '17')
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    expect(disabled('modify-confirm')).toBe(true)
+    await press('modify-confirm')
+    expect(requests('modifyorder')).toHaveLength(0)
+  })
+
   test('the first LIVE modify asks the one-time notice: Cancel sends nothing and the sheet stays; "I understand" sends once', async () => {
     usePrefs.setState({ liveRiskAck: false })
     await setup({ 'POST /api/v1/modifyorder': ok({ status: 'success', orderid: 'A1' }) })
