@@ -4,9 +4,15 @@
 // trader scrolls the page with a vertical swipe that starts on a chart, and taps for a value: no
 // drag, no zoom, no mode bar, hover kept. The page's figure objects are never written.
 import { EN_IN, type Figure, phoneFigure, plotWidth } from './phoneFigure'
+import { attachPinch, type Relayout } from './plotlyPinch'
 
 type PlotFn = (gd: unknown, ...rest: unknown[]) => unknown
-export type PlotlyDraw = { react: PlotFn; newPlot: PlotFn }
+export type PlotlyDraw = {
+  react: PlotFn
+  newPlot: PlotFn
+  relayout?: Relayout
+  Fx?: { unhover(gd: HTMLElement): void }
+}
 type Obj = Record<string, unknown>
 
 const TOUCH_CONFIG = {
@@ -37,7 +43,13 @@ function touchLayout(fig: Figure, width: number): Obj {
   // A 3D scene keeps its rotation: a false dragmode on the layout would be the scene's default
   // (plotly gl3d layout/defaults.js:112), so Plan F's Vol Surface could not turn.
   const scene = isObj(src) && isObj(src.scene)
-  const out: Obj = scene ? { ...(phone as Obj) } : { ...(phone as Obj), dragmode: false }
+  // a page's redraw keeps the trader's zoom (plotlyPinch.ts): one ui revision for every figure
+  const ui = {
+    uirevision: isObj(src) && src.uirevision !== undefined ? src.uirevision : 'oa-phone',
+  }
+  const out: Obj = scene
+    ? { ...(phone as Obj), ...ui }
+    : { ...(phone as Obj), ...ui, dragmode: false }
   if (isObj(src)) layouts.set(src, { width, tool, data: fig.data, out })
   return out
 }
@@ -69,17 +81,25 @@ export function adaptPlotly(P: PlotlyDraw): void {
       const width = plotWidth(gd)
       const [first] = rest
       // react-plotly's form (factory.js:89): (gd, {data, layout, config, frames})
-      if (isObj(first)) {
-        const fig = first as Figure
-        return draw.call(this, gd, {
-          ...fig,
-          layout: touchLayout(fig, width),
-          config: touchConfig(fig),
-        })
+      const drawn = isObj(first)
+        ? draw.call(this, gd, {
+            ...(first as Figure),
+            layout: touchLayout(first as Figure, width),
+            config: touchConfig(first as Figure),
+          })
+        : (() => {
+            const [data, layout, config, ...more] = rest
+            const fig = { data, layout, config }
+            return draw.call(this, gd, data, touchLayout(fig, width), touchConfig(fig), ...more)
+          })()
+      // pinch, pan, double tap and the zoom buttons, once the first draw has laid the chart out
+      const relayout = P.relayout
+      if (relayout !== undefined && gd instanceof HTMLElement) {
+        void Promise.resolve(drawn)
+          .then(() => attachPinch(gd, relayout.bind(P), (g) => P.Fx?.unhover(g)))
+          .catch(() => {})
       }
-      const [data, layout, config, ...more] = rest
-      const fig = { data, layout, config }
-      return draw.call(this, gd, data, touchLayout(fig, width), touchConfig(fig), ...more)
+      return drawn
     }
   }
 }

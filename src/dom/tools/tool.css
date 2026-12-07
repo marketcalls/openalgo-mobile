@@ -14,3 +14,36 @@
    local url (spike CHANGES.md §4), and no tool page renders TickBox. */
 @source not "../../../openalgo/frontend/src/components/trading/TickBox.tsx";
 @source ".";
+
+/* Chart zoom (0.5.0, plotlyPinch.ts): zoom in, zoom out and reset over each Plotly chart's top right
+   corner, small and quiet so the figure stays the thing, 32 px each with the bar's padding making
+   a 40 px row to press. */
+.oa-zoom {
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-100%);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.88);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.16);
+}
+.oa-zoom button {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgb(0 0 0 / 0.12);
+  border-radius: 8px;
+  background: transparent;
+  color: #171717;
+  padding: 0;
+}
+html.dark .oa-zoom {
+  background: rgb(23 23 23 / 0.88);
+}
+html.dark .oa-zoom button {
+  border-color: rgb(255 255 255 / 0.16);
+  color: #fafafa;
+}

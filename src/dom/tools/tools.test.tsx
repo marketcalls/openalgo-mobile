@@ -679,7 +679,8 @@ test('adaptPlotly turns off drag, zoom and the mode bar and keeps hover', () => 
     [fig.layout, fig.config],
     [newPlot.mock.calls[0][2], newPlot.mock.calls[0][3]],
   ] as [Record<string, unknown>, Record<string, unknown>][]) {
-    expect(l).toEqual({ hovermode: 'x unified', dragmode: false })
+    // and one ui revision, so a redraw keeps the trader's zoom (plotlyPinch.ts)
+    expect(l).toEqual({ hovermode: 'x unified', dragmode: false, uirevision: 'oa-phone' })
     expect(c).toEqual({
       displayModeBar: false,
       scrollZoom: false,
@@ -733,7 +734,7 @@ test('adaptPlotly keeps the mode bar only for a 3D scene whose page chose its bu
   }
   // hover is kept, and the scene is the page's own: it keeps its rotation, as a false dragmode on
   // the layout would turn it off (plotly gl3d layout/defaults.js:112; plan F's Vol Surface)
-  expect(react.mock.calls[0][1].layout).toEqual(scene)
+  expect(react.mock.calls[0][1].layout).toEqual({ ...scene, uirevision: 'oa-phone' })
   expect(react.mock.calls[0][1].layout).not.toHaveProperty('dragmode')
   expect(react.mock.calls[0][1].layout.scene).toBe(scene.scene)
 
