@@ -1,10 +1,13 @@
 // The Orders tab (design 7.6, 7.10, 17.3): Open (the default, working orders), All orders (newest
-// first), Trades, and GTT while the server serves GTT for the broker in this mode, with the order
-// book's statistics in the header (not on GTT, whose book they are not). A tap on an order opens
-// its actions; Cancel all cancels every open order in the account. The books refresh on order
-// events, after the app's own writes and from a poll while the tab is in front (the GTT book
-// only on demand, design 12); while the broker is blocked they show what was last read, dimmed.
-// The broker banner is the tabs layout's (ruling 9).
+// first), Trades, and GTT while the server serves GTT for the broker in this mode. Open and All
+// orders show the order book's statistics as compact chips (not Trades or GTT, whose books they
+// are not); Open alone has Cancel all, which cancels every open order in the account, and only
+// while one is open. A tap on an order opens its details and actions. An empty Open says what
+// shows there and offers the next step. A view-only phone has Cancel all, Modify and Cancel
+// disabled, with the reason. The books refresh on order events, after the app's own writes and
+// from a poll while the tab is in front (the GTT book only on demand, design 12); while the broker
+// is blocked they show what was last read, dimmed. The broker banner is the tabs layout's
+// (ruling 9).
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, View } from 'react-native'
@@ -16,20 +19,24 @@ import {
   type OrderStats,
   type TradeRow as Trade,
 } from '~/market/books/schemas'
+import { BookEmpty } from '~/market/components/BookEmpty'
 import { DroppedNote } from '~/market/components/DroppedNote'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
 import { SemiAutoBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
 import { StaleNote } from '~/market/components/StaleNote'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { useGttSupport } from '~/market/gtt/queries'
 import { chartHref, depthHref, modifyHref } from '~/market/links'
 import { onOrder, useScopesOut } from '~/market/orders/pending'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
+import type { IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
@@ -52,14 +59,28 @@ const BOOKS: readonly BookName[] = ['orderbook', 'tradebook']
 
 const count = (n: number | undefined) => (n === undefined ? '--' : fmtQty(n))
 
-function statsText(s: OrderStats | undefined): string {
-  return [
-    `Open ${count(s?.total_open_orders)}`,
-    `Completed ${count(s?.total_completed_orders)}`,
-    `Rejected ${count(s?.total_rejected_orders)}`,
-    `Buy ${count(s?.total_buy_orders)}`,
-    `Sell ${count(s?.total_sell_orders)}`,
-  ].join(' · ')
+const EMPTY: IconName = { ios: 'tray', android: 'inbox' }
+
+/** The order book's statistics as chips: Buy and Sell in their sides' colours. */
+function StatChips({ stats: s }: { stats: OrderStats | undefined }) {
+  const { c, trade } = useTheme()
+  const chip = (id: string, label: string, n: number | undefined, color?: string) => (
+    <View key={id} style={[styles.chip, { backgroundColor: c.muted }]}>
+      <Text testID={`orders-stat-${id}`} variant="caption" style={{ color: color ?? c.foreground }}>
+        <Text variant="caption" tone="muted">{`${label} `}</Text>
+        {count(n)}
+      </Text>
+    </View>
+  )
+  return (
+    <View testID="orders-stats" style={styles.chips}>
+      {chip('open', 'Open', s?.total_open_orders)}
+      {chip('completed', 'Completed', s?.total_completed_orders)}
+      {chip('rejected', 'Rejected', s?.total_rejected_orders)}
+      {chip('buy', 'Buy', s?.total_buy_orders, trade.buy)}
+      {chip('sell', 'Sell', s?.total_sell_orders, trade.sell)}
+    </View>
+  )
 }
 
 /** Newest first by `key`; rows that tie, or have none (last), keep the book's order. */
@@ -87,6 +108,7 @@ const tradeTime = (t: Trade) => {
 export function OrdersScreen() {
   const { c } = useTheme()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const [segment, setSegment] = useState<Segment>('open')
   const [expanded, setExpanded] = useState<string | null>(null)
   // A link may name the segment (`ordersHref`): the ticket's result opens All orders, where a
@@ -141,20 +163,25 @@ export function OrdersScreen() {
           />
         ))}
       </View>
-      {shown === 'gtt' ? null : (
+      {shown === 'open' || shown === 'all' ? (
         <View style={styles.header}>
-          <Text variant="caption" tone="muted" testID="orders-stats" style={styles.stats}>
-            {statsText(book.data?.stats)}
-          </Text>
-          <Button
-            testID="orders-cancel-all"
-            title={`Cancel all (${open})`}
-            variant="destructive"
-            disabled={open === 0 || blocked || writes.busy || anyOrderOut}
-            onPress={() => writes.cancelAll(open)}
-          />
+          <StatChips stats={book.data?.stats} />
+          {shown === 'open' && open > 0 ? (
+            <View style={styles.cancelAll}>
+              <View style={styles.fill}>
+                <ViewOnlyNote />
+              </View>
+              <Button
+                testID="orders-cancel-all"
+                title={`Cancel all (${open})`}
+                variant="secondary"
+                disabled={blocked || writes.busy || anyOrderOut || viewOnly}
+                onPress={() => writes.cancelAll(open)}
+              />
+            </View>
+          ) : null}
         </View>
-      )}
+      ) : null}
       {shown === 'gtt' ? (
         <GttList writes={gtt} />
       ) : shown === 'trades' ? (
@@ -166,6 +193,10 @@ export function OrdersScreen() {
           expanded={expanded}
           onToggle={(id) => setExpanded((e) => (e === id ? null : id))}
           writes={writes}
+          onAll={() => {
+            setSegment('all')
+            setExpanded(null)
+          }}
         />
       )}
     </View>
@@ -195,6 +226,8 @@ function Orders(p: {
   expanded: string | null
   onToggle: (orderid: string) => void
   writes: ReturnType<typeof useOrderWrites>
+  /** An empty Open's next step when the day has other orders. */
+  onAll: () => void
 }) {
   const router = useRouter()
   const trading = useTrading()
@@ -218,6 +251,8 @@ function Orders(p: {
       <OrderRow row={r} meta={meta} expanded={open} onPress={() => p.onToggle(r.orderid)}>
         {open ? (
           <OrderActions
+            row={r}
+            meta={meta}
             working={isWorking(r)}
             pending={pending}
             writesDisabled={blocked || writes.busy || pending}
@@ -231,12 +266,31 @@ function Orders(p: {
     )
   }
 
+  const any = (data?.orders.length ?? 0) > 0
   return (
     <BookView
       q={q}
       dropped={data?.dropped ?? 0}
       rows={rows}
-      empty={p.segment === 'open' ? 'No open orders' : 'No orders today'}
+      empty={
+        p.segment === 'open' ? (
+          <BookEmpty
+            testID="orders-empty"
+            icon={EMPTY}
+            title="No open orders"
+            body="Orders you place show here until they fill or are cancelled."
+          >
+            <Button
+              testID="orders-empty-action"
+              title={any ? "See today's orders" : 'Go to Watchlist'}
+              variant="secondary"
+              onPress={any ? p.onAll : () => go('/')}
+            />
+          </BookEmpty>
+        ) : (
+          'No orders today'
+        )
+      }
       keyOf={(r) => r.orderid}
       render={render}
       extra={`${p.expanded}|${blocked}|${writes.busy}|${[...out].join(',')}`}
@@ -278,7 +332,8 @@ function BookView<T>(p: {
   q: BookQuery
   dropped: number
   rows: readonly T[]
-  empty: string
+  /** A line, or a whole empty state of its own. */
+  empty: string | ReactElement
   keyOf: (row: T, index: number) => string
   render: (row: T) => ReactElement
   extra?: string
@@ -297,7 +352,11 @@ function BookView<T>(p: {
       {stale ? <StaleNote at={q.dataUpdatedAt} /> : null}
       <View testID="orders-list" style={[styles.fill, { opacity: stale ? 0.5 : 1 }]}>
         {p.rows.length === 0 ? (
-          <EmptyState title={p.empty} />
+          typeof p.empty === 'string' ? (
+            <EmptyState title={p.empty} />
+          ) : (
+            p.empty
+          )
         ) : (
           <FlatList
             data={p.rows}
@@ -322,12 +381,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderBottomWidth: 2,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  stats: { flex: 1 },
+  header: { gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  cancelAll: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })

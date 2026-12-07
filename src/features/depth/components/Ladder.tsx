@@ -1,5 +1,6 @@
 // The depth ladder: bids on the left and asks on the right, best first. Each level shows its
-// price, orders and quantity (Kite's order) over a bar of its share of the side; a tap opens a LIMIT ticket.
+// price, orders and quantity (Kite's order) above a bar of its share of the side; a tap opens a
+// LIMIT ticket. The instrument sheet and the market depth page share it (DepthPanel).
 import { Pressable, StyleSheet, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
@@ -49,6 +50,34 @@ function Columns({ first }: { first: string }) {
   )
 }
 
+/**
+ * A level's share of its side as a strip along the level's foot, under the numbers rather than
+ * behind them, so a price reads on the plain background in both themes; a bid's grows from the
+ * middle of the ladder leftwards, an ask's rightwards.
+ */
+export function DepthBar({
+  side,
+  share,
+  testID,
+}: {
+  side: LadderSide
+  share: number
+  testID?: string
+}) {
+  const { trade } = useTheme()
+  return (
+    <View
+      testID={testID}
+      pointerEvents="none"
+      style={[
+        styles.bar,
+        side === 'bid' ? styles.fromCentreLeft : styles.fromCentreRight,
+        { width: `${share * 100}%`, backgroundColor: side === 'bid' ? trade.buy : trade.sell },
+      ]}
+    />
+  )
+}
+
 function Level(p: {
   side: LadderSide
   index: number
@@ -59,7 +88,8 @@ function Level(p: {
   const { trade } = useTheme()
   const { row, side } = p
   if (!row) return <View style={styles.cell} />
-  const colour = side === 'bid' ? trade.buy : trade.sell
+  // the text colours for a gain and a loss, which each theme keeps legible on its background
+  const colour = side === 'bid' ? trade.profit : trade.loss
   return (
     <Pressable
       testID={`depth-${side}-${p.index}`}
@@ -70,15 +100,12 @@ function Level(p: {
       onPress={() => p.onLevel(side, row.price)}
       style={styles.cell}
     >
-      <View
-        pointerEvents="none"
-        style={[
-          styles.bar,
-          side === 'bid' ? styles.fromCentreLeft : styles.fromCentreRight,
-          { width: `${row.share * 100}%`, backgroundColor: colour },
-        ]}
-      />
-      <Text variant="mono" style={[styles.price, { color: colour }]}>
+      <DepthBar side={side} share={row.share} testID={`depth-bar-${side}-${p.index}`} />
+      <Text
+        testID={`depth-${side}-price-${p.index}`}
+        variant="mono"
+        style={[styles.price, { color: colour }]}
+      >
         {fmtPrice(row.price)}
       </Text>
       <Text variant="mono" tone="muted" style={styles.orders}>
@@ -94,15 +121,18 @@ function Level(p: {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   head: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
+  // a 44 px target (ux-bar G4); the text clears the bar under it by its bottom padding
   cell: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 6,
+    paddingBottom: 4,
     overflow: 'hidden',
   },
-  bar: { position: 'absolute', top: 2, bottom: 2, opacity: 0.15, borderRadius: 3 },
+  // a strip at the level's foot: the numbers above it sit on the plain background
+  bar: { position: 'absolute', bottom: 0, height: 3, opacity: 0.6, borderRadius: 1.5 },
   // a bid's bar grows from the middle of the ladder leftwards, an ask's rightwards
   fromCentreLeft: { right: 0 },
   fromCentreRight: { left: 0 },

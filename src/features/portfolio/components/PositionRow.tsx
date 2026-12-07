@@ -1,29 +1,31 @@
 // One position (design 7.11: dense, tabular numbers): the contract, product and net quantity,
-// the average and live last price, and the P&L in profit or loss colour. Close (while open) and
-// Chart sit under it.
-import { StyleSheet, View } from 'react-native'
+// the average and live last price, and the P&L in profit or loss colour. A tap opens its sheet
+// (PositionSheet): Close, Add and Chart are there, never a button on every row.
+import { Pressable, StyleSheet, View } from 'react-native'
 import type { LivePnl } from '~/market/books/livePnl'
 import type { PositionRow as Row } from '~/market/books/schemas'
-import { Button } from '~/ui/Button'
-import { fmtPct, fmtPrice, fmtQty, fmtSigned, signOf } from '~/ui/format'
+import { fmtPct, fmtPrice, fmtQty, fmtSignedRupee, signOf } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 
 export const pnlTone = (n: number | undefined) =>
   signOf(n) > 0 ? 'profit' : signOf(n) < 0 ? 'loss' : 'default'
 
-export function PositionRow(p: {
-  row: Row
-  live: LivePnl
-  closeDisabled: boolean
-  onClose: () => void
-  onChart: () => void
-}) {
+export const positionId = (r: Pick<Row, 'exchange' | 'symbol' | 'product'>) =>
+  `${r.exchange}-${r.symbol}-${r.product}`
+
+export function PositionRow(p: { row: Row; live: LivePnl; onPress: () => void }) {
   const { c } = useTheme()
   const { row: r, live } = p
-  const id = `${r.exchange}-${r.symbol}-${r.product}`
+  const id = positionId(r)
   return (
-    <View testID={`pos-row-${id}`} style={[styles.wrap, { borderBottomColor: c.border }]}>
+    <Pressable
+      testID={`pos-row-${id}`}
+      accessibilityRole="button"
+      accessibilityHint="Opens Close, Add and Chart"
+      onPress={p.onPress}
+      style={[styles.wrap, { borderBottomColor: c.border }, r.quantity === 0 && styles.closed]}
+    >
       <View style={styles.line}>
         <Text style={styles.symbol} numberOfLines={1}>
           {r.symbol}
@@ -33,7 +35,7 @@ export function PositionRow(p: {
         </Text>
         <View style={styles.spacer} />
         <Text variant="mono" tone={pnlTone(live.pnl)} testID={`pos-pnl-${id}`}>
-          {fmtSigned(live.pnl)}
+          {fmtSignedRupee(live.pnl)}
         </Text>
       </View>
       <View style={styles.line}>
@@ -58,37 +60,20 @@ export function PositionRow(p: {
           {fmtPct(live.pnlPct)}
         </Text>
       </View>
-      <View style={styles.bar}>
-        {r.quantity !== 0 ? (
-          <View style={styles.slot}>
-            <Button
-              testID={`pos-close-${id}`}
-              title="Close"
-              variant="destructive"
-              disabled={p.closeDisabled}
-              onPress={p.onClose}
-            />
-          </View>
-        ) : null}
-        <View style={styles.slot}>
-          <Button
-            testID={`pos-chart-${id}`}
-            title="Chart"
-            variant="secondary"
-            onPress={p.onChart}
-          />
-        </View>
-      </View>
-    </View>
+    </Pressable>
   )
 }
 
 export const rowStyles = StyleSheet.create({
-  wrap: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 8, gap: 6 },
+  wrap: {
+    minHeight: 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
+    gap: 6,
+  },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
   symbol: { fontWeight: '600', flexShrink: 1 },
   spacer: { flex: 1 },
-  bar: { flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
-  slot: { flex: 1 },
+  closed: { opacity: 0.6 },
 })
 const styles = rowStyles

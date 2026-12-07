@@ -1,26 +1,28 @@
 // One holding: the contract, quantity, the average (when the book gave it), live last price and
-// P&L. Sell opens the ticket on a CNC market sell of the whole quantity; Chart opens the chart.
-import { View } from 'react-native'
+// P&L. A tap opens its sheet (HoldingSheet): Sell, Add and Chart are there, never a button on
+// every row.
+import { Pressable, View } from 'react-native'
 import type { LivePnl } from '~/market/books/livePnl'
 import type { HoldingRow as Row } from '~/market/books/schemas'
-import { Button } from '~/ui/Button'
-import { fmtPct, fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
+import { fmtPct, fmtPrice, fmtQty, fmtSignedRupee } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { pnlTone, rowStyles as styles } from './PositionRow'
 
-export function HoldingRow(p: {
-  row: Row
-  live: LivePnl
-  sellDisabled: boolean
-  onSell: () => void
-  onChart: () => void
-}) {
+export const holdingId = (r: Pick<Row, 'exchange' | 'symbol'>) => `${r.exchange}-${r.symbol}`
+
+export function HoldingRow(p: { row: Row; live: LivePnl; onPress: () => void }) {
   const { c } = useTheme()
   const { row: r, live } = p
-  const id = `${r.exchange}-${r.symbol}`
+  const id = holdingId(r)
   return (
-    <View testID={`hold-row-${id}`} style={[styles.wrap, { borderBottomColor: c.border }]}>
+    <Pressable
+      testID={`hold-row-${id}`}
+      accessibilityRole="button"
+      accessibilityHint="Opens Sell, Add and Chart"
+      onPress={p.onPress}
+      style={[styles.wrap, { borderBottomColor: c.border }]}
+    >
       <View style={styles.line}>
         <Text style={styles.symbol} numberOfLines={1}>
           {r.symbol}
@@ -30,7 +32,7 @@ export function HoldingRow(p: {
         </Text>
         <View style={styles.spacer} />
         <Text variant="mono" tone={pnlTone(live.pnl)} testID={`hold-pnl-${id}`}>
-          {fmtSigned(live.pnl)}
+          {fmtSignedRupee(live.pnl)}
         </Text>
       </View>
       <View style={styles.line}>
@@ -61,25 +63,6 @@ export function HoldingRow(p: {
           {fmtPct(live.pnlPct)}
         </Text>
       </View>
-      <View style={styles.bar}>
-        <View style={styles.slot}>
-          <Button
-            testID={`hold-sell-${id}`}
-            title="Sell"
-            variant="sell"
-            disabled={p.sellDisabled}
-            onPress={p.onSell}
-          />
-        </View>
-        <View style={styles.slot}>
-          <Button
-            testID={`hold-chart-${id}`}
-            title="Chart"
-            variant="secondary"
-            onPress={p.onChart}
-          />
-        </View>
-      </View>
-    </View>
+    </Pressable>
   )
 }

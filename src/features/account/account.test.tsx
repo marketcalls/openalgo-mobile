@@ -61,6 +61,7 @@ import {
 import * as updateModule from '~/core/update/check'
 import { COPY, DISCLOSURE_LINES } from '~/features/onboarding'
 import { createMemoryMasterDb } from '~/market/master/memoryDb'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { createTrading, TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
 import { buildTheme } from '~/ui/theme'
@@ -724,10 +725,9 @@ describe('account screen', () => {
   })
 
   test('one-tap is off by default and turning it on asks with the warning', async () => {
+    // short, and says what it sends: a MARKET order, with no review
     expect(ONE_TAP_COPY).toBe(
-      'BUY and SELL on the chart will place a market order at once, without the review step, in ' +
-        'the product set on this screen for its segment: CNC (delivery) for shares and NRML for ' +
-        'futures, options, currency and commodities, unless you change it.',
+      "BUY and SELL on the chart will send a MARKET order at once, with no review, in the segment's product and quantity set here.",
     )
     await setup()
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
@@ -744,7 +744,7 @@ describe('account screen', () => {
     // turning it on asks first; Cancel leaves it off
     await act(async () => fireEvent(sw(), 'valueChange', true))
     const [title, body, buttons] = alert.mock.calls.at(-1) ?? []
-    expect(title).toBe('One-tap chart trading')
+    expect(title).toBe('Turn on one-tap trading?')
     expect(body).toBe(ONE_TAP_COPY)
     const choices = buttons as { text: string; onPress: () => void }[]
     expect(choices.map((b) => b.text)).toEqual(['Cancel', 'Turn on'])
@@ -762,6 +762,26 @@ describe('account screen', () => {
     await act(async () => fireEvent(sw(), 'valueChange', false))
     expect(alert).toHaveBeenCalledTimes(asked)
     expect(usePrefs.getState().chartOneTap).toBe(false)
+  })
+
+  test('a view-only phone cannot turn one-tap on: the switch is disabled, with the reason', async () => {
+    await setup({}, PROFILE, false, deviceState({ viewOnly: true }))
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    const sw = await screen.findByTestId('pref-chart-onetap')
+    expect(sw.props.disabled).toBe(true)
+    expect(screen.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    await act(async () => fireEvent(sw, 'valueChange', true))
+    expect(alert).not.toHaveBeenCalled()
+    expect(usePrefs.getState().chartOneTap).toBe(false)
+  })
+
+  test('a phone that may trade shows no reason', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/one-tap' })
+    const sw = await screen.findByTestId('pref-chart-onetap')
+    expect(sw.props.disabled).toBeFalsy()
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
   })
 
   test("One-tap trading lists the broker's segments, each with only its exchanges' products", async () => {
@@ -792,9 +812,8 @@ describe('account screen', () => {
     expect(screen.getByTestId('onetap-FNO-unit')).toHaveTextContent('lot', { exact: true })
     // the chart has no lots counter (0.3.0, owner 2026-12-01): its BUY and SELL use this quantity
     expect(screen.getByTestId('onetap-defaults-caption')).toHaveTextContent(
-      "A one-tap order goes in its segment's product. BUY and SELL on the chart use this " +
-        "quantity: with one-tap on it is the order's; with it off the ticket opens with it, to " +
-        'change there.',
+      "The chart's BUY and SELL use each segment's product and quantity. With one-tap off, they " +
+        'only fill in the ticket.',
     )
   })
 

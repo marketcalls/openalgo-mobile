@@ -1,8 +1,11 @@
-// The Portfolio tab (design 7.6, 7.10): Positions (live P&L from the tick store, Close one and
-// Close all), Holdings (statistics, live P&L, Sell and Chart) and Funds. The books refresh on
-// order events, after the app's own writes and from a poll while the tab is in front; in polling
-// mode (no live feed) positions are read every `POLL_RATES.positions`. While the broker is blocked
-// they show what was last read, dimmed. The broker banner is the tabs layout's (ruling 9).
+// The Portfolio tab (design 7.6, 7.10): Positions (live P&L from the tick store; a row opens its
+// sheet with Close, Add and Chart, and Close all sits in the header's overflow), Holdings
+// (statistics with the day's P&L, live P&L; a row opens its sheet with Sell, Add and Chart) and
+// Funds. Amounts of money carry the rupee sign. The books refresh on order events, after the
+// app's own writes and from a poll while the tab is in front; in polling mode (no live feed)
+// positions are read every `POLL_RATES.positions`. While the broker is blocked they show what was
+// last read, dimmed. A view-only phone opens the sheets with their order buttons disabled and the
+// reason. The broker banner is the tabs layout's (ruling 9).
 import { type Href, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Pressable, StyleSheet, View } from 'react-native'
@@ -18,7 +21,7 @@ import type {
   HoldingStats,
   PositionRow as Position,
 } from '~/market/books/schemas'
-import { useLiveLtps } from '~/market/books/useLiveLtps'
+import { useLivePrices } from '~/market/books/useLiveLtps'
 import { DroppedNote } from '~/market/components/DroppedNote'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { OutcomeLine } from '~/market/components/OutcomeLine'
@@ -27,17 +30,20 @@ import { StaleNote } from '~/market/components/StaleNote'
 import { chartHref, ordersHref, ticketHref } from '~/market/links'
 import { ALL_POSITIONS, isPositionScope, onPosition, useScopesOut } from '~/market/orders/pending'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
-import { Button } from '~/ui/Button'
+import { PRODUCTS, type Product, type Side } from '~/market/types'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
-import { fmtPct, fmtPrice, fmtSigned } from '~/ui/format'
+import { fmtPct, fmtQty, fmtRupee, fmtSignedRupee } from '~/ui/format'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { FundsView } from '../components/FundsView'
-import { HoldingRow } from '../components/HoldingRow'
-import { PositionRow, pnlTone } from '../components/PositionRow'
+import { HoldingRow, holdingId } from '../components/HoldingRow'
+import { PositionRow, pnlTone, positionId } from '../components/PositionRow'
+import { HoldingSheet, PositionSheet, PositionsMoreSheet } from '../components/RowSheets'
 import { NOT_READ, usePositionWrites } from '../hooks/usePositionWrites'
 
 type Segment = 'positions' | 'holdings' | 'funds'
@@ -77,13 +83,25 @@ function usePositionsPoll(on: boolean) {
 
 const rowKey = (r: { exchange: string; symbol: string }) => quoteKey(r.exchange, r.symbol)
 
+const isProduct = (p: string): p is Product => (PRODUCTS as readonly string[]).includes(p)
+
+const MORE: IconName = { ios: 'ellipsis.circle', android: 'more_vert' }
+
+/** The sheet open over the tab: a row's, by its id, or the positions' overflow. */
+type Open = { kind: 'position'; id: string } | { kind: 'holding'; id: string } | { kind: 'more' }
+
 export function PortfolioScreen() {
   const { c } = useTheme()
   const blocked = useBrokerBlocked()
   const screenActive = useScreenActive()
   const trading = useTrading()
   const router = useRouter()
+  const viewOnly = useViewOnly()
   const [segment, setSegment] = useState<Segment>('positions')
+  /** The sheet shown, and a count that makes each open a fresh one. */
+  const [sheet, setSheet] = useState<(Open & { n: number }) | null>(null)
+  const openSheet = (o: Open) => setSheet((s) => ({ ...o, n: (s?.n ?? 0) + 1 }))
+  const closeSheet = () => setSheet(null)
   const positions = usePositionbook()
   const holdings = useHoldings()
   const writes = usePositionWrites()
@@ -111,7 +129,16 @@ export function PortfolioScreen() {
       ),
     ]
   }, [segment, positions.data, holdings.data, trading.instruments])
-  const ltps = useLiveLtps(keys, segment !== 'funds' && !blocked)
+  // Holdings take the quote (mode 2): its previous close gives the day's change.
+  const prices = useLivePrices(
+    keys,
+    segment !== 'funds' && !blocked,
+    segment === 'holdings' ? 2 : 1,
+  )
+  const ltps = useMemo(
+    () => Object.fromEntries(Object.entries(prices).map(([k, q]) => [k, q?.ltp])),
+    [prices],
+  )
 
   const posLive = useMemo(
     () =>
@@ -123,14 +150,38 @@ export function PortfolioScreen() {
   )
   const holdLive = useMemo(
     () =>
-      (holdings.data?.rows ?? []).map((row) => ({
-        row,
-        live: liveHoldingPnl(row, ltps[rowKey(row)]),
-      })),
-    [holdings.data, ltps],
+      (holdings.data?.rows ?? []).map((row) => {
+        const change = prices[rowKey(row)]?.change
+        return {
+          row,
+          live: liveHoldingPnl(row, ltps[rowKey(row)]),
+          day: change === undefined ? undefined : change * row.quantity,
+        }
+      }),
+    [holdings.data, ltps, prices],
   )
   const open = posLive.filter((p) => p.row.quantity !== 0).length
   const totalPnl = totals(posLive.map((p) => p.live))
+  const shownPosition =
+    sheet?.kind === 'position' ? posLive.find((p) => positionId(p.row) === sheet.id) : undefined
+  const shownHolding =
+    sheet?.kind === 'holding' ? holdLive.find((h) => holdingId(h.row) === sheet.id) : undefined
+  /** The ticket on `row` for `action`, in the row's product when the ticket knows it. */
+  const ticket = (
+    row: { exchange: string; symbol: string },
+    action: Side,
+    product: string,
+    quantity?: number,
+  ) =>
+    go(
+      ticketHref({
+        exchange: row.exchange,
+        symbol: row.symbol,
+        action,
+        ...(isProduct(product) ? { product } : {}),
+        ...(quantity !== undefined ? { quantity } : {}),
+      }),
+    )
 
   return (
     <View style={[styles.fill, { backgroundColor: c.background }]} testID="portfolio-screen">
@@ -180,17 +231,18 @@ export function PortfolioScreen() {
               <Text variant="caption" tone="muted">
                 Total P&L
               </Text>
-              <Text variant="heading" tone={pnlTone(totalPnl)} testID="pf-total-pnl">
-                {positions.data === undefined ? '--' : fmtSigned(totalPnl)}
+              <Text variant="title" tone={pnlTone(totalPnl)} testID="pf-total-pnl">
+                {positions.data === undefined ? '--' : fmtSignedRupee(totalPnl)}
               </Text>
             </View>
-            <Button
-              testID="pf-close-all"
-              title={`Close all (${open})`}
-              variant="destructive"
-              disabled={open === 0 || blocked || writes.busy || anyCloseOut}
-              onPress={() => writes.closeAll(open)}
-            />
+            {positions.data === undefined ? null : (
+              <Text variant="caption" tone="muted" testID="pf-open-count">
+                {`${fmtQty(open)} open`}
+              </Text>
+            )}
+            {open > 0 ? (
+              <MoreButton testID="pf-more" onPress={() => openSheet({ kind: 'more' })} />
+            ) : null}
           </View>
           <BookView
             q={positions}
@@ -198,16 +250,11 @@ export function PortfolioScreen() {
             rows={posLive}
             empty="No positions today"
             keyOf={(p) => `${p.row.exchange}-${p.row.symbol}-${p.row.product}`}
-            extra={`${blocked}|${writes.busy}|${[...out].join(',')}`}
             render={({ row, live }) => (
               <PositionRow
                 row={row}
                 live={live}
-                closeDisabled={
-                  blocked || writes.busy || out.has(onPosition(row)) || out.has(ALL_POSITIONS)
-                }
-                onClose={() => writes.closeOne(row)}
-                onChart={() => go(chartHref(row.exchange, row.symbol))}
+                onPress={() => openSheet({ kind: 'position', id: positionId(row) })}
               />
             )}
           />
@@ -221,24 +268,11 @@ export function PortfolioScreen() {
             rows={holdLive}
             empty="No holdings"
             keyOf={(h) => `${h.row.exchange}-${h.row.symbol}`}
-            extra={`${blocked}`}
             render={({ row, live }) => (
               <HoldingRow
                 row={row}
                 live={live}
-                sellDisabled={blocked}
-                onSell={() =>
-                  go(
-                    ticketHref({
-                      exchange: row.exchange,
-                      symbol: row.symbol,
-                      action: 'SELL',
-                      product: 'CNC',
-                      quantity: row.quantity,
-                    }),
-                  )
-                }
-                onChart={() => go(chartHref(row.exchange, row.symbol))}
+                onPress={() => openSheet({ kind: 'holding', id: holdingId(row) })}
               />
             )}
           />
@@ -246,17 +280,74 @@ export function PortfolioScreen() {
       ) : (
         <FundsView />
       )}
+      {shownPosition ? (
+        <PositionSheet
+          key={sheet?.n}
+          row={shownPosition.row}
+          live={shownPosition.live}
+          ordersDisabled={blocked || viewOnly || writes.busy}
+          closeOut={out.has(onPosition(shownPosition.row)) || out.has(ALL_POSITIONS)}
+          onCloseOne={() => writes.closeOne(shownPosition.row)}
+          onAdd={(side) => ticket(shownPosition.row, side, shownPosition.row.product)}
+          onChart={() => go(chartHref(shownPosition.row.exchange, shownPosition.row.symbol))}
+          onClose={closeSheet}
+        />
+      ) : null}
+      {shownHolding ? (
+        <HoldingSheet
+          key={sheet?.n}
+          row={shownHolding.row}
+          live={shownHolding.live}
+          dayPnl={shownHolding.day}
+          ordersDisabled={blocked || viewOnly}
+          onSell={() => ticket(shownHolding.row, 'SELL', 'CNC', shownHolding.row.quantity)}
+          onAdd={() => ticket(shownHolding.row, 'BUY', 'CNC')}
+          onChart={() => go(chartHref(shownHolding.row.exchange, shownHolding.row.symbol))}
+          onClose={closeSheet}
+        />
+      ) : null}
+      {sheet?.kind === 'more' && open > 0 ? (
+        <PositionsMoreSheet
+          key={sheet.n}
+          open={open}
+          disabled={blocked || viewOnly || writes.busy}
+          closeOut={anyCloseOut}
+          onCloseAll={() => writes.closeAll(open)}
+          onClose={closeSheet}
+        />
+      ) : null}
     </View>
   )
 }
 
+/** The header's overflow: a 44 px target. */
+function MoreButton({ testID, onPress }: { testID: string; onPress: () => void }) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel="More: Close all"
+      onPress={onPress}
+      style={styles.more}
+    >
+      <Icon name={MORE} size={22} />
+    </Pressable>
+  )
+}
+
 /**
- * Current value, investment, P&L and P&L %. The book's statistics stand until a live price
- * changes a row; then the P&L is the rows' sum, and the value is the investment plus it.
+ * Current value, investment, P&L and P&L %, and the day's P&L. The book's statistics stand until a
+ * live price changes a row; then the P&L is the rows' sum, and the value is the investment plus
+ * it. The day's P&L is each holding's quantity times its change on the day (its quote's previous
+ * close), shown once every holding's change is known: a part of the book would mislead.
  */
 function HoldStats(p: {
   stats: HoldingStats | undefined
-  live: readonly { live: { pnl: number | undefined; live: boolean } }[]
+  live: readonly {
+    row: { quantity: number }
+    live: { pnl: number | undefined; live: boolean; ltp: number | undefined }
+    day: number | undefined
+  }[]
 }) {
   const s = p.stats
   const anyLive = p.live.some((h) => h.live.live)
@@ -267,6 +358,13 @@ function HoldStats(p: {
     anyLive && invested !== undefined && invested !== 0
       ? ((pnl ?? 0) / invested) * 100
       : s?.totalpnlpercentage
+  const known = p.live.length > 0 && p.live.every((h) => h.day !== undefined)
+  const day = known ? p.live.reduce((n, h) => n + (h.day ?? 0), 0) : undefined
+  // against yesterday's value: each holding at its previous close (its LTP less the change)
+  const before = known
+    ? p.live.reduce((n, h) => n + (h.live.ltp ?? 0) * h.row.quantity - (h.day ?? 0), 0)
+    : 0
+  const dayPct = day !== undefined && before > 0 ? (day / before) * 100 : undefined
   const cell = (label: string, id: string, text: string, tone?: 'profit' | 'loss' | 'default') => (
     <View style={styles.statCell}>
       <Text variant="caption" tone="muted">
@@ -279,10 +377,18 @@ function HoldStats(p: {
   )
   return (
     <View testID="hold-stats" style={styles.holdStats}>
-      {cell('Current value', 'hold-stat-value', fmtPrice(value))}
-      {cell('Investment', 'hold-stat-invested', fmtPrice(invested))}
-      {cell('P&L', 'hold-stat-pnl', fmtSigned(pnl), pnlTone(pnl))}
+      {cell('Current value', 'hold-stat-value', fmtRupee(value))}
+      {cell('Investment', 'hold-stat-invested', fmtRupee(invested))}
+      {cell('P&L', 'hold-stat-pnl', fmtSignedRupee(pnl), pnlTone(pnl))}
       {cell('P&L %', 'hold-stat-pct', fmtPct(pct), pnlTone(pct))}
+      {cell(
+        "Day's P&L",
+        'hold-stat-day',
+        day === undefined
+          ? '--'
+          : `${fmtSignedRupee(day)}${dayPct === undefined ? '' : ` (${fmtPct(dayPct)})`}`,
+        pnlTone(day),
+      )}
     </View>
   )
 }
@@ -359,6 +465,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   stats: { flex: 1 },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   holdStats: {
     flexDirection: 'row',
     flexWrap: 'wrap',

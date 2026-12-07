@@ -1,9 +1,10 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { Linking, View } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import ModifyGttRoute from '~/app/(app)/gtt/[id]/modify'
 import NewGttRoute from '~/app/(app)/gtt/new'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -22,8 +23,10 @@ import { useGttBook } from '~/market/gtt/queries'
 import { type GttParams, gttHref } from '~/market/links'
 import { CHECKING } from '~/market/orders/outcome'
 import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import symbolNse from '../../../test/fixtures/openalgo-docs/symbol-nse.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
@@ -139,9 +142,12 @@ let bearer = ''
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /** The real container over a scripted server. */
-async function setup(routes: Record<string, Route> = {}) {
+async function setup(
+  routes: Record<string, Route> = {},
+  o: { scopes?: readonly DeviceScope[] } = {},
+) {
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(PROFILE)
+  const seed = signedIn(PROFILE, o.scopes ? { scopes: o.scopes } : {})
   bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const sockets = fakeSockets()
@@ -344,25 +350,88 @@ describe('edit', () => {
     }
   })
 
-  test('what stops the review shows by its issue; prices snap to the tick on blur', async () => {
+  test('an untouched form shows no mistakes; leaving a field shows its own, under it', async () => {
     await setup()
     await open(SELL_RELIANCE)
-    expect(text('gtt-issue-TRIGGER_MISSING')).toBe('Enter a trigger price.')
-    expect(text('gtt-issue-PRICE_MISSING')).toBe('Enter a limit price.')
-    expect(text('gtt-issue-LTP_UNKNOWN')).toBe('Waiting for the last price.')
-    expect(disabled('gtt-review')).toBe(true)
+    for (const id of ['gtt-trigger-error', 'gtt-price-error', 'gtt-qty-error']) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    // waiting for the last price is a status, not a mistake: by the LTP, muted
+    expect(text('gtt-ltp-note')).toBe('Waiting for the last price.')
+    expect(screen.getByTestId('gtt-ltp-note')).toHaveStyle({
+      color: buildTheme('dark').c.mutedForeground,
+    })
+    // Review stays pressable: it is how the form shows what is missing
+    expect(disabled('gtt-review')).toBe(false)
 
+    await fireEvent(screen.getByTestId('gtt-trigger'), 'blur')
+    const trigger = screen.getByTestId('gtt-field-trigger')
+    expect(within(trigger).getByTestId('gtt-trigger-error')).toHaveTextContent(
+      'Enter a trigger price.',
+    )
+    // the limit price was not left yet
+    expect(screen.queryByTestId('gtt-price-error')).toBeNull()
+  })
+
+  test('Review on a form with mistakes stays on it and shows each under its field', async () => {
+    await setup()
+    await open(SELL_RELIANCE)
+    await ltp(1800)
+    await press('gtt-review')
+    expect(screen.queryByTestId('gtt-review-step')).toBeNull()
+    expect(requests('gttorderbook')).toHaveLength(0)
+    expect(
+      within(screen.getByTestId('gtt-field-trigger')).getByTestId('gtt-trigger-error'),
+    ).toHaveTextContent('Enter a trigger price.')
+    expect(
+      within(screen.getByTestId('gtt-field-price')).getByTestId('gtt-price-error'),
+    ).toHaveTextContent('Enter a limit price.')
+    // a trigger at the LTP says so under the trigger
+    await type('gtt-trigger', '1800')
+    expect(text('gtt-trigger-error')).toBe('The trigger must differ from the last price.')
+  })
+
+  test('prices snap to the tick on blur, and a fixed field loses its mistake', async () => {
+    await setup()
+    await open(SELL_RELIANCE)
+    await press('gtt-review')
+    expect(screen.getByTestId('gtt-trigger-error')).toBeTruthy()
     await type('gtt-trigger', '1500.03')
     await fireEvent(screen.getByTestId('gtt-trigger'), 'blur')
     expect(screen.getByTestId('gtt-trigger').props.value).toBe('1500.05')
+    expect(screen.queryByTestId('gtt-trigger-error')).toBeNull()
     await type('gtt-price', '1499')
     await ltp(1800)
-    expect(screen.queryByTestId('gtt-issue-LTP_UNKNOWN')).toBeNull()
-    expect(disabled('gtt-review')).toBe(false)
+    expect(screen.queryByTestId('gtt-ltp-note')).toBeNull()
+    await press('gtt-review')
+    expect(screen.getByTestId('gtt-review-step')).toBeTruthy()
+  })
 
+  test('OCO: each missing price under its own field, and the triggers out of order under the target', async () => {
+    await setup()
+    await open(SELL_RELIANCE)
+    await ltp(1400)
     await press('gtt-type-OCO')
-    expect(text('gtt-issue-OCO_MISSING')).toBe('Enter both triggers and both limit prices.')
-    expect(disabled('gtt-review')).toBe(true)
+    expect(screen.queryByTestId('gtt-sl-trigger-error')).toBeNull()
+    await press('gtt-review')
+    expect(text('gtt-sl-trigger-error')).toBe('Enter the stop-loss trigger.')
+    expect(text('gtt-sl-price-error')).toBe('Enter the stop-loss limit price.')
+    expect(text('gtt-tg-trigger-error')).toBe('Enter the target trigger.')
+    expect(text('gtt-tg-price-error')).toBe('Enter the target limit price.')
+    await type('gtt-sl-trigger', '1500')
+    await type('gtt-sl-price', '1499')
+    await type('gtt-tg-trigger', '1300')
+    await type('gtt-tg-price', '1301')
+    expect(screen.queryByTestId('gtt-sl-trigger-error')).toBeNull()
+    expect(text('gtt-tg-trigger-error')).toBe(
+      'The stop-loss trigger must be below the target trigger.',
+    )
+    await type('gtt-sl-trigger', '1450')
+    await type('gtt-tg-trigger', '1460')
+    // the LTP must sit between them: said by the LTP
+    expect(text('gtt-ltp-note')).toBe(
+      'The last price must sit between the stop-loss and target triggers.',
+    )
   })
 
   test('an index or an unknown symbol shows only its issue text', async () => {
@@ -381,6 +450,29 @@ describe('edit', () => {
     await setup()
     await show({ exchange: 'NSE' }, <NewGttRoute key={opened++} />)
     expect(screen.getByText('This GTT link is incomplete.')).toBeTruthy()
+  })
+
+  test('a titled head: Create GTT over the contract, with a close button; the header chips', async () => {
+    await setup()
+    useConnection.getState().set({ analyzer: 'analyze' })
+    await open(SELL_RELIANCE)
+    expect(text('gtt-title')).toBe('Create GTT')
+    // the contract under the head
+    expect(screen.getByTestId('gtt-screen')).toHaveTextContent(/RELIANCE/)
+    expect(screen.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    await press('gtt-close')
+    expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  test('a view-only phone: Review GTT is disabled, with the reason', async () => {
+    await setup({}, { scopes: ['read:market', 'read:account'] })
+    await open(SELL_RELIANCE)
+    await ltp(1800)
+    await type('gtt-trigger', '1500')
+    await type('gtt-price', '1499')
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('badge-view-only')).toBeTruthy()
+    expect(disabled('gtt-review')).toBe(true)
   })
 
   test('while the broker is logged out the banner shows and review is disabled', async () => {
