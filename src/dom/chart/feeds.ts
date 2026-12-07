@@ -14,12 +14,15 @@ import {
   type BarsRequest,
   type DataFeed,
   OpenAlgoDataFeed,
+  type SessionCalendar,
+  type TimeframeFeed,
   withBarCache,
 } from 'openalgo-charts'
 import { DOM_ORIGIN, NATIVE_KEY } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'
 import { createBridgedFetch } from '~/dom/web/fetch'
 import { DAY_SECONDS, lookbackDays } from './lookback'
+import { createTradingTimeframes } from './timeframes'
 
 /** The web terminal's warm-load cache (terminal.ts withBarCache, 10 minutes). */
 const BAR_CACHE_TTL_MS = 600_000
@@ -71,7 +74,9 @@ function webWindow<R extends BarsRequest>(r: R): R {
  * and the controller's own request stays the widget's window, so an older page's span is too.
  * A window the widget already asks wider (a date range) is kept.
  */
-export function withFirstLoadWindow(feed: BarCache): DataFeed {
+export function withFirstLoadWindow(
+  feed: BarCache | (TimeframeFeed & Pick<BarCache, 'getCachedBars'>),
+): DataFeed & Partial<Pick<TimeframeFeed, 'resolve' | 'destroy'>> {
   /** The series whose load has read the cache, and whose next history request is the load's. */
   const loading = new Set<string>()
   return {
@@ -88,14 +93,34 @@ export function withFirstLoadWindow(feed: BarCache): DataFeed {
     ...(feed.getBarsPage ? { getBarsPage: feed.getBarsPage.bind(feed) } : {}),
     ...(feed.dataVariants ? { dataVariants: feed.dataVariants.bind(feed) } : {}),
     ...(feed.searchSymbols ? { searchSymbols: feed.searchSymbols.bind(feed) } : {}),
+    // the timeframe feed's: the widget asks `resolve` which intervals it can build (its
+    // canSelectInterval), and the page lets the feed go with `destroy`
+    ...('resolve' in feed
+      ? { resolve: feed.resolve.bind(feed), destroy: feed.destroy.bind(feed) }
+      : {}),
   }
 }
 
-export function createChartFeeds(client: DomClient): {
+/** What the timeframe feed needs of the page: the server's own intervals and the calendars. */
+export type TimeframeSources = {
+  /** The intervals the server serves (chart.init's, as the widget offers them). */
+  nativeIntervals: readonly string[]
+  /** The calendar in force for a request's exchange (calendars.ts calendarOf). */
+  calendar(request: BarsRequest): SessionCalendar | null
+  /** Changes with each calendars push (calendars.ts revision). */
+  revision(): string
+}
+
+export function createChartFeeds(
+  client: DomClient,
+  sources?: TimeframeSources,
+): {
   rest: OpenAlgoDataFeed
   cached: BarCache
-  /** The widget's feed: the cache, with the web's first-load window. */
-  feed: DataFeed
+  /** OpenAlgo web's resampler over the cache (timeframes.ts), when the page gave its sources. */
+  timeframes: ReturnType<typeof createTradingTimeframes> | null
+  /** The widget's feed: the resampler (else the cache), with the web's first-load window. */
+  feed: DataFeed & Partial<Pick<TimeframeFeed, 'resolve' | 'destroy'>>
 } {
   const rest = new OpenAlgoDataFeed({
     // Exactly DOM_ORIGIN: the library appends /api/v1/history and /api/v1/search, which native's
@@ -106,5 +131,20 @@ export function createChartFeeds(client: DomClient): {
     hasOpenInterest,
   })
   const cached = withBarCache(rest, { ttlMs: BAR_CACHE_TTL_MS })
-  return { rest, cached, feed: withFirstLoadWindow(cached) }
+  if (sources === undefined)
+    return { rest, cached, timeframes: null, feed: withFirstLoadWindow(cached) }
+  // OpenAlgo web's order (terminal.ts:8039-8047): the cached REST feed, the resampler over it, and
+  // the data owner over that; the phone's first-load window sits between the last two
+  const timeframes = createTradingTimeframes(cached, {
+    providerId: 'openalgo',
+    nativeIntervals: sources.nativeIntervals,
+    calendar: (request) => sources.calendar(request),
+    calendarRevision: () => sources.revision(),
+  })
+  return {
+    rest,
+    cached,
+    timeframes,
+    feed: withFirstLoadWindow(timeframes.feed as TimeframeFeed & Pick<BarCache, 'getCachedBars'>),
+  }
 }

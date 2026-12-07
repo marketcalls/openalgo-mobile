@@ -27,6 +27,8 @@ export function ChartMoreSheet(p: {
   onDepth(): void
   onSetupLine(): void
   onClose(): void
+  /** Bar replay (0.5.0); without it there is no row. */
+  onReplay?(): void
 }): JSX.Element {
   const { c } = useTheme()
   const close = useRef(p.onClose)
@@ -110,6 +112,7 @@ export function ChartMoreSheet(p: {
             'Go to date',
             pick(() => p.onPanel('dateNavigation')),
           )}
+          {p.onReplay ? row('chart-more-replay', 'Bar replay', pick(p.onReplay)) : null}
           {p.depth ? row('chart-more-depth', 'Market depth', pick(p.onDepth)) : null}
           <ChartSetupNote line={p.setupLine} onSheet={pick(p.onSetupLine)} />
         </View>

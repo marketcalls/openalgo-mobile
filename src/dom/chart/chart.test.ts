@@ -65,6 +65,7 @@ import {
   filesAnswer,
   fixtureInfyDrawings,
   fixtureSetup,
+  fixtureState,
   fixtureStore,
   SYNC,
   serveRuntime,
@@ -957,6 +958,8 @@ describe('ChartDom', () => {
       csp: true,
       chartTypes: chartTypeList(),
       favourites: null,
+      // no custom intervals in a page without the web's record (0.5.0)
+      custom: [],
     })
     const history = page.sent.find(isHistory)
     expect(history).toMatchObject({
@@ -978,7 +981,14 @@ describe('ChartDom', () => {
    * there, over a history that answers session bars (09:15 to 15:30 IST, weekdays) for exactly the
    * dates asked, up to now.
    */
-  async function openNifty15m(o: { width?: number } = {}) {
+  async function openNifty15m(
+    o: {
+      width?: number
+      sync?: { store: Map<string, string>; setup: ChartSetupInit }
+      /** The widget's own saved state, without chart sync (default: the interval only). */
+      saved?: Record<string, JSONValue>
+    } = {},
+  ) {
     // with a width, the plot is that wide before the first bars come, as in a WebView
     let size = () => {}
     const sized = new Promise<void>((resolve) => {
@@ -1015,8 +1025,16 @@ describe('ChartDom', () => {
     }
     const page = await mountChart({
       answer: (m) => {
-        if (m.kind === 'storage' && m.op === 'get')
-          return { status: 200, body: JSON.stringify({ version: 1, interval: '15m' }) }
+        // with chart sync, native's storage holds the setup's state (design 8.2)
+        if (o.sync !== undefined && !isHistory(m)) return storageAnswer(o.sync.store, m)
+        // the widget loads its namespace once (entries), as from native's store
+        if (m.kind === 'storage' && m.op === 'entries' && o.saved !== undefined) {
+          return { status: 200, body: [[WIDGET_KEYS.state, JSON.stringify(o.saved)]] }
+        }
+        if (m.kind === 'storage' && m.op === 'get') {
+          const saved = m.key === WIDGET_KEYS.state ? o.saved : undefined
+          return { status: 200, body: JSON.stringify(saved ?? { version: 1, interval: '15m' }) }
+        }
         if (!isHistory(m)) return undefined
         return sized.then(() => {
           const b = historyBody(m)
@@ -1031,7 +1049,8 @@ describe('ChartDom', () => {
       ...INIT,
       inst: { exchange: 'NFO', symbol: 'NIFTY29DEC26FUT' },
       calendars: { NFO },
-    })
+      ...(o.sync === undefined ? {} : { setup: o.sync.setup }),
+    } as never)
     await waitFor(() => built.mock.calls.length > 0)
     const w = built.mock.calls[0]?.[0] as Widget
     if (o.width !== undefined) {
@@ -1145,6 +1164,307 @@ describe('ChartDom', () => {
     expect(bars()).toBeGreaterThan(120)
     expectDefault(bars())
   })
+
+  // The web's /trading saves its view with its layout: the visible bars as logical positions
+  // (viewport), the bar spacing, and its navigation defaults, which OpenAlgo web 2.0.4.0 stores
+  // as { defaultVisibleBars: 0 } with no defaultBarSpacing (demo.openalgo.in, 7 December 2026).
+  // Restored on the phone over a forced instrument, they kept the desktop's bar positions and,
+  // with no default spacing left (openalgo-charts chart-input.ts _patchNavigation), every reset
+  // fitted the whole history at the minimum spacing: about 330 hairline candles on any interval.
+  // A phone chart opens on its own latest bars at its own 8 px, whatever the saved view says.
+  test("with chart sync, the web's saved view (bar positions, spacing, navigation defaults) never sets the phone's: it opens on its latest bars at 8 px, and so does a new interval", async () => {
+    const state = fixtureState()
+    const chart = state.chart as Record<string, JSONValue>
+    state.interval = '15m'
+    // no study: this test is about the view, and the fixture's OpenScript study needs its runtime
+    chart.indicators = []
+    chart.navigation = {
+      defaultVisibleBars: 0,
+      mousePan: 'both',
+      panEnabled: true,
+      zoomEnabled: true,
+    }
+    chart.viewport = { from: 3, to: 300 }
+    chart.barSpacing = 1.2
+    const store = new Map([[WIDGET_KEYS.state, JSON.stringify(state)]])
+    const setup: ChartSetupInit = {
+      ...fixtureSetup(),
+      // a setup pane's flat settings can carry the same navigation default
+      settings: { 'navigation.defaultVisibleBars': 0 },
+      modules: { indicators: [], openscript: [] },
+    }
+    const { w, histories } = await openNifty15m({ width: 360, sync: { store, setup } })
+    const bars = () => w.dataController?.bars().length ?? 0
+    const view = () => w.chart.getVisibleLogicalRange()
+    const scale = w.chart.timeScale
+    const expectDefault = (count: number) => {
+      expect(scale.barSpacing).toBe(8)
+      expect(scale.rightOffset).toBe(4)
+      expect(view().to).toBeCloseTo(count - 1 + 4, 0)
+      expect(view().to - view().from).toBeLessThan(60)
+    }
+    expect(bars()).toBeGreaterThan(1_000)
+    expectDefault(bars())
+    // a reset (the widget's Reset view) is the same view
+    await act(async () => w.chart.resetScale())
+    expectDefault(bars())
+    // another interval is a new load: the default view again
+    const asked = histories().length
+    await act(async () => void (await w.setInterval('1h')))
+    await waitFor(() => histories().length > asked && bars() > 0 && w.interval() === '1h')
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expectDefault(bars())
+    // and the state the phone saves carries no view for the next chart to open on
+    await waitFor(() => store.get(WIDGET_KEYS.state) !== JSON.stringify(state))
+    const saved = JSON.parse(store.get(WIDGET_KEYS.state) as string)
+    expect(saved.chart.navigation?.defaultBarSpacing).toBe(8)
+  })
+
+  // Without chart sync the widget reads its own saved state, and keeps its view when the saved
+  // instrument and interval are the ones opening (openalgo-charts widget-persist.ts): bar positions
+  // from an earlier day's series. The phone reads it without the view (phoneView.ts).
+  test("without chart sync, the phone's own saved view of this instrument does not move the next open: it is on its latest bars at 8 px", async () => {
+    // a whole state the widget restores (the fixture's), saved on this instrument and interval
+    const saved = fixtureState()
+    const chart = saved.chart as Record<string, JSONValue>
+    Object.assign(saved, { symbol: 'NIFTY29DEC26FUT', exchange: 'NFO', interval: '15m' })
+    chart.indicators = []
+    chart.viewport = { from: 3, to: 300 }
+    chart.barSpacing = 1.2
+    chart.navigation = { defaultVisibleBars: 0, panEnabled: true, zoomEnabled: true }
+    // (without phoneViewStorage the widget restores it whole: 1.02 px on bars 3 to 300)
+    const { w } = await openNifty15m({ width: 360, saved })
+    const n = w.dataController?.bars().length ?? 0
+    const view = w.chart.getVisibleLogicalRange()
+    expect(n).toBeGreaterThan(1_000)
+    expect(w.chart.timeScale.barSpacing).toBe(8)
+    expect(view.to).toBeCloseTo(n - 1 + 4, 0)
+    expect(view.to - view.from).toBeLessThan(60)
+  })
+
+  /** A touch on `target` at client (x, y), as the trading tests send one (jsdom has no PointerEvent). */
+  function touch(target: EventTarget, type: string, x: number, y: number, id = 1) {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })
+    Object.defineProperty(e, 'pointerId', { value: id })
+    Object.defineProperty(e, 'isPrimary', { value: true })
+    Object.defineProperty(e, 'pointerType', { value: 'touch' })
+    target.dispatchEvent(e)
+  }
+  const plotOf = (w: Widget) => w.root.querySelector<HTMLElement>('.oac-chart') as HTMLElement
+  const cardOf = (w: Widget) => w.root.querySelector<HTMLElement>('[role="status"]') as HTMLElement
+  const latestOf = (w: Widget) =>
+    w.root.querySelector<HTMLButtonElement>(
+      'button[aria-label="Go to the latest bars"]',
+    ) as HTMLButtonElement
+
+  // touchAids.ts: a tap on the price pane shows that bar's values, as a mouse's crosshair does on
+  // OpenAlgo web; the same bar again lets it go; a drag is a pan and picks nothing.
+  test('a tap picks the bar under it: a line marks it and a card gives its time, O, H, L, C and volume; a tap on it again lets it go; a drag picks nothing', async () => {
+    const { w } = await openNifty15m({ width: 360 })
+    const plot = plotOf(w)
+    const card = cardOf(w)
+    expect(card.style.display).toBe('none')
+    const x = 150
+    const index = Math.round(w.chart.timeScale.xToIndex(x))
+    const time = w.chart.dataLayer.indexToTime(index) as number
+    const bar = w.chart.primaryBars().find((b) => b.time === time)
+    expect(bar).toBeDefined()
+
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 202)
+    })
+    expect(card.style.display).toBe('block')
+    const text = card.textContent ?? ''
+    // 15m: the date and the time, then the bar's prices
+    expect(text).toMatch(/^\d{2} [A-Z][a-z]{2},? \d{2}:\d{2}\n/)
+    const fmt = new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    })
+    expect(text).toContain(`O ${fmt.format(bar?.open as number)}`)
+    expect(text).toContain(`H ${fmt.format(bar?.high as number)}`)
+    expect(text).toContain(`L ${fmt.format(bar?.low as number)}`)
+    expect(text).toContain(`C ${fmt.format(bar?.close as number)}`)
+    expect(text).toContain('Vol 100')
+
+    // the same bar again: let go
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 200)
+    })
+    expect(card.style.display).toBe('none')
+
+    // a drag is the chart's pan: nothing is picked
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x + 40, 200)
+    })
+    expect(card.style.display).toBe('none')
+
+    // a pick goes with a new interval
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 200)
+    })
+    expect(card.style.display).toBe('block')
+    await act(async () => void (await w.setInterval('1h')))
+    expect(card.style.display).toBe('none')
+  })
+
+  // touchAids.ts: back in time, a button brings the newest bar back at the zoom the trader chose.
+  test('the latest button shows once the newest bar is off the right edge, and brings it back at the same zoom with the 4-bar pad', async () => {
+    const { w } = await openNifty15m({ width: 360 })
+    const button = latestOf(w)
+    const n = w.chart.primaryBars().length
+    // the default view is on the latest bars: no button
+    expect(button.style.display).toBe('none')
+    // a pan back in time, at a zoom of 50 bars
+    await act(async () => w.chart.setVisibleLogicalRange({ from: n - 400, to: n - 350 }))
+    expect(button.style.display).toBe('flex')
+    await act(async () => button.click())
+    const view = w.chart.getVisibleLogicalRange()
+    expect(view.to).toBeCloseTo(n - 1 + 4, 0)
+    expect(view.to - view.from).toBeCloseTo(50, 0)
+    expect(button.style.display).toBe('none')
+  })
+
+  // Custom intervals (customIntervals.ts, timeframes.ts): as on OpenAlgo web's /trading, an interval
+  // the server does not serve is built from one it does, in the exchange's session.
+  test("a custom interval is added, shown at once and built from the server's 1m in 7-minute candles from 09:15; one the data cannot build is refused; a custom one goes", async () => {
+    const { page, w, histories } = await openNifty15m({ width: 360 })
+    const intervalsEvents = () =>
+      page.sent.flatMap((m) =>
+        m.kind === 'event' && m.name === 'intervals'
+          ? [{ custom: m.custom, refused: m.refused }]
+          : [],
+      )
+    expect(page.ready()?.info.custom).toEqual([])
+    const asked = histories().length
+    page.push(CHART_TOPICS.command, { cmd: 'addInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 1 && w.interval() === '7m')
+    expect(intervalsEvents()[0]).toEqual({ custom: ['7m'], refused: undefined })
+    await waitFor(() => (w.dataController?.bars().length ?? 0) > 0 && histories().length > asked)
+    // the server is asked for its 1m, never for a 7m it does not serve
+    expect(
+      histories()
+        .slice(asked)
+        .map((h) => h.interval),
+    ).toContain('1m')
+    expect(histories().map((h) => h.interval)).not.toContain('7m')
+    const IST = 19_800
+    const bars = w.dataController?.bars() ?? []
+    // every candle starts 7 minutes apart from the session's 09:15 IST
+    const minuteOfDay = (t: number) => ((((t + IST) % 86_400) + 86_400) % 86_400) / 60
+    expect(bars.every((b) => (minuteOfDay(b.time) - (9 * 60 + 15)) % 7 === 0)).toBe(true)
+    // the bar reports the new interval
+    await waitFor(() =>
+      page.sent.some(
+        (m) => m.kind === 'event' && m.name === 'chartState' && m.state.interval === '7m',
+      ),
+    )
+
+    // seconds need a seconds source: refused, nothing added
+    page.push(CHART_TOPICS.command, { cmd: 'addInterval', code: '45s' })
+    await waitFor(() => intervalsEvents().length === 2)
+    expect(intervalsEvents()[1]).toEqual({ custom: ['7m'], refused: '45s' })
+
+    // the one on screen stays; once another is shown, it goes
+    page.push(CHART_TOPICS.command, { cmd: 'removeInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 3)
+    expect(intervalsEvents()[2]).toEqual({ custom: ['7m'], refused: '7m' })
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await waitFor(() => w.interval() === '15m')
+    page.push(CHART_TOPICS.command, { cmd: 'removeInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 4)
+    expect(intervalsEvents()[3]).toEqual({ custom: [], refused: undefined })
+    expect(page.errors()).toEqual([])
+  })
+
+  // Bar replay (replay.ts): as OpenAlgo web's /trading, on the same engine. The chart's own data
+  // stops while replay owns it and comes back on exit; a candle forms over the finer interval.
+  test('bar replay: armed, a tap on a candle starts there with the data owner paused and 5m under 15m; step and seek move it; exit gives the chart its bars and its data back', async () => {
+    const { page, w, histories } = await openNifty15m({ width: 360 })
+    const states = () =>
+      page.sent.flatMap((m) => (m.kind === 'event' && m.name === 'replay' ? [m.state] : []))
+    const last = () => states().at(-1)
+    const full = w.chart.primarySeries()?.getData().length ?? 0
+    expect(full).toBeGreaterThan(1_000)
+    // a tradeable instrument, so the long press would open the price menu
+    page.push(CHART_TOPICS.meta, {
+      exchange: 'NFO',
+      symbol: 'NIFTY29DEC26FUT',
+      tick: 0.05,
+      lots: true,
+      quoteOnly: false,
+    })
+    // a candle picked before replay goes when it starts
+    await act(async () => {
+      touch(plotOf(w), 'pointerdown', 120, 200)
+      touch(plotOf(w), 'pointerup', 120, 200)
+    })
+    expect(cardOf(w).style.display).toBe('block')
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'arm' })
+    await waitFor(() => last()?.phase === 'picking')
+    expect(cardOf(w).style.display).toBe('none')
+    expect(last()).toMatchObject({ index: -1, total: full, playing: false, speed: 1 })
+
+    // a tap on a candle: that candle is the last one shown, and no candle card opens
+    const x = 150
+    const picked = Math.round(w.chart.timeScale.xToIndex(x))
+    const asked = histories().length
+    await act(async () => {
+      touch(plotOf(w), 'pointerdown', x, 200)
+      touch(plotOf(w), 'pointerup', x, 200)
+    })
+    await waitFor(() => last()?.phase === 'active')
+    expect(cardOf(w).style.display).toBe('none')
+    // the starting tap is no long press: the price menu never opens, then or while replay runs
+    const priceMenus = () =>
+      page.sent.filter((m) => m.kind === 'intent' && m.intent.type === 'priceMenu').length
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    expect(priceMenus()).toBe(0)
+    await act(async () => touch(plotOf(w), 'pointerdown', 200, 300))
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    await act(async () => touch(plotOf(w), 'pointerup', 200, 300))
+    expect(priceMenus()).toBe(0)
+    expect(last()).toMatchObject({ index: picked, total: full, playing: false })
+    expect(w.chart.primarySeries()?.getData().length).toBe(picked + 1)
+    // the finer candles, one rung down (REPLAY_SUB: 15m over 5m)
+    expect(
+      histories()
+        .slice(asked)
+        .map((h) => h.interval),
+    ).toEqual(['5m'])
+    // the mode marker is on
+    const mark = [...plotOf(w).querySelectorAll('div')].find((d) => d.textContent === 'REPLAY')
+    expect(mark?.style.display).toBe('flex')
+    // the data owner is paused: a refresh lands nothing on the replay's chart
+    expect(w.dataController?.getState().paused).toBe(true)
+
+    // a step forms the next candle over its first 5m; a seek lands on a whole candle
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'step' })
+    await waitFor(() => (last()?.index ?? 0) === picked + 1)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySeek', index: picked + 10 })
+    await waitFor(() => last()?.index === picked + 10)
+    expect(w.chart.primarySeries()?.getData().length).toBe(picked + 11)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySpeed', speed: 30 })
+    await waitFor(() => last()?.speed === 30)
+    // played to its end, it says it has stopped (the engine's state, not the last frame's)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySeek', index: full - 2 })
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'play' })
+    await waitFor(() => last()?.index === full - 1 && last()?.playing === false, 8000)
+
+    // exit: the whole series, the data owner on and asked once at once, no marker
+    const before = histories().length
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'exit' })
+    await waitFor(() => last()?.phase === 'off')
+    await waitFor(() => (w.chart.primarySeries()?.getData().length ?? 0) >= full)
+    expect(w.dataController?.getState().paused).toBe(false)
+    await waitFor(() => histories().length > before)
+    expect(mark?.style.display).toBe('none')
+    expect(page.errors()).toEqual([])
+  }, 20_000)
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
     const empty = await mountChart({ answer: (m) => (isHistory(m) ? ok([]) : undefined) })
@@ -1932,6 +2252,8 @@ describe('ChartDom', () => {
         chartTypes: chartTypeList(),
         // the web's interval favourites, from the reset's timeframes record
         favourites: ['15m', 'D'],
+        // the web's custom 2h, which the resampler builds from the server's 1h (0.5.0)
+        custom: ['2h'],
         // custom JavaScript is off on this platform: every study a custom module registered goes
         dropped: [
           { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
@@ -2226,6 +2548,7 @@ describe('ChartDom', () => {
         'bars',
         'chartTypes',
         'csp',
+        'custom',
         'favourites',
         'indicators',
         'mobile',

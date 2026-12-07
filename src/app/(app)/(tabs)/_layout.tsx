@@ -21,6 +21,9 @@ const TABS = [
   { name: 'account', label: 'Account', sf: 'person.crop.circle', md: 'account_circle' },
 ] as const
 
+/** Five labels fit an item of a 412 dp phone at font scale 1.3 at this size ("Watchlist"). */
+const TAB_LABEL_SIZE = 11
+
 export default function TabsLayout() {
   const s = useServices()
   const conn = useConnection()
@@ -31,7 +34,7 @@ export default function TabsLayout() {
   const update = useUpdateNotice()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { c } = useTheme()
+  const { c, ui } = useTheme()
   const banners = shellBanners(conn, s, { go: (href) => router.push(href) })
   const show = (b: ShellBanner) => (
     <Banner key={b.testID} testID={b.testID} tone={b.tone} text={b.text} action={b.action} />
@@ -39,7 +42,19 @@ export default function TabsLayout() {
 
   return (
     <View style={[styles.fill, { backgroundColor: c.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      {/* Pinned: solid, over a hairline, so a heading scrolls away under an edge, never under
+          the badges (UX review 2026-12-07). */}
+      <View
+        testID="tabs-header"
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + 8,
+            backgroundColor: c.background,
+            borderBottomColor: ui.divider,
+          },
+        ]}
+      >
         <StatusBadges
           transport={conn.transport}
           feed={conn.feed}
@@ -54,7 +69,20 @@ export default function TabsLayout() {
       {banners.filter((b) => b.tone !== 'danger').map(show)}
       {update.notice ? <UpdateBanner notice={update.notice} onDismiss={update.dismiss} /> : null}
       <View style={styles.fill}>
-        <NativeTabs backgroundColor={c.background} tintColor={c.foreground}>
+        {/* Every tab labelled, as Kite's; Android otherwise labels the active one alone, and
+            takes the other icons' colour from its light native theme (faint in dark). */}
+        <NativeTabs
+          backgroundColor={c.background}
+          tintColor={ui.tabActive}
+          labelVisibilityMode="labeled"
+          iconColor={{ default: ui.tabInactive, selected: ui.tabActive }}
+          labelStyle={{
+            default: { color: ui.tabInactive, fontSize: TAB_LABEL_SIZE },
+            selected: { color: ui.tabActive, fontSize: TAB_LABEL_SIZE, fontWeight: '600' },
+          }}
+          indicatorColor={ui.tabPill}
+          rippleColor={ui.tabPill}
+        >
           {TABS.map((t) => (
             <NativeTabs.Trigger
               key={t.name}
@@ -73,5 +101,5 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 8 },
+  header: { paddingHorizontal: 16, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
 })

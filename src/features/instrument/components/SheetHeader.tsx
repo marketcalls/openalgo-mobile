@@ -1,12 +1,15 @@
-// The instrument sheet's header, its drag area (design 17.2): the symbol over its exchange, LTP
-// and change in the colour of the change, and the watchlist toggle. It only reads the quote that
-// the sheet's one subscription brings (ruling 31). An expired or unknown contract shows no price.
+// The instrument sheet's header, its drag area (design 17.2): the tabs header's chips (LIVE or
+// ANALYZE, View only), which the sheet's scrim would otherwise hide, then the symbol over its
+// exchange, LTP and change in the colour of the change, and the watchlist toggle. It only reads the
+// quote that the sheet's one subscription brings (ruling 31). An expired or unknown contract shows
+// no price.
 import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { log } from '~/core/log/logger'
 import { quoteKey } from '~/core/realtime/protocol'
 import { useFeedStale, useQuote } from '~/core/realtime/useQuote'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
+import { ModeChips } from '~/market/components/ModeChips'
 import { exchangeLabel } from '~/market/instruments/exchanges'
 import { useTrading, useWatchlists } from '~/market/trading'
 import { addItem, removeItem, type Watchlists } from '~/market/watchlists/model'
@@ -25,20 +28,25 @@ type Key = { exchange: string; symbol: string }
 
 export function SheetHeader(p: Key & { priced: boolean }) {
   return (
-    <View style={styles.row}>
-      <View style={styles.text}>
-        <Text variant="heading" numberOfLines={1}>
-          {p.symbol}
-        </Text>
-        {p.priced ? (
-          <PricedSub exchange={p.exchange} symbol={p.symbol} />
-        ) : (
-          <Text testID="inst-sub" variant="caption" tone="muted">
-            {exchangeLabel(p.exchange)}
-          </Text>
-        )}
+    <View>
+      <View style={styles.chips}>
+        <ModeChips />
       </View>
-      <WatchToggle exchange={p.exchange} symbol={p.symbol} />
+      <View style={styles.row}>
+        <View style={styles.text}>
+          <Text variant="heading" numberOfLines={1}>
+            {p.symbol}
+          </Text>
+          {p.priced ? (
+            <PricedSub exchange={p.exchange} symbol={p.symbol} />
+          ) : (
+            <Text testID="inst-sub" variant="caption" tone="muted">
+              {exchangeLabel(p.exchange)}
+            </Text>
+          )}
+        </View>
+        <WatchToggle exchange={p.exchange} symbol={p.symbol} />
+      </View>
     </View>
   )
 }
@@ -116,6 +124,7 @@ function WatchToggle({ exchange, symbol }: Key) {
 }
 
 const styles = StyleSheet.create({
+  chips: { paddingHorizontal: 16, paddingBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8 },
   text: { flex: 1, minWidth: 0, gap: 2, paddingBottom: 12 },
   toggle: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },

@@ -48,7 +48,7 @@ export function SearchAddBar(p: {
       <Pressable
         testID="wl-edit"
         accessibilityRole="button"
-        accessibilityLabel={p.editing ? 'Done editing' : 'Edit list'}
+        accessibilityLabel={p.editing ? 'Done editing' : 'Edit watchlist'}
         onPress={p.onEdit}
         hitSlop={4}
         style={styles.button}

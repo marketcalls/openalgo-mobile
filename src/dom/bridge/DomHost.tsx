@@ -139,7 +139,11 @@ function createHost(initial: Live, outbox: Outbox) {
   const deliver = (batch: NativeToDom[]): boolean => {
     const page = handle.current
     if (typeof page?.deliver !== 'function') return false
-    page.deliver(batch)
+    // Expo's proxy runs it through injectJavaScript, whose promise rejects when the WebView went
+    // between the frame and the call ("Unable to find DomWebView", leaving a tool): the batch had
+    // nowhere to go, so it is logged, never left an unhandled rejection
+    const sent: unknown = page.deliver(batch)
+    if (sent instanceof Promise) sent.catch((e: unknown) => warnFailed('failed deliver', e))
     return true
   }
 

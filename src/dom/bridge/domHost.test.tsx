@@ -316,6 +316,31 @@ test('posts wait for loaded, then go once per frame in order', async () => {
   expect(f.pending()).toBe(0)
 })
 
+test('a delivery the page\'s WebView rejects after it is gone (Expo\'s injectJavaScript: "Unable to find DomWebView") is logged, never an unhandled rejection', async () => {
+  const f = frames()
+  const outbox = createOutbox({ schedule: f.schedule })
+  const gone = new Error(
+    'Call to function DomWebView.injectJavaScript has been rejected. Unable to find DomWebView',
+  )
+  const deliver = jest.fn(() => Promise.reject(gone))
+  const unhandled = jest.fn()
+  process.on('unhandledRejection', unhandled)
+  try {
+    const { bridge } = await mount({ outbox, handle: { deliver } as never })
+    await bridge(loaded)
+    outbox.post(push(1))
+    f.run()
+    expect(deliver).toHaveBeenCalledTimes(1)
+    // let the rejection settle
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith('dom', 'failed deliver', gone)
+  } finally {
+    process.off('unhandledRejection', unhandled)
+  }
+})
+
 test('a frame delivers at most maxBatch, and the rest go the next frame', () => {
   const f = frames()
   const outbox = createOutbox({ schedule: f.schedule, maxBatch: 2 })

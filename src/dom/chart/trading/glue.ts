@@ -10,7 +10,7 @@
 // order flows, always for the instrument the chart shows. Native reads the book fresh before it
 // acts (RF 1, RF 2), and a dragged line goes back to the book price until a push moves it (RF 6).
 // BUY and SELL are the native bar's (0.3.0): the page draws no trade buttons.
-import { type PriceLine, roundToTick } from 'openalgo-charts'
+import { isReplaying, type PriceLine, roundToTick } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
 import {
   CHART_TOPICS,
@@ -251,7 +251,13 @@ export function attachTrading(
   })
 
   const offPress = attachLongPress(plot, {
-    blocked: () => widget.draw.activeTool() !== null || dragId !== null || !tradeable(),
+    // never on a replayed chart: an order at a past price is the mistake OpenAlgo web's replay
+    // prevents by hiding its trade buttons
+    blocked: () =>
+      widget.draw.activeTool() !== null ||
+      dragId !== null ||
+      !tradeable() ||
+      isReplaying(widget.chart),
     onPress: (y) => {
       pressed = true
       const pane = chart.primaryPaneIndex()

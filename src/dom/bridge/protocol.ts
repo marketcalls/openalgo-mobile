@@ -83,6 +83,8 @@ export type ChartReady = {
   chartTypes?: ChartTypeChoice[]
   /** The web's starred interval codes the page holds; null when it holds none, absent when unknown. */
   favourites?: string[] | null
+  /** The custom intervals the page can build (0.5.0): the web's and the phone's own. */
+  custom?: string[]
 }
 
 export type DomRequest = {
@@ -116,6 +118,13 @@ export type DomEvent = { v: typeof BRIDGE_VERSION; kind: 'event' } & (
   | { name: 'ready'; info: ChartReady }
   /** What the floating bar shows of the page: sent after ready, then on each change. */
   | { name: 'chartState'; state: ChartState }
+  /**
+   * The custom intervals after an addInterval or a removeInterval (0.5.0). `refused`: the code
+   * asked for, when the page did not add it (one the data cannot build, or not a whole number).
+   */
+  | { name: 'intervals'; custom: string[]; refused?: string }
+  /** Bar replay's state (0.5.0): on each change, at most ten times a second while it plays. */
+  | { name: 'replay'; state: ChartReplayState }
   | { name: 'toolReady'; info: ToolReady }
   /** A CSP violation the tool page saw: its effective directive, never the blocked URL. */
   | { name: 'violation'; directive: string }
@@ -266,11 +275,67 @@ export type ChartCommand =
   | { cmd: 'open'; panel: ChartPanel }
   | { cmd: 'drawing'; on: boolean }
   | { cmd: 'symbol'; inst: Inst }
+  /** A custom interval (0.5.0): added, kept with the favourites, and shown at once. */
+  | { cmd: 'addInterval'; code: string }
+  /** A custom interval let go of; never the one on screen. */
+  | { cmd: 'removeInterval'; code: string }
+  /** Bar replay (0.5.0): the transport's buttons. */
+  | { cmd: 'replay'; op: ReplayOp }
+  | { cmd: 'replaySpeed'; speed: number }
+  /** Seek to a candle (0-based, of the replay's). */
+  | { cmd: 'replaySeek'; index: number }
+  /** Start at (picking) or seek to the candles shown at a UTC time, in seconds. */
+  | { cmd: 'replayTime'; time: number }
+/** The transport's buttons: arm the pick, leave replay, the first candle, play, pause and steps. */
+export const REPLAY_OPS = ['arm', 'exit', 'first', 'play', 'pause', 'step', 'back'] as const
+export type ReplayOp = (typeof REPLAY_OPS)[number]
+/** Replay speeds, as multiples of one step a second (the video's range, OpenAlgo web's within it). */
+export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 3, 5, 8, 10, 15, 30] as const
+/** Most candles a replay seeks among: well above the page's 20,000-bar ceiling. */
+export const MAX_REPLAY_BARS = 1_000_000
+export type ChartReplayState = {
+  phase: 'off' | 'picking' | 'loading' | 'active'
+  /** The newest candle shown, 0-based; -1 before the first. */
+  index: number
+  total: number
+  playing: boolean
+  speed: number
+  /** The newest candle shown's time; null with none. UTC seconds. */
+  time: number | null
+  /** The first and last loaded candles' times, the jump sheet's range; null with no candles. */
+  from: number | null
+  to: number | null
+}
 /** What the bar shows of the page: sent after ready, then on each change. */
 export type ChartState = { interval: string; chartType: string; drawing: boolean }
 export type ChartTypeChoice = { id: string; label: string }
 export const INTERVAL_CODE = /^\d{0,6}[smhdwDWMQY]$/
 export const CHART_TYPE_ID = /^[a-z0-9-]{1,32}$/
+/** A custom interval's code, as OpenAlgo web's dialog makes one (customTimeframeCode): a count of
+ *  1 to 100000 and a unit, the count left out for one day, week, month, quarter or year. */
+export const CUSTOM_INTERVAL_CODE = /^(?:[1-9]\d{0,5}[smh]|(?:[1-9]\d{0,5})?[DWMQY])$/
+
+/** Units of a custom interval, as the web's dialog names them, and their letters. */
+export const CUSTOM_INTERVAL_UNITS = {
+  seconds: 's',
+  minutes: 'm',
+  hours: 'h',
+  days: 'D',
+  weeks: 'W',
+  months: 'M',
+} as const
+export type CustomIntervalUnit = keyof typeof CUSTOM_INTERVAL_UNITS
+
+/**
+ * The code for `count` of `unit`, or null for a count that is not a whole number from 1 to 100000:
+ * OpenAlgo web's customTimeframeCode (openalgo-charts timeframe-preferences.ts), restated for
+ * native, which never imports the chart library.
+ */
+export function customIntervalCode(count: number, unit: CustomIntervalUnit): string | null {
+  if (!Number.isInteger(count) || count < 1 || count > 100_000) return null
+  const letter = CUSTOM_INTERVAL_UNITS[unit]
+  return count === 1 && /^[DWMQY]$/.test(letter) ? letter : `${count}${letter}`
+}
 
 const INST_EXCHANGE = /^[A-Z_]{2,16}$/
 function isInst(x: unknown): x is Inst {
@@ -304,6 +369,22 @@ export function isChartCommand(x: unknown): x is ChartCommand {
       return typeof o.on === 'boolean'
     case 'symbol':
       return isInst(o.inst)
+    case 'addInterval':
+    case 'removeInterval':
+      return typeof o.code === 'string' && CUSTOM_INTERVAL_CODE.test(o.code)
+    case 'replay':
+      return (REPLAY_OPS as readonly unknown[]).includes(o.op)
+    case 'replaySpeed':
+      return (REPLAY_SPEEDS as readonly unknown[]).includes(o.speed)
+    case 'replaySeek':
+      return (
+        Number.isInteger(o.index) &&
+        (o.index as number) >= 0 &&
+        (o.index as number) < MAX_REPLAY_BARS
+      )
+    case 'replayTime':
+      // a UTC second from 1970 to 2100
+      return Number.isFinite(o.time) && (o.time as number) > 0 && (o.time as number) < 4_102_444_800
     default:
       return false
   }

@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import type { GttLeg, GttRow as Row } from '~/market/gtt/schemas'
 import { fmtTick } from '~/market/instruments/tick'
 import { useIsUnknown } from '~/market/instruments/useInstrument'
@@ -131,7 +132,7 @@ function LiveLtp(p: { exchange: string; symbol: string; testID: string }) {
   return <Price value={q?.ltp} sign={signOf(q?.change)} testID={p.testID} />
 }
 
-/** A GTT's actions, under the row once it is tapped. */
+/** A GTT's actions, under the row once it is tapped; a view-only phone sees why they wait. */
 export function GttActions(p: {
   row: Row
   /** A write on this GTT is still out, so its outcome is not known yet: the bar says so. */
@@ -148,6 +149,9 @@ export function GttActions(p: {
           {GTT_ROW_OUT}
         </Text>
       ) : null}
+      <View style={styles.note}>
+        <ViewOnlyNote />
+      </View>
       <View style={styles.bar}>
         {canModify(p.row) ? (
           <View style={styles.slot}>
@@ -165,7 +169,7 @@ export function GttActions(p: {
             <Button
               testID="gtt-cancel"
               title="Cancel"
-              variant="destructive"
+              variant="secondary"
               disabled={p.disabled}
               onPress={p.onCancel}
             />

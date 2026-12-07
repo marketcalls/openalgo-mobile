@@ -21,7 +21,8 @@ test('the tabs, in order, with their words', () => {
     'Futures',
     'Options',
     'Indices',
-    'Commodities',
+    // short enough that the strip reads as tabs, not a cut word (UX review 2026-12-07)
+    'Commodity',
     'Currency',
   ])
 })

@@ -28,7 +28,6 @@ import { chainReply } from '../../../test/helpers/chains'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { CHAIN_LINK_INCOMPLETE, legTicket, OptionChainScreen, targetFromKey, targetFromU } from '.'
-import { tint } from './components/StrikeRow'
 import { chainSession, type LadderRow, ladderItems, noExpiries, ticketCaption } from './model'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: jest.fn() }))
@@ -820,8 +819,10 @@ describe('the screen', () => {
     const leg = legAt(chainOf(), ATM, 'ce')
     const key = `NFO:${leg.symbol}`
     const tintOf = () => cellTint(`oc-ce-ltp-${ATM}`)
-    const up = tint(trade.profit, 0.18)
-    const down = tint(trade.loss, 0.18)
+    // the theme's flash tints (0.5.0), legible behind the red and green figures in both themes
+    const { ui } = buildTheme('dark')
+    const up = ui.flashUp
+    const down = ui.flashDown
     expect(tintOf()).toBeNull()
     await h.tick(key, { ltp: leg.ltp + 1 })
     expect(tintOf()).toBe(up)

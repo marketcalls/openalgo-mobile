@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
-import { Alert, type AlertButton, Linking, Pressable } from 'react-native'
+import { Alert, type AlertButton, Linking, Pressable, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import PortfolioTab from '~/app/(app)/(tabs)/portfolio'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -20,8 +21,10 @@ import {
 import type { PositionRow } from '~/market/books/schemas'
 import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { chartHref, ticketHref } from '~/market/links'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import holdings from '../../../test/fixtures/openalgo-docs/holdings.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
@@ -123,9 +126,12 @@ let fetchFake = scriptedFetch({})
 let bearer = ''
 const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
 
-async function setup(routes: Record<string, Route> = {}) {
+async function setup(
+  routes: Record<string, Route> = {},
+  o: { scopes?: readonly DeviceScope[] } = {},
+) {
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(PROFILE)
+  const seed = signedIn(PROFILE, o.scopes ? { scopes: o.scopes } : {})
   bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const kv = memoryKV({
@@ -212,6 +218,34 @@ const press = async (id: string) => {
   await fireEvent.press(screen.getByTestId(id))
   await pass(10)
 }
+/** The open sheet's Modal: its onDismiss is iOS's, which the jest Modal never runs itself. */
+const sheetModal = () => {
+  const m = screen.container.queryAll((n) => typeof n.props.onDismiss === 'function')[0]
+  if (!m) throw new Error('no sheet')
+  return m.props as { onDismiss: () => void }
+}
+/**
+ * Opens a sheet with `opener` and picks `action` in it: the sheet goes first (on iOS once it is
+ * dismissed), then the pick acts.
+ */
+async function pick(opener: string, action: string) {
+  await press(opener)
+  const m = sheetModal()
+  await press(action)
+  await act(async () => m.onDismiss())
+  await pass(10)
+}
+/** Close from the position's sheet. */
+const closeRow = (id = 'NSE-RELIANCE-CNC') => pick(`pos-row-${id}`, `pos-close-${id}`)
+/** Close all from the positions' overflow. */
+const closeAll = () => pick('pf-more', 'pf-close-all')
+/** A sheet opened only to look: closed again with its own close button. */
+async function dismissSheet(id: string) {
+  const m = sheetModal()
+  await press(`${id}-close`)
+  await act(async () => m.onDismiss())
+  await pass(10)
+}
 const requests = (id: string) => fetchFake.calls.filter((c) => c.url.endsWith(`/api/v1/${id}`))
 const bodyOf = (id: string, i = 0) => requests(id)[i]?.body as Record<string, unknown>
 const textOf = (n: unknown): string =>
@@ -285,14 +319,14 @@ describe('positions', () => {
       ]),
     })
     await show()
-    expect(text('pos-pnl-NSE-RELIANCE-CNC')).toBe('+9.00')
+    expect(text('pos-pnl-NSE-RELIANCE-CNC')).toBe('+₹9.00')
     const reads = requests('positionbook').length
     await tick('NSE:RELIANCE', 105)
-    expect(text('pos-pnl-NSE-RELIANCE-CNC')).toBe('+50.00')
+    expect(text('pos-pnl-NSE-RELIANCE-CNC')).toBe('+₹50.00')
     expect(text('pos-ltp-NSE-RELIANCE-CNC')).toBe('105.00')
-    expect(text('pf-total-pnl')).toBe('+50.00')
+    expect(text('pf-total-pnl')).toBe('+₹50.00')
     await tick('NSE:YESBANK', 17.31)
-    expect(text('pf-total-pnl')).toBe('+38.56')
+    expect(text('pf-total-pnl')).toBe('+₹38.56')
     expect(requests('positionbook')).toHaveLength(reads)
   })
 
@@ -303,18 +337,78 @@ describe('positions', () => {
     expect(screen.getByTestId('pos-row-NSE-RELIANCE-CNC')).toBeTruthy()
   })
 
-  test('the chart button opens the chart', async () => {
+  test("a row opens its sheet; the sheet's Chart opens the chart once the sheet has gone", async () => {
     await setup()
     await show()
+    // no order button on the row itself
+    expect(screen.queryByTestId('pos-close-NSE-RELIANCE-CNC')).toBeNull()
+    await press('pos-row-NSE-RELIANCE-CNC')
+    expect(text('pos-sheet-qty')).toBe('10')
+    expect(text('pos-sheet-avg')).toBe('100.00')
+    // the book gave no percentage, and no tick has come to count one
+    expect(text('pos-sheet-pnl')).toBe('+₹9.00')
+    const m = sheetModal()
     await press('pos-chart-NSE-RELIANCE-CNC')
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    await act(async () => m.onDismiss())
     expect(mockRouter.push).toHaveBeenCalledWith(chartHref('NSE', 'RELIANCE'))
+    expect(screen.queryByTestId('pos-sheet')).toBeNull()
   })
 
-  test('a closed row has no Close', async () => {
+  test("each order button takes its side's colour: a long's Close is a SELL, its Add a BUY", async () => {
+    const { trade } = buildTheme('dark')
+    const bg = (id: string) =>
+      (StyleSheet.flatten(screen.getByTestId(id).props.style) as { backgroundColor?: string })
+        .backgroundColor
+    await setup({
+      'POST /api/v1/positionbook': posBook([
+        pos(),
+        pos({ symbol: 'ITC', product: 'MIS', quantity: '-5', average_price: '400' }),
+      ]),
+    })
+    await show()
+    await press('pos-row-NSE-RELIANCE-CNC')
+    expect(text('pos-close-NSE-RELIANCE-CNC')).toBe('Close (SELL 10)')
+    expect(bg('pos-close-NSE-RELIANCE-CNC')).toBe(trade.sell)
+    expect(text('pos-add-NSE-RELIANCE-CNC')).toBe('Add (BUY)')
+    expect(bg('pos-add-NSE-RELIANCE-CNC')).toBe(trade.buy)
+    await dismissSheet('pos-sheet')
+    await press('pos-row-NSE-ITC-MIS')
+    expect(text('pos-close-NSE-ITC-MIS')).toBe('Close (BUY 5)')
+    expect(bg('pos-close-NSE-ITC-MIS')).toBe(trade.buy)
+    // Add opens the ticket on the position's side and product
+    await pick('pos-row-NSE-ITC-MIS', 'pos-add-NSE-ITC-MIS')
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({ exchange: 'NSE', symbol: 'ITC', action: 'SELL', product: 'MIS' }),
+    )
+  })
+
+  test('a closed row has no Close or Add; with nothing open there is no Close all', async () => {
     await setup({ 'POST /api/v1/positionbook': posBook([pos({ quantity: '0' })]) })
     await show()
+    expect(text('pf-open-count')).toBe('0 open')
+    expect(screen.queryByTestId('pf-more')).toBeNull()
+    await press('pos-row-NSE-RELIANCE-CNC')
     expect(screen.queryByTestId('pos-close-NSE-RELIANCE-CNC')).toBeNull()
+    expect(screen.queryByTestId('pos-add-NSE-RELIANCE-CNC')).toBeNull()
+    expect(screen.getByTestId('pos-chart-NSE-RELIANCE-CNC')).toBeTruthy()
+  })
+
+  test('a view-only phone: Close, Add and Close all are disabled, each with the reason', async () => {
+    await setup({}, { scopes: ['read:market', 'read:account'] })
+    await show()
+    await press('pos-row-NSE-RELIANCE-CNC')
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
+    expect(screen.getByTestId('pos-add-NSE-RELIANCE-CNC')).toBeDisabled()
+    // reading stays open
+    expect(screen.getByTestId('pos-chart-NSE-RELIANCE-CNC')).toBeEnabled()
+    await dismissSheet('pos-sheet')
+    await press('pf-more')
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
     expect(screen.getByTestId('pf-close-all')).toBeDisabled()
+    await press('pf-close-all')
+    expect(asked).toHaveLength(0)
   })
 
   test('in polling mode the positions are read every 5 s', async () => {
@@ -332,7 +426,7 @@ describe('close one', () => {
   test('the confirm names the position; the body follows C3 with the row product, at market; it goes once', async () => {
     await setup({ 'POST /api/v1/placesmartorder': placed })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(1_000)
     expect(asked).toEqual([
       {
@@ -369,7 +463,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': placed,
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(1_000)
     expect(asked).toHaveLength(0)
     expect(requests('placesmartorder')).toHaveLength(0)
@@ -391,7 +485,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': placed,
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(1_000)
     expect(requests('placesmartorder')).toHaveLength(0)
     expect(text('write-outcome-text')).toBe(
@@ -405,7 +499,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': placed,
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(10_000)
     expect(asked).toHaveLength(0)
     expect(requests('placesmartorder')).toHaveLength(0)
@@ -421,7 +515,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': placed,
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(1_000)
     expect(asked).toHaveLength(0)
     expect(requests('placesmartorder')).toHaveLength(0)
@@ -438,7 +532,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': placed,
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(1_000)
     expect(asked).toHaveLength(1)
     expect(requests('placesmartorder')).toHaveLength(1)
@@ -454,7 +548,7 @@ describe('close one', () => {
     usePrefs.setState({ liveRiskAck: false })
     await setup({ 'POST /api/v1/placesmartorder': placed })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(asked).toHaveLength(1)
     expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
     expect(requests('placesmartorder')).toHaveLength(0)
@@ -464,7 +558,7 @@ describe('close one', () => {
     expect(usePrefs.getState().liveRiskAck).toBe(false)
 
     await pass(200)
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
     await press('live-risk-ack')
     // the mode is read afresh after the ack, behind the close's own book and symbol reads
@@ -493,7 +587,7 @@ describe('close one', () => {
         }),
     })
     await show({ chart: true })
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(asked).toHaveLength(1)
     expect(requests('placesmartorder')).toHaveLength(1)
 
@@ -525,7 +619,7 @@ describe('close one', () => {
         }),
     })
     await show({ chart: true })
-    await press('pf-close-all')
+    await closeAll()
     expect(requests('closeposition')).toHaveLength(1)
     await press('chart-close')
     expect(asked).toHaveLength(1)
@@ -544,7 +638,7 @@ describe('close one', () => {
       }),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(text('toast')).toBe('Already flat')
   })
 
@@ -558,7 +652,7 @@ describe('close one', () => {
       }),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(text('toast')).toBe('Queued for approval in the web Action Center')
   })
 
@@ -572,7 +666,7 @@ describe('close one', () => {
       },
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(text('toast')).toBe('Close may have gone through: checking positions.')
     await pass(2_100)
     expect(text('toast')).toBe('Position is closed')
@@ -590,13 +684,18 @@ describe('close one', () => {
       'POST /api/v1/orderbook': () => orderBook(sent ? [order()] : []),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     // no reply: the server may still be sending it, so the check reads on past 120 s
     await pass(17_500)
     expect(text('write-outcome-text')).toBe('Close may have gone through: checking positions.')
-    // the row's Close waits for the check
+    // the row's Close waits for the check, and so does close all
+    await press('pos-row-NSE-RELIANCE-CNC')
     expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
+    expect(text('pf-sheet-out')).toBe(CLOSE_OUT)
+    await dismissSheet('pos-sheet')
+    await press('pf-more')
     expect(screen.getByTestId('pf-close-all')).toBeDisabled()
+    await dismissSheet('pf-more-sheet')
     await pass(NO_REPLY_CHECK_MS - 17_500)
     expect(text('write-outcome-text')).toBe(
       'A closing order is working (open). Check the order book before closing again.',
@@ -617,7 +716,7 @@ describe('close one', () => {
       'POST /api/v1/placesmartorder': { status: 500, body: { status: 'error', message: 'boom' } },
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(17_500)
     expect(text('write-outcome-text')).toBe(
       'Still open: 10. No closing order is working in the order book. Check it before closing again.',
@@ -635,7 +734,7 @@ describe('close one', () => {
       'POST /api/v1/orderbook': () => (sent ? 'throw' : orderBook([])),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(17_500)
     expect(text('write-outcome-text')).toBe(
       'Still open: 10. A closing order may still be working. Check the order book before closing again.',
@@ -652,7 +751,7 @@ describe('close one', () => {
       },
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(17_500)
     expect(text('write-outcome-text')).toBe(
       "Couldn't check the positions. Check the order book before closing again.",
@@ -673,9 +772,11 @@ describe('close one', () => {
         orderBook(sent ? [order({ orderid: '250408000989443', order_status: 'open' })] : []),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(text('toast')).toBe('Close order sent')
+    await press('pos-row-NSE-RELIANCE-CNC')
     expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
+    await dismissSheet('pos-sheet')
     // still 10 after every read: the close order is working, so Close stays a pointer to the book
     await pass(17_500)
     expect(text('write-outcome-text')).toBe(
@@ -697,9 +798,10 @@ describe('close one', () => {
         orderBook(sent ? [order({ orderid: '250408000989443', order_status: 'rejected' })] : []),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(17_500)
     expect(text('write-outcome-text')).toBe('The closing order was rejected. Still open: 10.')
+    await press('pos-row-NSE-RELIANCE-CNC')
     expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).not.toBeDisabled()
   })
 
@@ -718,7 +820,7 @@ describe('close one', () => {
       /\[orders\] closeOne: the review showed ANALYZE, but the server answered LIVE$/,
     )
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(asked[0]?.title).toMatch(/^ANALYZE/)
     expect(warned).toHaveLength(1)
     expect(text('live-surprise')).toContain(
@@ -738,7 +840,7 @@ describe('close one', () => {
       }),
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(text('toast')).toBe('Sandbox · Already flat')
   })
 
@@ -755,7 +857,7 @@ describe('close one', () => {
     await pass(6_000)
     mode = 'analyze'
     const reads = requests('positionbook').length
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(asked).toEqual([])
     expect(requests('placesmartorder')).toHaveLength(0)
     expect(text('write-outcome-text')).toBe('The server is now in ANALYZE mode. Nothing was sent.')
@@ -773,7 +875,7 @@ describe('close one', () => {
       },
     })
     await show()
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     await pass(17_500)
     expect(text('toast')).toBe(
       "Couldn't check the positions. Check the order book before closing again.",
@@ -783,9 +885,11 @@ describe('close one', () => {
   test('a double tap sends one call', async () => {
     await setup({ 'POST /api/v1/placesmartorder': placed })
     await show()
-    const b = screen.getByTestId('pos-close-NSE-RELIANCE-CNC')
-    await fireEvent.press(b)
-    await fireEvent.press(b)
+    await closeRow()
+    // the sheet opened again at once: its Close waits for the first
+    await press('pos-row-NSE-RELIANCE-CNC')
+    expect(screen.getByTestId('pos-close-NSE-RELIANCE-CNC')).toBeDisabled()
+    await fireEvent.press(screen.getByTestId('pos-close-NSE-RELIANCE-CNC'))
     await pass(10)
     expect(requests('placesmartorder')).toHaveLength(1)
   })
@@ -796,7 +900,7 @@ describe('close one', () => {
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons?: AlertButton[]) => {
       buttons?.find((x) => x.style === 'cancel')?.onPress?.()
     })
-    await press('pos-close-NSE-RELIANCE-CNC')
+    await closeRow()
     expect(requests('placesmartorder')).toHaveLength(0)
   })
 })
@@ -813,8 +917,11 @@ describe('close all', () => {
       }),
     })
     await show()
-    expect(text('pf-close-all')).toBe('Close all (2)')
-    await press('pf-close-all')
+    expect(text('pf-open-count')).toBe('2 open')
+    await press('pf-more')
+    expect(text('pf-close-all')).toBe('Close all 2 positions')
+    await dismissSheet('pf-more-sheet')
+    await closeAll()
     expect(asked).toEqual([
       {
         title: 'LIVE · Close all 2 open positions?',
@@ -835,7 +942,7 @@ describe('close all', () => {
       'POST /api/v1/closeposition': { status: 403, body: { status: 'error', message: reason } },
     })
     await show()
-    await press('pf-close-all')
+    await closeAll()
     expect(screen.getByTestId('banner-semi-auto-blocked')).toHaveTextContent(reason, {
       exact: false,
     })
@@ -848,7 +955,7 @@ describe('close all', () => {
       'POST /api/v1/closeposition': { status: 502, contentType: 'text/html', body: 'Bad Gateway' },
     })
     await show()
-    await press('pf-close-all')
+    await closeAll()
     expect(text('toast')).toBe('Status unknown: checking order book')
     await pass(NO_REPLY_CHECK_MS)
     expect(text('write-outcome-text')).toBe(
@@ -867,7 +974,7 @@ describe('close all', () => {
       },
     })
     await show()
-    await press('pf-close-all')
+    await closeAll()
     await pass(2_500)
     expect(text('write-outcome-text')).toBe('All positions are closed')
   })
@@ -877,7 +984,7 @@ describe('close all', () => {
     const closed = ok({ status: 'success', message: 'All Open Positions Squared Off' })
     await setup({ 'POST /api/v1/closeposition': closed })
     await show()
-    await press('pf-close-all')
+    await closeAll()
     expect(asked).toHaveLength(1)
     expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
     expect(requests('closeposition')).toHaveLength(0)
@@ -887,7 +994,7 @@ describe('close all', () => {
     expect(usePrefs.getState().liveRiskAck).toBe(false)
 
     await pass(200)
-    await press('pf-close-all')
+    await closeAll()
     expect(screen.getByTestId('live-risk-notice')).toBeTruthy()
     await press('live-risk-ack')
     await pass(1_000)
@@ -901,13 +1008,15 @@ describe('holdings', () => {
     await setup()
     await show()
     await press('pf-seg-holdings')
-    expect(text('hold-stat-value')).toBe('1,768.00')
-    expect(text('hold-stat-invested')).toBe('2,001.00')
-    expect(text('hold-stat-pnl')).toBe('-233.15')
+    expect(text('hold-stat-value')).toBe('₹1,768.00')
+    expect(text('hold-stat-invested')).toBe('₹2,001.00')
+    expect(text('hold-stat-pnl')).toBe('-₹233.15')
     expect(text('hold-stat-pct')).toBe('-11.65%')
-    expect(text('hold-pnl-NSE-RELIANCE')).toBe('-149.00')
+    expect(text('hold-pnl-NSE-RELIANCE')).toBe('-₹149.00')
     expect(screen.queryByTestId('hold-avg-NSE-RELIANCE')).toBeNull()
-    await press('hold-sell-NSE-CANBK')
+    // no Sell on the row: it is in the holding's sheet
+    expect(screen.queryByTestId('hold-sell-NSE-CANBK')).toBeNull()
+    await pick('hold-row-NSE-CANBK', 'hold-sell-NSE-CANBK')
     expect(mockRouter.push).toHaveBeenCalledWith(
       ticketHref({
         exchange: 'NSE',
@@ -917,8 +1026,12 @@ describe('holdings', () => {
         quantity: 5,
       }),
     )
-    await press('hold-chart-NSE-RELIANCE')
+    await pick('hold-row-NSE-RELIANCE', 'hold-chart-NSE-RELIANCE')
     expect(mockRouter.push).toHaveBeenCalledWith(chartHref('NSE', 'RELIANCE'))
+    await pick('hold-row-NSE-CANBK', 'hold-add-NSE-CANBK')
+    expect(mockRouter.push).toHaveBeenLastCalledWith(
+      ticketHref({ exchange: 'NSE', symbol: 'CANBK', action: 'BUY', product: 'CNC' }),
+    )
   })
 
   test('a live tick recomputes a holding that has its average price', async () => {
@@ -944,9 +1057,42 @@ describe('holdings', () => {
     await press('pf-seg-holdings')
     expect(text('hold-avg-NSE-RELIANCE')).toBe('100.00')
     await tick('NSE:RELIANCE', 110)
-    expect(text('hold-pnl-NSE-RELIANCE')).toBe('+100.00')
+    expect(text('hold-pnl-NSE-RELIANCE')).toBe('+₹100.00')
     expect(text('hold-pct-NSE-RELIANCE')).toBe('+10.00%')
-    expect(text('hold-stat-pnl')).toBe('+100.00')
+    expect(text('hold-stat-pnl')).toBe('+₹100.00')
+  })
+
+  test("the day's P&L: each holding's quantity times its change on the day, once every one is known", async () => {
+    await setup()
+    await show()
+    await press('pf-seg-holdings')
+    // the holdings take the quote (mode 2), whose previous close gives the change
+    expect(text('hold-stat-day')).toBe('--')
+    await act(async () => {
+      services?.store.put('NSE:RELIANCE', { ltp: 1310, close: 1300 }, 'ws')
+      services?.store.put('NSE:TATASTEEL', { ltp: 140, close: 142 }, 'ws')
+    })
+    await pass(50)
+    // CANBK's change is not known yet: a part of the book would mislead
+    expect(text('hold-stat-day')).toBe('--')
+    await act(async () => services?.store.put('NSE:CANBK', { ltp: 101, close: 100 }, 'ws'))
+    await pass(50)
+    // 1 × +10, 1 × -2, 5 × +1 = +13, against yesterday's 1,300 + 142 + 500 = 1,942
+    expect(text('hold-stat-day')).toBe('+₹13.00 (+0.67%)')
+    await press('hold-row-NSE-CANBK')
+    expect(text('hold-sheet-day')).toBe('+₹5.00')
+    expect(text('hold-sheet-value')).toBe('₹505.00')
+  })
+
+  test('a view-only phone: Sell and Add are disabled, with the reason; Chart still opens', async () => {
+    await setup({}, { scopes: ['read:market', 'read:account'] })
+    await show()
+    await press('pf-seg-holdings')
+    await press('hold-row-NSE-CANBK')
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('hold-sell-NSE-CANBK')).toBeDisabled()
+    expect(screen.getByTestId('hold-add-NSE-CANBK')).toBeDisabled()
+    expect(screen.getByTestId('hold-chart-NSE-CANBK')).toBeEnabled()
   })
 
   test('a row without a symbol is dropped and counted', async () => {
@@ -971,7 +1117,7 @@ describe('funds', () => {
     await press('pf-seg-funds')
     expect(screen.getByTestId('funds-view')).toBeTruthy()
     for (const label of [
-      'Available cash',
+      'Available margin',
       'Collateral',
       'Unrealised M2M',
       'Realised M2M',
@@ -979,11 +1125,25 @@ describe('funds', () => {
     ]) {
       expect(screen.getByText(label)).toBeTruthy()
     }
-    expect(text('funds-cash')).toBe('320.66')
-    expect(text('funds-collateral')).toBe('0.00')
-    expect(text('funds-m2m-unrealised')).toBe('-7.88')
-    expect(text('funds-m2m-realised')).toBe('3.27')
-    expect(text('funds-margin-used')).toBe('679.34')
+    // the headline: what can be traded with, and when it was read (IST)
+    expect(text('funds-available')).toBe('₹320.66')
+    expect(text('funds-updated')).toMatch(/^Updated \d\d:\d\d:\d\d$/)
+    expect(text('funds-collateral')).toBe('₹0.00')
+    // an M2M is a gain or a loss: signed, in its colour
+    expect(text('funds-m2m-unrealised')).toBe('-₹7.88')
+    expect(screen.getByTestId('funds-m2m-unrealised')).toHaveStyle({
+      color: buildTheme('dark').trade.loss,
+    })
+    expect(text('funds-m2m-realised')).toBe('+₹3.27')
+    expect(text('funds-margin-used')).toBe('₹679.34')
+  })
+
+  test('the time under the headline is when the funds were read, in IST', async () => {
+    await setup()
+    await show()
+    await press('pf-seg-funds')
+    // T0 is 04:00 UTC: 09:30 IST; the read lands a moment after
+    expect(text('funds-updated')).toMatch(/^Updated 09:30:\d\d$/)
   })
 
   test('funds are refetched every 60 s while visible', async () => {

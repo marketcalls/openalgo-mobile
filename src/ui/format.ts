@@ -33,6 +33,19 @@ export function fmtPct(n?: number, dp = 2): string {
   return `${signed(n, fmtPrice(Math.abs(n), dp))}%`
 }
 
+/** An amount of money: `₹1,34,690.00`, `-₹149.00`; `'--'` when there is none. */
+export function fmtRupee(n?: number): string {
+  if (!usable(n)) return '--'
+  const body = `₹${fmtPrice(Math.abs(n))}`
+  return n < 0 && Number(fmtPrice(Math.abs(n)).replace(/,/g, '')) !== 0 ? `-${body}` : body
+}
+
+/** A gain or a loss: `+₹1,120.00`, `-₹233.15`, `₹0.00`. */
+export function fmtSignedRupee(n?: number): string {
+  if (!usable(n)) return '--'
+  return signed(n, `₹${fmtPrice(Math.abs(n))}`)
+}
+
 export function fmtQty(n?: number): string {
   if (!usable(n)) return '--'
   return Math.round(n).toLocaleString(FORMAT)

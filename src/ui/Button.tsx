@@ -11,6 +11,7 @@ export function Button({
   variant = 'primary',
   loading = false,
   disabled = false,
+  selected,
   testID,
 }: {
   title: string
@@ -18,6 +19,8 @@ export function Button({
   variant?: ButtonVariant
   loading?: boolean
   disabled?: boolean
+  /** One of a set of choices (the theme): tells a screen reader whether it is the chosen one. */
+  selected?: boolean
   testID?: string
 }) {
   const { c, trade } = useTheme()
@@ -33,7 +36,11 @@ export function Button({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ disabled: inactive, busy: loading }}
+      accessibilityState={{
+        disabled: inactive,
+        busy: loading,
+        ...(selected === undefined ? null : { selected }),
+      }}
       disabled={inactive}
       onPress={() => {
         if (inactive) return

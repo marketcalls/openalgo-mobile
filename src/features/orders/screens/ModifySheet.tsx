@@ -30,6 +30,7 @@ import {
   snapPrice,
 } from '~/market/components/OrderFields'
 import { BrokerBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
 import { useInstrument, useIsUnknown } from '~/market/instruments/useInstrument'
@@ -53,6 +54,7 @@ import { issueText, planOrder, type TicketState, validateTicket } from '~/market
 import { useFreshBook } from '~/market/orders/useFreshBook'
 import { useHoldSheet } from '~/market/orders/useHoldSheet'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { PRICE_TYPES, type PriceType, type Product } from '~/market/types'
 import { Banner } from '~/ui/Banner'
@@ -306,6 +308,7 @@ function ModifyForm({
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const guard = useSubmitGuard()
   const readBook = useFreshBook()
   const ltp = useLiveQuote(row.exchange, row.symbol, 1)?.ltp
@@ -511,11 +514,12 @@ function ModifyForm({
             </Text>
           ) : null}
           {edit?.semiAuto ? <SemiAutoBlockedBanner message={edit.semiAuto} /> : null}
+          <ViewOnlyNote />
           <Button
             testID="modify-confirm"
             title="Modify order"
             loading={step.kind === 'sending'}
-            disabled={issues.length > 0 || mode.now === null || blocked || guard.busy()}
+            disabled={issues.length > 0 || mode.now === null || blocked || viewOnly || guard.busy()}
             onPress={() => {
               if (mode.now !== null) confirm(mode.now)
             }}

@@ -5,10 +5,12 @@ import {
   BRIDGE_VERSION,
   CHART_TYPE_ID,
   type ChartIntent,
+  CUSTOM_INTERVAL_CODE,
   CUSTOM_JS_PROBES,
   type DomToNative,
   DROPPED_REASONS,
   INTERVAL_CODE,
+  MAX_REPLAY_BARS,
   MAX_SAVE_BASE64,
   type NativeToDom,
   SAVE_MIMES,
@@ -232,7 +234,31 @@ const eventMsg = z.discriminatedUnion('name', [
         .max(MAX_FAVOURITES)
         .nullable()
         .optional(),
+      // the custom intervals the page can build (0.5.0)
+      custom: z.array(z.string().regex(CUSTOM_INTERVAL_CODE)).max(MAX_FAVOURITES).optional(),
     }),
+  }),
+  z.strictObject({
+    v,
+    kind: z.literal('event'),
+    name: z.literal('replay'),
+    state: z.strictObject({
+      phase: z.enum(['off', 'picking', 'loading', 'active']),
+      index: z.number().int().min(-1).max(MAX_REPLAY_BARS),
+      total: z.number().int().min(0).max(MAX_REPLAY_BARS),
+      playing: z.boolean(),
+      speed: z.number().positive().max(1000),
+      time: z.number().finite().nullable(),
+      from: z.number().finite().nullable(),
+      to: z.number().finite().nullable(),
+    }),
+  }),
+  z.strictObject({
+    v,
+    kind: z.literal('event'),
+    name: z.literal('intervals'),
+    custom: z.array(z.string().regex(CUSTOM_INTERVAL_CODE)).max(MAX_FAVOURITES),
+    refused: z.string().regex(CUSTOM_INTERVAL_CODE).optional(),
   }),
   z.strictObject({
     v,

@@ -4,9 +4,10 @@
 // shares on equity, lots on a derivative exchange. The web terminal's One-Click keeps one product and one
 // lots chip (frontend/src/lib/trading/terminal.ts setProduct, setQty at c8b2896). Kept with the
 // other settings on the phone (oa.prefs.v1): never in a backup or the secure store. The keyboard
-// never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1).
+// never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1). A
+// view-only phone cannot place a one-tap order, so its switch is disabled, with the reason.
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { productOf } from '~/core/capabilities/gates'
 import { type OneTapSegment, usePrefs } from '~/core/config/prefs'
@@ -14,6 +15,7 @@ import { useConnection } from '~/core/services/connection'
 import { useServices } from '~/core/services/services'
 import { brokerCaps } from '~/market/brokers/seed'
 import { Field, Segments } from '~/market/components/OrderFields'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import {
   MAX_ONE_TAP_QTY,
   type OneTapSegmentInfo,
@@ -21,7 +23,10 @@ import {
   withOneTapProduct,
   withOneTapQty,
 } from '~/market/orders/oneTap'
+import { useViewOnly } from '~/market/tradeAccess'
 import { confirm } from '~/ui/confirm'
+// the theme's switch: its off track is visible in dark (0.5.0)
+import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { useKeyboardPad } from '~/ui/useKeyboardPad'
@@ -34,16 +39,15 @@ export const ONE_TAP_SCREEN_COPY = {
   oneTapCaption: 'BUY and SELL on the chart send a MARKET order at once, with no review.',
   defaults: 'Defaults',
   defaultsCaption:
-    "A one-tap order goes in its segment's product. BUY and SELL on the chart use this quantity: with one-tap on it is the order's; with it off the ticket opens with it, to change there.",
+    "The chart's BUY and SELL use each segment's product and quantity. With one-tap off, they only fill in the ticket.",
+  confirmTitle: 'Turn on one-tap trading?',
   equityProducts: 'CNC: delivery · MIS: intraday',
   derivativeProducts: 'NRML: carry forward · MIS: intraday',
 } as const
 
 /** What turning one-tap on means, which the switch asks the user to accept first (design 7.10). */
 export const ONE_TAP_COPY =
-  'BUY and SELL on the chart will place a market order at once, without the review step, in ' +
-  'the product set on this screen for its segment: CNC (delivery) for shares and NRML for ' +
-  'futures, options, currency and commodities, unless you change it.'
+  "BUY and SELL on the chart will send a MARKET order at once, with no review, in the segment's product and quantity set here."
 
 /** Dense numeric rows hold at the OS font scale 1.3 (ux-bar G9). */
 const MAX_SCALE = 1.3
@@ -55,6 +59,7 @@ export function OneTapScreen() {
   const conn = useConnection()
   const on = usePrefs((p) => p.chartOneTap)
   const setPrefs = usePrefs((p) => p.setPrefs)
+  const viewOnly = useViewOnly()
   const insets = useSafeAreaInsets()
   // The page reaches the window's bottom, under the navigation bar. An edge-to-edge Android window
   // may not shrink for the keyboard: the scroller then ends at the keyboard's top, as it would in a
@@ -71,7 +76,8 @@ export function OneTapScreen() {
 
   /** On only once the user has read what it does and said yes; off at once. */
   const setOneTap = async (next: boolean) => {
-    if (next && !(await confirm(ONE_TAP_SCREEN_COPY.oneTap, ONE_TAP_COPY, 'Turn on'))) return
+    if (viewOnly) return
+    if (next && !(await confirm(ONE_TAP_SCREEN_COPY.confirmTitle, ONE_TAP_COPY, 'Turn on'))) return
     setPrefs({ chartOneTap: next })
   }
 
@@ -91,12 +97,14 @@ export function OneTapScreen() {
             testID="pref-chart-onetap"
             accessibilityLabel={ONE_TAP_SCREEN_COPY.oneTap}
             value={on}
+            disabled={viewOnly}
             onValueChange={(v) => void setOneTap(v)}
           />
         </View>
         <Text variant="caption" tone="muted" testID="pref-chart-onetap-caption">
           {ONE_TAP_SCREEN_COPY.oneTapCaption}
         </Text>
+        <ViewOnlyNote />
       </View>
 
       <View style={styles.group}>

@@ -7,6 +7,7 @@ import {
   type AsyncStorageLike,
   STATE_KEY,
   STORAGE_PREFIX,
+  type TimeframePreferences,
   type WidgetOptions,
 } from 'openalgo-charts/widget'
 import type { ChartInit } from '~/dom/bridge/protocol'
@@ -58,6 +59,12 @@ export function widgetOptions(
     feed: DataFeed
     storage: AsyncStorageLike
     saved?: string | null
+    /** The page's own calendars (built before the feed that reads them), else built here. */
+    calendars?: SessionCalendars
+    /** The interval favourites and custom intervals (customIntervals.ts), else the widget's own. */
+    timeframePreferences?: TimeframePreferences
+    /** Custom intervals the feed can build: a saved one may be opened on, as a served one. */
+    custom?: readonly string[]
   },
 ): ChartWidgetOptions {
   const intervals = widgetIntervals(init.intervals)
@@ -65,7 +72,8 @@ export function widgetOptions(
     symbol: init.inst.symbol,
     exchange: init.inst.exchange,
     intervals,
-    interval: pickInterval(intervals, o.saved ?? null),
+    interval: pickInterval([...intervals, ...(o.custom ?? [])], o.saved ?? null),
+    ...(o.timeframePreferences ? { timeframePreferences: o.timeframePreferences } : {}),
     feed: o.feed,
     loading: LOADING,
     // bars of clock time; the feed widens each series' first load to the web's days (ruling V-R11)
@@ -91,7 +99,7 @@ export function widgetOptions(
     shortcutsEditor: false,
     locale: 'en-IN',
     sessionShading: true,
-    sessionCalendar: sessionCalendarOf(init.calendars),
+    sessionCalendar: o.calendars ?? sessionCalendarOf(init.calendars),
     theme: chartTheme(o.scheme),
   }
 }

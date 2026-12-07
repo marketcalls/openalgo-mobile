@@ -29,7 +29,15 @@ export function intervalLabel(code: string): string {
   return token.toUpperCase()
 }
 
-export type IntervalGroupTitle = 'Seconds' | 'Minutes' | 'Hours' | 'Days' | 'Weeks' | 'Months'
+export type IntervalGroupTitle =
+  | 'Seconds'
+  | 'Minutes'
+  | 'Hours'
+  | 'Days'
+  | 'Weeks'
+  | 'Months'
+  | 'Quarters'
+  | 'Years'
 export type IntervalGroup = { title: IntervalGroupTitle; codes: string[] }
 
 /** The date ranges the sheet's top row offers, in the widget's own order. */
@@ -66,6 +74,8 @@ const GROUP_OF: Partial<Record<Unit, IntervalGroupTitle>> = {
   d: 'Days',
   w: 'Weeks',
   M: 'Months',
+  Q: 'Quarters',
+  Y: 'Years',
 }
 const GROUP_ORDER: readonly IntervalGroupTitle[] = [
   'Seconds',
@@ -74,6 +84,8 @@ const GROUP_ORDER: readonly IntervalGroupTitle[] = [
   'Days',
   'Weeks',
   'Months',
+  'Quarters',
+  'Years',
 ]
 
 /** Seconds to Months, each in the server's order; a group with no code is left out. */
@@ -142,4 +154,17 @@ export function favouritesOf(o: {
     if (on) base.push(code)
   }
   return o.offered.filter((code) => base.some((c) => sameInterval(c, code)))
+}
+
+/**
+ * The served intervals with the custom ones among them (0.5.0): each custom code in its unit's
+ * group, the group in duration order, a code the server serves never twice.
+ */
+export function withCustom(served: readonly string[], custom: readonly string[]): string[] {
+  const extra = custom.filter((c) => !served.some((s) => sameInterval(s, c)))
+  if (extra.length === 0) return [...served]
+  const all = [...served, ...extra]
+  const count = (code: string) => parse(code)?.count ?? 0
+  // a group's codes by count; the server's order is ascending, so its own stay as they were
+  return groupIntervals(all).flatMap((g) => [...g.codes].sort((a, b) => count(a) - count(b)))
 }

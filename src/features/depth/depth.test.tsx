@@ -17,7 +17,9 @@ import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import * as depthSupport from '~/market/instruments/depthSupport'
 import { chartHref, ticketHref } from '~/market/links'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { buildTheme } from '~/ui/theme'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import DepthRoute from '../../app/(app)/depth/[key]'
 import { DepthPanel } from './components/DepthPanel'
@@ -91,6 +93,8 @@ type SetupOptions = {
   polling?: 'real'
   /** The device's safe-area insets (none by default). */
   insets?: Partial<EdgeInsets>
+  /** A device signed in without Trading (device sign-in design 8.5). */
+  viewOnly?: boolean
 }
 
 const setup = (broker: string | null = 'dhan', o: SetupOptions = {}) => {
@@ -158,6 +162,10 @@ const setup = (broker: string | null = 'dhan', o: SetupOptions = {}) => {
     storage: profileStorage(kv, 'p1'),
     profile: { get: () => ({ id: 'p1', broker, restOrigin: 'https://algo.example.com' }) },
     orderEvents: createOrderEventBus(),
+    auth: {
+      getState: () => ({ viewOnly: o.viewOnly ?? false }),
+      subscribe: () => () => {},
+    },
   } as unknown as Services
   // no gc timer: it would hold the test process open
   const client = new QueryClient({
@@ -584,6 +592,41 @@ describe('ladder', () => {
     await open('NSE', 'RELIANCE', setup('dhan'))
     expect(pad().paddingBottom).toBe(12)
   })
+
+  test('each bar is a strip under its level, never behind the numbers, as wide as its share', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({
+      depth: {
+        buy: [
+          { price: 1423.9, quantity: 200 },
+          { price: 1423.8, quantity: 50 },
+        ],
+        sell: [{ price: 1424, quantity: 40 }],
+        levels: 2,
+      },
+    })
+    const bar = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    // under the text: pinned to the level's foot, a few px tall, so no digit sits on it
+    for (const id of ['depth-bar-bid-0', 'depth-bar-bid-1', 'depth-bar-ask-0']) {
+      expect(bar(id).position).toBe('absolute')
+      expect(bar(id).bottom).toBe(0)
+      expect(bar(id).height).toBeLessThanOrEqual(4)
+      expect(bar(id).top).toBeUndefined()
+    }
+    expect(bar('depth-bar-bid-0').width).toBe('100%')
+    expect(bar('depth-bar-bid-1').width).toBe('25%')
+    // a bid grows from the middle leftwards, an ask rightwards
+    expect(bar('depth-bar-bid-0').right).toBe(0)
+    expect(bar('depth-bar-ask-0').left).toBe(0)
+  })
+
+  test("prices read in the theme's text colours for gains and losses, never on a bar", async () => {
+    const { trade } = buildTheme('dark')
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5) })
+    expect(screen.getByTestId('depth-bid-price-0')).toHaveStyle({ color: trade.profit })
+    expect(screen.getByTestId('depth-ask-price-0')).toHaveStyle({ color: trade.loss })
+  })
 })
 
 describe('a book that does not come (design 7.11)', () => {
@@ -719,6 +762,59 @@ describe('header', () => {
     expect(screen.queryByTestId('stale-note')).toBeNull()
     await act(async () => h.store.setStale(true))
     expect(screen.getByTestId('stale-note')).toHaveTextContent(/Last updated \d\d:\d\d:\d\d/)
+  })
+})
+
+describe('the page as a whole', () => {
+  test("the header's chips: LIVE or ANALYZE, and View only", async () => {
+    useConnection.getState().set({ analyzer: 'analyze' })
+    await open('NSE', 'RELIANCE', setup('dhan', { viewOnly: true }))
+    expect(screen.getByTestId('mode-chips')).toBeTruthy()
+    expect(screen.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(screen.getByTestId('badge-view-only')).toBeTruthy()
+  })
+
+  test('a view-only phone: BUY, SELL and level taps are disabled, and the reason shows', async () => {
+    const h = await open('NSE', 'RELIANCE', setup('dhan', { viewOnly: true }))
+    await h.tick({ depth: book(5) })
+    expect(screen.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('depth-buy')).toBeDisabled()
+    expect(screen.getByTestId('depth-sell')).toBeDisabled()
+    await fireEvent.press(screen.getByTestId('depth-buy'))
+    await fireEvent.press(screen.getByTestId('depth-bid-0'))
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  test('a phone that may trade shows no reason', async () => {
+    await open('NSE', 'RELIANCE')
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    expect(screen.getByTestId('depth-buy')).toBeEnabled()
+  })
+
+  test("the rest of the day's quote fills the page: average, last trade and the circuits", async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({
+      ltp: 1500,
+      close: 1490,
+      avgPrice: 1497.25,
+      lastQty: 12,
+      lowerCircuit: 1341,
+      upperCircuit: 1639,
+      depth: book(5),
+    })
+    expect(screen.getByTestId('depth-avg')).toHaveTextContent('1,497.25')
+    expect(screen.getByTestId('depth-ltq')).toHaveTextContent('12')
+    expect(screen.getByTestId('depth-lc')).toHaveTextContent('1,341.00')
+    expect(screen.getByTestId('depth-uc')).toHaveTextContent('1,639.00')
+  })
+
+  test('an index shows no volume, average or last quantity: it trades none', async () => {
+    const h = await open('NSE_INDEX', 'NIFTY')
+    await h.tick({ ltp: 24000, close: 23900, volume: 0, open: 23950 })
+    expect(screen.getByTestId('depth-open')).toHaveTextContent('23,950.00')
+    expect(screen.queryByTestId('depth-volume')).toBeNull()
+    expect(screen.queryByTestId('depth-avg')).toBeNull()
+    expect(screen.queryByTestId('depth-ltq')).toBeNull()
   })
 })
 

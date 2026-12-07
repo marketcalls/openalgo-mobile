@@ -11,6 +11,7 @@ import {
   intervalLabel,
   intervalName,
   sameInterval,
+  withCustom,
 } from './intervalSheet'
 import { chartIntervals } from './intervals'
 
@@ -127,5 +128,37 @@ test('the ranges are 1D 5D 1M 3M 6M YTD 1Y 5Y All', () => {
     '1Y',
     '5Y',
     'All',
+  ])
+})
+
+test('custom intervals (0.5.0) join their unit group in duration order, never twice, Quarters and Years too', () => {
+  const served = ['1m', '5m', '15m', '1h', 'D', 'W', 'M']
+  expect(withCustom(served, [])).toEqual(served)
+  expect(withCustom(served, ['7m', '2h', '3D', '2W', '6M'])).toEqual([
+    '1m',
+    '5m',
+    '7m',
+    '15m',
+    '1h',
+    '2h',
+    'D',
+    '3D',
+    'W',
+    '2W',
+    'M',
+    '6M',
+  ])
+  // a served one in another spelling is not added again
+  // 60 minutes is a minutes code, so it sits in Minutes after 15m
+  expect(withCustom(served, ['60m'])).toEqual(['1m', '5m', '15m', '60m', '1h', 'D', 'W', 'M'])
+  expect(withCustom(served, ['1D'])).toEqual(served)
+  expect(groupIntervals(withCustom(served, ['Q', 'Y'])).map((g) => g.title)).toEqual([
+    'Minutes',
+    'Hours',
+    'Days',
+    'Weeks',
+    'Months',
+    'Quarters',
+    'Years',
   ])
 })

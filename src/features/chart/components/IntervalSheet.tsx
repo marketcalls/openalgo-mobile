@@ -1,6 +1,8 @@
 // The interval sheet (0.3.0 design 8.6): a bottom sheet from the bar's interval button. The date
 // ranges sit in its header, the body holds Favourites and then the server's intervals, Seconds to
 // Months, each row with a star. A pick posts its command through the owner and closes the sheet.
+// From 0.5.0 the custom intervals sit in their unit's group with a remove button (never on the one
+// on screen), and the last row adds one, as OpenAlgo web's interval menu does.
 import { type JSX, useEffect, useRef } from 'react'
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native'
 import type { ChartRangeId } from '~/dom/bridge/protocol'
@@ -11,6 +13,7 @@ import {
   intervalLabel,
   intervalName,
   sameInterval,
+  withCustom,
 } from '~/market/chart/intervalSheet'
 import { BottomSheet } from '~/ui/BottomSheet'
 import { Icon, type IconName } from '~/ui/Icon'
@@ -21,6 +24,9 @@ const MAX_SCALE = 1.3
 const SNAPS = [0.6, 1] as const
 const STAR_ON: IconName = { ios: 'star.fill', android: 'star' }
 const STAR_OFF: IconName = { ios: 'star', android: 'star' }
+const CURRENT: IconName = { ios: 'checkmark', android: 'check' }
+const REMOVE: IconName = { ios: 'xmark', android: 'close' }
+const ADD: IconName = { ios: 'plus.circle', android: 'add_circle' }
 
 export function IntervalSheet(p: {
   intervals: readonly string[]
@@ -30,6 +36,11 @@ export function IntervalSheet(p: {
   onInterval(code: string): void
   onStar(code: string, on: boolean): void
   onClose(): void
+  /** The custom intervals the page can build (0.5.0), among the served ones. */
+  custom?: readonly string[]
+  /** Opens the add dialog; without it there is no add row. */
+  onAddCustom?(): void
+  onRemoveCustom?(code: string): void
 }): JSX.Element {
   const { c } = useTheme()
   const close = useRef(p.onClose)
@@ -41,6 +52,10 @@ export function IntervalSheet(p: {
     })
     return () => sub.remove()
   }, [])
+  const custom = p.custom ?? []
+  const all = withCustom(p.intervals, custom)
+  const isCustom = (code: string) =>
+    custom.some((c) => sameInterval(c, code)) && !p.intervals.some((s) => sameInterval(s, code))
   const isFav = (code: string) => p.favourites.some((f) => sameInterval(f, code))
   const row = (prefix: 'interval-fav' | 'interval-row', code: string) => {
     const on = isFav(code)
@@ -48,7 +63,11 @@ export function IntervalSheet(p: {
     const key = intervalKey(code)
     const name = intervalName(code)
     return (
-      <View key={`${prefix}-${code}`} style={styles.row}>
+      // the chart's interval is marked (0.5.0): a tinted row, its name in bold, and a tick
+      <View
+        key={`${prefix}-${code}`}
+        style={[styles.row, selected ? { backgroundColor: c.accent } : null]}
+      >
         <Pressable
           testID={`${prefix}-${key}`}
           accessibilityRole="button"
@@ -60,9 +79,16 @@ export function IntervalSheet(p: {
           }}
           style={styles.pick}
         >
-          <Text maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} style={styles.name}>
+          <Text
+            maxFontSizeMultiplier={MAX_SCALE}
+            numberOfLines={1}
+            style={[styles.name, selected ? styles.current : null]}
+          >
             {name}
           </Text>
+          {selected ? (
+            <Icon name={CURRENT} size={18} color={c.foreground} testID={`${prefix}-current`} />
+          ) : null}
           <Text
             maxFontSizeMultiplier={MAX_SCALE}
             variant="caption"
@@ -72,6 +98,17 @@ export function IntervalSheet(p: {
             {intervalLabel(code)}
           </Text>
         </Pressable>
+        {prefix === 'interval-row' && isCustom(code) && !selected && p.onRemoveCustom ? (
+          <Pressable
+            testID={`interval-remove-${key}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${name}`}
+            onPress={() => p.onRemoveCustom?.(code)}
+            style={styles.star}
+          >
+            <Icon name={REMOVE} size={20} color={c.mutedForeground} />
+          </Pressable>
+        ) : null}
         {prefix === 'interval-row' ? (
           <Pressable
             testID={`interval-star-${key}`}
@@ -91,7 +128,7 @@ export function IntervalSheet(p: {
       </View>
     )
   }
-  const favs = p.intervals.filter(isFav)
+  const favs = all.filter(isFav)
   return (
     <View style={StyleSheet.absoluteFill}>
       <BottomSheet
@@ -129,7 +166,7 @@ export function IntervalSheet(p: {
               {favs.map((code) => row('interval-fav', code))}
             </>
           ) : null}
-          {groupIntervals(p.intervals).map((g) => (
+          {groupIntervals(all).map((g) => (
             <View key={g.title}>
               <Text variant="caption" tone="muted" style={styles.title}>
                 {g.title}
@@ -137,6 +174,20 @@ export function IntervalSheet(p: {
               {g.codes.map((code) => row('interval-row', code))}
             </View>
           ))}
+          {p.onAddCustom ? (
+            <Pressable
+              testID="interval-add-custom"
+              accessibilityRole="button"
+              accessibilityLabel="Add custom interval"
+              onPress={() => p.onAddCustom?.()}
+              style={styles.pick}
+            >
+              <Icon name={ADD} size={20} color={c.foreground} />
+              <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.name}>
+                Add custom interval
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </BottomSheet>
     </View>
@@ -173,6 +224,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   name: { flex: 1, minWidth: 0 },
+  current: { fontWeight: '700' },
   label: { fontVariant: ['tabular-nums'] },
   star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 })

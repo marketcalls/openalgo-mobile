@@ -29,6 +29,7 @@ import type {
   DroppedReason,
   DroppedStudy,
 } from '~/dom/bridge/protocol'
+import { VIEW_SETTINGS, withoutSavedView } from './phoneView'
 
 /** Where the page keeps the epoch it last saw, beside the journal in its own localStorage. */
 export const EPOCH_KEY = 'oa-chart:epoch'
@@ -252,11 +253,14 @@ export function restoreWithRetry(
   custom: (id: string) => boolean,
 ): { applied: boolean; dropped: DroppedStudy[] } {
   const out: DroppedStudy[] = []
-  const chart = state.chart as Record<string, unknown>
+  // the phone's own view, never the saved one (phoneView.ts): `at` makes this the same instrument
+  // to the widget, which would otherwise keep the state's bar positions and spacing
+  const clean = withoutSavedView(state)
+  const chart = clean.chart as Record<string, unknown>
   let studies = (chart.indicators as Record<string, unknown>[]).slice()
   const at = { symbol: w.symbol(), exchange: w.exchange(), interval: w.interval() }
   for (;;) {
-    const report = w.restoreState({ ...state, ...at, chart: { ...chart, indicators: studies } })
+    const report = w.restoreState({ ...clean, ...at, chart: { ...chart, indicators: studies } })
     if (report.applied) return { applied: true, dropped: out }
     const reason = String(report.reason ?? '')
     const victim =
@@ -296,9 +300,10 @@ export function applySettingsOnce(
 ): boolean {
   if (setup.settings === null || marker === setup.epoch || w.isDestroyed) return false
   // a settings value is a string, a number or a boolean; keys it does not know it leaves alone
+  // the default view is the phone's own (phoneView.ts): a navigation default is left out
   const patch = Object.fromEntries(
-    Object.entries(setup.settings).filter(([, v]) =>
-      ['string', 'number', 'boolean'].includes(typeof v),
+    Object.entries(setup.settings).filter(
+      ([k, v]) => ['string', 'number', 'boolean'].includes(typeof v) && !VIEW_SETTINGS.has(k),
     ),
   ) as Record<string, string | number | boolean>
   const landed = written()

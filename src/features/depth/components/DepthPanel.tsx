@@ -1,8 +1,10 @@
 // The depth panel (design 7.5): the level switch and its note, the ladder (or its read error, or
 // a skeleton) and the day's total buy and sell quantities. It holds the one book subscription of
-// its screen; a level tap reports a LIMIT ticket at its price.
+// its screen; a level tap reports a LIMIT ticket at its price, unless the broker is blocked or the
+// phone is view only (its screen says why).
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { DepthLevels } from '~/core/realtime/protocol'
+import { useViewOnly } from '~/market/tradeAccess'
 import type { TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
@@ -17,6 +19,7 @@ type Props = { exchange: string; symbol: string; onLevel: (t: TicketParams) => v
 
 export function DepthPanel({ exchange, symbol, onLevel }: Props) {
   const d = useDepthBook({ exchange, symbol })
+  const viewOnly = useViewOnly()
   return (
     <View style={styles.panel}>
       {d.choices.length > 1 ? (
@@ -38,7 +41,7 @@ export function DepthPanel({ exchange, symbol, onLevel }: Props) {
             <Ladder
               bids={d.rows.bids}
               asks={d.rows.asks}
-              disabled={d.blocked}
+              disabled={d.blocked || viewOnly}
               onLevel={(side, price) => onLevel(levelTicket(side, price, exchange, symbol))}
             />
           ) : (

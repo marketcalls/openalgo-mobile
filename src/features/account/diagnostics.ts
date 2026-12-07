@@ -70,6 +70,24 @@ const TOKEN_PATTERNS: readonly [RegExp, string][] = [
 export const scrubTokens = (s: string): string =>
   TOKEN_PATTERNS.reduce((out, [re, to]) => out.replace(re, to), s)
 
+/** The logger's leading time: `new Date().toISOString()`, in UTC. */
+const LEADING_UTC = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)(?=\s|$)/
+const IST_OFFSET_MS = 330 * 60_000
+
+/**
+ * A log line's leading UTC time in IST, the clock a trader in India reads (UX review
+ * 2026-12-07): `2026-12-07T05:25:28.363Z` becomes `2026-12-07 10:55:28.363 IST`. A line that
+ * does not start with one stays as it is.
+ */
+export function istLogLine(line: string): string {
+  const m = LEADING_UTC.exec(line)
+  if (!m?.[1]) return line
+  const ms = Date.parse(m[1])
+  if (Number.isNaN(ms)) return line
+  const iso = new Date(ms + IST_OFFSET_MS).toISOString()
+  return `${iso.slice(0, 10)} ${iso.slice(11, 23)} IST${line.slice(m[1].length)}`
+}
+
 /** The sign-in's part of the report (device sign-in design 12.1): this device's state only. */
 export type SignInReport = {
   status: AuthDiagnostics['status']
@@ -98,8 +116,8 @@ export function buildDiagnostics(i: DiagnosticsInput) {
     scheduler: i.scheduler,
     store: i.store,
     signIn: signInOf(i.signIn),
-    // the screen shows these lines as they are
-    logs: i.logs.slice(-DIAGNOSTIC_LOG_LINES).map(scrubTokens),
+    // the screen and the copy show these lines as they are: scrubbed, their times in IST
+    logs: i.logs.slice(-DIAGNOSTIC_LOG_LINES).map((line) => istLogLine(scrubTokens(line))),
   }
 }
 

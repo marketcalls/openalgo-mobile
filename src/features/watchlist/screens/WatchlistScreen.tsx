@@ -2,7 +2,10 @@
 // add" bar with the count, sort and edit, then the active list's rows: ungrouped first, then each
 // group under its header. A row press opens the instrument sheet. Edit mode reorders within a
 // group, moves between groups and removes; a long press on a tab, or the manage sheet, renames,
-// deletes and reorders the lists. A FlatList, not FlashList (M2 ruling 2).
+// deletes and reorders the lists. A FlatList, not FlashList (M2 ruling 2). The copy calls a list
+// a watchlist and a heading inside one a group, so neither reads as the other. A remove happens
+// at once, with Undo in a snackbar (UX review 2026-12-07); the app has no drag library, so rows
+// move by their arrows, which edit mode's hint names.
 import { type Href, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, FlatList, type ListRenderItemInfo, StyleSheet, View } from 'react-native'
@@ -36,10 +39,11 @@ import { confirm } from '~/ui/confirm'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
+import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
 import { useReduceMotion } from '~/ui/useReduceMotion'
-import { createAndOpen, newGroupId, newListId, useSeedQuotes } from '../api'
+import { createAndOpen, newGroupId, newListId, restoreItem, useSeedQuotes } from '../api'
 import { GroupHeader, NewGroupRow } from '../components/GroupHeader'
 import { IndexStrip } from '../components/IndexStrip'
 import { ManageListsSheet, MoveToGroupSheet, SortSheet } from '../components/ListSheets'
@@ -51,12 +55,14 @@ import { buildRows, type RowModel, rowHeight, rowOffsets } from '../rows'
 const EMPTY: readonly WatchItem[] = []
 
 export const WATCHLIST_COPY = {
-  empty: 'This list is empty',
-  keepOne: 'Keep at least one list.',
+  empty: 'This watchlist is empty',
+  keepOne: 'Keep at least one watchlist.',
   badName: `Use 1 to ${WATCHLIST_LIMITS.nameMax} characters for the name.`,
-  tooMany: `You can keep up to ${WATCHLIST_LIMITS.lists} lists.`,
+  tooMany: `You can keep up to ${WATCHLIST_LIMITS.lists} watchlists.`,
   tooManyGroups: `You can keep up to ${WATCHLIST_LIMITS.groups} groups.`,
   saveFailed: 'Could not save your lists. Try again.',
+  removed: (symbol: string, list: string) => `Removed ${symbol} from ${list}`,
+  editHint: (list: string) => `Use the arrows to reorder. Groups are headings inside ${list}.`,
 } as const
 
 const activeOf = (w: Watchlists) => w.lists.find((l) => l.id === w.activeId) ?? w.lists[0]
@@ -72,9 +78,13 @@ type Naming =
 function namingCopy(n: Naming, lists: number) {
   switch (n.kind) {
     case 'new':
-      return { title: 'New list', initial: `Watchlist ${lists + 1}`, placeholder: 'List name' }
+      return {
+        title: 'New watchlist',
+        initial: `Watchlist ${lists + 1}`,
+        placeholder: 'Watchlist name',
+      }
     case 'rename':
-      return { title: 'Rename list', initial: n.name, placeholder: 'List name' }
+      return { title: 'Rename watchlist', initial: n.name, placeholder: 'Watchlist name' }
     case 'new-group':
       return { title: 'New group', initial: '', placeholder: 'Group name' }
     case 'rename-group':
@@ -184,14 +194,20 @@ export function WatchlistScreen() {
   /** The active list as stored now, for a handler. */
   const current = useCallback(() => activeOf(watchlists.getState().data), [watchlists])
 
+  /** Removes at once; the snackbar's Undo puts it back where it was, in its group. */
   const onRemove = useCallback(
     async (exchange: string, symbol: string) => {
       const target = current()
-      if (!target) return
-      const ok = await confirm(`Remove ${symbol} from ${target.name}?`, '', 'Remove', {
-        destructive: true,
+      const index = target?.items.findIndex((i) => i.exchange === exchange && i.symbol === symbol)
+      const item = index === undefined ? undefined : target?.items[index]
+      if (!target || index === undefined || !item) return
+      const done = await change(watchlists.getState().apply(removeItem, target.id, item))
+      if (done !== 'ok') return
+      toast(WATCHLIST_COPY.removed(symbol, target.name), {
+        label: 'Undo',
+        onPress: () =>
+          void change(watchlists.getState().apply(restoreItem, target.id, item, index)),
       })
-      if (ok) await change(watchlists.getState().apply(removeItem, target.id, { exchange, symbol }))
     },
     [watchlists, change, current],
   )
@@ -242,7 +258,7 @@ export function WatchlistScreen() {
         async () => {
           const ok = await confirm(
             `Delete group ${group.name}?`,
-            'Its symbols stay in the list.',
+            'Its symbols stay in the watchlist.',
             'Delete',
             { destructive: true },
           )
@@ -428,6 +444,16 @@ export function WatchlistScreen() {
           />
         </>
       ) : null}
+      {editing && list ? (
+        <Text
+          testID="wl-edit-hint"
+          variant="caption"
+          tone="muted"
+          style={[styles.hint, { borderBottomColor: c.border }]}
+        >
+          {WATCHLIST_COPY.editHint(list.name)}
+        </Text>
+      ) : null}
       {body()}
       {managing ? (
         <ManageListsSheet
@@ -477,4 +503,9 @@ export function WatchlistScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  hint: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
 })

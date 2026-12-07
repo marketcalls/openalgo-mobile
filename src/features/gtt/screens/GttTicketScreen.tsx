@@ -1,4 +1,5 @@
-// The GTT ticket (design 17.3), a form sheet for a new GTT or a modify of one in the GTT book:
+// The GTT ticket (design 17.3), a form sheet under its titled head (Create GTT or Modify GTT, with
+// its close button) and the tabs header's chips, for a new GTT or a modify of one in the GTT book:
 // edit, then a review that reads the server's mode and the GTT book again, then one send, then
 // what came of it. The send goes through the order safety of design 7.10: the mode read before
 // it, the live confirm, one request at a time, never retried. An outcome that may hide the write
@@ -16,6 +17,7 @@ import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/hapti
 import { qk } from '~/core/query/keys'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { useServices } from '~/core/services/services'
+import { ModeChips } from '~/market/components/ModeChips'
 import { snapPrice } from '~/market/components/OrderFields'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { reconcileGttChange, reconcileGttPlacement } from '~/market/gtt/reconcile'
@@ -45,11 +47,13 @@ import { type Outcome, submitOrderAction } from '~/market/orders/submit'
 import { useConfirmedReview } from '~/market/orders/useConfirmedReview'
 import type { BookSnapshot } from '~/market/orders/useReviewBook'
 import { openServerPage, useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { GttForm } from '../components/GttForm'
+import { GttHead } from '../components/GttHead'
 import {
   changeLine,
   type GttResult,
@@ -121,9 +125,17 @@ export function GttTicketScreen({
 }: {
   mode: { kind: 'new'; params: GttParams } | { kind: 'modify'; triggerId: string }
 }) {
+  const router = useRouter()
   return (
     <View style={styles.fill} testID="gtt-screen">
+      <GttHead
+        title={mode.kind === 'new' ? 'Create GTT' : 'Modify GTT'}
+        onClose={() => router.back()}
+      />
       <BrokerBanner />
+      <View style={styles.chips}>
+        <ModeChips />
+      </View>
       {mode.kind === 'new' ? (
         <NewGtt params={mode.params} />
       ) : (
@@ -269,6 +281,7 @@ function Gtt({
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
   const modify = triggerId !== undefined
   const pid = s.profile.get().id
@@ -473,7 +486,7 @@ function Gtt({
             fixed={modify}
             error={step.error}
             semiAuto={step.semiAuto}
-            canReview={issueCodes.length === 0 && !blocked}
+            canWrite={!blocked && !viewOnly}
             onChange={(patch) => setTicket((t) => ({ ...t, ...patch }))}
             onReview={openReview}
           />
@@ -528,4 +541,5 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { padding: 16, gap: 16 },
   title: { gap: 2 },
+  chips: { paddingHorizontal: 16, paddingTop: 10 },
 })

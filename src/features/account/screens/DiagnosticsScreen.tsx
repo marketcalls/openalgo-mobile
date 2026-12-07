@@ -1,9 +1,11 @@
-// Diagnostics (design 7.2): what the app sees, as one redacted report that can be copied.
+// Diagnostics (design 7.2): what the app sees, as one redacted report that can be copied. Copy
+// and Refresh come first; the log lines, in IST, stay folded until asked for (UX review
+// 2026-12-07).
 
 import * as Clipboard from 'expo-clipboard'
 import Constants from 'expo-constants'
 import { useMemo, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { type AuthControl, useAuthControl } from '~/core/auth/contract'
 import { productOf } from '~/core/capabilities/gates'
 import { namedVersion } from '~/core/config/product'
@@ -42,6 +44,7 @@ export function DiagnosticsScreen() {
   const auth = useAuthControl()
   const { c } = useTheme()
   const [copied, setCopied] = useState(false)
+  const [logOpen, setLogOpen] = useState(false)
   // a snapshot, taken when the screen opens or "Refresh" is pressed; GTT support stays live, as
   // opening the screen may be what settles it (one read of the GTT book)
   const [taken, setTaken] = useState(() => snapshot(s, auth))
@@ -56,6 +59,26 @@ export function DiagnosticsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.body}>
       <ScreenHeader title="Diagnostics" />
+      <View style={styles.actions}>
+        <View style={styles.fill}>
+          <Button
+            testID="diagnostics-copy"
+            title={copied ? 'Copied' : 'Copy diagnostics'}
+            onPress={() => void copy()}
+          />
+        </View>
+        <View style={styles.fill}>
+          <Button
+            testID="diagnostics-refresh"
+            title="Refresh"
+            variant="secondary"
+            onPress={() => {
+              setCopied(false)
+              setTaken(snapshot(s, auth))
+            }}
+          />
+        </View>
+      </View>
       <Section title="Server">
         <Text variant="mono">{`App ${report.appVersion}`}</Text>
         <Text variant="mono">{`${report.server.origin} (${report.server.version ? namedVersion(report.server.product ?? 'web', report.server.version) : 'version unknown'})`}</Text>
@@ -82,7 +105,10 @@ export function DiagnosticsScreen() {
         ) : null}
       </Section>
       <Section title="Live feed">
-        <Text variant="mono">{`${report.feed.state}, mode ${report.server.feedMode}`}</Text>
+        {/* the profile's feed setting, live or polling: never "mode", which reads as trading */}
+        <Text variant="mono" testID="diag-feed">
+          {`${report.feed.state}, feed: ${report.server.feedMode}`}
+        </Text>
         <Text variant="caption">{`failures ${report.feed.failures}, last close ${report.feed.lastCloseCode ?? 'none'}`}</Text>
       </Section>
       <Section title="Requests">
@@ -91,30 +117,38 @@ export function DiagnosticsScreen() {
       <Section title="Quote store">
         <Text variant="caption">{`${report.store.keys} keys, ${report.store.ticksIn} ticks, ${report.store.flushes} flushes`}</Text>
       </Section>
-      <Section title={`Last ${DIAGNOSTIC_LOG_LINES} log lines`}>
-        {report.logs.length === 0 ? <Text tone="muted">No log lines</Text> : null}
-        {report.logs.map((line, i) => (
-          // lines repeat, and the list is fixed per snapshot
-          // biome-ignore lint/suspicious/noArrayIndexKey: static list
-          <Text key={i} variant="caption" style={{ color: c.mutedForeground }}>
-            {line}
+      <View style={styles.section}>
+        <View style={styles.logHead}>
+          <Text variant="heading" style={styles.fill}>
+            {`Last ${DIAGNOSTIC_LOG_LINES} log lines`}
           </Text>
-        ))}
-      </Section>
-      <Button
-        testID="diagnostics-copy"
-        title={copied ? 'Copied' : 'Copy diagnostics'}
-        onPress={() => void copy()}
-      />
-      <Button
-        testID="diagnostics-refresh"
-        title="Refresh"
-        variant="secondary"
-        onPress={() => {
-          setCopied(false)
-          setTaken(snapshot(s, auth))
-        }}
-      />
+          <Pressable
+            testID="diag-log-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={`${logOpen ? 'Hide' : 'Show'} the log lines`}
+            accessibilityState={{ expanded: logOpen }}
+            onPress={() => setLogOpen((o) => !o)}
+            style={styles.toggle}
+          >
+            <Text style={styles.toggleLabel}>
+              {logOpen ? 'Hide' : `Show ${report.logs.length}`}
+            </Text>
+          </Pressable>
+        </View>
+        <Text variant="caption" tone="muted">
+          Times in IST. Copy diagnostics includes them.
+        </Text>
+        {logOpen && report.logs.length === 0 ? <Text tone="muted">No log lines</Text> : null}
+        {logOpen
+          ? report.logs.map((line, i) => (
+              // lines repeat, and the list is fixed per snapshot
+              // biome-ignore lint/suspicious/noArrayIndexKey: static list
+              <Text key={i} variant="caption" style={{ color: c.mutedForeground }}>
+                {line}
+              </Text>
+            ))
+          : null}
+      </View>
     </ScrollView>
   )
 }
@@ -161,4 +195,9 @@ function Section({
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 16 },
   section: { gap: 4 },
+  actions: { flexDirection: 'row', gap: 12 },
+  fill: { flex: 1 },
+  logHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  toggle: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' },
+  toggleLabel: { fontWeight: '600' },
 })

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { StyleSheet } from 'react-native'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
@@ -11,7 +12,8 @@ import { TickStoreContext } from '~/core/realtime/useQuote'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
-import { chartHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
+import { chartHref, depthHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { WatchlistsSchema } from '~/market/watchlists/model'
 import { SHEET_CLOSE_MS } from '~/ui/sheetMath'
@@ -81,6 +83,11 @@ type SetupOptions = {
   caps?: Capabilities
   /** The server's broker, as the ping saved it on the profile. */
   broker?: string
+  /** A device signed in without Trading (device sign-in design 8.5). */
+  viewOnly?: boolean
+  /** The holdings and positionbook rows the account's books read. */
+  holdings?: object[]
+  positions?: object[]
 }
 
 const setup = (seed: Record<string, string> = {}, o: SetupOptions = {}) => {
@@ -94,6 +101,9 @@ const setup = (seed: Record<string, string> = {}, o: SetupOptions = {}) => {
     }
     // no NSE stock here lists options (optionchain.test.tsx opens one that does)
     if (id === 'expiry') return []
+    // the books, as their schemas leave them
+    if (id === 'holdings' && o.holdings) return { rows: o.holdings, stats: {}, dropped: 0 }
+    if (id === 'positionbook' && o.positions) return { rows: o.positions, dropped: 0 }
     throw new Error(`unexpected ${id}`)
   })
   const acquire = jest.fn((_r: unknown) => () => {})
@@ -123,6 +133,10 @@ const setup = (seed: Record<string, string> = {}, o: SetupOptions = {}) => {
     orderEvents: createOrderEventBus(),
     queryClient: client,
     clock,
+    auth: {
+      getState: () => ({ viewOnly: o.viewOnly ?? false }),
+      subscribe: () => () => {},
+    },
   } as unknown as Services
   const tree = (node: React.ReactElement) => (
     <ServicesProvider value={services}>
@@ -236,10 +250,125 @@ describe('trading', () => {
     expect(mockReplace).toHaveBeenLastCalledWith(
       ticketHref({ exchange: 'NSE', symbol: 'RELIANCE', action: 'SELL' }),
     )
-    expect(screen.getByTestId('inst-chart')).toHaveTextContent('View chart')
+    expect(screen.getByTestId('inst-chart')).toHaveTextContent('Chart')
     await fireEvent.press(screen.getByTestId('inst-chart'))
     expect(mockReplace).toHaveBeenLastCalledWith(chartHref('NSE', 'RELIANCE'))
+  })
+
+  test('BUY and SELL are pinned in the footer, above the gesture bar, at any height', async () => {
+    await open('NSE', 'RELIANCE')
+    const footer = screen.getByTestId('instrument-sheet-footer')
+    expect(within(footer).getByTestId('inst-buy')).toBeTruthy()
+    expect(within(footer).getByTestId('inst-sell')).toBeTruthy()
+    expect(within(screen.getByTestId('instrument-sheet-body')).queryByTestId('inst-buy')).toBeNull()
+  })
+
+  test('a view-only phone: BUY, SELL and Create GTT are disabled, with the reason over them', async () => {
+    await open('NSE', 'RELIANCE', {}, { caps: gttCaps(true), broker: 'zerodha', viewOnly: true })
+    await act(() => useConnection.getState().set({ analyzer: 'live' }))
+    const footer = screen.getByTestId('instrument-sheet-footer')
+    expect(within(footer).getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('inst-buy')).toBeDisabled()
+    expect(screen.getByTestId('inst-sell')).toBeDisabled()
+    expect(screen.getByTestId('inst-gtt')).toBeDisabled()
+    await fireEvent.press(screen.getByTestId('inst-buy'))
+    await fireEvent.press(screen.getByTestId('inst-gtt'))
+    expect(mockReplace).not.toHaveBeenCalled()
+    // reading stays open: the chart and the depth page
+    await fireEvent.press(screen.getByTestId('inst-chart'))
+    expect(mockReplace).toHaveBeenLastCalledWith(chartHref('NSE', 'RELIANCE'))
+  })
+
+  test('a phone that may trade shows no reason', async () => {
+    await open('NSE', 'RELIANCE')
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    expect(screen.getByTestId('inst-buy')).toBeEnabled()
+  })
+})
+
+describe('the header chips', () => {
+  test("LIVE or ANALYZE and View only sit in the sheet's own header, above the scrim", async () => {
+    await open('NSE', 'RELIANCE', {}, { viewOnly: true })
+    await act(() => useConnection.getState().set({ analyzer: 'analyze' }))
+    const header = screen.getByTestId('instrument-sheet-header')
+    expect(within(header).getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(within(header).getByTestId('badge-view-only')).toBeTruthy()
+  })
+})
+
+describe('the actions', () => {
+  test('one row, never wrapped: Chart, GTT and Depth, each an equal share', async () => {
+    await open('NSE', 'RELIANCE', {}, { caps: gttCaps(true), broker: 'zerodha' })
+    await act(() => useConnection.getState().set({ analyzer: 'live' }))
+    const row = StyleSheet.flatten(screen.getByTestId('inst-actions').props.style)
+    expect(row.flexDirection).toBe('row')
+    expect(row.flexWrap).not.toBe('wrap')
+    for (const id of ['inst-chart', 'inst-gtt', 'inst-depth']) {
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).flex).toBe(1)
+      expect(
+        StyleSheet.flatten(screen.getByTestId(id).props.style).minHeight,
+      ).toBeGreaterThanOrEqual(44)
+    }
+  })
+
+  test('Depth opens the market depth page in place of the sheet', async () => {
+    await open('NSE', 'RELIANCE')
+    expect(screen.getByTestId('inst-depth')).toHaveTextContent('Depth')
+    await fireEvent.press(screen.getByTestId('inst-depth'))
+    expect(mockReplace).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+  })
+
+  test('an index has no Depth: it has no book', async () => {
+    await open('NSE_INDEX', 'NIFTY')
     expect(screen.queryByTestId('inst-depth')).toBeNull()
+  })
+})
+
+describe("the account's own holding", () => {
+  test('a holding shows its quantity at its average', async () => {
+    await open(
+      'NSE',
+      'RELIANCE',
+      {},
+      {
+        holdings: [
+          {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            product: 'CNC',
+            quantity: 100,
+            average_price: 1335.7,
+          },
+          { symbol: 'TCS', exchange: 'NSE', product: 'CNC', quantity: 5, average_price: 3000 },
+        ],
+        positions: [],
+      },
+    )
+    expect(screen.getByTestId('inst-held')).toHaveTextContent('You hold 100 @ 1,335.70')
+    expect(screen.queryByTestId('inst-position')).toBeNull()
+  })
+
+  test("an open position shows each product's net quantity at its average; a closed one none", async () => {
+    await open(
+      'NSE',
+      'INFY',
+      {},
+      {
+        holdings: [],
+        positions: [
+          { symbol: 'INFY', exchange: 'NSE', product: 'MIS', quantity: -50, average_price: 1213.1 },
+          { symbol: 'INFY', exchange: 'NSE', product: 'CNC', quantity: 0, average_price: 1200 },
+        ],
+      },
+    )
+    expect(screen.getByTestId('inst-position')).toHaveTextContent('Position -50 MIS @ 1,213.10')
+    expect(screen.queryByTestId('inst-held')).toBeNull()
+  })
+
+  test('nothing held: no line', async () => {
+    await open('NSE', 'WIPRO', {}, { holdings: [], positions: [] })
+    expect(screen.queryByTestId('inst-held')).toBeNull()
+    expect(screen.queryByTestId('inst-position')).toBeNull()
   })
 
   test('BUY and SELL are disabled while the broker is logged out', async () => {
@@ -378,6 +507,25 @@ describe('(RF 5) the sheet without a drag', () => {
     await tick(h, 'NSE_INDEX', 'NIFTY', { ltp: 24100, close: 24000, high: 24150 })
     await expand()
     expect(screen.getByTestId('inst-q-high')).toHaveTextContent('24,150.00')
+  })
+
+  test('an index shows its day (open, high, low, prev close) at half height, without volume', async () => {
+    const h = await open('NSE_INDEX', 'NIFTY')
+    await tick(h, 'NSE_INDEX', 'NIFTY', {
+      ltp: 24100,
+      open: 24010,
+      high: 24150,
+      low: 23990,
+      close: 24000,
+      volume: 1500,
+      average_price: 24080,
+      last_quantity: 3,
+    })
+    expect(screen.getByTestId('inst-q-open')).toHaveTextContent('24,010.00')
+    expect(screen.getByTestId('inst-q-low')).toHaveTextContent('23,990.00')
+    // an index trades nothing of its own: no volume, average or last quantity
+    for (const id of ['volume', 'avg', 'ltq'])
+      expect(screen.queryByTestId(`inst-q-${id}`)).toBeNull()
   })
 
   test('the backdrop closes the sheet: router.back once it has slid down', async () => {
