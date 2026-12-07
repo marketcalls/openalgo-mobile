@@ -402,7 +402,7 @@ Option chain (`/optionchain/{key}`, and the Option Chain tool)
   `oc-expiry-{N}` (the two nearest expiries' chips, `0` the nearest: "02 Dec · 2d" or "Today"),
   `oc-expiry` ("More": every expiry; outside the chips' scroll, always in view), `oc-greeks` (the Price/Greeks switch), `oc-count` ("±10"),
   `oc-greek-{GREEK}` (Greeks view; not for flows: the Greek is lower case, one of iv, delta,
-  gamma, theta and vega), `oc-colhead`
+  gamma, theta and vega), `oc-sides` (the CALLS | PUTS line over the column heads), `oc-colhead`
 - the ladder: `oc-ladder`, `oc-row-{STRIKE}` (a strike's `.` is `_`), `oc-ce-{STRIKE}`,
   `oc-pe-{STRIKE}` (a side: a tap opens its leg sheet), `oc-ce-ATM` *, `oc-pe-ATM` (the strike
   nearest the live spot), `oc-ce-ltp-{STRIKE}`, `oc-pe-ltp-{STRIKE}`, `oc-ce-oi-{STRIKE}`,

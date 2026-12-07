@@ -218,13 +218,13 @@ function Num(p: {
 }
 
 /**
- * An 18 % tint for 400 ms when the LTP of the same symbol moves, at most once per 400 ms (ux G14):
- * a move while one shows changes nothing, so a busy leg never flickers green and red. None under
- * reduced motion; a recycled row showing another leg drops its tint.
+ * The theme's neutral flash tint for 400 ms when the LTP of the same symbol moves, at most once
+ * per 400 ms (ux G14): a move while one shows changes nothing, so a busy leg never flickers. None
+ * under reduced motion; a recycled row showing another leg drops its tint.
  */
 function useFlash(symbol: string, ltp: number, reduceMotion: boolean): string | null {
-  // the theme's flash tints (0.5.0): an 18% tint of the loss colour behind its own red figure was
-  // unreadable in dark
+  // neutral either way (UX re-score 2026-12-07): the cell's change is already red or green, and a
+  // red tint under it, even the theme's lighter flashDown, read poorly in dark
   const { ui } = useTheme()
   const last = useRef({ symbol, ltp })
   /** When the flash on show ends. */
@@ -240,7 +240,7 @@ function useFlash(symbol: string, ltp: number, reduceMotion: boolean): string | 
     }
     if (prev.ltp === ltp || Date.now() < until.current) return
     until.current = Date.now() + FLASH_MS
-    setFlash(ltp > prev.ltp ? ui.flashUp : ui.flashDown)
+    setFlash(ui.flash)
   }, [symbol, ltp, reduceMotion, ui])
   // it ends 400 ms after it began, whatever ticks meanwhile
   useEffect(() => {
