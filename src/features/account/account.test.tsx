@@ -6,6 +6,7 @@ import {
   renderHook,
   userEvent,
   waitFor,
+  within,
 } from '@testing-library/react-native'
 import Constants from 'expo-constants'
 import { router, Stack } from 'expo-router'
@@ -972,7 +973,11 @@ describe('account screen', () => {
         const row = await screen.findByTestId('link-privacy')
         expect(row).toHaveTextContent('Privacy policy')
         // in the list of links, right after Help & about
-        const links = screen.getAllByTestId(/^link-/).map((r) => r.props.testID)
+        // the rows, not their chevron and link icons
+        const links = screen
+          .getAllByTestId(/^link-/)
+          .map((r) => String(r.props.testID))
+          .filter((id) => !/-(chevron|external)$/.test(id))
         expect(links.slice(links.indexOf('link-help'))).toEqual(['link-help', 'link-privacy'])
         // the spy keeps the earlier tests' calls: count from here
         jest.mocked(Linking.openURL).mockClear()
@@ -999,6 +1004,73 @@ describe('account screen', () => {
       ),
     )
     expect(screen.getByTestId('account-screen')).toBeOnTheScreen()
+  })
+})
+
+// UX review 2026-12-07: Account's rows say where they go, and signing out reads as what it is
+describe('Account rows', () => {
+  const { c } = buildTheme('dark')
+  const NAV = ['link-server', 'link-one-tap', 'link-diagnostics', 'link-backup', 'link-lost-phone']
+
+  test('each navigation row ends in a chevron; Privacy policy in an external-link icon, as a link', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    await screen.findByTestId('link-server')
+    for (const id of [...NAV, 'link-help']) {
+      expect(screen.getByTestId(id)).toContainElement(screen.getByTestId(`${id}-chevron`))
+      expect(screen.queryByTestId(`${id}-external`)).toBeNull()
+    }
+    const privacy = screen.getByTestId('link-privacy')
+    expect(privacy).toContainElement(screen.getByTestId('link-privacy-external'))
+    expect(screen.queryByTestId('link-privacy-chevron')).toBeNull()
+    expect(privacy).toHaveProp('accessibilityRole', 'link')
+    expect(privacy).toHaveProp('accessibilityHint', 'Opens in the browser')
+  })
+
+  test('"Sign out of this device" is red, set apart, has no chevron, and opens a confirmation, signing nothing out', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const out = await screen.findByTestId('device-sign-out')
+    expect(within(out).getByText('Sign out of this device')).toHaveStyle({ color: c.destructive })
+    expect(screen.queryByTestId('device-sign-out-chevron')).toBeNull()
+    // a hairline above it as well as below: apart from the lines over it
+    expect(StyleSheet.flatten(out.props.style)).toMatchObject({
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    })
+    expect(out).toHaveProp('accessibilityHint', 'Asks before signing out')
+    await userEvent.press(out)
+    expect(screen).toHavePathname('/account/sign-out')
+    // only the screen's own red button signs out: nothing has happened yet
+    expect(auth.control.revokeAtServer).not.toHaveBeenCalled()
+    expect(auth.control.wipe).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('sign-out-confirm')).toHaveStyle({
+      backgroundColor: c.destructive,
+    })
+  })
+
+  test('the rows line their text up with the headings', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const rows = await screen.findByTestId('account-links')
+    // the screen pads 16; the rows' own 16 sits at the edge instead of doubling it
+    expect(rows).toHaveStyle({ marginHorizontal: -16 })
+    expect(rows).toContainElement(screen.getByTestId('link-diagnostics'))
+  })
+
+  test('the theme buttons tell a screen reader which one is chosen', async () => {
+    usePrefs.setState({ theme: 'dark' })
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/' })
+    const selected = () =>
+      ['system', 'dark', 'light'].map(
+        (t) => screen.getByTestId(`theme-${t}`).props.accessibilityState?.selected,
+      )
+    await screen.findByTestId('theme-dark')
+    expect(selected()).toEqual([false, true, false])
+    await userEvent.press(screen.getByTestId('theme-light'))
+    expect(selected()).toEqual([false, false, true])
+    usePrefs.setState({ theme: PREFS_DEFAULTS.theme })
   })
 })
 
