@@ -7,7 +7,7 @@
 // never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1). A
 // view-only phone cannot place a one-tap order, so its switch is disabled, with the reason.
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { productOf } from '~/core/capabilities/gates'
 import { type OneTapSegment, usePrefs } from '~/core/config/prefs'
@@ -25,6 +25,8 @@ import {
 } from '~/market/orders/oneTap'
 import { useViewOnly } from '~/market/tradeAccess'
 import { confirm } from '~/ui/confirm'
+// the theme's switch: its off track is visible in dark (0.5.0)
+import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { useKeyboardPad } from '~/ui/useKeyboardPad'

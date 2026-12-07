@@ -223,7 +223,9 @@ function Num(p: {
  * reduced motion; a recycled row showing another leg drops its tint.
  */
 function useFlash(symbol: string, ltp: number, reduceMotion: boolean): string | null {
-  const { trade } = useTheme()
+  // the theme's flash tints (0.5.0): an 18% tint of the loss colour behind its own red figure was
+  // unreadable in dark
+  const { ui } = useTheme()
   const last = useRef({ symbol, ltp })
   /** When the flash on show ends. */
   const until = useRef(0)
@@ -238,8 +240,8 @@ function useFlash(symbol: string, ltp: number, reduceMotion: boolean): string | 
     }
     if (prev.ltp === ltp || Date.now() < until.current) return
     until.current = Date.now() + FLASH_MS
-    setFlash(tint(ltp > prev.ltp ? trade.profit : trade.loss, 0.18))
-  }, [symbol, ltp, reduceMotion, trade])
+    setFlash(ltp > prev.ltp ? ui.flashUp : ui.flashDown)
+  }, [symbol, ltp, reduceMotion, ui])
   // it ends 400 ms after it began, whatever ticks meanwhile
   useEffect(() => {
     if (flash === null) return
