@@ -123,6 +123,8 @@ export type DomEvent = { v: typeof BRIDGE_VERSION; kind: 'event' } & (
    * asked for, when the page did not add it (one the data cannot build, or not a whole number).
    */
   | { name: 'intervals'; custom: string[]; refused?: string }
+  /** Bar replay's state (0.5.0): on each change, at most ten times a second while it plays. */
+  | { name: 'replay'; state: ChartReplayState }
   | { name: 'toolReady'; info: ToolReady }
   /** A CSP violation the tool page saw: its effective directive, never the blocked URL. */
   | { name: 'violation'; directive: string }
@@ -277,6 +279,33 @@ export type ChartCommand =
   | { cmd: 'addInterval'; code: string }
   /** A custom interval let go of; never the one on screen. */
   | { cmd: 'removeInterval'; code: string }
+  /** Bar replay (0.5.0): the transport's buttons. */
+  | { cmd: 'replay'; op: ReplayOp }
+  | { cmd: 'replaySpeed'; speed: number }
+  /** Seek to a candle (0-based, of the replay's). */
+  | { cmd: 'replaySeek'; index: number }
+  /** Start at (picking) or seek to the candles shown at a UTC time, in seconds. */
+  | { cmd: 'replayTime'; time: number }
+/** The transport's buttons: arm the pick, leave replay, the first candle, play, pause and steps. */
+export const REPLAY_OPS = ['arm', 'exit', 'first', 'play', 'pause', 'step', 'back'] as const
+export type ReplayOp = (typeof REPLAY_OPS)[number]
+/** Replay speeds, as multiples of one step a second (the video's range, OpenAlgo web's within it). */
+export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 3, 5, 8, 10, 15, 30] as const
+/** Most candles a replay seeks among: well above the page's 20,000-bar ceiling. */
+export const MAX_REPLAY_BARS = 1_000_000
+export type ChartReplayState = {
+  phase: 'off' | 'picking' | 'loading' | 'active'
+  /** The newest candle shown, 0-based; -1 before the first. */
+  index: number
+  total: number
+  playing: boolean
+  speed: number
+  /** The newest candle shown's time; null with none. UTC seconds. */
+  time: number | null
+  /** The first and last loaded candles' times, the jump sheet's range; null with no candles. */
+  from: number | null
+  to: number | null
+}
 /** What the bar shows of the page: sent after ready, then on each change. */
 export type ChartState = { interval: string; chartType: string; drawing: boolean }
 export type ChartTypeChoice = { id: string; label: string }
@@ -343,6 +372,19 @@ export function isChartCommand(x: unknown): x is ChartCommand {
     case 'addInterval':
     case 'removeInterval':
       return typeof o.code === 'string' && CUSTOM_INTERVAL_CODE.test(o.code)
+    case 'replay':
+      return (REPLAY_OPS as readonly unknown[]).includes(o.op)
+    case 'replaySpeed':
+      return (REPLAY_SPEEDS as readonly unknown[]).includes(o.speed)
+    case 'replaySeek':
+      return (
+        Number.isInteger(o.index) &&
+        (o.index as number) >= 0 &&
+        (o.index as number) < MAX_REPLAY_BARS
+      )
+    case 'replayTime':
+      // a UTC second from 1970 to 2100
+      return Number.isFinite(o.time) && (o.time as number) > 0 && (o.time as number) < 4_102_444_800
     default:
       return false
   }

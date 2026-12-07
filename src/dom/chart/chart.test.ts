@@ -1381,6 +1381,63 @@ describe('ChartDom', () => {
     expect(page.errors()).toEqual([])
   })
 
+  // Bar replay (replay.ts): as OpenAlgo web's /trading, on the same engine. The chart's own data
+  // stops while replay owns it and comes back on exit; a candle forms over the finer interval.
+  test('bar replay: armed, a tap on a candle starts there with the data owner paused and 5m under 15m; step and seek move it; exit gives the chart its bars and its data back', async () => {
+    const { page, w, histories } = await openNifty15m({ width: 360 })
+    const states = () =>
+      page.sent.flatMap((m) => (m.kind === 'event' && m.name === 'replay' ? [m.state] : []))
+    const last = () => states().at(-1)
+    const full = w.chart.primarySeries()?.getData().length ?? 0
+    expect(full).toBeGreaterThan(1_000)
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'arm' })
+    await waitFor(() => last()?.phase === 'picking')
+    expect(last()).toMatchObject({ index: -1, total: full, playing: false, speed: 1 })
+
+    // a tap on a candle: that candle is the last one shown, and no candle card opens
+    const x = 150
+    const picked = Math.round(w.chart.timeScale.xToIndex(x))
+    const asked = histories().length
+    await act(async () => {
+      touch(plotOf(w), 'pointerdown', x, 200)
+      touch(plotOf(w), 'pointerup', x, 200)
+    })
+    await waitFor(() => last()?.phase === 'active')
+    expect(cardOf(w).style.display).toBe('none')
+    expect(last()).toMatchObject({ index: picked, total: full, playing: false })
+    expect(w.chart.primarySeries()?.getData().length).toBe(picked + 1)
+    // the finer candles, one rung down (REPLAY_SUB: 15m over 5m)
+    expect(
+      histories()
+        .slice(asked)
+        .map((h) => h.interval),
+    ).toEqual(['5m'])
+    // the mode marker is on
+    const mark = [...plotOf(w).querySelectorAll('div')].find((d) => d.textContent === 'REPLAY')
+    expect(mark?.style.display).toBe('flex')
+    // the data owner is paused: a refresh lands nothing on the replay's chart
+    expect(w.dataController?.getState().paused).toBe(true)
+
+    // a step forms the next candle over its first 5m; a seek lands on a whole candle
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'step' })
+    await waitFor(() => (last()?.index ?? 0) === picked + 1)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySeek', index: picked + 10 })
+    await waitFor(() => last()?.index === picked + 10)
+    expect(w.chart.primarySeries()?.getData().length).toBe(picked + 11)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySpeed', speed: 30 })
+    await waitFor(() => last()?.speed === 30)
+
+    // exit: the whole series, the data owner on and asked once at once, no marker
+    const before = histories().length
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'exit' })
+    await waitFor(() => last()?.phase === 'off')
+    await waitFor(() => (w.chart.primarySeries()?.getData().length ?? 0) >= full)
+    expect(w.dataController?.getState().paused).toBe(false)
+    await waitFor(() => histories().length > before)
+    expect(mark?.style.display).toBe('none')
+    expect(page.errors()).toEqual([])
+  })
+
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
     const empty = await mountChart({ answer: (m) => (isHistory(m) ? ok([]) : undefined) })
     empty.push(CHART_TOPICS.init, INIT)

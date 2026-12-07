@@ -46,7 +46,7 @@
 //   today's code path.
 import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { BackHandler, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useChartSync, useChartSyncState } from '~/core/chartsync/contract'
 import { type OneTapDefaults, usePrefs } from '~/core/config/prefs'
@@ -63,6 +63,7 @@ import {
   type ChartDomProps,
   type ChartInit,
   type ChartMeta,
+  type ChartReplayState,
   type ChartSetupInit,
   type ChartState,
   type ChartTypeChoice,
@@ -103,6 +104,8 @@ import { ChartNotices } from '../components/ChartNotices'
 import { ChartOverlay, OVERLAY_MAX_SCALE } from '../components/ChartOverlay'
 import { ChartSetupSheet } from '../components/ChartSetupSheet'
 import { IntervalSheet } from '../components/IntervalSheet'
+import { ReplayBar } from '../components/ReplayBar'
+import { ReplayJumpSheet, ReplaySpeedSheet } from '../components/ReplaySheets'
 import { ChartDom } from '../entry'
 import { useChartBooks } from '../hooks/useChartBooks'
 import { type ChartPageSync, useChartGateway } from '../hooks/useChartGateway'
@@ -280,6 +283,9 @@ function Chart({ opening }: { opening: Inst }) {
   // custom intervals (0.5.0): the page's list (ready, then each intervals event) and the add dialog
   const [custom, setCustom] = useState<string[]>([])
   const [addSheet, setAddSheet] = useState(false)
+  // bar replay (0.5.0): the page's state while it runs, and its two sheets
+  const [replay, setReplay] = useState<ChartReplayState | null>(null)
+  const [replaySheet, setReplaySheet] = useState<'speed' | 'jump' | null>(null)
   /** The More sheet is open, with the page's chart types as they were when it opened. */
   const [moreSheet, setMoreSheet] = useState<{ chartTypes: ChartTypeChoice[] } | null>(null)
   const { stars, star } = useIntervalStars(s.profile.get().id, epoch)
@@ -418,6 +424,16 @@ function Chart({ opening }: { opening: Inst }) {
   }
 
   const ready = phase.kind === 'ready'
+  // Android's back leaves replay first, then the chart
+  const replaying = replay !== null
+  useEffect(() => {
+    if (!replaying) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      command({ cmd: 'replay', op: 'exit' })
+      return true
+    })
+    return () => sub.remove()
+  }, [replaying, command])
   /**
    * BUY or SELL from the bar: the trade intent the page's own BUY and SELL sent in 0.2.0, for the
    * instrument on screen, through the same handler, with One-tap trading's lots.
@@ -443,6 +459,7 @@ function Chart({ opening }: { opening: Inst }) {
         setLoads((n) => n + 1)
         setPhase(LOADING)
         setBarState(null)
+        setReplay(null)
         readyFacts.current = NO_READY_FACTS
         return
       case 'ready': {
@@ -464,6 +481,10 @@ function Chart({ opening }: { opening: Inst }) {
       }
       case 'chartState':
         setBarState(e.state)
+        return
+      case 'replay':
+        setReplay(e.state.phase === 'off' ? null : e.state)
+        if (e.state.phase === 'off') setReplaySheet(null)
         return
       case 'intervals':
         setCustom(e.custom)
@@ -736,19 +757,29 @@ function Chart({ opening }: { opening: Inst }) {
           ) : null}
         </ChartNotices>
         <View testID="chart-bar-strip" pointerEvents="box-none" style={styles.strip}>
-          <ChartBar
-            symbol={inst.symbol}
-            interval={barState?.interval ?? null}
-            ready={ready}
-            trade={showsTrade(ready, meta)}
-            drawing={barState?.drawing === true}
-            onSymbol={ready ? onSymbol : undefined}
-            onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
-            onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
-            onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
-            onTrade={onTrade}
-            onMore={() => setMoreSheet({ chartTypes: readyFacts.current.chartTypes })}
-          />
+          {replay !== null ? (
+            <ReplayBar
+              state={replay}
+              onOp={(op) => command({ cmd: 'replay', op })}
+              onSeek={(index) => command({ cmd: 'replaySeek', index })}
+              onSpeed={() => setReplaySheet('speed')}
+              onJump={() => setReplaySheet('jump')}
+            />
+          ) : (
+            <ChartBar
+              symbol={inst.symbol}
+              interval={barState?.interval ?? null}
+              ready={ready}
+              trade={showsTrade(ready, meta)}
+              drawing={barState?.drawing === true}
+              onSymbol={ready ? onSymbol : undefined}
+              onInterval={() => setIntervalSheet({ favourites: readyFacts.current.favourites })}
+              onDraw={() => command({ cmd: 'drawing', on: barState?.drawing !== true })}
+              onIndicators={() => command({ cmd: 'open', panel: 'indicators' })}
+              onTrade={onTrade}
+              onMore={() => setMoreSheet({ chartTypes: readyFacts.current.chartTypes })}
+            />
+          )}
         </View>
       </Frame>
       {intents.sheet}
@@ -797,6 +828,23 @@ function Chart({ opening }: { opening: Inst }) {
           }
           onSetupLine={() => setSetupSheet(true)}
           onClose={() => setMoreSheet(null)}
+          onReplay={ready ? () => command({ cmd: 'replay', op: 'arm' }) : undefined}
+        />
+      ) : null}
+      {replay !== null && replaySheet === 'speed' ? (
+        <ReplaySpeedSheet
+          speed={replay.speed}
+          onSpeed={(speed) => command({ cmd: 'replaySpeed', speed })}
+          onClose={() => setReplaySheet(null)}
+        />
+      ) : null}
+      {replay !== null && replaySheet === 'jump' && replay.from !== null && replay.to !== null ? (
+        <ReplayJumpSheet
+          from={replay.from}
+          to={replay.to}
+          current={replay.phase === 'active' ? replay.time : null}
+          onJump={(time) => command({ cmd: 'replayTime', time })}
+          onClose={() => setReplaySheet(null)}
         />
       ) : null}
       {setupSheet && note.line ? (

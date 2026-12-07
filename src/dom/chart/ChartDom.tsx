@@ -64,6 +64,7 @@ import { createLiveSocket, type LiveSocket } from './liveSocket'
 import { DOM_BUNDLE } from './marker'
 import { createFacts, registerScripts } from './openscript'
 import { phoneViewStorage } from './phoneView'
+import { attachReplay, type PhoneReplay, runReplay } from './replay'
 import { checkJournal, type SetupRun, STATE_KEY, startSetup } from './setup'
 import { chartTheme, keepAppPalette } from './theme'
 import { attachTouchAids, type TouchAids } from './touchAids'
@@ -199,6 +200,8 @@ function openPage(
   let trading: { dispose(): void } | null = null
   // the latest button and tap-to-inspect (touchAids.ts)
   let aids: TouchAids | null = null
+  // bar replay (replay.ts)
+  let replay: PhoneReplay | null = null
   // The floating bar's side (design 4): the intervals the widget offers, the web's interval
   // favourites for ready, and the state it reports from ready on.
   let offered: readonly string[] = []
@@ -292,6 +295,15 @@ function openPage(
           w.setInterval(done)
           r.report()
         }
+        return
+      }
+      if (
+        p.cmd === 'replay' ||
+        p.cmd === 'replaySpeed' ||
+        p.cmd === 'replaySeek' ||
+        p.cmd === 'replayTime'
+      ) {
+        if (replay !== null) runReplay(replay, p)
         return
       }
       if (runCommand(w, p, [...offered, ...customNow()])) r.report()
@@ -421,6 +433,17 @@ function openPage(
     aids = attachTouchAids(w, {
       scheme: scheme(),
       top: options.legendOffset?.top ?? 0,
+      // while replay waits for its start, a tap picks the start, not a candle to read
+      blocked: () => {
+        const phase = replay?.state().phase
+        return w.draw.activeTool() !== null || phase === 'picking' || phase === 'loading'
+      },
+    })
+    replay = attachReplay(w, {
+      // finer candles from the resampler, as every other history request
+      feed: feeds.timeframes?.feed ?? feeds.cached,
+      setLive: (on) => candles?.setLive(on),
+      report: (state) => send({ v: 1, kind: 'event', name: 'replay', state }),
       blocked: () => w.draw.activeTool() !== null,
     })
     held.stop()
@@ -500,6 +523,7 @@ function openPage(
       candles?.dispose()
       trading?.dispose()
       aids?.dispose()
+      replay?.dispose()
       resampler?.destroy()
       widget?.destroy()
       socket?.close()

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-import { Alert, type AlertButton, Linking } from 'react-native'
+import { Alert, type AlertButton, BackHandler, Linking } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { ChartSyncContext } from '~/core/chartsync/contract'
@@ -27,6 +27,7 @@ import {
   type ChartInit,
   type ChartIntent,
   type ChartReady,
+  type ChartReplayState,
   DOM_WS_URL,
   type DomEvent,
   type DomReply,
@@ -1419,6 +1420,59 @@ describe('the bar', () => {
     await event({ name: 'intervals', custom: [], refused: '45m' })
     expect(text('toast')).toBe('The current data source cannot build 45 minutes.')
     await pass(5_000)
+  })
+
+  test("bar replay (0.5.0): More arms it; its transport stands in the bar's place without BUY or SELL; its buttons post their commands; Android's back leaves it", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await ready()
+    await press('chart-bar-more')
+    await press('chart-more-replay')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'replay', op: 'arm' }])
+    const replay = (o: Partial<ChartReplayState>) =>
+      event({
+        name: 'replay',
+        state: {
+          phase: 'active',
+          index: 12,
+          total: 202,
+          playing: false,
+          speed: 1,
+          time: 1_796_620_500,
+          from: 1_790_000_000,
+          to: 1_796_620_500,
+          ...o,
+        },
+      })
+    const backs = jest.spyOn(BackHandler, 'addEventListener')
+    await replay({ phase: 'picking', index: -1, time: null })
+    expect(screen.getByTestId('replay-bar')).toBeTruthy()
+    expect(screen.queryByTestId('chart-bar-buy')).toBeNull()
+    await press('replay-first')
+    await replay({})
+    await press('replay-play')
+    await press('replay-speed')
+    await press('replay-speed-30')
+    await settle()
+    expect(pushes(CHART_TOPICS.command).slice(1)).toEqual([
+      { cmd: 'replay', op: 'first' },
+      { cmd: 'replay', op: 'play' },
+      { cmd: 'replaySpeed', speed: 30 },
+    ])
+    // Android's back: replay first, the chart stays
+    const onBack = backs.mock.calls.filter(([name]) => name === 'hardwareBackPress').at(-1)?.[1] as
+      | (() => boolean | null | undefined)
+      | undefined
+    await act(async () => {
+      expect(onBack?.()).toBe(true)
+    })
+    await settle()
+    expect(pushes(CHART_TOPICS.command).at(-1)).toEqual({ cmd: 'replay', op: 'exit' })
+    await replay({ phase: 'off', index: -1, playing: false, time: null })
+    expect(screen.queryByTestId('replay-bar')).toBeNull()
+    expect(screen.getByTestId('chart-bar-more')).toBeTruthy()
   })
 
   test("a range posts its id; favourites come from the page's ready and the stars", async () => {
