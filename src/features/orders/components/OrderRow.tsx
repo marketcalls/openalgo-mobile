@@ -1,13 +1,13 @@
 // One order-book row (design 7.11: dense, tabular numbers): the contract, the side in its colour,
-// the quantity (in lots when the instrument is known), type, price or trigger, product, status and
-// time. A field the row could not read shows `--` (Review Focus 4). A tap opens its actions.
+// the quantity (in lots when the instrument is known), type, price or trigger, product, the status
+// as a pill in its own colour and the time. A field the row could not read shows `--` (Review
+// Focus 4). A tap opens its details and actions.
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { isWorking, type OrderRow as Row } from '~/market/books/schemas'
 import type { InstrumentCache } from '~/market/instruments/cache'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
-import { Badge, type Tone } from '~/ui/Badge'
 import { fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
@@ -61,8 +61,29 @@ export function timeText(ts: string): string {
 
 const statusLabel = (s: string) => (s ? `${s[0]?.toUpperCase()}${s.slice(1)}` : '--')
 
-const statusTone = (r: Row): Tone =>
-  isWorking(r) ? 'warning' : r.status === 'rejected' ? 'danger' : 'neutral'
+/**
+ * A status's colours: working in the warning colours, complete in the profit colour and rejected
+ * in the loss colour (each as text over a tint of itself, legible in both themes), the rest muted.
+ */
+function useStatusColors(r: Row): { bg: string; fg: string } {
+  const { c, trade, status } = useTheme()
+  if (isWorking(r)) return { bg: status.warning, fg: status.onWarning }
+  if (r.status === 'complete') return { bg: `${trade.profit}1f`, fg: trade.profit }
+  if (r.status === 'rejected') return { bg: `${trade.loss}1f`, fg: trade.loss }
+  return { bg: c.muted, fg: c.mutedForeground }
+}
+
+/** The status as a pill, its id on the pill and `-label` on its text. */
+export function StatusPill({ row, testID }: { row: Row; testID: string }) {
+  const { bg, fg } = useStatusColors(row)
+  return (
+    <View testID={testID} style={[styles.pill, { backgroundColor: bg }]}>
+      <Text testID={`${testID}-label`} variant="caption" style={[styles.pillLabel, { color: fg }]}>
+        {statusLabel(row.status)}
+      </Text>
+    </View>
+  )
+}
 
 export function OrderRow(p: {
   row: Row
@@ -92,7 +113,7 @@ export function OrderRow(p: {
             {r.exchange}
           </Text>
           <View style={styles.spacer} />
-          <Badge testID={`order-status-${id}`} label={statusLabel(r.status)} tone={statusTone(r)} />
+          <StatusPill row={r} testID={`order-status-${id}`} />
         </View>
         <View style={styles.line}>
           <Text
@@ -132,6 +153,8 @@ export const rowStyles = StyleSheet.create({
   symbol: { fontWeight: '600', flexShrink: 1 },
   side: { fontWeight: '700' },
   spacer: { flex: 1 },
+  pill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  pillLabel: { fontWeight: '700' },
 })
 
 const styles = rowStyles

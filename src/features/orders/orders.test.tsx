@@ -1,10 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
-import { Alert, type AlertButton, BackHandler, Linking, Pressable } from 'react-native'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { Alert, type AlertButton, BackHandler, Linking, Pressable, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import OrdersTab from '~/app/(app)/(tabs)/orders'
 import ModifyOrderRoute from '~/app/(app)/order/[id]/modify'
 import OrderBookRoute from '~/app/(app)/orderbook'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -24,8 +25,10 @@ import { LiveRiskNoticeHost } from '~/market/components/LiveRiskNotice'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { CHECKING } from '~/market/orders/outcome'
 import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import symbolNse from '../../../test/fixtures/openalgo-docs/symbol-nse.json'
 import trades from '../../../test/fixtures/openalgo-docs/tradebook.json'
@@ -160,10 +163,14 @@ const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
  */
 async function setup(
   routes: Record<string, Route> = {},
-  o: { features?: Capabilities['features']; unknown?: string[] } = {},
+  o: {
+    features?: Capabilities['features']
+    unknown?: string[]
+    scopes?: readonly DeviceScope[]
+  } = {},
 ) {
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(PROFILE)
+  const seed = signedIn(PROFILE, o.scopes ? { scopes: o.scopes } : {})
   bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const kv = memoryKV({
@@ -407,7 +414,12 @@ describe('the books', () => {
     await show(['orders'])
     expect(screen.getByTestId('orders-seg-open').props.accessibilityState?.selected).toBe(true)
     expect(rowIds()).toEqual(['T1', 'A1'])
-    expect(text('orders-stats')).toBe('Open 2 · Completed 1 · Rejected 0 · Buy 2 · Sell 1')
+    // the statistics as compact chips, never a sentence that wraps
+    expect(text('orders-stat-open')).toBe('Open 2')
+    expect(text('orders-stat-completed')).toBe('Completed 1')
+    expect(text('orders-stat-rejected')).toBe('Rejected 0')
+    expect(text('orders-stat-buy')).toBe('Buy 2')
+    expect(text('orders-stat-sell')).toBe('Sell 1')
 
     const a1 = screen.getByTestId('order-row-A1')
     for (const part of ['YESBANK', 'NSE', 'BUY', 'LIMIT', 'MIS']) {
@@ -501,10 +513,77 @@ describe('the books', () => {
     })
     await show(['orders'])
     expect(screen.getByText('No open orders')).toBeTruthy()
+    // nothing to cancel: no Cancel all
+    expect(screen.queryByTestId('orders-cancel-all')).toBeNull()
     await press('orders-seg-all')
     expect(screen.getByText('No orders today')).toBeTruthy()
     await press('orders-seg-trades')
     expect(screen.getByText('No trades today')).toBeTruthy()
+  })
+
+  test("an empty Open: an icon, one line on what shows here, and a next step to the day's orders", async () => {
+    await setup({
+      'POST /api/v1/orderbook': book([order({ orderid: 'C1', order_status: 'complete' })]),
+    })
+    await show(['orders'])
+    const empty = screen.getByTestId('orders-empty')
+    expect(within(empty).getByTestId('orders-empty-icon')).toBeTruthy()
+    expect(empty).toHaveTextContent(/No open orders/)
+    expect(empty).toHaveTextContent(/until they fill or are cancelled/)
+    expect(text('orders-empty-action')).toBe("See today's orders")
+    await press('orders-empty-action')
+    expect(screen.getByTestId('orders-seg-all').props.accessibilityState?.selected).toBe(true)
+    expect(rowIds()).toEqual(['C1'])
+  })
+
+  test('an empty day: the next step is the watchlist', async () => {
+    await setup({ 'POST /api/v1/orderbook': book([]) })
+    await show(['orders'])
+    expect(text('orders-empty-action')).toBe('Go to Watchlist')
+    await press('orders-empty-action')
+    expect(mockRouter.push).toHaveBeenCalledWith('/')
+  })
+
+  test('Trades shows neither the order summary nor Cancel all', async () => {
+    await setup()
+    await show(['orders'])
+    expect(screen.getByTestId('orders-stats')).toBeTruthy()
+    expect(screen.getByTestId('orders-cancel-all')).toBeTruthy()
+    await press('orders-seg-trades')
+    expect(screen.queryByTestId('orders-stats')).toBeNull()
+    expect(screen.queryByTestId('orders-cancel-all')).toBeNull()
+  })
+
+  test('Cancel all sits on Open only, where the open orders are', async () => {
+    await setup()
+    await show(['orders'])
+    await press('orders-seg-all')
+    expect(screen.getByTestId('orders-stats')).toBeTruthy()
+    expect(screen.queryByTestId('orders-cancel-all')).toBeNull()
+  })
+
+  test('each status in its own colour: complete green, rejected red, working amber, cancelled grey', async () => {
+    const { trade, status, c } = buildTheme('dark')
+    await setup({
+      'POST /api/v1/orderbook': book([
+        order({ orderid: 'O1' }),
+        order({ orderid: 'C1', order_status: 'complete' }),
+        order({ orderid: 'R1', order_status: 'rejected' }),
+        order({ orderid: 'X1', order_status: 'cancelled' }),
+      ]),
+    })
+    await show(['orders'])
+    await press('orders-seg-all')
+    const pill = (id: string) => {
+      const box = StyleSheet.flatten(screen.getByTestId(`order-status-${id}`).props.style)
+      const label = StyleSheet.flatten(screen.getByTestId(`order-status-${id}-label`).props.style)
+      return [box.backgroundColor, label.color]
+    }
+    expect(pill('C1')[1]).toBe(trade.profit)
+    expect(pill('R1')[1]).toBe(trade.loss)
+    expect(pill('O1')).toEqual([status.warning, status.onWarning])
+    expect(pill('X1')).toEqual([c.muted, c.mutedForeground])
+    expect(text('order-status-R1')).toBe('Rejected')
   })
 
   test('(RF 4) a row without an orderid is dropped and counted; a missing price shows --', async () => {
@@ -562,6 +641,34 @@ describe('row actions', () => {
     expect(mockRouter.push).toHaveBeenLastCalledWith('/depth/NSE%3AYESBANK')
     await press('order-chart')
     expect(mockRouter.push).toHaveBeenLastCalledWith('/chart/NSE%3AYESBANK')
+  })
+
+  test("a tapped row shows its details: order id, filled of total and the average from the day's trades", async () => {
+    await setup({
+      'POST /api/v1/orderbook': book([
+        order({
+          orderid: '250408000989443',
+          symbol: 'RELIANCE',
+          order_status: 'complete',
+          quantity: '1',
+          price: 1186,
+        }),
+        order({ orderid: 'A1' }),
+      ]),
+    })
+    await show(['orders'])
+    await press('orders-seg-all')
+    await press('order-row-250408000989443')
+    await pass(1_000)
+    expect(text('order-detail-id')).toBe('250408000989443')
+    // the tradebook fixture's fill of that order
+    expect(text('order-detail-filled')).toBe('1 / 1')
+    expect(text('order-detail-avg')).toBe('1,180.10')
+    await press('order-row-A1')
+    await pass(1_000)
+    expect(text('order-detail-id')).toBe('A1')
+    expect(text('order-detail-filled')).toBe('0 / 1')
+    expect(text('order-detail-avg')).toBe('--')
   })
 
   test('Modify opens the modify sheet for the row', async () => {
@@ -862,11 +969,23 @@ describe('cancel all', () => {
     expect(requests('cancelallorder')).toHaveLength(1)
   })
 
-  test('disabled with no open orders', async () => {
+  test('hidden with no open orders', async () => {
     await setup({ 'POST /api/v1/orderbook': book([order({ order_status: 'complete' })]) })
     await show(['orders'])
-    expect(text('orders-cancel-all')).toBe('Cancel all (0)')
+    expect(screen.queryByTestId('orders-cancel-all')).toBeNull()
+  })
+
+  test('a view-only phone: Cancel all, Modify and Cancel are disabled, each with the reason', async () => {
+    await setup({}, { scopes: ['read:market', 'read:account'] })
+    await show(['orders'])
     expect(disabled('orders-cancel-all')).toBe(true)
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    await press('order-row-A1')
+    expect(disabled('order-modify')).toBe(true)
+    expect(disabled('order-cancel')).toBe(true)
+    expect(screen.getAllByTestId('view-only-note')).toHaveLength(2)
+    // reading stays open
+    expect(disabled('order-depth')).toBe(false)
   })
 })
 
@@ -1480,7 +1599,7 @@ describe('the GTT segment', () => {
   async function setupGtt(
     mode: 'live' | 'analyze',
     routes: Record<string, Route> = {},
-    o: { unknown?: string[] } = {},
+    o: { unknown?: string[]; scopes?: readonly DeviceScope[] } = {},
   ) {
     const s = await setup(
       {
@@ -1488,7 +1607,7 @@ describe('the GTT segment', () => {
         'POST /api/v1/gttorderbook': gttBook([GTT_ROW], mode),
         ...routes,
       },
-      { features: { [`gtt:zerodha:${mode}`]: true }, unknown: o.unknown },
+      { features: { [`gtt:zerodha:${mode}`]: true }, unknown: o.unknown, scopes: o.scopes },
     )
     useConnection.getState().set({ analyzer: mode })
     return s
@@ -1587,7 +1706,7 @@ describe('the GTT segment', () => {
       'POST /api/v1/gttorderbook': () => (up ? gttBook([gtt({ trigger_id: undefined })]) : 'throw'),
     })
     await openGtt()
-    expect(text('gtt-empty')).toBe('No GTTs')
+    expect(screen.getByTestId('gtt-empty')).toHaveTextContent(/No GTTs/)
     expect(text('books-dropped')).toBe('1 row could not be read')
     await cleanup()
     if (services) disposeServices(services)
@@ -1607,6 +1726,41 @@ describe('the GTT segment', () => {
     await fireEvent.press(screen.getByText('Try again'))
     await pass(1_000)
     expect(gttRowIds()).toEqual(['1001'])
+  })
+
+  test('an empty GTT book explains what a GTT is and offers Create GTT, which starts at search', async () => {
+    await setupGtt('analyze', { 'POST /api/v1/gttorderbook': gttBook([], 'analyze') })
+    await openGtt()
+    const empty = screen.getByTestId('gtt-empty')
+    expect(within(empty).getByTestId('gtt-empty-icon')).toBeTruthy()
+    expect(empty).toHaveTextContent(/No GTTs/)
+    expect(empty).toHaveTextContent(/places your order when the price reaches the trigger/)
+    expect(text('gtt-empty-hint')).toBe('Pick the instrument, then Create GTT in its sheet.')
+    await press('gtt-empty-create')
+    expect(mockRouter.push).toHaveBeenCalledWith('/search')
+  })
+
+  test('a view-only phone: Create GTT, Modify and Cancel are disabled, with the reason', async () => {
+    await setupGtt(
+      'analyze',
+      { 'POST /api/v1/gttorderbook': gttBook([], 'analyze') },
+      {
+        scopes: ['read:market', 'read:account'],
+      },
+    )
+    await openGtt()
+    expect(disabled('gtt-empty-create')).toBe(true)
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    await cleanup()
+    if (services) disposeServices(services)
+    view = null
+
+    await setupGtt('analyze', {}, { scopes: ['read:market', 'read:account'] })
+    await openGtt()
+    await press('gtt-row-1001')
+    expect(disabled('gtt-modify')).toBe(true)
+    expect(disabled('gtt-cancel')).toBe(true)
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
   })
 
   test('a known derivative shows its lots and tick; an unknown contract takes no live price', async () => {

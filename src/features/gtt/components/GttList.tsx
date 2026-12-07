@@ -1,29 +1,45 @@
 // The Orders tab's GTT segment (design 17.3): the GTT book, read when the segment shows (and on
 // focus, after a write's poke, and on a pull), never on a timer (design 12). A tap on a GTT opens
-// Modify (the GTT ticket) and Cancel. While the broker is blocked the book shows what was last
-// read, dimmed, and nothing can be sent. The last write's notices are the tab's (ruling 29).
+// Modify (the GTT ticket) and Cancel. An empty book says what a GTT is and offers Create GTT,
+// which starts at search: a GTT is on an instrument, and its sheet has Create GTT. While the
+// broker is blocked the book shows what was last read, dimmed, and nothing can be sent; a
+// view-only phone has Create GTT, Modify and Cancel disabled, with the reason. The last write's
+// notices are the tab's (ruling 29).
 import { type Href, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { FlatList, StyleSheet, View } from 'react-native'
+import { BookEmpty } from '~/market/components/BookEmpty'
 import { DroppedNote } from '~/market/components/DroppedNote'
 import { StaleNote } from '~/market/components/StaleNote'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { useGttBook } from '~/market/gtt/queries'
-import { gttModifyHref } from '~/market/links'
+import { gttModifyHref, searchHref } from '~/market/links'
 import { onGtt, useScopesOut } from '~/market/orders/pending'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
+import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
+import type { IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
+import { Text } from '~/ui/Text'
 import { type GttWrites, rowMeta } from '../hooks/useGttWrites'
 import { GttActions, GttRow } from './GttRow'
 
 export const GTT_NOT_READ = "The GTT book can't be read right now."
 
+/** What a GTT is, for a trader who has none yet. */
+export const GTT_EXPLAINED =
+  'A GTT (Good Till Triggered) places your order when the price reaches the trigger you set. It stays active across days until it fires, expires or you cancel it.'
+
+const CLOCK: IconName = { ios: 'clock', android: 'schedule' }
+
 export function GttList({ writes }: { writes: GttWrites }) {
   const router = useRouter()
   const trading = useTrading()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const q = useGttBook()
   // A write still out on a GTT (a modify sheet's that went, or this tab's cancel) holds its
   // Modify and Cancel until its outcome is known, whichever screen sent it.
@@ -60,7 +76,7 @@ export function GttList({ writes }: { writes: GttWrites }) {
                   <GttActions
                     row={r}
                     pending={pending}
-                    disabled={blocked || writes.busy || pending}
+                    disabled={blocked || writes.busy || pending || viewOnly}
                     onModify={() => router.push(gttModifyHref(r.triggerId) as Href)}
                     onCancel={() => writes.cancel(r)}
                   />
@@ -69,9 +85,19 @@ export function GttList({ writes }: { writes: GttWrites }) {
             )
           }}
           ListEmptyComponent={
-            <View testID="gtt-empty">
-              <EmptyState title="No GTTs" />
-            </View>
+            <BookEmpty testID="gtt-empty" icon={CLOCK} title="No GTTs" body={GTT_EXPLAINED}>
+              <ViewOnlyNote />
+              <Button
+                testID="gtt-empty-create"
+                title="Create GTT"
+                variant="secondary"
+                disabled={viewOnly}
+                onPress={() => router.push(searchHref() as Href)}
+              />
+              <Text testID="gtt-empty-hint" variant="caption" tone="muted" style={styles.hint}>
+                Pick the instrument, then Create GTT in its sheet.
+              </Text>
+            </BookEmpty>
           }
           // Blocked, a read would only fail: the book stays as it was last read.
           refreshing={q.isRefetching}
@@ -84,4 +110,5 @@ export function GttList({ writes }: { writes: GttWrites }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  hint: { textAlign: 'center' },
 })
