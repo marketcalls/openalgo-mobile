@@ -7,19 +7,11 @@
 // last read, dimmed. A view-only phone opens the sheets with their order buttons disabled and the
 // reason. The broker banner is the tabs layout's (ruling 9).
 import { type Href, useRouter } from 'expo-router'
-import {
-  type ReactElement,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { type ReactElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Pressable, StyleSheet, View } from 'react-native'
 import { qk } from '~/core/query/keys'
 import { POLL_RATES } from '~/core/realtime/polling'
 import { quoteKey } from '~/core/realtime/protocol'
-import { LiveContext } from '~/core/realtime/useLive'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useServices } from '~/core/services/services'
 import { liveHoldingPnl, livePositionPnl, totals } from '~/market/books/livePnl'
@@ -105,7 +97,6 @@ export function PortfolioScreen() {
   const trading = useTrading()
   const router = useRouter()
   const viewOnly = useViewOnly()
-  const live = useContext(LiveContext)
   const [segment, setSegment] = useState<Segment>('positions')
   /** The sheet shown, and a count that makes each open a fresh one. */
   const [sheet, setSheet] = useState<(Open & { n: number }) | null>(null)
@@ -160,14 +151,14 @@ export function PortfolioScreen() {
   const holdLive = useMemo(
     () =>
       (holdings.data?.rows ?? []).map((row) => {
-        const change = prices[rowKey(row)]?.change ?? live?.store.get(rowKey(row))?.change
+        const change = prices[rowKey(row)]?.change
         return {
           row,
           live: liveHoldingPnl(row, ltps[rowKey(row)]),
           day: change === undefined ? undefined : change * row.quantity,
         }
       }),
-    [holdings.data, ltps, prices, live],
+    [holdings.data, ltps, prices],
   )
   const open = posLive.filter((p) => p.row.quantity !== 0).length
   const totalPnl = totals(posLive.map((p) => p.live))
