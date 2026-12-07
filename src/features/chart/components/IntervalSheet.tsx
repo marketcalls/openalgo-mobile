@@ -21,6 +21,7 @@ const MAX_SCALE = 1.3
 const SNAPS = [0.6, 1] as const
 const STAR_ON: IconName = { ios: 'star.fill', android: 'star' }
 const STAR_OFF: IconName = { ios: 'star', android: 'star' }
+const CURRENT: IconName = { ios: 'checkmark', android: 'check' }
 
 export function IntervalSheet(p: {
   intervals: readonly string[]
@@ -48,7 +49,11 @@ export function IntervalSheet(p: {
     const key = intervalKey(code)
     const name = intervalName(code)
     return (
-      <View key={`${prefix}-${code}`} style={styles.row}>
+      // the chart's interval is marked (0.5.0): a tinted row, its name in bold, and a tick
+      <View
+        key={`${prefix}-${code}`}
+        style={[styles.row, selected ? { backgroundColor: c.accent } : null]}
+      >
         <Pressable
           testID={`${prefix}-${key}`}
           accessibilityRole="button"
@@ -60,9 +65,16 @@ export function IntervalSheet(p: {
           }}
           style={styles.pick}
         >
-          <Text maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} style={styles.name}>
+          <Text
+            maxFontSizeMultiplier={MAX_SCALE}
+            numberOfLines={1}
+            style={[styles.name, selected ? styles.current : null]}
+          >
             {name}
           </Text>
+          {selected ? (
+            <Icon name={CURRENT} size={18} color={c.foreground} testID={`${prefix}-current`} />
+          ) : null}
           <Text
             maxFontSizeMultiplier={MAX_SCALE}
             variant="caption"
@@ -173,6 +185,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   name: { flex: 1, minWidth: 0 },
+  current: { fontWeight: '700' },
   label: { fontVariant: ['tabular-nums'] },
   star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 })

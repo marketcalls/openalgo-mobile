@@ -33,6 +33,19 @@ test('the sheet: the ranges, Favourites, then the groups; the current interval m
   expect(screen.getByTestId('interval-fav-5MIN')).toBeTruthy()
   expect(screen.getByTestId('interval-row-15MIN').props.accessibilityState.selected).toBe(true)
   expect(screen.getByTestId('interval-row-5MIN').props.accessibilityState.selected).toBe(false)
+  // and seen (0.5.0): one tick, on the current interval's row; 15m is not a favourite here
+  expect(screen.getAllByTestId('interval-row-current')).toHaveLength(1)
+  expect(screen.queryByTestId('interval-fav-current')).toBeNull()
+})
+
+test('the current interval is ticked in Favourites too, and nothing is ticked before the chart says its interval', async () => {
+  const { ui } = sheet({ current: '5m' })
+  const r = await render(ui)
+  expect(screen.getAllByTestId('interval-fav-current')).toHaveLength(1)
+  expect(screen.getAllByTestId('interval-row-current')).toHaveLength(1)
+  await r.rerender(sheet({ current: null }).ui)
+  expect(screen.queryByTestId('interval-fav-current')).toBeNull()
+  expect(screen.queryByTestId('interval-row-current')).toBeNull()
 })
 
 test('a range or an interval is picked once and the sheet closes', async () => {
