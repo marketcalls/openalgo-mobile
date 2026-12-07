@@ -54,33 +54,30 @@ const range = (from: number, n: number, step: number) =>
   Array.from({ length: n }, (_, i) => from + i * step)
 
 describe('phoneFigure', () => {
-  test("OI Tracker's 47 bars at 336 px: at most 6 strike labels, the ATM strike among them", () => {
+  test("OI Tracker's 47 bars: every strike is a tick, so a value box names any bar's strike", () => {
     const fig = oiTracker(range(23_000, 47, 50), 24_150)
     const out = phoneFigure(fig, 336).layout as Obj
     const xaxis = out.xaxis as Obj
-    const vals = xaxis.tickvals as number[]
-    expect(vals.length).toBeLessThanOrEqual(6)
-    expect(vals.length).toBeGreaterThanOrEqual(4)
-    expect(vals).toContain(23)
-    expect(xaxis.ticktext).toEqual(vals.map((i) => String(23_000 + i * 50)))
-    expect(xaxis.ticktext).toContain('24150')
+    // Plotly's hover label for x is the tick text at x (axes.js tickText): with a thinned list a
+    // bar between labels read "19", its index (re-score, 7 Dec 2026). strikeLabels.ts thins the
+    // labels on screen instead.
+    expect(xaxis.tickvals).toEqual(range(0, 47, 1))
+    expect(xaxis.ticktext).toEqual(range(23_000, 47, 50).map(String))
+    // the hidden end labels never widen the plot's side margins
+    expect(xaxis.automargin).toBe('height')
     // the index axis stays: the line and its label keep their x
     expect(xaxis.tickmode).toBe('array')
     expect(out.shapes).toEqual(fig.layout.shapes)
     expect((out.annotations as Obj[])[0]?.x).toBe(23)
-    // evenly spaced, in order
-    const gaps = vals.slice(1).map((v, i) => v - (vals[i] as number))
-    expect(new Set(gaps).size).toBe(1)
     expect(out.bargap).toBe(0.08)
     expect(out.bargroupgap).toBe(0)
   })
 
-  test('a chain whose strikes are 1 to 47 keeps its index axis and the ATM label too', () => {
+  test('a chain whose strikes are 1 to 47 keeps its index axis, each index with its strike', () => {
     const fig = oiTracker(range(1, 47, 1), 9)
     const xaxis = phoneFigure(fig, 336).layout.xaxis as Obj
-    expect(xaxis.tickvals).toContain(8)
-    expect(xaxis.ticktext).toContain('9')
-    expect((xaxis.ticktext as string[]).length).toBeLessThanOrEqual(6)
+    expect(xaxis.tickvals).toEqual(range(0, 47, 1))
+    expect((xaxis.ticktext as string[])[8]).toBe('9')
   })
 
   test('fonts, margins, axes and the title for a phone', () => {
@@ -95,8 +92,10 @@ describe('phoneFigure', () => {
       expect((ax.tickfont as Obj).size).toBe(12)
       expect(ax.tickangle).toBe(0)
       expect(ax.exponentformat).toBe('none')
-      expect(ax.automargin).toBe(true)
     }
+    // the strike axis grows the bottom margin only (its end labels would widen the sides)
+    expect(xaxis.automargin).toBe('height')
+    expect(yaxis.automargin).toBe(true)
     expect(((out.legend as Obj).font as Obj).size).toBe(12)
     expect(((out.hoverlabel as Obj).font as Obj).size).toBe(13)
     expect((out.hoverlabel as Obj).bgcolor).toBe('#1e293b')

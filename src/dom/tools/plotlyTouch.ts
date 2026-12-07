@@ -4,7 +4,8 @@
 // trader scrolls the page with a vertical swipe that starts on a chart, and taps for a value: no
 // drag, no zoom, no mode bar, hover kept. The page's figure objects are never written.
 import { EN_IN, type Figure, phoneFigure, plotWidth } from './phoneFigure'
-import { attachPinch, type Relayout } from './plotlyPinch'
+import { attachPinch, type Relayout, ZOOM_BAND } from './plotlyPinch'
+import { attachStrikeLabels } from './strikeLabels'
 
 type PlotFn = (gd: unknown, ...rest: unknown[]) => unknown
 export type PlotlyDraw = {
@@ -22,6 +23,9 @@ const TOUCH_CONFIG = {
   showTips: false,
   responsive: true,
 } as const
+
+/** Plotly's top margin when a layout gives none (plots/layout_attributes.js). */
+const PLOTLY_TOP = 100
 
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 
@@ -47,9 +51,12 @@ function touchLayout(fig: Figure, width: number): Obj {
   const ui = {
     uirevision: isObj(src) && src.uirevision !== undefined ? src.uirevision : 'oa-phone',
   }
+  // a 2D plot gets a band of its own over it for the zoom buttons, which never cover its data
+  const margin = isObj((phone as Obj).margin) ? ((phone as Obj).margin as Obj) : {}
+  const top = typeof margin.t === 'number' ? margin.t : PLOTLY_TOP
   const out: Obj = scene
     ? { ...(phone as Obj), ...ui }
-    : { ...(phone as Obj), ...ui, dragmode: false }
+    : { ...(phone as Obj), ...ui, dragmode: false, margin: { ...margin, t: top + ZOOM_BAND } }
   if (isObj(src)) layouts.set(src, { width, tool, data: fig.data, out })
   return out
 }
@@ -96,7 +103,10 @@ export function adaptPlotly(P: PlotlyDraw): void {
       const relayout = P.relayout
       if (relayout !== undefined && gd instanceof HTMLElement) {
         void Promise.resolve(drawn)
-          .then(() => attachPinch(gd, relayout.bind(P), (g) => P.Fx?.unhover(g)))
+          .then(() => {
+            attachPinch(gd, relayout.bind(P), (g) => P.Fx?.unhover(g))
+            attachStrikeLabels(gd)
+          })
           .catch(() => {})
       }
       return drawn

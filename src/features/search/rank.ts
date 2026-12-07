@@ -1,6 +1,8 @@
 // Search's order and its row names (UX review 2026-12-07). The server answers in its own order
 // (BSE before NSE, the far expiry first, a match of the name before one of the symbol), so the
 // phone ranks what it answered before keeping its first rows:
+//   0. the query's first word as the symbol or a contract's underlying, exactly: "NIFTY 25700 ce"
+//      lists NIFTY's contracts before FINNIFTY's (UX re-score 2026-12-07);
 //   1. how the query matches: the symbol (or a contract's underlying) exactly, then as a prefix,
 //      then as the start of a word of the name, then anything else the server found;
 //   2. a share or an index, then futures, then options, as Kite lists them;
@@ -8,8 +10,8 @@
 //   4. a share with futures or options in the answer before one without (TATASTEEL, TATAMOTORS
 //      before an ETF or a new listing): the phone has no popularity data, and having F&O is the
 //      nearest it has;
-//   5. the symbol or underlying, numbers as numbers; then the nearest expiry, the strike, CE
-//      before PE.
+//   5. the symbol or underlying, numbers as numbers; then the nearest expiry, the strike nearest
+//      the money when the underlying's last price is known (else the strike), CE before PE.
 // A contract is named as a trader says it ("TATAPOWER 260 CE · 23 Feb 27"), its symbol kept in
 // the line under it. OpenAlgo's symbols share one format across brokers (BASE, DDMMMYY, then FUT
 // or the strike and CE or PE), so a contract without the expiry or strike fields is read from it.
@@ -107,6 +109,7 @@ const natural = new Intl.Collator('en', { numeric: true })
 type Keyed = {
   row: Row
   i: number
+  head: number
   match: number
   kind: number
   exchange: number
@@ -114,14 +117,36 @@ type Keyed = {
   base: string
   expiry: number
   strike: number
+  /** How far the strike is from the underlying's last price; 0 when that is not known. */
+  money: number
   right: number
   symbol: string
 }
 
+/**
+ * The underlying's last price for an option's base on its exchange (`NIFTY`, `NFO`), when the
+ * phone knows it; the options then list nearest the money first.
+ */
+export type SpotOf = (base: string, exchange: string) => number | undefined
+
 /** The rows in search order for the normalised `query`; the input is not changed. */
-export function rankResults<T extends Row>(rows: readonly T[], query: string): T[] {
+export function rankResults<T extends Row>(
+  rows: readonly T[],
+  query: string,
+  spotOf?: SpotOf,
+): T[] {
   const q = query.trim().toUpperCase()
+  const first = q.split(' ')[0] ?? ''
   const contracts = rows.map(contractOf)
+  const spots = new Map<string, number | undefined>()
+  const spot = (base: string, exchange: string) => {
+    const k = `${exchange}:${base}`
+    if (!spots.has(k)) {
+      const v = spotOf?.(base, exchange)
+      spots.set(k, v !== undefined && v > 0 ? v : undefined)
+    }
+    return spots.get(k)
+  }
   // the underlyings that have a future or an option in this answer
   const fno = new Set<string>()
   for (const c of contracts) if (c) fno.add(c.base)
@@ -130,28 +155,34 @@ export function rankResults<T extends Row>(rows: readonly T[], query: string): T
     const symbol = row.symbol.trim().toUpperCase()
     const base = c?.base ?? symbol
     const kind = kindRank(row, c)
+    const option = c !== null && c.kind !== 'FUT'
+    const atSpot = option ? spot(base, row.exchange) : undefined
     return {
       row,
       i,
+      head: first !== '' && (symbol === first || base === first) ? 0 : 1,
       match: matchRank(q, symbol, base, (row.name ?? '').trim().toUpperCase()),
       kind,
       exchange: exchangeRank(row.exchange),
       noFno: kind === 0 && !fno.has(symbol) ? 1 : 0,
       base,
       expiry: (c && expiryTime(c.expiry)) ?? Number.POSITIVE_INFINITY,
-      strike: c && c.kind !== 'FUT' ? c.strike : 0,
+      strike: option ? c.strike : 0,
+      money: option && atSpot !== undefined ? Math.abs(c.strike - atSpot) : 0,
       right: c?.kind === 'PE' ? 1 : 0,
       symbol,
     }
   })
   keyed.sort(
     (a, b) =>
+      a.head - b.head ||
       a.match - b.match ||
       a.kind - b.kind ||
       a.exchange - b.exchange ||
       a.noFno - b.noFno ||
       natural.compare(a.base, b.base) ||
       a.expiry - b.expiry ||
+      a.money - b.money ||
       a.strike - b.strike ||
       a.right - b.right ||
       natural.compare(a.symbol, b.symbol) ||

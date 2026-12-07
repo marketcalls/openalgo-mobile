@@ -1,9 +1,17 @@
 import { ActivityIndicator, Pressable, StyleSheet } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
 import { Text } from './Text'
-import { useTheme } from './theme'
+import { useTheme, withAlpha } from './theme'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'buy' | 'sell'
+
+/**
+ * A disabled button in dark dims its fill and its label (UX re-score 2026-12-07): at half opacity
+ * a BUY's green over the dark sheet still read as a live green button. The fill drops to a
+ * quarter of its colour (a secondary keeps its own grey fill, already dim) and the label takes the
+ * muted text colour. Light keeps half opacity, which reads as disabled on white.
+ */
+const DARK_OFF_FILL = 0.25
 
 export function Button({
   title,
@@ -23,7 +31,7 @@ export function Button({
   selected?: boolean
   testID?: string
 }) {
-  const { c, trade } = useTheme()
+  const { c, trade, scheme } = useTheme()
   const colors = {
     primary: { bg: c.primary, fg: c.primaryForeground },
     secondary: { bg: c.secondary, fg: c.secondaryForeground },
@@ -32,6 +40,9 @@ export function Button({
     sell: { bg: trade.sell, fg: trade.onSell },
   }[variant]
   const inactive = disabled || loading
+  const dimmed = disabled && !loading && scheme === 'dark'
+  const fill = dimmed && variant !== 'secondary' ? withAlpha(colors.bg, DARK_OFF_FILL) : colors.bg
+  const fg = dimmed ? c.mutedForeground : colors.fg
   return (
     <Pressable
       testID={testID}
@@ -47,12 +58,12 @@ export function Button({
         tapLight()
         onPress()
       }}
-      style={[styles.button, { backgroundColor: colors.bg }, inactive && styles.inactive]}
+      style={[styles.button, { backgroundColor: fill }, inactive && !dimmed && styles.inactive]}
     >
       {loading ? (
         <ActivityIndicator color={colors.fg} />
       ) : (
-        <Text style={[styles.label, { color: colors.fg }]}>{title}</Text>
+        <Text style={[styles.label, { color: fg }]}>{title}</Text>
       )}
     </Pressable>
   )

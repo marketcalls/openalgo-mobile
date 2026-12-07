@@ -48,8 +48,14 @@ export function seedStores(seed: ToolSeed, scheme: 'dark' | 'light', page: ToolP
   html.classList.toggle('dark', scheme === 'dark')
   html.removeAttribute('data-theme')
   html.dataset.oaTool = page
+  // a view-only phone: the page's order controls show disabled, with the reason (strategy.phone.css)
+  html.toggleAttribute('data-oa-view-only', seed.viewOnly === true)
   // The app's profit and loss colours, for the pages' emerald and rose values (phone.css).
   const trade = tokens.trade[scheme]
   html.style.setProperty('--oa-profit', trade.profit)
   html.style.setProperty('--oa-loss', trade.loss)
+  // The view-only note's colours, the app's warning tone (ui/Badge useToneColors('warning')).
+  const status = tokens.status[scheme]
+  html.style.setProperty('--oa-warning', status.warning)
+  html.style.setProperty('--oa-on-warning', status.onWarning)
 }

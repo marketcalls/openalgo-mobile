@@ -14,6 +14,7 @@ import { useLiveQuote } from '~/core/realtime/useLive'
 import { useServices } from '~/core/services/services'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { ModeBadge } from '~/market/components/ModeBadge'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { useInstrument } from '~/market/instruments/useInstrument'
 import { ordersHref } from '~/market/links'
 import { parseOptionSymbol } from '~/market/options/expiry'
@@ -28,6 +29,7 @@ import { CHECKING, NOT_CHECKED, sandboxed } from '~/market/orders/outcome'
 import { waitText } from '~/market/orders/result'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { openServerPage } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { Button } from '~/ui/Button'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtPrice, fmtQty } from '~/ui/format'
@@ -245,6 +247,7 @@ export function BasketReview(p: {
     })
   }, [])
 
+  const viewOnly = useViewOnly()
   const { outcome } = sub
   const wait = outcome ? waitOf(outcome) : undefined
   const net = netPremium(spec, (key) => ltps.get(key))
@@ -416,6 +419,8 @@ export function BasketReview(p: {
               <Text testID="basket-earlier">{earlierOutcome(sub.earlier)}</Text>
             ) : null}
             {reason()}
+            {/* a phone signed in without Trading reviews, never sends (tradeAccess.ts) */}
+            <ViewOnlyNote testID="basket-view-only" />
             <Button
               testID="basket-confirm"
               title={
@@ -424,7 +429,7 @@ export function BasketReview(p: {
                   : `Place ${legs.length} ${legs.length === 1 ? 'order' : 'orders'}`
               }
               variant="primary"
-              disabled={!ready}
+              disabled={!ready || viewOnly}
               onPress={sub.confirm}
             />
             <Button

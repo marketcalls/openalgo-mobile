@@ -97,6 +97,57 @@ describe('rankResults', () => {
     ])
   })
 
+  // UX re-score 2026-12-07: "NIFTY 25700 ce" listed FINNIFTY's 25700 calls first
+  test("a query's first word is an exact underlying before anything else: NIFTY's contracts before FINNIFTY's", () => {
+    const rows = [
+      opt('FINNIFTY', '29-DEC-26', 25700, 'CE'),
+      opt('FINNIFTY', '25-JAN-27', 25700, 'CE'),
+      opt('NIFTY', '15-DEC-26', 25700, 'CE'),
+      opt('NIFTY', '08-DEC-26', 25700, 'CE'),
+    ]
+    expect(ids(rankResults(rows, 'NIFTY 25700 CE'))).toEqual([
+      'NFO:NIFTY08DEC2625700CE',
+      'NFO:NIFTY15DEC2625700CE',
+      'NFO:FINNIFTY29DEC2625700CE',
+      'NFO:FINNIFTY25JAN2725700CE',
+    ])
+  })
+
+  // UX re-score 2026-12-07: NIFTY's options started at deep in-the-money 22050
+  test("with the underlying's last price known, an expiry's options list nearest the money first", () => {
+    const strikes = [22050, 22100, 25700, 25750, 25800, 26000]
+    const rows = [
+      ...strikes.flatMap((k) => [
+        opt('NIFTY', '08-DEC-26', k, 'CE'),
+        opt('NIFTY', '08-DEC-26', k, 'PE'),
+      ]),
+      opt('NIFTY', '15-DEC-26', 25750, 'CE'),
+    ]
+    const asked: string[] = []
+    const spotOf = (base: string, exchange: string) => {
+      asked.push(`${exchange}:${base}`)
+      return base === 'NIFTY' ? 25763.85 : undefined
+    }
+    expect(ids(rankResults(rows, 'NIFTY', spotOf)).slice(0, 7)).toEqual([
+      'NFO:NIFTY08DEC2625750CE',
+      'NFO:NIFTY08DEC2625750PE',
+      'NFO:NIFTY08DEC2625800CE',
+      'NFO:NIFTY08DEC2625800PE',
+      'NFO:NIFTY08DEC2625700CE',
+      'NFO:NIFTY08DEC2625700PE',
+      'NFO:NIFTY08DEC2626000CE',
+    ])
+    // the nearest expiry still comes first: the next one after all of it
+    expect(ids(rankResults(rows, 'NIFTY', spotOf)).at(-1)).toBe('NFO:NIFTY15DEC2625750CE')
+    // asked once per underlying
+    expect(new Set(asked)).toEqual(new Set(['NFO:NIFTY']))
+    // no price known: the strikes in order, as before
+    expect(ids(rankResults(rows, 'NIFTY', () => undefined)).slice(0, 2)).toEqual([
+      'NFO:NIFTY08DEC2622050CE',
+      'NFO:NIFTY08DEC2622050PE',
+    ])
+  })
+
   test('numbers in symbols sort as numbers; rows of no expiry keep a stable order', () => {
     const rows = ['C10', 'C2', 'C1'].map((s) => ({
       symbol: s,

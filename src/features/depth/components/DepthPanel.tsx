@@ -15,9 +15,15 @@ import { useDepthBook } from '../hooks/useDepthBook'
 import { levelTicket } from '../model'
 import { Ladder } from './Ladder'
 
-type Props = { exchange: string; symbol: string; onLevel: (t: TicketParams) => void }
+type Props = {
+  exchange: string
+  symbol: string
+  onLevel: (t: TicketParams) => void
+  /** Where the ladder starts in the panel (dp), below the level switch and its note. */
+  onLadderTop?: (y: number) => void
+}
 
-export function DepthPanel({ exchange, symbol, onLevel }: Props) {
+export function DepthPanel({ exchange, symbol, onLevel, onLadderTop }: Props) {
   const d = useDepthBook({ exchange, symbol })
   const viewOnly = useViewOnly()
   return (
@@ -36,7 +42,10 @@ export function DepthPanel({ exchange, symbol, onLevel }: Props) {
           <ErrorState error={d.failed.error} onRetry={d.failed.retry} />
         </View>
       ) : (
-        <View style={{ opacity: d.stale ? 0.5 : 1 }}>
+        <View
+          style={{ opacity: d.stale ? 0.5 : 1 }}
+          onLayout={onLadderTop && ((e) => onLadderTop(e.nativeEvent.layout.y))}
+        >
           {d.hasBook ? (
             <Ladder
               bids={d.rows.bids}

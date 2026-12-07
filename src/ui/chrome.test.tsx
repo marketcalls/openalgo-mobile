@@ -54,6 +54,20 @@ describe.each(['light', 'dark'] as const)('%s chrome', (scheme) => {
     }
   })
 
+  // UX re-score 2026-12-07: the chain's red change under a red flash read poorly in dark
+  test('the neutral flash is seen, and the profit or loss text on it keeps four fifths of its contrast', () => {
+    for (const text of [t.trade.profit, t.trade.loss]) {
+      const floor = Math.min(4.5, 0.8 * contrastRatio(text, bg))
+      expect(contrastRatio(text, t.ui.flash, bg)).toBeGreaterThanOrEqual(floor)
+    }
+    // the body text too, and the tint is seen at all
+    expect(contrastRatio(t.c.foreground, t.ui.flash, bg)).toBeGreaterThanOrEqual(7)
+    expect(contrastRatio(t.ui.flash, bg)).toBeGreaterThan(1.05)
+    // neutral: no hue of its own
+    const [r, g, b] = [1, 3, 5].map((i) => t.ui.flash.slice(i, i + 2))
+    expect(new Set([r, g, b]).size).toBe(1)
+  })
+
   test('the hairline under the pinned header is drawn in the border colour', () => {
     expect(t.ui.divider).toBe(tokens[scheme].border)
   })

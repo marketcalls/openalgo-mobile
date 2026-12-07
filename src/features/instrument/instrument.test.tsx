@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { StyleSheet } from 'react-native'
+import { Dimensions, Platform, StyleSheet } from 'react-native'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
@@ -12,6 +12,7 @@ import { TickStoreContext } from '~/core/realtime/useQuote'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
+import { ladderPeek } from '~/features/depth'
 import { chartHref, depthHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
@@ -36,9 +37,10 @@ jest.mock('~/features/chart/screens/ChartScreen', () => {
 })
 const mockReplace = jest.fn()
 const mockBack = jest.fn()
+const mockPush = jest.fn()
 let mockParams: Record<string, string> = {}
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: mockReplace, back: mockBack }),
+  useRouter: () => ({ replace: mockReplace, back: mockBack, push: mockPush }),
   useLocalSearchParams: () => mockParams,
 }))
 
@@ -48,6 +50,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   jest.useRealTimers()
+  // the platform a test chose
+  jest.restoreAllMocks()
   jest.clearAllMocks()
 })
 
@@ -311,11 +315,22 @@ describe('the actions', () => {
     }
   })
 
-  test('Depth opens the market depth page in place of the sheet', async () => {
+  // UX re-score 2026-12-07: Back from the depth page closed the sheet and landed on the watchlist
+  test('Android: Depth opens the market depth page over the sheet, which stays under it for Back', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
     await open('NSE', 'RELIANCE')
     expect(screen.getByTestId('inst-depth')).toHaveTextContent('Depth')
     await fireEvent.press(screen.getByTestId('inst-depth'))
+    expect(mockPush).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  test('iOS: Depth replaces the sheet (UIKit puts a pushed screen beneath a modal)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios')
+    await open('NSE', 'RELIANCE')
+    await fireEvent.press(screen.getByTestId('inst-depth'))
     expect(mockReplace).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+    expect(mockPush).not.toHaveBeenCalled()
   })
 
   test('an index has no Depth: it has no book', async () => {
@@ -365,6 +380,51 @@ describe("the account's own holding", () => {
     expect(screen.queryByTestId('inst-held')).toBeNull()
   })
 
+  // UX re-score 2026-12-07: the lines said what is held, not how it is doing
+  test('the holding and each position carry their P&L at the live price, in the colour of its sign', async () => {
+    const h = await open(
+      'NSE',
+      'RELIANCE',
+      {},
+      {
+        holdings: [
+          {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            product: 'CNC',
+            quantity: 100,
+            average_price: 1335.7,
+            pnl: -50,
+            pnlpercent: -0.04,
+          },
+        ],
+        positions: [
+          {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            product: 'MIS',
+            quantity: -10,
+            average_price: 1340,
+          },
+        ],
+      },
+    )
+    // before a price comes, the book's own figure
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L -₹50.00 (-0.04%)')
+    await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1332 }, 'ws'))
+    // (1332 - 1335.70) x 100, against 1,33,570 invested
+    expect(screen.getByTestId('inst-held')).toHaveTextContent('You hold 100 @ 1,335.70')
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L -₹370.00 (-0.28%)')
+    expect(screen.getByText('-₹370.00 (-0.28%)')).toHaveStyle({ color: trade.loss })
+    // a short gains as the price falls: (1340 - 1332) x 10
+    expect(screen.getByTestId('inst-position')).toHaveTextContent('Position -10 MIS @ 1,340.00')
+    expect(screen.getByTestId('inst-position-pnl')).toHaveTextContent('P&L +₹80.00 (+0.60%)')
+    expect(screen.getByText('+₹80.00 (+0.60%)')).toHaveStyle({ color: trade.profit })
+    // it follows the price
+    await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1340.7 }, 'ws'))
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L +₹500.00 (+0.37%)')
+  })
+
   test('nothing held: no line', async () => {
     await open('NSE', 'WIPRO', {}, { holdings: [], positions: [] })
     expect(screen.queryByTestId('inst-held')).toBeNull()
@@ -400,6 +460,63 @@ describe('depth', () => {
     )
     // the panel's book is the sheet's one subscription: the header only reads its quote
     expect(modes(h)).toEqual([{ exchange: 'NSE', symbol: 'RELIANCE', mode: 3, depth: 5 }])
+  })
+
+  // UX re-score 2026-12-07 (a regression): at half height, with the holding and position lines
+  // and the view-only reason, the depth showed its column heads and no level
+  describe('at half height', () => {
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 360, height } },
+    })
+    /** Lays the sheet out as an 800 dp phone does: its header, footer and actions row. */
+    async function layOut(actions: { y: number; height: number }) {
+      await fireEvent(screen.getByTestId('instrument-sheet'), 'layout', layout(0, 800))
+      await fireEvent(screen.getByTestId('instrument-sheet-header'), 'layout', layout(0, 112))
+      await fireEvent(screen.getByTestId('instrument-sheet-footer'), 'layout', layout(0, 150))
+      await fireEvent(
+        screen.getByTestId('inst-actions'),
+        'layout',
+        layout(actions.y, actions.height),
+      )
+    }
+    const shown = () =>
+      StyleSheet.flatten(
+        screen.getByTestId('inst-depth-block', { includeHiddenElements: true }).props.style,
+      )?.display !== 'none'
+    const bodySpace = () =>
+      StyleSheet.flatten(screen.getByTestId('instrument-sheet-body').props.style).maxHeight
+
+    test('the sheet grows to keep three levels in view under the held lines and the reason', async () => {
+      const h = await open('NSE', 'RELIANCE', {}, { viewOnly: true })
+      await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1424, depth: book(5) }, 'ws'))
+      // the held lines and the actions above the depth end 128 dp down the body
+      await layOut({ y: 60, height: 68 })
+      const need = 128 + 16 + ladderPeek(3, Dimensions.get('window').fontScale)
+      expect(bodySpace()).toBeGreaterThanOrEqual(need)
+      // not the whole screen: what the sheet covers shows above it
+      expect(bodySpace()).toBeLessThan(800 - 112 - 150)
+      expect(shown()).toBe(true)
+      expect(screen.getByTestId('depth-bid-2')).toBeOnTheScreen()
+    })
+
+    test('when three quarters of the screen cannot show three levels, the depth waits for full height', async () => {
+      const h = await open('NSE', 'RELIANCE', {}, { viewOnly: true })
+      await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1424, depth: book(5) }, 'ws'))
+      await layOut({ y: 300, height: 68 })
+      // capped at three quarters: 600 - 112 - 150
+      expect(bodySpace()).toBe(338)
+      expect(shown()).toBe(false)
+      // never a bare header: the ladder's heads are hidden with it
+      expect(screen.queryByTestId('depth-ladder')).toBeNull()
+      // still mounted, so the sheet's one subscription holds
+      expect(screen.getByTestId('depth-ladder', { includeHiddenElements: true })).toBeTruthy()
+      expect(modes(h)).toEqual([{ exchange: 'NSE', symbol: 'RELIANCE', mode: 3, depth: 5 }])
+      await expand()
+      expect(shown()).toBe(true)
+      expect(screen.getByTestId('depth-bid-0')).toBeOnTheScreen()
+      await expand()
+      expect(shown()).toBe(false)
+    })
   })
 })
 

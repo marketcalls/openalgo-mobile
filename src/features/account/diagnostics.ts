@@ -106,9 +106,64 @@ const signInOf = (d: AuthDiagnostics): SignInReport => ({
   refreshFailures: d.refreshFailures,
 })
 
+const SIGN_IN_PROBLEM: Record<Exclude<SignInReport['status'], 'ok'>, string> = {
+  turned_off: 'device sign-in is turned off on the server',
+  not_offered: 'the server no longer offers device sign-in',
+  refused: "the server refused this phone's sign-in",
+}
+
+/** What is wrong with the live feed the profile asks for, in plain words, or null. */
+function feedProblem(feed: FeedStatus, feedMode: 'live' | 'polling'): string | null {
+  if (feed.state === 'broker_logged_out') return 'the broker is logged out'
+  // a phone set to polling asks for no live feed
+  if (feedMode === 'polling') return null
+  switch (feed.state) {
+    case 'live':
+      return null
+    case 'connecting':
+    case 'authenticating':
+      return 'the live feed is still connecting'
+    case 'reconnecting':
+      return 'the live feed is reconnecting'
+    case 'polling':
+      return feed.authRefused
+        ? "the live feed refused this phone's sign-in, so prices are polled"
+        : 'the live feed is down, so prices are polled'
+    default:
+      return 'the live feed is off'
+  }
+}
+
+/**
+ * What is wrong now, each in plain words, for the screen's first line (UX re-score 2026-12-07):
+ * the sign-in, the live feed, the requests and what the app knows of the server. A feature the
+ * server is too old for is not a fault: the capability list says so.
+ */
+export function problemsOf(i: DiagnosticsInput): string[] {
+  const out: string[] = []
+  if (i.signIn.status !== 'ok') out.push(SIGN_IN_PROBLEM[i.signIn.status])
+  if (i.signIn.refreshFailures > 0) out.push('the sign-in could not be renewed')
+  const feed = feedProblem(i.feed, i.server.feedMode)
+  if (feed) out.push(feed)
+  if (i.scheduler.halted) out.push('requests to the server are stopped')
+  if (i.scheduler.gated.length > 0) out.push('the server is asking the app to slow down')
+  if (!i.server.version) out.push("the server's version is not known")
+  if (!i.caps) out.push("the server's features are not checked yet")
+  return out
+}
+
+/** "All checks OK", or "2 problems: the broker is logged out; the live feed is reconnecting". */
+export function summaryLine(problems: readonly string[]): string {
+  if (problems.length === 0) return 'All checks OK'
+  const n = problems.length
+  return `${n} ${n === 1 ? 'problem' : 'problems'}: ${problems.join('; ')}`
+}
+
 export function buildDiagnostics(i: DiagnosticsInput) {
   return {
     appVersion: i.appVersion,
+    // first in the copy as on the screen
+    problems: problemsOf(i),
     server: i.server,
     capabilities: i.caps ? capabilityReport(i.caps) : [],
     gtt: i.gtt ? { state: i.gtt.state, reason: i.gtt.reason } : null,

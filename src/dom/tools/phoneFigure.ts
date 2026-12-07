@@ -5,7 +5,7 @@
 
 export const PHONE_MAX_WIDTH = 768
 /** The room one strike label takes on the axis, in px. */
-const LABEL_PX = 56
+export const LABEL_PX = 56
 const MARGIN = { l: 48, r: 8 } as const
 const MIN_TOP = 30
 const PHONE_BOTTOM = 64
@@ -81,7 +81,7 @@ function indexBars(data: unknown, xaxis: Obj): { n: number; labels: string[] } |
 }
 
 /** The vertical lines drawn at an x-axis index (the ATM and Max Pain strikes). */
-function lineIndexes(shapes: unknown): number[] {
+export function lineIndexes(shapes: unknown): number[] {
   if (!Array.isArray(shapes)) return []
   return shapes.flatMap((s) => {
     if (!isObj(s) || s.type !== 'line' || s.x0 !== s.x1 || (s.xref ?? 'x') !== 'x') return []
@@ -208,9 +208,12 @@ export function phoneFigure<F extends Figure>(fig: F, width: number, tool = ''):
   const xaxis = isObj(layout.xaxis) ? layout.xaxis : null
   const bars = xaxis ? indexBars(fig.data, xaxis) : null
   if (xaxis && bars) {
-    const plotWidth = width - MARGIN.l - MARGIN.r
-    const ticks = thinTicks(bars.n, Math.floor(plotWidth / LABEL_PX), lineIndexes(src.shapes))
-    layout.xaxis = { ...xaxis, tickvals: ticks, ticktext: ticks.map((i) => bars.labels[i]) }
+    // Every bar's strike is a tick, so that a value box names the strike of any bar (Plotly reads
+    // the hover's x label from the ticks: axes.js tickText). strikeLabels.ts shows a readable few
+    // of them on screen, more as the trader zooms in.
+    const all = bars.labels.map((_, i) => i)
+    // the end strikes' labels, hidden or not, would widen the side margins: only the height grows
+    layout.xaxis = { ...xaxis, tickvals: all, ticktext: bars.labels, automargin: 'height' }
     layout.bargap = 0.08
     layout.bargroupgap = 0
   }

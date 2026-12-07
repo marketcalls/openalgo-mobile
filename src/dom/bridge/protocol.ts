@@ -420,7 +420,9 @@ export type BrokerCapsJson = {
   supported_exchanges: string[]
   leverage_config: boolean
 }
-export type ToolSeed = { broker: string | null; capabilities: BrokerCapsJson }
+/** `viewOnly`: the phone signed in without Trading (market/tradeAccess.ts): the page's own order
+ *  controls show disabled with the reason (strategy.phone.css), and native sends nothing. */
+export type ToolSeed = { broker: string | null; capabilities: BrokerCapsJson; viewOnly?: boolean }
 /** `search`: the page's query string with no `?` (`load=3`), ^[A-Za-z0-9=&_-]{0,256}$. */
 export type ToolInit = { page: ToolPageId; seed: ToolSeed; search?: string }
 export const TOOL_TOPICS = { init: 'tool.init' } as const

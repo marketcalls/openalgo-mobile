@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -22,6 +23,7 @@ import { type BasketLeg, type BasketSpec, LEGGING_RISK } from '~/market/orders/b
 import { CHECKING } from '~/market/orders/outcome'
 import { holdOrder, NEW_ORDER, otherOrderOut } from '~/market/orders/pending'
 import { liveSurpriseText } from '~/market/orders/submit'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
 import { tokens } from '~/ui/tokens'
@@ -169,9 +171,12 @@ const Grab = () => {
   return null
 }
 
-async function setup(routes: Record<string, Route> = {}) {
+async function setup(
+  routes: Record<string, Route> = {},
+  o: { scopes?: readonly DeviceScope[] } = {},
+) {
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(PROFILE)
+  const seed = signedIn(PROFILE, o.scopes ? { scopes: o.scopes } : {})
   bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const sockets = fakeSockets()
@@ -334,6 +339,16 @@ test('the review shows each leg in its side colour, the net credit, the ANALYZE 
   expect(within(screen.getByTestId('basket-legs')).queryByTestId('basket-confirm')).toBeNull()
   expect(within(screen.getByTestId('basket-footer')).getByTestId('basket-confirm')).toBeTruthy()
   expect(requests('basketorder')).toHaveLength(0)
+})
+
+test('a view-only phone (signed in without Trading): Place is disabled, with the reason, and nothing goes (re-score)', async () => {
+  await setup({}, { scopes: ['read:market', 'read:account'] })
+  await review()
+  expect(text('basket-view-only')).toBe(VIEW_ONLY_REASON)
+  expect(disabled('basket-confirm')).toBe(true)
+  await press('basket-confirm')
+  expect(requests('basketorder')).toHaveLength(0)
+  expect(disabled('basket-back')).toBe(false)
 })
 
 test('a leg\'s contract wraps to a second line, never cut before its strike and type (UI audit: basket-review-360-dark-1.3x read "NIFTY 01 DEC 240…" on both legs)', async () => {

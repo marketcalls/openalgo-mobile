@@ -206,8 +206,13 @@ Instrument sheet
   (an icon button: its label is "Add to {list}" or "Remove from {list}")
 - `inst-unknown`, `inst-buy` *, `inst-sell`, `inst-chart`, `inst-optionchain`, `inst-gtt` *
   ("Create GTT", while the server serves GTT for the broker in this mode)
-- the depth below them carries the Depth ids (`depth-ladder`, `depth-levels-{N}`,
-  `depth-bid-{N}`, `depth-ask-{N}`, the totals)
+- what the account holds: `inst-held` ("You hold 100 @ 1,335.70") with `inst-held-pnl`
+  ("P&L -₹370.00 (-0.28%)", at the live price), and each open position's `inst-position`
+  ("Position -10 MIS @ 1,340.00") with its `inst-position-pnl`
+- the depth below them, in `inst-depth-block`, carries the Depth ids (`depth-ladder`,
+  `depth-levels-{N}`, `depth-bid-{N}`, `depth-ask-{N}`, the totals); at half height the sheet
+  grows to keep three levels in view, and where three quarters of the screen cannot, the block is
+  hidden until full height
 - at full height: `inst-quote-details` *, `inst-q-{FIGURE}` (not for flows: the figure is lower
   case, one of open, high, low, close, volume, avg, ltq, ltt, oi, lc and uc; each shows only when
   the quote carries it)
@@ -402,7 +407,7 @@ Option chain (`/optionchain/{key}`, and the Option Chain tool)
   `oc-expiry-{N}` (the two nearest expiries' chips, `0` the nearest: "02 Dec · 2d" or "Today"),
   `oc-expiry` ("More": every expiry; outside the chips' scroll, always in view), `oc-greeks` (the Price/Greeks switch), `oc-count` ("±10"),
   `oc-greek-{GREEK}` (Greeks view; not for flows: the Greek is lower case, one of iv, delta,
-  gamma, theta and vega), `oc-colhead`
+  gamma, theta and vega), `oc-sides` (the CALLS | PUTS line over the column heads), `oc-colhead`
 - the ladder: `oc-ladder`, `oc-row-{STRIKE}` (a strike's `.` is `_`), `oc-ce-{STRIKE}`,
   `oc-pe-{STRIKE}` (a side: a tap opens its leg sheet), `oc-ce-ATM` *, `oc-pe-ATM` (the strike
   nearest the live spot), `oc-ce-ltp-{STRIKE}`, `oc-pe-ltp-{STRIKE}`, `oc-ce-oi-{STRIKE}`,
@@ -421,8 +426,9 @@ Option chain (`/optionchain/{key}`, and the Option Chain tool)
 
 Arbitrage (`/tools/arbitrage`: the native calendar-spread scanner)
 - `arb-screen`, the header `arb-header`: `arb-back`, `arb-mode` (LIVE or ANALYZE), `arb-conn`
-  ("Live", "Polling" or "Connecting"; it stands in for the Polling badge), `arb-refresh` (within
-  10 s of the last snapshot it sends nothing and the status line says "Updated 4 s ago");
+  ("Feed: live", "Feed: polling" or "Feed: connecting"; it stands in for the Polling badge),
+  `arb-refresh` (within 10 s of the last snapshot it sends nothing and the status line says
+  "Updated 4 s ago");
   `arb-status` (the line under it, with `badge-http` and `badge-broker` at its end),
   `arb-status-text` ("212 of 604 pairs · ranked 14:32:05", " · visible rows every 5 s" when
   polling, "NFO closed · showing MCX" after NFO's close), `arb-legend` (the marks' legend at the
@@ -498,9 +504,12 @@ Account
   `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` * (CNC or MIS for equity, NRML or MIS
   elsewhere; 44 px tall), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
   `onetap-{SEGMENT}-inc` *, and `onetap-{SEGMENT}-unit` * ("share" or "shares", "lot" or "lots")
-- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `diag-signin` ("This device, {status}",
+- Diagnostics: `diag-summary` (first: "All checks OK", or "2 problems: ..." naming each in plain
+  words), `diagnostics-copy`, `diagnostics-refresh`, `diag-signin` ("This device, {status}",
   the scopes, the access token's seconds left, the last refresh's age and failures; never a token,
-  a code or the device id)
+  a code or the device id), `diag-caps-summary` ("9 of 10 on, GTT on"), `diag-caps-toggle` (a 44 dp
+  button: Show or Hide), then while shown `cap-{FEATURE}` and `cap-gtt`, `diag-feed`,
+  `diag-log-toggle` (a 44 dp button: "Show 200" or Hide)
 - Lost phone: `lost-step-1` (the one step: sign the device out on the web's Connected devices),
   `lost-password` ("No web access to hand? Changing your OpenAlgo password also signs out every
   device.")

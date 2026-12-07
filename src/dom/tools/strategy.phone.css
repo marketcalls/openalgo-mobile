@@ -805,3 +805,28 @@ html[data-reduce-motion] #oa-tool [data-testid="symbol-header"] .relative.flex.h
     inset: -2px 0;
   }
 }
+
+/* A phone signed in without Trading (seed.ts: data-oa-view-only) reviews a strategy and never
+   sends it: Execute shows disabled, with the app's VIEW_ONLY_REASON under its row, in the view-only
+   note's colours (re-score, 7 Dec 2026). Native's basket review refuses it too (BasketReview). */
+/* @pages strategybuilder */
+html[data-oa-view-only] #oa-tool button:has(> svg.lucide-send) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+/* @pages strategybuilder */
+html[data-oa-view-only] #oa-tool div:has(> button > svg.lucide-send) {
+  flex-wrap: wrap;
+}
+/* @pages strategybuilder */
+html[data-oa-view-only] #oa-tool div:has(> button > svg.lucide-send)::after {
+  content: "View only: this phone was signed in without Trading. Sign in again with Trading ticked to trade.";
+  flex-basis: 100%;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--oa-warning);
+  color: var(--oa-on-warning);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}

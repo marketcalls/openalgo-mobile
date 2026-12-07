@@ -138,3 +138,14 @@ test('every rule names the pages it is for, and only pages there are (G19)', () 
     }
   }
 })
+
+test("Strategy Builder's view-only line is the app's own reason, word for word (re-score)", () => {
+  // read from its source: an import would put native's services in a DOM file's graph
+  // (the boundaries' dom-content-no-secrets-reachable)
+  const access = readFileSync(join(__dirname, '../../market/tradeAccess.ts'), 'utf8')
+  const VIEW_ONLY_REASON = /VIEW_ONLY_REASON =\s*'([^']+)'/.exec(access)?.[1]
+  expect(VIEW_ONLY_REASON).toMatch(/^View only: /)
+  const css = read('strategy.phone.css')
+  const line = /data-oa-view-only\][^{]*::after\s*\{[^}]*content:\s*"([^"]+)"/.exec(css)
+  expect(line?.[1]).toBe(VIEW_ONLY_REASON)
+})

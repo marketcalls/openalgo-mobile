@@ -126,6 +126,7 @@ test('surfaceAsHeatmap keeps x, y, z, the expiry tick labels, colorscale and hov
   expect(layout.xaxis).toEqual({
     title: { text: 'Strike Price', font: titleFont },
     tickfont: axisFont,
+    hoverformat: ',.2~f',
   })
   expect(layout.yaxis).toEqual({
     title: { text: 'Expiry', font: titleFont },
@@ -158,7 +159,12 @@ test('below 768 px the heatmap puts its colorbar under the plot, with 5 strike t
   expect(layout.hoverlabel).toEqual({ bgcolor: '#1e293b', font: { color: '#e0e0e0', size: 13 } })
   expect(layout.margin).toEqual({ l: 64, r: 8, t: 8, b: 76 })
   // no strike title: the strikes say what the axis is, and the title would sit on the colorbar
-  expect(layout.xaxis).toEqual({ tickfont: { ...axisFont, size: 12 }, nticks: 5 })
+  // a value box names the strike in full (25,400), not as the ticks' 25.4k (re-score)
+  expect(layout.xaxis).toEqual({
+    tickfont: { ...axisFont, size: 12 },
+    nticks: 5,
+    hoverformat: ',.2~f',
+  })
   expect((layout.yaxis as Obj).tickfont).toEqual({ ...axisFont, size: 12 })
   expect((layout.yaxis as Obj).ticktext).toBe(LAYOUT.scene.yaxis.ticktext)
   // the desktop figure is the brief's
@@ -294,7 +300,8 @@ test("a phone gets both figures laid out for it, the same objects for the same f
   try {
     const phone = { clientWidth: 360 }
     P.react(phone, { data: SURFACE, layout: LAYOUT, config: CONFIG })
-    expect(figureOf(react).layout.margin).toEqual({ l: 64, r: 8, t: 8, b: 76 })
+    // the heatmap's own 8 px top, and the zoom buttons' band over it (plotlyTouch.ts)
+    expect(figureOf(react).layout.margin).toEqual({ l: 64, r: 8, t: 48, b: 76 })
     expect((figureOf(react).data[0]?.colorbar as Obj | undefined)?.orientation).toBe('h')
     heat = false
     P.react(phone, { data: SURFACE, layout: LAYOUT, config: CONFIG })
