@@ -330,6 +330,22 @@ describe('WatchRow', () => {
     await act(async () => void jest.advanceTimersByTime(400))
     expect(screen.queryByTestId('watch-flash-NSE-RELIANCE')).toBeNull()
 
+    // UX review 2026-12-07, Kite style: only the price flashes, never the whole row
+    const { ui } = buildTheme('dark')
+    const price = screen.getByTestId('watch-price-NSE-RELIANCE')
+    expect(price).toContainElement(screen.getByTestId('watch-ltp-NSE-RELIANCE'))
+    expect(price).not.toHaveTextContent(/RELIANCE|NSE/)
+    await tick(h, 1499)
+    const down = screen.getByTestId('watch-flash-NSE-RELIANCE')
+    expect(price).toContainElement(down)
+    expect(down).toHaveStyle({ backgroundColor: ui.flashDown })
+    await act(async () => void jest.advanceTimersByTime(400))
+    await tick(h, 1503)
+    expect(screen.getByTestId('watch-flash-NSE-RELIANCE')).toHaveStyle({
+      backgroundColor: ui.flashUp,
+    })
+    await act(async () => void jest.advanceTimersByTime(400))
+
     await rerender(h.wrap(<WatchRow exchange="NSE" symbol="RELIANCE" reduceMotion />))
     await tick(h, 1502)
     expect(screen.queryByTestId('watch-flash-NSE-RELIANCE')).toBeNull()
