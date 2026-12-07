@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { StyleSheet } from 'react-native'
 import type { z } from 'zod'
 import { profileStorage } from '~/core/config/storage'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
@@ -174,11 +175,15 @@ describe('IndexStrip', () => {
     expect(screen.queryByTestId('index-SENSEX')).toBeNull()
     expect(screen.queryByTestId('index-panel')).toBeNull()
     expect(screen.queryByTestId('index-edit')).toBeNull()
-    expect(screen.getByText('Indices')).toBeOnTheScreen()
     expect(toggle()).toHaveProp('accessibilityState', expect.objectContaining({ expanded: false }))
-    // the chips are gone, and with them their feed slots
-    expect(h.holds(NIFTY)).toBe(0)
-    expect(h.holds(SENSEX)).toBe(0)
+    // UX review 2026-12-07: not the bare word "Indices" but a one-line ticker of each index,
+    // which keeps its feed slot for that
+    expect(screen.queryByText('Indices')).toBeNull()
+    await act(async () => h.store.put(NIFTY, { ltp: 24500, close: 24400 }, 'ws'))
+    expect(screen.getByTestId('index-ticker-NIFTY')).toHaveTextContent('NIFTY 24,500.00 +0.41%')
+    expect(screen.getByTestId('index-ticker-SENSEX')).toHaveTextContent(/^SENSEX --/)
+    expect(h.holds(NIFTY)).toBe(1)
+    expect(h.holds(SENSEX)).toBe(1)
     expect(h.kv.data.get('oa.p1.indexStripOpen')).toBe('false')
     expect(await loadIndexStripOpen(profileStorage(h.kv, 'p1'))).toBe(false)
 
@@ -186,11 +191,40 @@ describe('IndexStrip', () => {
     const again = await setup(undefined, { kv: h.kv })
     await settle()
     expect(screen.queryByTestId('index-NIFTY')).toBeNull()
-    expect(again.holds(NIFTY)).toBe(0)
+    expect(screen.getByTestId('index-ticker-NIFTY')).toBeOnTheScreen()
+    expect(again.holds(NIFTY)).toBe(1)
     await fireEvent.press(screen.getByTestId('index-toggle'))
     await settle()
     expect(screen.getByTestId('index-NIFTY')).toBeOnTheScreen()
     expect(h.kv.data.get('oa.p1.indexStripOpen')).toBe('true')
+  })
+
+  test('a tap on the collapsed ticker opens the strip again', async () => {
+    await setup()
+    await settle()
+    await fireEvent.press(screen.getByTestId('index-toggle'))
+    await settle()
+    const ticker = screen.getByTestId('index-ticker')
+    expect(ticker).toHaveProp('accessibilityRole', 'button')
+    expect(ticker).toHaveAccessibleName(/Show indices/)
+    await fireEvent.press(ticker)
+    await settle()
+    expect(screen.getByTestId('index-NIFTY')).toBeOnTheScreen()
+    expect(screen.queryByTestId('index-ticker')).toBeNull()
+  })
+
+  test('UX review 2026-12-07: at font scale 1.3 the cards share the row and wrap, never cut off', async () => {
+    await setup([NIFTY, 'NSE_INDEX:BANKNIFTY', SENSEX, VIX])
+    await settle()
+    const row = screen.getByTestId('index-chips')
+    // a wrapping row, not a horizontal scroll that cuts the last card at the edge
+    expect(row).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' })
+    for (const sym of ['NIFTY', 'BANKNIFTY', 'SENSEX', 'INDIAVIX']) {
+      const chip = StyleSheet.flatten(screen.getByTestId(`index-${sym}`).props.style)
+      // each card grows into the row's space and may shrink below its text's width
+      expect(chip).toMatchObject({ flexGrow: 1, minWidth: 0 })
+      expect(chip.width).toBeUndefined()
+    }
   })
 
   test('the strip is open by default, and an unreadable saved value opens it too', async () => {
