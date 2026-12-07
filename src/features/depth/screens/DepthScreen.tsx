@@ -1,21 +1,27 @@
-// Quote and market depth (design 7.5): the day's quote over a ladder of bids and asks. A level
-// tap opens a LIMIT ticket at its price, BUY and SELL one at the LTP (the ticket's default). Where the broker's feed sends
-// deeper books (C8) a level switch appears, kept only while the feed bears it out (ruling 10). An
-// index shows its quote alone; an expired or unknown contract shows only that, and takes no feed
-// slot (ruling 8). A book that does not come is a read error, with a retry (design 7.11).
+// Quote and market depth (design 7.5): the header's chips, the day's quote over a ladder of bids
+// and asks. A level tap opens a LIMIT ticket at its price, BUY and SELL one at the LTP (the
+// ticket's default); a view-only phone has them disabled, with the reason over the footer. Where
+// the broker's feed sends deeper books (C8) a level switch appears, kept only while the feed bears
+// it out (ruling 10). An index shows its quote alone, without the figures it never trades
+// (volume, average, last quantity); an expired or unknown contract shows only that, and takes no
+// feed slot (ruling 8). A book that does not come is a read error, with a retry (design 7.11).
 import { type Href, useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { istClock } from '~/core/realtime/marketHours'
 import { type Quote, quoteKey } from '~/core/realtime/protocol'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { useFeedStale, useQuote } from '~/core/realtime/useQuote'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
+import { ModeChips } from '~/market/components/ModeChips'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { StaleNote } from '~/market/components/StaleNote'
+import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { isQuoteOnly, usesLots } from '~/market/instruments/exchanges'
 import { useInstrument, useIsUnknown } from '~/market/instruments/useInstrument'
 import { chartHref, ticketHref } from '~/market/links'
 import { useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import type { TicketParams } from '~/market/types'
 import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Badge } from '~/ui/Badge'
@@ -31,6 +37,14 @@ const FOOTER_PAD = 12
 
 type Key = { exchange: string; symbol: string }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** `HH:MM:SS` in IST, whatever the device time zone. */
+const istTime = (ms: number) => {
+  const { hh, mm, ss } = istClock(ms)
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}`
+}
+
 export function DepthScreen({ exchange, symbol }: Key) {
   const refused = useIsUnknown(exchange, symbol)
   const inst = useInstrument(exchange, symbol)
@@ -38,6 +52,9 @@ export function DepthScreen({ exchange, symbol }: Key) {
   return (
     <View style={styles.fill} testID="depth-screen">
       <BrokerBanner />
+      <View style={styles.chips}>
+        <ModeChips />
+      </View>
       {refused || inst.unknown ? (
         <View style={styles.body}>
           <Title exchange={exchange} symbol={symbol} />
@@ -69,6 +86,7 @@ function Depth(p: Key & { name?: string }) {
   const router = useRouter()
   const active = useScreenActive()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const insets = useSafeAreaInsets()
   // The panel holds the book subscription; the header only reads its quote (ruling 31).
   const q = useQuote(quoteKey(exchange, symbol), active)
@@ -87,23 +105,26 @@ function Depth(p: Key & { name?: string }) {
         testID="depth-footer"
         style={[styles.footer, { paddingBottom: FOOTER_PAD + insets.bottom }]}
       >
-        <View style={styles.fill}>
-          <Button
-            testID="depth-buy"
-            title="BUY"
-            variant="buy"
-            disabled={blocked}
-            onPress={() => trade('BUY')}
-          />
-        </View>
-        <View style={styles.fill}>
-          <Button
-            testID="depth-sell"
-            title="SELL"
-            variant="sell"
-            disabled={blocked}
-            onPress={() => trade('SELL')}
-          />
+        <ViewOnlyNote />
+        <View style={styles.pair}>
+          <View style={styles.fill}>
+            <Button
+              testID="depth-buy"
+              title="BUY"
+              variant="buy"
+              disabled={blocked || viewOnly}
+              onPress={() => trade('BUY')}
+            />
+          </View>
+          <View style={styles.fill}>
+            <Button
+              testID="depth-sell"
+              title="SELL"
+              variant="sell"
+              disabled={blocked || viewOnly}
+              onPress={() => trade('SELL')}
+            />
+          </View>
         </View>
       </View>
     </>
@@ -123,11 +144,15 @@ function Title({ exchange, symbol, name }: Key & { name?: string }) {
   )
 }
 
-/** LTP and change, the day's range, prev close and volume, and OI where contracts trade in lots. */
+/**
+ * LTP and change, the day's range and prev close; on a traded contract the volume, average, last
+ * trade and circuits the quote carries, and OI where contracts trade in lots.
+ */
 function Header(p: Key & { name?: string; q: Quote | undefined }) {
   const { exchange, symbol, q } = p
   const openOrBack = useOpenOrBack()
   const stale = useFeedStale()
+  const traded = !isQuoteOnly(exchange)
   return (
     <View style={styles.header}>
       <View style={styles.titleRow}>
@@ -149,8 +174,23 @@ function Header(p: Key & { name?: string; q: Quote | undefined }) {
           <Stat testID="depth-high" label="High" value={fmtPrice(q?.high)} />
           <Stat testID="depth-low" label="Low" value={fmtPrice(q?.low)} />
           <Stat testID="depth-prev-close" label="Prev close" value={fmtPrice(q?.close)} />
-          <Stat testID="depth-volume" label="Volume" value={fmtQty(q?.volume)} />
+          {traded ? <Stat testID="depth-volume" label="Volume" value={fmtQty(q?.volume)} /> : null}
           {usesLots(exchange) ? <Stat testID="depth-oi" label="OI" value={fmtQty(q?.oi)} /> : null}
+          {traded && q?.avgPrice !== undefined ? (
+            <Stat testID="depth-avg" label="Avg price" value={fmtPrice(q.avgPrice)} />
+          ) : null}
+          {traded && q?.lastQty !== undefined ? (
+            <Stat testID="depth-ltq" label="Last qty" value={fmtQty(q.lastQty)} />
+          ) : null}
+          {traded && q?.ltt !== undefined ? (
+            <Stat testID="depth-ltt" label="Last trade" value={istTime(q.ltt)} />
+          ) : null}
+          {q?.lowerCircuit !== undefined ? (
+            <Stat testID="depth-lc" label="Lower circuit" value={fmtPrice(q.lowerCircuit)} />
+          ) : null}
+          {q?.upperCircuit !== undefined ? (
+            <Stat testID="depth-uc" label="Upper circuit" value={fmtPrice(q.upperCircuit)} />
+          ) : null}
         </View>
       </View>
       {stale && q ? <StaleNote at={q.ts} /> : null}
@@ -180,5 +220,7 @@ const styles = StyleSheet.create({
   ltp: { fontVariant: ['tabular-nums'] },
   stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 8 },
   stat: { width: '33%', gap: 2 },
-  footer: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: FOOTER_PAD },
+  chips: { paddingHorizontal: 16, paddingTop: 8 },
+  footer: { gap: 8, paddingHorizontal: 16, paddingTop: FOOTER_PAD },
+  pair: { flexDirection: 'row', gap: 12 },
 })
