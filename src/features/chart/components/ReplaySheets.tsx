@@ -126,10 +126,13 @@ export function ReplayJumpSheet(p: {
   const inRange = (x: Day) => dayKey(x) >= dayKey(first) && dayKey(x) <= dayKey(last)
   const lead = (new Date(Date.UTC(month.y, month.m, 1)).getUTCDay() + 6) % 7
   const days = new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate()
-  const cells: Array<Day | null> = [
-    ...Array.from({ length: lead }, () => null),
-    ...Array.from({ length: days }, (_, i) => ({ y: month.y, m: month.m, d: i + 1 })),
-  ]
+  // the weekdays before the 1st: at most six, each with a key of its own
+  const blanks = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].slice(0, lead)
+  const cells: Day[] = Array.from({ length: days }, (_, i) => ({
+    y: month.y,
+    m: month.m,
+    d: i + 1,
+  }))
   const monthKey = (x: { y: number; m: number }) => x.y * 12 + x.m
   const canPrev = monthKey(month) > monthKey(first)
   const canNext = monthKey(month) < monthKey(last)
@@ -185,8 +188,10 @@ export function ReplayJumpSheet(p: {
                 {w}
               </Text>
             ))}
-            {cells.map((cell, i) => {
-              if (cell === null) return <View key={`blank-${i}`} style={styles.cell} />
+            {blanks.map((b) => (
+              <View key={b} style={styles.cell} />
+            ))}
+            {cells.map((cell) => {
               const ok = inRange(cell)
               const on = day !== null && dayKey(day) === dayKey(cell)
               return (
