@@ -504,9 +504,12 @@ Account
   `CRYPTO`), its products `onetap-{SEGMENT}-{PRODUCT}` * (CNC or MIS for equity, NRML or MIS
   elsewhere; 44 px tall), its quantity `onetap-{SEGMENT}-qty` with `onetap-{SEGMENT}-dec` and
   `onetap-{SEGMENT}-inc` *, and `onetap-{SEGMENT}-unit` * ("share" or "shares", "lot" or "lots")
-- `diagnostics-copy`, `diagnostics-refresh`, `cap-{FEATURE}`, `diag-signin` ("This device, {status}",
+- Diagnostics: `diag-summary` (first: "All checks OK", or "2 problems: ..." naming each in plain
+  words), `diagnostics-copy`, `diagnostics-refresh`, `diag-signin` ("This device, {status}",
   the scopes, the access token's seconds left, the last refresh's age and failures; never a token,
-  a code or the device id)
+  a code or the device id), `diag-caps-summary` ("9 of 10 on, GTT on"), `diag-caps-toggle` (a 44 dp
+  button: Show or Hide), then while shown `cap-{FEATURE}` and `cap-gtt`, `diag-feed`,
+  `diag-log-toggle` (a 44 dp button: "Show 200" or Hide)
 - Lost phone: `lost-step-1` (the one step: sign the device out on the web's Connected devices),
   `lost-password` ("No web access to hand? Changing your OpenAlgo password also signs out every
   device.")

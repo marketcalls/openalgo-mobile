@@ -1,6 +1,13 @@
 import type { AuthDiagnostics } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
-import { buildDiagnostics, capabilityReport, istLogLine, serializeDiagnostics } from './diagnostics'
+import {
+  buildDiagnostics,
+  capabilityReport,
+  istLogLine,
+  problemsOf,
+  serializeDiagnostics,
+  summaryLine,
+} from './diagnostics'
 
 // a key-shaped value a server message or a log line may still carry (device-only design 7)
 const KEY = 'ab'.repeat(32)
@@ -221,3 +228,77 @@ function base() {
     logs: [],
   }
 }
+
+// UX re-score 2026-12-07: the screen opened on gate names (json404, close1012) with no verdict
+describe('the summary line', () => {
+  /** A phone that is well: signed in, the live feed live, the server known. */
+  const well = () => ({
+    ...base(),
+    signIn: { ...DEVICE_SIGN_IN, status: 'ok' as const, refreshFailures: 0 },
+    server: { ...base().server, version: '2.0.4.0', feedMode: 'live' as const },
+    caps: caps('2.0.4.0'),
+    feed: { ...base().feed, state: 'live' as const, everLive: true },
+  })
+
+  test('a phone that is well: "All checks OK"', () => {
+    expect(problemsOf(well())).toEqual([])
+    expect(summaryLine(problemsOf(well()))).toBe('All checks OK')
+    // a feature the server is too old for is not a problem
+    expect(problemsOf({ ...well(), caps: caps('2.0.0.0') })).toEqual([])
+  })
+
+  test('each problem in plain words, counted, never a gate name or a code', () => {
+    const sick = {
+      ...well(),
+      signIn: { ...DEVICE_SIGN_IN, status: 'refused' as const, refreshFailures: 2 },
+      feed: { ...well().feed, state: 'reconnecting' as const, failures: 3, lastCloseCode: 1012 },
+    }
+    expect(problemsOf(sick)).toEqual([
+      "the server refused this phone's sign-in",
+      'the sign-in could not be renewed',
+      'the live feed is reconnecting',
+    ])
+    const line = summaryLine(problemsOf(sick))
+    expect(line).toBe(
+      "3 problems: the server refused this phone's sign-in; the sign-in could not be renewed; the live feed is reconnecting",
+    )
+    expect(line).not.toMatch(/1012|json404|close1012|authRefused|halted/)
+    expect(summaryLine(['the broker is logged out'])).toBe('1 problem: the broker is logged out')
+  })
+
+  test('the feed is judged by what the profile asks for: polling by choice is no problem', () => {
+    const polling = { ...well(), feed: { ...well().feed, state: 'polling' as const } }
+    expect(problemsOf(polling)).toEqual(['the live feed is down, so prices are polled'])
+    expect(problemsOf({ ...polling, feed: { ...polling.feed, authRefused: true } })).toEqual([
+      "the live feed refused this phone's sign-in, so prices are polled",
+    ])
+    expect(problemsOf({ ...polling, server: { ...polling.server, feedMode: 'polling' } })).toEqual(
+      [],
+    )
+    // a logged-out broker is a problem either way
+    expect(
+      problemsOf({
+        ...polling,
+        server: { ...polling.server, feedMode: 'polling' },
+        feed: { ...polling.feed, state: 'broker_logged_out' },
+      }),
+    ).toEqual(['the broker is logged out'])
+  })
+
+  test('requests held back and an unknown server are named too; the copy carries the problems first', () => {
+    const r = {
+      ...well(),
+      server: { ...well().server, version: null },
+      caps: null,
+      scheduler: { ...base().scheduler, halted: true, gated: ['funds' as const] },
+    }
+    expect(problemsOf(r)).toEqual([
+      'requests to the server are stopped',
+      'the server is asking the app to slow down',
+      "the server's version is not known",
+      "the server's features are not checked yet",
+    ])
+    const copied = JSON.parse(serializeDiagnostics(buildDiagnostics(r)))
+    expect(copied.problems).toEqual(problemsOf(r))
+  })
+})
