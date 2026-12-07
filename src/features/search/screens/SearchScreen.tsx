@@ -2,7 +2,8 @@
 // the symbol to that list, and each row's trailing button opens its sheet instead; pick mode
 // (`pick` = the token of the chart that opened it) hands the row back to that chart, which changes
 // its instrument in place, and closes. Category tabs filter one search on the phone (0.3.0 design
-// 8.3), and each row's toggle adds to or removes from the current watchlist (design 8.4).
+// 8.3), and each row's toggle adds to or removes from the current watchlist (design 8.4). Before
+// a query, the last ten instruments opened, added or picked here show as recent searches.
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -35,6 +36,7 @@ import {
   type SearchCategory,
 } from '../categories'
 import { ResultRow } from '../components/ResultRow'
+import { useRecentSearches } from '../recents'
 
 /** The list the Watchlist tab showed last; the first list when the stored id names none. */
 const currentOf = (w: Watchlists) => w.lists.find((l) => l.id === w.activeId) ?? w.lists[0]
@@ -69,6 +71,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     [],
   )
   const search = useSymbolSearch(text)
+  const recents = useRecentSearches()
   // a tab chosen past the edge scrolls into view, with the one before it showing
   const strip = useRef<ScrollViewInstance>(null)
   const tabX = useRef(new Map<SearchCategory, number>())
@@ -96,6 +99,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     router.replace(instrumentHref(exchange, symbol) as never)
 
   const onPick = async (row: Instrument) => {
+    recents.remember(row)
     const { exchange, symbol } = row
     if (pick !== undefined) {
       // the chart that asked changes in place; a pick nobody waits for is browse mode's
@@ -138,8 +142,57 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     }
   }
 
+  const renderRow = ({ item }: { item: Instrument }) => (
+    <ResultRow
+      row={item}
+      inList={
+        current?.items.some((i) => i.exchange === item.exchange && i.symbol === item.symbol) ??
+        false
+      }
+      full={full}
+      listName={current?.name ?? 'the list'}
+      onPress={() => void onPick(item)}
+      onToggle={() => void onToggle(item)}
+      onOpen={
+        addTo === undefined || pick !== undefined
+          ? undefined
+          : () => {
+              recents.remember(item)
+              open(item.exchange, item.symbol)
+            }
+      }
+    />
+  )
+
   const body = () => {
-    if (!search.ready) return <EmptyState title="Type at least 2 letters" />
+    if (!search.ready) {
+      if (recents.rows.length === 0) return <EmptyState title="Type at least 2 letters" />
+      return (
+        <View testID="search-recents" style={styles.fill}>
+          <View style={styles.recentsHead}>
+            <Text variant="caption" tone="muted" style={styles.recentsTitle}>
+              Recent searches
+            </Text>
+            <Pressable
+              testID="search-recents-clear"
+              accessibilityRole="button"
+              accessibilityLabel="Clear recent searches"
+              onPress={recents.clear}
+              style={styles.clear}
+            >
+              <Text style={styles.clearLabel}>Clear</Text>
+            </Pressable>
+          </View>
+          <FlatList
+            data={recents.rows}
+            extraData={current}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={(r) => `${r.exchange}:${r.symbol}`}
+            renderItem={renderRow}
+          />
+        </View>
+      )
+    }
     if (search.error) return <ErrorState error={search.error} onRetry={search.retry} />
     if (search.all.length === 0) {
       if (search.loading) return <Skeleton />
@@ -162,25 +215,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
         extraData={current}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(r) => `${r.exchange}:${r.symbol}`}
-        renderItem={({ item }) => (
-          <ResultRow
-            row={item}
-            inList={
-              current?.items.some(
-                (i) => i.exchange === item.exchange && i.symbol === item.symbol,
-              ) ?? false
-            }
-            full={full}
-            listName={current?.name ?? 'the list'}
-            onPress={() => void onPick(item)}
-            onToggle={() => void onToggle(item)}
-            onOpen={
-              addTo === undefined || pick !== undefined
-                ? undefined
-                : () => open(item.exchange, item.symbol)
-            }
-          />
-        )}
+        renderItem={renderRow}
       />
     )
   }
@@ -280,5 +315,14 @@ const styles = StyleSheet.create({
   tabLabel: { fontSize: 14, fontWeight: '600' },
   full: { paddingHorizontal: 16, paddingTop: 8 },
   tabEmpty: { padding: 24 },
+  recentsHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 4 },
+  recentsTitle: {
+    flex: 1,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  clear: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  clearLabel: { fontWeight: '600' },
   center: { textAlign: 'center' },
 })

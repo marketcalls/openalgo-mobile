@@ -570,4 +570,88 @@ describe('SearchScreen', () => {
     const raw = h.kv.data.get('oa.p1.instruments') ?? ''
     expect(raw).toContain('"symbol":"ITC"')
   })
+
+  // UX review 2026-12-07: no recent searches. The phone keeps the last ten it opened or added.
+  describe('recent searches', () => {
+    const stored = (kv: ReturnType<typeof setup>['kv']) =>
+      JSON.parse(kv.data.get('oa.p1.recentSearches') ?? 'null') as { symbol: string }[] | null
+
+    test('a row opened from the results is remembered, and shows first when search opens again', async () => {
+      const h = setup()
+      const view = await render(h.ui())
+      expect(screen.queryByTestId('search-recents')).toBeNull()
+      expect(screen.getByText('Type at least 2 letters')).toBeOnTheScreen()
+      await type('it')
+      await settle()
+      await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+      await settle(0)
+      expect(stored(h.kv)?.map((r) => r.symbol)).toEqual(['ITC'])
+      await view.unmount()
+
+      await render(h.ui())
+      await settle(0)
+      const recents = screen.getByTestId('search-recents')
+      expect(recents).toHaveTextContent(/^Recent searches/)
+      expect(within(recents).getByTestId('search-row-NSE-ITC')).toHaveTextContent(/ITC LTD · NSE/)
+      // a recent is a result: its press opens the sheet, its toggle adds it
+      mockReplace.mockClear()
+      await act(async () => void fireEvent.press(screen.getByTestId('search-row-NSE-ITC')))
+      expect(mockReplace).toHaveBeenCalledWith(instrumentHref('NSE', 'ITC'))
+      expect(screen.getByTestId('search-toggle-NSE-ITC')).toBeOnTheScreen()
+      // typing hides them for the results
+      await type('ni')
+      await settle()
+      expect(screen.queryByTestId('search-recents')).toBeNull()
+    })
+
+    test('newest first, never twice, at most ten; Clear forgets them', async () => {
+      const s = (i: number) => ({ symbol: `S${i}`, exchange: 'NSE' })
+      const h = setup({ rows: [s(10), s(11), s(3)] })
+      // ten already, newest first: S9 to S0
+      h.kv.data.set(
+        'oa.p1.recentSearches',
+        JSON.stringify(Array.from({ length: 10 }, (_, i) => s(9 - i))),
+      )
+      await render(h.ui('default'))
+      await type('zz')
+      await settle()
+      for (const sym of ['S10', 'S11']) {
+        await act(async () => void fireEvent.press(screen.getByTestId(`search-open-NSE-${sym}`)))
+      }
+      // a repeat moves to the top
+      await act(async () => void fireEvent.press(screen.getByTestId('search-open-NSE-S3')))
+      await settle(0)
+      expect(stored(h.kv)?.map((r) => r.symbol)).toEqual([
+        'S3',
+        'S11',
+        'S10',
+        'S9',
+        'S8',
+        'S7',
+        'S6',
+        'S5',
+        'S4',
+        'S2',
+      ])
+      await type('')
+      await settle(0)
+      expect(screen.getAllByTestId(/^search-row-/)).toHaveLength(10)
+      const clear = screen.getByRole('button', { name: 'Clear recent searches' })
+      expect(clear).toHaveStyle({ minHeight: 44 })
+      await act(async () => void fireEvent.press(clear))
+      await settle(0)
+      expect(screen.queryByTestId('search-recents')).toBeNull()
+      expect(h.kv.data.has('oa.p1.recentSearches')).toBe(false)
+    })
+
+    test('a toggle alone (add or remove) is not a search the phone remembers', async () => {
+      const h = setup()
+      await render(h.ui())
+      await type('it')
+      await settle()
+      await act(async () => void fireEvent.press(screen.getByTestId('search-toggle-NSE-ITC')))
+      await settle(0)
+      expect(stored(h.kv)).toBeNull()
+    })
+  })
 })
