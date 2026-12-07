@@ -1433,6 +1433,8 @@ describe('server settings: what it shows and asks', () => {
     await setup()
     await renderRouter(ROUTES, { initialUrl: '/account/server' })
     expect(await screen.findByTestId('feed-test')).toHaveStyle({ backgroundColor: c.secondary })
+    // read once Save is live: a disabled button in dark dims its fill (UX re-score 2026-12-07)
+    await fireEvent.changeText(screen.getByTestId('server-url'), 'https://algo2.example.com')
     expect(screen.getByTestId('server-save')).toHaveStyle({ backgroundColor: c.primary })
   })
 
