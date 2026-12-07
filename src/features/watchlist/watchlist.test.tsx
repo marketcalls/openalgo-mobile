@@ -602,9 +602,10 @@ describe('WatchlistScreen', () => {
     expect(screen.getByTestId('wl-count')).toHaveTextContent('7/250')
     const tab = screen.getByTestId('wl-tab-default')
     expect(tab).toBeSelected()
+    // the theme's tab underline, as Search's categories have (UX review 2026-12-07)
     expect(tab).toHaveStyle({
       borderBottomWidth: 2,
-      borderBottomColor: buildTheme('dark').c.primary,
+      borderBottomColor: buildTheme('dark').ui.tabIndicator,
     })
     expect(tab).toHaveTextContent('Watchlist')
   })

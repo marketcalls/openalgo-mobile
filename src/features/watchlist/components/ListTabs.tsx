@@ -20,7 +20,7 @@ export function ListTabs(p: {
   onMenu: (id: string) => void
   onManage: () => void
 }) {
-  const { c } = useTheme()
+  const { c, ui } = useTheme()
   return (
     <View style={[styles.bar, { borderBottomColor: c.border }]}>
       <ScrollView
@@ -43,7 +43,10 @@ export function ListTabs(p: {
               }}
               onPress={() => p.onSelect(l.id)}
               onLongPress={() => p.onMenu(l.id)}
-              style={[styles.tab, { borderBottomColor: selected ? c.primary : 'transparent' }]}
+              style={[
+                styles.tab,
+                { borderBottomColor: selected ? ui.tabIndicator : 'transparent' },
+              ]}
             >
               <Text
                 numberOfLines={1}
