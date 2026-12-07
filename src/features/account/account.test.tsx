@@ -2105,6 +2105,46 @@ describe('lost phone (design 12.6, device-only design 4.2)', () => {
     expect(screen.queryByText(/Device sign-in avoids this/)).toBeNull()
     expect(screen.getByTestId('lost-step-1')).not.toHaveTextContent(/all devices/i)
   })
+
+  // UX review 2026-12-07: the steps named the page; now the phone opens it, and copies the name
+  test("a button opens the web's Connected devices page at this server, in the browser", async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    const open = await screen.findByTestId('lost-open-devices')
+    expect(open).toHaveProp('accessibilityRole', 'link')
+    // the address it opens, under its name
+    expect(open).toHaveTextContent(`Open Connected devices${ORIGIN}/devices`)
+    jest.mocked(Linking.openURL).mockClear()
+    await userEvent.press(open)
+    expect(jest.mocked(Linking.openURL).mock.calls).toEqual([[`${ORIGIN}/devices`]])
+    // the app stays where it was
+    expect(screen).toHavePathname('/account/lost-phone')
+  })
+
+  test("Copy device name puts this phone's name on the clipboard, to find it in the list", async () => {
+    const clipboard: { setStringAsync: jest.Mock } = jest.requireMock('expo-clipboard')
+    clipboard.setStringAsync.mockClear()
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    await userEvent.press(await screen.findByTestId('lost-copy-name'))
+    expect(clipboard.setStringAsync).toHaveBeenCalledWith('Pixel 8')
+    expect(await screen.findByTestId('lost-copy-name')).toHaveTextContent('Copied')
+  })
+
+  test('a browser that will not open is logged, not thrown', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('no browser'))
+    const warn = jest.spyOn(log, 'warn')
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/lost-phone' })
+    await userEvent.press(await screen.findByTestId('lost-open-devices'))
+    await waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        'account',
+        'could not open Connected devices',
+        expect.any(Error),
+      ),
+    )
+  })
 })
 
 describe('diagnostics: the sign-in (design 12.1)', () => {
