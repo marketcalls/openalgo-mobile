@@ -4,7 +4,8 @@
 // with their grid lines: at most one label per LABEL_PX of axis, evenly spaced on a grid through the
 // first line's strike (ATM or Max Pain), every line's strike among them (thinTicks). The grid's step
 // follows the strikes in view, so a pinch to a few strikes labels each of them, and a pan keeps the
-// same strikes labelled. Labels are hidden with `visibility`, which keeps Plotly's measurements.
+// same strikes labelled. Labels are hidden with `visibility`, so Plotly's layout of them stays, and
+// a shown label the plot's edge would cut is hidden too.
 import { LABEL_PX, lineIndexes, thinTicks } from './phoneFigure'
 
 type Datum = { __data__?: { x?: unknown } }
@@ -38,9 +39,22 @@ export function thinStrikeLabels(gd: Graph): void {
   // the whole axis at the step the strikes in view need: a pan keeps the same strikes labelled
   const max = Math.max(1, Math.floor((n * room) / inView))
   const keep = new Set(thinTicks(n, max, lineIndexes(gd.layout?.shapes)))
+  const shownTexts: SVGTextElement[] = []
   for (const g of ticks) {
     const text = g.querySelector('text')
-    if (text) text.style.visibility = keep.has(indexOf(g)) ? '' : 'hidden'
+    if (!text) continue
+    const kept = keep.has(indexOf(g))
+    text.style.visibility = kept ? '' : 'hidden'
+    if (kept) shownTexts.push(text)
+  }
+  // Plotly's own check is off (phoneFigure.ts): a shown label cut by the plot's edge goes, as
+  // Plotly's 'hide past div' would hide it, measuring only the few shown
+  const edge = gd.getBoundingClientRect()
+  for (const text of shownTexts) {
+    const box = text.getBoundingClientRect()
+    if (box.width > 0 && (box.left < edge.left || box.right > edge.right)) {
+      text.style.visibility = 'hidden'
+    }
   }
   for (const path of grid) {
     ;(path as SVGElement).style.visibility = keep.has(indexOf(path)) ? '' : 'hidden'

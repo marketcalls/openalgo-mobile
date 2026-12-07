@@ -72,6 +72,27 @@ test('a label hidden on one draw shows again on the next if it is kept', () => {
   expect(shown(gd)).not.toContain(4)
 })
 
+test("a shown label the plot's edge would cut is hidden; the others are measured, never all", () => {
+  const { gd } = chart(all)
+  const rect = (left: number, width: number) =>
+    ({ left, right: left + width, width, top: 0, bottom: 14, height: 14 }) as DOMRect
+  gd.getBoundingClientRect = () => rect(0, 360)
+  const measured: number[] = []
+  for (const g of gd.querySelectorAll('g.xtick')) {
+    const x = (g as Element & { __data__: { x: number } }).__data__.x
+    // the last shown label (43) runs 10 px past the plot's right edge
+    ;(g.querySelector('text') as SVGTextElement).getBoundingClientRect = () => {
+      measured.push(x)
+      return rect(x === 43 ? 340 : 48 + x * 6, 30)
+    }
+  }
+  thinStrikeLabels(gd as never)
+  expect(shown(gd)).toEqual([3, 13, 23, 33])
+  // its grid line stays, as Plotly's 'hide past div' kept it
+  expect(gridShown(gd)).toEqual([3, 13, 23, 33, 43])
+  expect(measured.sort((a, b) => a - b)).toEqual([3, 13, 23, 33, 43])
+})
+
 test("any other chart's ticks are left alone", () => {
   const { gd } = chart(all, { tickvals: [0, 10, 20, 30, 40] })
   thinStrikeLabels(gd as never)
