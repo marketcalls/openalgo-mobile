@@ -14,9 +14,9 @@
     }
   },
   "baseline": {
-    "android": 6759038,
-    "ios": 6653914,
-    "chartDom": 2145569,
+    "android": 6760311,
+    "ios": 6655388,
+    "chartDom": 2152891,
     "toolDom": 4152450,
     "toolDomPages": {
       "OptionToolsDom": 1962762,

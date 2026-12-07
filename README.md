@@ -34,7 +34,7 @@ entered.
 
 ## Setup
 
-What the server and the phone need (`docs/releases/v0.4.0.md` gives the same steps for users):
+What the server and the phone need (`docs/releases/v0.5.0.md` gives the same steps for users):
 
 - **OpenAlgo 2.0.3.7 or later**, and **2.0.3.8** recommended: it closes a sign-in gap over HTTPS
   and shows device sign-in events on OpenAlgo web's Diagnostics.
@@ -50,8 +50,8 @@ What the server and the phone need (`docs/releases/v0.4.0.md` gives the same ste
   port, so prices refresh every few seconds instead of streaming.
 - **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
   From 0.4.0 there is a Google Play build too: CI builds it as an AAB next to the APK (artifact
-  `android-aab`), without the GitHub update check, and 0.4.0's AAB is the first Play upload. The
-  Play listing is not published yet; `docs/play/README.md` lists what is left.
+  `android-aab`), without the GitHub update check, and 0.4.0's AAB is the first Play upload. It
+  went to Google Play's review on 4 December 2026; `docs/play/README.md` has the state.
 
 ## Signing in
 
@@ -79,7 +79,7 @@ Key page): signed-in devices use it on the server and never see it.
   included (a lost phone); changing the OpenAlgo password signs out every device. A phone the
   server signed out says so and offers **Sign in again**.
 
-## Features (0.4.0)
+## Features (0.5.0)
 
 - **Watchlist**: Kite-style list tabs, a Search & add bar with the list's count, sort (as added,
   A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
@@ -99,6 +99,10 @@ Key page): signed-in devices use it on the server and never see it.
   - **More** holds the chart type, Settings, Objects, Go to date, Market depth and the chart setup
     line.
 
+  It opens on the latest candles at the phone's zoom, whatever view was saved. A tap on a candle
+  marks it and shows its time, open, high, low, close and volume; back in time, a round button at
+  the bottom right returns to the latest candles at the same zoom. The interval sheet ticks the
+  chart's interval.
   Open orders and positions are drawn on it, a long press starts an order at a price, and
   one-tap chart trading (Account → One-tap trading, off by default) sends the quantity set there.
   Its candles are built and repaired as OpenAlgo web's `/trading` builds and repairs them: every
@@ -123,7 +127,26 @@ Key page): signed-in devices use it on the server and never see it.
   every file, database and setting out of cloud backup and device-to-device transfer
   (`plugins/withNoBackup.js`).
 
-## What changed since 0.3.0
+## What changed since 0.4.0
+
+- **Chart, opens on the latest candles at the phone's zoom** (`src/dom/chart/phoneView.ts`): a saved
+  view is no longer restored, from chart sync or the phone's own state. OpenAlgo web saves its
+  view with its layout: the visible bars as bar positions, its bar spacing, and navigation
+  defaults stored as `{ defaultVisibleBars: 0 }` with no bar spacing. Restored on the phone, the
+  positions could land on old candles, and the missing spacing made every open, reset and
+  interval change fit the whole history at the minimum spacing: about 330 hairline candles. The
+  phone now opens every chart, and every new interval, on its latest candles at 8 px a candle
+  (about 45 on a phone). Studies, settings, chart type and drawings still come from the web.
+- **Chart, tap a candle** (`src/dom/chart/touchAids.ts`): a tap on the price pane marks the candle
+  and shows a card with its time, O, H, L, C and volume, and the studies' legends read it; a tap
+  on the same candle hides it. A drag still pans and a long press is still the price menu.
+- **Chart, back to the latest candles**: once the newest candle is off the right edge, a round
+  button at the bottom right of the price pane brings it back at the same zoom.
+- **Interval sheet**: the chart's interval is ticked, in bold on a tinted row.
+- **Over a 0.4.0 install**: 0.5.0 installs over it (same package and certificate), stays signed
+  in, and keeps the watchlists, the chart drawings and the settings.
+
+## What changed in 0.4.0
 
 - **Chart, missed candles at once**: when the live feed comes back, and when the app returns
   from the background or the phone wakes, the chart asks OpenAlgo's history for its last candles
@@ -153,6 +176,7 @@ Key page): signed-in devices use it on the server and never see it.
 - **Over a 0.3.0 install**: 0.4.0 installs over it (same package and certificate), stays signed
   in, and keeps the watchlists, the chart drawings and the settings, as it does over 0.2.0. Over
   a 0.1.0 install it does what 0.2.0 did (`docs/releases/v0.2.0.md`, Upgrading from 0.1.0).
+  0.5.0 does the same over each of them.
 
 ## Tools
 
@@ -200,6 +224,8 @@ interval favourites and the drawings. The phone follows the first chart of the w
   screen as it is.
 - **Changes here are temporary.** A study added or a line drawn on the phone lasts until the app
   is opened again, when the web's setup comes back. Alerts never sync.
+- **The view is the phone's own.** The web's scroll position, zoom and default-view settings stay
+  on the web: the phone opens on its latest candles at its own zoom (0.5.0).
 - **The line.** The last row of the chart's More says "Chart setup comes from OpenAlgo web"
   (or why not: offline with no copy yet, nothing saved on the web, a device without Charts, an app
   that needs an update). Tap it for what the phone left out and why. A device signed in without
@@ -217,12 +243,12 @@ interval favourites and the drawings. The phone follows the first chart of the w
 Each release has `openalgo-mobile-<version>.apk` and `openalgo-mobile-<version>.apk.sha256`.
 
 - **The APK's SHA-256**: with both files in one folder,
-  `shasum -a 256 -c openalgo-mobile-0.4.0.apk.sha256` (macOS) or
-  `sha256sum -c openalgo-mobile-0.4.0.apk.sha256` (Linux). GitHub also shows the digest beside
+  `shasum -a 256 -c openalgo-mobile-0.5.0.apk.sha256` (macOS) or
+  `sha256sum -c openalgo-mobile-0.5.0.apk.sha256` (Linux). GitHub also shows the digest beside
   the APK.
 - **The signing certificate's SHA-256**, the same for every release since 0.1.0:
   `FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55`.
-  `apksigner verify --print-certs openalgo-mobile-0.4.0.apk` prints it in lower case without the
+  `apksigner verify --print-certs openalgo-mobile-0.5.0.apk` prints it in lower case without the
   colons. An APK signed with another certificate is not a release, and it does not install over
   one.
 
@@ -309,7 +335,7 @@ job gates the builds. Open the run under the **Actions** tab and download from
 Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-version-code <n>`
 checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
 signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
-release's (v0.3.0's is 33). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
+release's (v0.4.0's is 39). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
 its `.sha256`, in the release asset's format; it exits 1 on any mismatch. Given an `.aab` and
 `--bundletool <bundletool-all jar>`, it checks the Play build the same way, with Play's target SDK
 and distribution play, and writes `openalgo-mobile-<x.y.z>.aab` and its `.sha256`.
