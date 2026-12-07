@@ -15,13 +15,7 @@
 // the first loaded candle, or a date and time from native's sheet; play, pause, a step either way, a
 // seek to any candle, and speeds up to 30x; a large faint REPLAY over the plot while it runs; the
 // state to native, at most ten times a second while playing, at once on every other change.
-import {
-  type Bar,
-  type BarsRequest,
-  type DataFeed,
-  ReplayController,
-  type ReplayState,
-} from 'openalgo-charts'
+import { type Bar, type BarsRequest, type DataFeed, ReplayController } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
 import { type ChartCommand, type ChartReplayState, REPLAY_SPEEDS } from '~/dom/bridge/protocol'
 import { DAY_SECONDS, lookbackDays } from './lookback'
@@ -102,7 +96,6 @@ export function attachReplay(
   let phase: ReplayPhase = 'off'
   let speed = 1
   let controller: ReplayController | null = null
-  let frame: ReplayState | null = null
   let loading: AbortController | null = null
   let lastReport = 0
   let pendingReport: ReturnType<typeof setTimeout> | null = null
@@ -135,7 +128,8 @@ export function attachReplay(
       const all = bars()
       return { ...OFF(speed, all), phase, from: all[0]?.time ?? null, to: all.at(-1)?.time ?? null }
     }
-    const s = frame ?? controller.state()
+    // the engine's own state: the last frame's says playing after replay:end stopped it
+    const s = controller.state()
     return {
       phase,
       index: s.index,
@@ -184,7 +178,6 @@ export function attachReplay(
       }
       controller = null
     }
-    frame = null
     w.dataController?.setPaused(false)
     void w.dataController?.refresh().catch(() => {})
     o.setLive(true)
@@ -232,12 +225,9 @@ export function attachReplay(
         ...(sub?.length ? { subBars: sub } : {}),
         startTime,
         speed,
-        onFrame: (s) => {
-          frame = s
-          send(!s.playing)
-        },
+        // while playing, at most ten reports a second; a pause, a step or a seek at once
+        onFrame: (s) => send(!s.playing),
       })
-      frame = controller.state()
       setPhase('active')
     } catch {
       // history the engine cannot replay (no close times, too few candles): back as it was
@@ -270,7 +260,7 @@ export function attachReplay(
     const at = time === undefined ? -1 : all.findIndex((b) => b.time === time)
     const bar = all[at]
     if (bar === undefined) return
-    e.stopPropagation()
+    // the pointerup goes on to the page's other listeners: the long press's must see it end
     void start({ time: replayTiming(w.interval(), chart.timezone()).barEndTime(bar, at) })
   }
   plot.addEventListener('pointerdown', onDown, true)

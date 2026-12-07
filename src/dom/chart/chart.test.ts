@@ -1390,6 +1390,14 @@ describe('ChartDom', () => {
     const last = () => states().at(-1)
     const full = w.chart.primarySeries()?.getData().length ?? 0
     expect(full).toBeGreaterThan(1_000)
+    // a tradeable instrument, so the long press would open the price menu
+    page.push(CHART_TOPICS.meta, {
+      exchange: 'NFO',
+      symbol: 'NIFTY29DEC26FUT',
+      tick: 0.05,
+      lots: true,
+      quoteOnly: false,
+    })
     page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'arm' })
     await waitFor(() => last()?.phase === 'picking')
     expect(last()).toMatchObject({ index: -1, total: full, playing: false, speed: 1 })
@@ -1404,6 +1412,15 @@ describe('ChartDom', () => {
     })
     await waitFor(() => last()?.phase === 'active')
     expect(cardOf(w).style.display).toBe('none')
+    // the starting tap is no long press: the price menu never opens, then or while replay runs
+    const priceMenus = () =>
+      page.sent.filter((m) => m.kind === 'intent' && m.intent.type === 'priceMenu').length
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    expect(priceMenus()).toBe(0)
+    await act(async () => touch(plotOf(w), 'pointerdown', 200, 300))
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    await act(async () => touch(plotOf(w), 'pointerup', 200, 300))
+    expect(priceMenus()).toBe(0)
     expect(last()).toMatchObject({ index: picked, total: full, playing: false })
     expect(w.chart.primarySeries()?.getData().length).toBe(picked + 1)
     // the finer candles, one rung down (REPLAY_SUB: 15m over 5m)
@@ -1426,6 +1443,10 @@ describe('ChartDom', () => {
     expect(w.chart.primarySeries()?.getData().length).toBe(picked + 11)
     page.push(CHART_TOPICS.command, { cmd: 'replaySpeed', speed: 30 })
     await waitFor(() => last()?.speed === 30)
+    // played to its end, it says it has stopped (the engine's state, not the last frame's)
+    page.push(CHART_TOPICS.command, { cmd: 'replaySeek', index: full - 2 })
+    page.push(CHART_TOPICS.command, { cmd: 'replay', op: 'play' })
+    await waitFor(() => last()?.index === full - 1 && last()?.playing === false, 8000)
 
     // exit: the whole series, the data owner on and asked once at once, no marker
     const before = histories().length
@@ -1436,7 +1457,7 @@ describe('ChartDom', () => {
     await waitFor(() => histories().length > before)
     expect(mark?.style.display).toBe('none')
     expect(page.errors()).toEqual([])
-  })
+  }, 20_000)
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
     const empty = await mountChart({ answer: (m) => (isHistory(m) ? ok([]) : undefined) })
