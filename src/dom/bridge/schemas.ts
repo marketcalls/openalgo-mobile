@@ -5,6 +5,7 @@ import {
   BRIDGE_VERSION,
   CHART_TYPE_ID,
   type ChartIntent,
+  CUSTOM_INTERVAL_CODE,
   CUSTOM_JS_PROBES,
   type DomToNative,
   DROPPED_REASONS,
@@ -232,7 +233,16 @@ const eventMsg = z.discriminatedUnion('name', [
         .max(MAX_FAVOURITES)
         .nullable()
         .optional(),
+      // the custom intervals the page can build (0.5.0)
+      custom: z.array(z.string().regex(CUSTOM_INTERVAL_CODE)).max(MAX_FAVOURITES).optional(),
     }),
+  }),
+  z.strictObject({
+    v,
+    kind: z.literal('event'),
+    name: z.literal('intervals'),
+    custom: z.array(z.string().regex(CUSTOM_INTERVAL_CODE)).max(MAX_FAVOURITES),
+    refused: z.string().regex(CUSTOM_INTERVAL_CODE).optional(),
   }),
   z.strictObject({
     v,

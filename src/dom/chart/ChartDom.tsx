@@ -19,6 +19,7 @@ import { registeredIndicators } from 'openalgo-charts'
 import {
   type AsyncStorageLike,
   createWidget,
+  type TimeframePreferences,
   type Widget,
   type WidgetBusEvents,
 } from 'openalgo-charts/widget'
@@ -40,7 +41,7 @@ import { probeCsp } from '~/dom/web/csp'
 import { guardLinks } from '~/dom/web/links'
 import { createBridgedSocketFactory } from '~/dom/web/socket'
 import { createBridgedStorage, safeLocalStorage } from '~/dom/web/storage'
-import type { SessionCalendars } from './calendars'
+import { type SessionCalendars, sessionCalendarOf } from './calendars'
 import {
   chartTypeList,
   createStateReporter,
@@ -48,8 +49,16 @@ import {
   runCommand,
   savedFavourites,
 } from './commands'
+import {
+  addCustom,
+  customList,
+  phoneTimeframePreferences,
+  removeCustom,
+  TIMEFRAMES_KEY,
+} from './customIntervals'
 import { type CustomJs, loadCustomModules, type WorkerDeps } from './customModules'
 import { createChartFeeds } from './feeds'
+import { widgetIntervals } from './intervals'
 import { attachLiveCandles, type LiveCandles } from './liveCandles'
 import { createLiveSocket, type LiveSocket } from './liveSocket'
 import { DOM_BUNDLE } from './marker'
@@ -193,6 +202,14 @@ function openPage(
   // The floating bar's side (design 4): the intervals the widget offers, the web's interval
   // favourites for ready, and the state it reports from ready on.
   let offered: readonly string[] = []
+  // custom intervals (customIntervals.ts): the resampler, the interval record and the feed's test
+  let resampler: {
+    provider: Parameters<Widget['chart']['setBarsProvider']>[0]
+    destroy(): void
+  } | null = null
+  let preferences: TimeframePreferences | null = null
+  let canBuild: (code: string) => boolean = () => false
+  const customNow = () => (preferences === null ? [] : customList(preferences, canBuild))
   let favourites: string[] | null = null
   let reporter: { report(): void; dispose(): void } | null = null
   let stopCommands: (() => void) | null = null
@@ -231,6 +248,7 @@ function openPage(
           csp,
           chartTypes: chartTypeList(),
           favourites,
+          custom: customNow(),
         }
         if (run !== null) {
           const { dropped, customJs } = run.report()
@@ -254,7 +272,29 @@ function openPage(
     stopCommands = client.onPush(CHART_TOPICS.command, (p) => {
       // a command the page cannot read, or one for a page closing, changes nothing
       if (!isChartCommand(p) || disposed || w.isDestroyed) return
-      if (runCommand(w, p, offered)) r.report()
+      if (p.cmd === 'addInterval' || p.cmd === 'removeInterval') {
+        if (preferences === null) return
+        const done =
+          p.cmd === 'addInterval'
+            ? addCustom(preferences, p.code, { offered, canBuild })
+            : removeCustom(preferences, p.code, w.interval())
+              ? p.code
+              : null
+        send({
+          v: 1,
+          kind: 'event',
+          name: 'intervals',
+          custom: customNow(),
+          ...(done === null ? { refused: p.code } : {}),
+        })
+        // an interval added is shown at once, as the web's dialog does
+        if (p.cmd === 'addInterval' && done !== null) {
+          w.setInterval(done)
+          r.report()
+        }
+        return
+      }
+      if (runCommand(w, p, [...offered, ...customNow()])) r.report()
     })
   }
 
@@ -309,26 +349,63 @@ function openPage(
         : await startSetup({ setup, bridged, register: () => registerCode(setup) })
     // the phone's own view on every open (phoneView.ts): the saved state is read without its view
     const storage = phoneViewStorage(run?.storage ?? bridged)
-    const [saved, stars] = await Promise.all([
+    const [saved, stars, timeframesText] = await Promise.all([
       run === null ? savedInterval(storage) : run.interval,
       savedFavourites(storage),
+      Promise.resolve(storage.getItem?.(TIMEFRAMES_KEY) ?? null).catch(() => null),
     ])
     favourites = stars
     if (disposed) return
-    const feeds = createChartFeeds(client)
+    // the calendars first: the timeframe feed reads them to build custom intervals (timeframes.ts)
+    const sessions = sessionCalendarOf(init.calendars)
+    calendars = sessions
+    if (pendingCalendars) sessions.replace(pendingCalendars)
+    const native = widgetIntervals(init.intervals)
+    const feeds = createChartFeeds(client, {
+      nativeIntervals: native,
+      calendar: (request) => sessions.calendarOf(request),
+      revision: () => sessions.revision(),
+    })
+    resampler = feeds.timeframes
+    // OpenAlgo web's interval favourites and custom intervals (customIntervals.ts)
+    const prefs = phoneTimeframePreferences(
+      storage,
+      typeof timeframesText === 'string' ? timeframesText : null,
+      native,
+    )
+    preferences = prefs
+    // the widget's own test (its canSelectInterval): the feed resolves a plan for the interval
+    canBuild = (code) => {
+      const resolve = feeds.feed.resolve
+      if (resolve === undefined) return false
+      try {
+        resolve({
+          symbol: widget?.symbol() ?? init.inst.symbol,
+          exchange: widget?.exchange() ?? init.inst.exchange,
+          interval: code,
+        })
+        return true
+      } catch {
+        return false
+      }
+    }
     const options = widgetOptions(init, {
       scheme: scheme(),
       feed: feeds.feed,
       storage: tellingStateWrites(storage, () => stateWritten?.()),
       saved,
+      calendars: sessions,
+      timeframePreferences: prefs,
+      custom: customList(prefs, canBuild),
     })
     offered = options.intervals ?? []
-    calendars = options.sessionCalendar
-    if (pendingCalendars) calendars.replace(pendingCalendars)
     const live = createLiveSocket(createBridgedSocketFactory(client))
     socket = live
     const w = createWidget(root, options)
     widget = w
+    // a study that asks for another interval's bars gets them from the resampler, as on the web
+    // (terminal.ts:2903)
+    if (resampler !== null) w.chart.setBarsProvider(resampler.provider)
     withoutDownloads(w)
     // The widget's own Theme control would put the library's teal and off-red on the candles.
     stopPalette = keepAppPalette(w)
@@ -423,6 +500,7 @@ function openPage(
       candles?.dispose()
       trading?.dispose()
       aids?.dispose()
+      resampler?.destroy()
       widget?.destroy()
       socket?.close()
       custom?.dispose()

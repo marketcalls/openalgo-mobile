@@ -19,6 +19,8 @@ export type SessionCalendars = ((inst: InstrumentKey) => SessionCalendarSource |
    * OpenAlgo web's sessionCalendar is read at each tick (timeframeFeed.ts:83-99).
    */
   calendarOf(inst: InstrumentKey): SessionCalendar | null
+  /** Counts the pushes taken: the timeframe feed's plans key on it (timeframes.ts market key). */
+  revision(): string
 }
 
 /** The exchange whose calendar an instrument follows: an index trades the hours of its exchange
@@ -42,6 +44,7 @@ function build(calendars: Record<string, CalendarSpecJson>): Map<string, Session
 
 export function sessionCalendarOf(calendars: Record<string, CalendarSpecJson>): SessionCalendars {
   let current = build(calendars)
+  let pushes = 0
   const sources = new Map<string, SessionCalendarSource>()
 
   const sourceOf = (exchange: string): SessionCalendarSource => {
@@ -63,8 +66,10 @@ export function sessionCalendarOf(calendars: Record<string, CalendarSpecJson>): 
   return Object.assign(forInstrument, {
     replace(next: Record<string, CalendarSpecJson>) {
       current = build(next)
+      pushes += 1
     },
     calendarOf: (inst: InstrumentKey): SessionCalendar | null =>
       current.get(calendarExchange(inst.exchange)) ?? null,
+    revision: () => String(pushes),
   })
 }

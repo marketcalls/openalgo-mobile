@@ -958,6 +958,8 @@ describe('ChartDom', () => {
       csp: true,
       chartTypes: chartTypeList(),
       favourites: null,
+      // no custom intervals in a page without the web's record (0.5.0)
+      custom: [],
     })
     const history = page.sent.find(isHistory)
     expect(history).toMatchObject({
@@ -1325,6 +1327,58 @@ describe('ChartDom', () => {
     expect(view.to).toBeCloseTo(n - 1 + 4, 0)
     expect(view.to - view.from).toBeCloseTo(50, 0)
     expect(button.style.display).toBe('none')
+  })
+
+  // Custom intervals (customIntervals.ts, timeframes.ts): as on OpenAlgo web's /trading, an interval
+  // the server does not serve is built from one it does, in the exchange's session.
+  test("a custom interval is added, shown at once and built from the server's 1m in 7-minute candles from 09:15; one the data cannot build is refused; a custom one goes", async () => {
+    const { page, w, histories } = await openNifty15m({ width: 360 })
+    const intervalsEvents = () =>
+      page.sent.flatMap((m) =>
+        m.kind === 'event' && m.name === 'intervals'
+          ? [{ custom: m.custom, refused: m.refused }]
+          : [],
+      )
+    expect(page.ready()?.info.custom).toEqual([])
+    const asked = histories().length
+    page.push(CHART_TOPICS.command, { cmd: 'addInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 1 && w.interval() === '7m')
+    expect(intervalsEvents()[0]).toEqual({ custom: ['7m'], refused: undefined })
+    await waitFor(() => (w.dataController?.bars().length ?? 0) > 0 && histories().length > asked)
+    // the server is asked for its 1m, never for a 7m it does not serve
+    expect(
+      histories()
+        .slice(asked)
+        .map((h) => h.interval),
+    ).toContain('1m')
+    expect(histories().map((h) => h.interval)).not.toContain('7m')
+    const IST = 19_800
+    const bars = w.dataController?.bars() ?? []
+    // every candle starts 7 minutes apart from the session's 09:15 IST
+    const minuteOfDay = (t: number) => ((((t + IST) % 86_400) + 86_400) % 86_400) / 60
+    expect(bars.every((b) => (minuteOfDay(b.time) - (9 * 60 + 15)) % 7 === 0)).toBe(true)
+    // the bar reports the new interval
+    await waitFor(() =>
+      page.sent.some(
+        (m) => m.kind === 'event' && m.name === 'chartState' && m.state.interval === '7m',
+      ),
+    )
+
+    // seconds need a seconds source: refused, nothing added
+    page.push(CHART_TOPICS.command, { cmd: 'addInterval', code: '45s' })
+    await waitFor(() => intervalsEvents().length === 2)
+    expect(intervalsEvents()[1]).toEqual({ custom: ['7m'], refused: '45s' })
+
+    // the one on screen stays; once another is shown, it goes
+    page.push(CHART_TOPICS.command, { cmd: 'removeInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 3)
+    expect(intervalsEvents()[2]).toEqual({ custom: ['7m'], refused: '7m' })
+    page.push(CHART_TOPICS.command, { cmd: 'interval', code: '15m' })
+    await waitFor(() => w.interval() === '15m')
+    page.push(CHART_TOPICS.command, { cmd: 'removeInterval', code: '7m' })
+    await waitFor(() => intervalsEvents().length === 4)
+    expect(intervalsEvents()[3]).toEqual({ custom: [], refused: undefined })
+    expect(page.errors()).toEqual([])
   })
 
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
@@ -2113,6 +2167,8 @@ describe('ChartDom', () => {
         chartTypes: chartTypeList(),
         // the web's interval favourites, from the reset's timeframes record
         favourites: ['15m', 'D'],
+        // the web's custom 2h, which the resampler builds from the server's 1h (0.5.0)
+        custom: ['2h'],
         // custom JavaScript is off on this platform: every study a custom module registered goes
         dropped: [
           { id: 'ema', reason: 'custom_js_off', file: 'my_ema.js' },
@@ -2407,6 +2463,7 @@ describe('ChartDom', () => {
         'bars',
         'chartTypes',
         'csp',
+        'custom',
         'favourites',
         'indicators',
         'mobile',

@@ -72,7 +72,7 @@ import {
   type JSONValue,
 } from '~/dom/bridge/protocol'
 import { DEFAULT_CALENDARS } from '~/market/chart/calendar'
-import { favouritesOf } from '~/market/chart/intervalSheet'
+import { favouritesOf, intervalName } from '~/market/chart/intervalSheet'
 import { FALLBACK_INTERVALS } from '~/market/chart/intervals'
 import { useChartIntervals, useSessionCalendars } from '~/market/chart/queries'
 import { awaitSymbolPick } from '~/market/chart/symbolPick'
@@ -94,7 +94,9 @@ import { EmptyState } from '~/ui/EmptyState'
 import { Skeleton } from '~/ui/Skeleton'
 import { StatusBadges } from '~/ui/StatusBadges'
 import { Text } from '~/ui/Text'
+import { toast } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
+import { AddIntervalSheet } from '../components/AddIntervalSheet'
 import { ChartBar } from '../components/ChartBar'
 import { ChartMoreSheet } from '../components/ChartMoreSheet'
 import { ChartNotices } from '../components/ChartNotices'
@@ -275,6 +277,9 @@ function Chart({ opening }: { opening: Inst }) {
   const [setupSheet, setSetupSheet] = useState(false)
   /** The interval sheet is open, with the page's facts as they were when it opened. */
   const [intervalSheet, setIntervalSheet] = useState<{ favourites: string[] | null } | null>(null)
+  // custom intervals (0.5.0): the page's list (ready, then each intervals event) and the add dialog
+  const [custom, setCustom] = useState<string[]>([])
+  const [addSheet, setAddSheet] = useState(false)
   /** The More sheet is open, with the page's chart types as they were when it opened. */
   const [moreSheet, setMoreSheet] = useState<{ chartTypes: ChartTypeChoice[] } | null>(null)
   const { stars, star } = useIntervalStars(s.profile.get().id, epoch)
@@ -454,10 +459,18 @@ function Chart({ opening }: { opening: Inst }) {
           chartTypes: e.info.chartTypes ?? [],
           favourites: e.info.favourites ?? null,
         }
+        setCustom(e.info.custom ?? [])
         return
       }
       case 'chartState':
         setBarState(e.state)
+        return
+      case 'intervals':
+        setCustom(e.custom)
+        // the web's words for an interval the data cannot build (TimeframeMenu.tsx)
+        if (e.refused !== undefined) {
+          toast(`The current data source cannot build ${intervalName(e.refused)}.`)
+        }
         return
       case 'error': {
         // The library's own words for a failed first load, whatever the server said (preflight
@@ -746,12 +759,25 @@ function Chart({ opening }: { opening: Inst }) {
           favourites={favouritesOf({
             web: intervalSheet.favourites,
             stars,
-            offered: intervals ?? FALLBACK_INTERVALS,
+            offered: [...(intervals ?? FALLBACK_INTERVALS), ...custom],
           })}
           onRange={(id) => command({ cmd: 'range', id })}
           onInterval={(code) => command({ cmd: 'interval', code })}
           onStar={star}
           onClose={() => setIntervalSheet(null)}
+          custom={custom}
+          onAddCustom={() => {
+            setIntervalSheet(null)
+            setAddSheet(true)
+          }}
+          onRemoveCustom={(code) => command({ cmd: 'removeInterval', code })}
+        />
+      ) : null}
+      {addSheet ? (
+        <AddIntervalSheet
+          seconds={(intervals ?? FALLBACK_INTERVALS).some((c) => /^\d*s$/.test(c))}
+          onAdd={(code) => command({ cmd: 'addInterval', code })}
+          onClose={() => setAddSheet(false)}
         />
       ) : null}
       {moreSheet !== null ? (

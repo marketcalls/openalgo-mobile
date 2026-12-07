@@ -1389,6 +1389,38 @@ describe('the bar', () => {
     expect(text('chart-bar-interval')).toBe('15m')
   })
 
+  test("custom intervals (0.5.0): the page's list joins the sheet, the add dialog posts the code, a removal posts it, and a refusal is said in the web's words", async () => {
+    await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
+    await open()
+    await load()
+    await ready(120, { custom: ['7m'] })
+    await event({
+      name: 'chartState',
+      state: { interval: '5m', chartType: 'candlestick', drawing: false },
+    })
+    await press('chart-bar-interval')
+    expect(screen.getByTestId('interval-row-7MIN')).toBeTruthy()
+    await press('interval-remove-7MIN')
+    await settle()
+    expect(pushes(CHART_TOPICS.command)).toEqual([{ cmd: 'removeInterval', code: '7m' }])
+    await event({ name: 'intervals', custom: [] })
+    expect(screen.queryByTestId('interval-row-7MIN')).toBeNull()
+
+    // the last row opens the dialog in place of the sheet
+    await press('interval-add-custom')
+    expect(screen.queryByTestId('interval-sheet')).toBeNull()
+    await act(async () => {
+      fireEvent.changeText(screen.getByTestId('interval-add-count'), '45')
+    })
+    await press('interval-add-confirm')
+    await settle()
+    expect(pushes(CHART_TOPICS.command).at(-1)).toEqual({ cmd: 'addInterval', code: '45m' })
+    expect(screen.queryByTestId('interval-add-sheet')).toBeNull()
+    await event({ name: 'intervals', custom: [], refused: '45m' })
+    expect(text('toast')).toBe('The current data source cannot build 45 minutes.')
+    await pass(5_000)
+  })
+
   test("a range posts its id; favourites come from the page's ready and the stars", async () => {
     await setup({ 'POST /api/v1/intervals': success(SHEET_INTERVALS) })
     await open()

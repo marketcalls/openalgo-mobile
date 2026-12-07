@@ -83,6 +83,8 @@ export type ChartReady = {
   chartTypes?: ChartTypeChoice[]
   /** The web's starred interval codes the page holds; null when it holds none, absent when unknown. */
   favourites?: string[] | null
+  /** The custom intervals the page can build (0.5.0): the web's and the phone's own. */
+  custom?: string[]
 }
 
 export type DomRequest = {
@@ -116,6 +118,11 @@ export type DomEvent = { v: typeof BRIDGE_VERSION; kind: 'event' } & (
   | { name: 'ready'; info: ChartReady }
   /** What the floating bar shows of the page: sent after ready, then on each change. */
   | { name: 'chartState'; state: ChartState }
+  /**
+   * The custom intervals after an addInterval or a removeInterval (0.5.0). `refused`: the code
+   * asked for, when the page did not add it (one the data cannot build, or not a whole number).
+   */
+  | { name: 'intervals'; custom: string[]; refused?: string }
   | { name: 'toolReady'; info: ToolReady }
   /** A CSP violation the tool page saw: its effective directive, never the blocked URL. */
   | { name: 'violation'; directive: string }
@@ -266,11 +273,40 @@ export type ChartCommand =
   | { cmd: 'open'; panel: ChartPanel }
   | { cmd: 'drawing'; on: boolean }
   | { cmd: 'symbol'; inst: Inst }
+  /** A custom interval (0.5.0): added, kept with the favourites, and shown at once. */
+  | { cmd: 'addInterval'; code: string }
+  /** A custom interval let go of; never the one on screen. */
+  | { cmd: 'removeInterval'; code: string }
 /** What the bar shows of the page: sent after ready, then on each change. */
 export type ChartState = { interval: string; chartType: string; drawing: boolean }
 export type ChartTypeChoice = { id: string; label: string }
 export const INTERVAL_CODE = /^\d{0,6}[smhdwDWMQY]$/
 export const CHART_TYPE_ID = /^[a-z0-9-]{1,32}$/
+/** A custom interval's code, as OpenAlgo web's dialog makes one (customTimeframeCode): a count of
+ *  1 to 100000 and a unit, the count left out for one day, week, month, quarter or year. */
+export const CUSTOM_INTERVAL_CODE = /^(?:[1-9]\d{0,5}[smh]|(?:[1-9]\d{0,5})?[DWMQY])$/
+
+/** Units of a custom interval, as the web's dialog names them, and their letters. */
+export const CUSTOM_INTERVAL_UNITS = {
+  seconds: 's',
+  minutes: 'm',
+  hours: 'h',
+  days: 'D',
+  weeks: 'W',
+  months: 'M',
+} as const
+export type CustomIntervalUnit = keyof typeof CUSTOM_INTERVAL_UNITS
+
+/**
+ * The code for `count` of `unit`, or null for a count that is not a whole number from 1 to 100000:
+ * OpenAlgo web's customTimeframeCode (openalgo-charts timeframe-preferences.ts), restated for
+ * native, which never imports the chart library.
+ */
+export function customIntervalCode(count: number, unit: CustomIntervalUnit): string | null {
+  if (!Number.isInteger(count) || count < 1 || count > 100_000) return null
+  const letter = CUSTOM_INTERVAL_UNITS[unit]
+  return count === 1 && /^[DWMQY]$/.test(letter) ? letter : `${count}${letter}`
+}
 
 const INST_EXCHANGE = /^[A-Z_]{2,16}$/
 function isInst(x: unknown): x is Inst {
@@ -304,6 +340,9 @@ export function isChartCommand(x: unknown): x is ChartCommand {
       return typeof o.on === 'boolean'
     case 'symbol':
       return isInst(o.inst)
+    case 'addInterval':
+    case 'removeInterval':
+      return typeof o.code === 'string' && CUSTOM_INTERVAL_CODE.test(o.code)
     default:
       return false
   }
