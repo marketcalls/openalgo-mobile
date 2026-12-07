@@ -206,6 +206,9 @@ Instrument sheet
   (an icon button: its label is "Add to {list}" or "Remove from {list}")
 - `inst-unknown`, `inst-buy` *, `inst-sell`, `inst-chart`, `inst-optionchain`, `inst-gtt` *
   ("Create GTT", while the server serves GTT for the broker in this mode)
+- what the account holds: `inst-held` ("You hold 100 @ 1,335.70") with `inst-held-pnl`
+  ("P&L -₹370.00 (-0.28%)", at the live price), and each open position's `inst-position`
+  ("Position -10 MIS @ 1,340.00") with its `inst-position-pnl`
 - the depth below them carries the Depth ids (`depth-ladder`, `depth-levels-{N}`,
   `depth-bid-{N}`, `depth-ask-{N}`, the totals)
 - at full height: `inst-quote-details` *, `inst-q-{FIGURE}` (not for flows: the figure is lower

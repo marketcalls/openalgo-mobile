@@ -365,6 +365,51 @@ describe("the account's own holding", () => {
     expect(screen.queryByTestId('inst-held')).toBeNull()
   })
 
+  // UX re-score 2026-12-07: the lines said what is held, not how it is doing
+  test('the holding and each position carry their P&L at the live price, in the colour of its sign', async () => {
+    const h = await open(
+      'NSE',
+      'RELIANCE',
+      {},
+      {
+        holdings: [
+          {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            product: 'CNC',
+            quantity: 100,
+            average_price: 1335.7,
+            pnl: -50,
+            pnlpercent: -0.04,
+          },
+        ],
+        positions: [
+          {
+            symbol: 'RELIANCE',
+            exchange: 'NSE',
+            product: 'MIS',
+            quantity: -10,
+            average_price: 1340,
+          },
+        ],
+      },
+    )
+    // before a price comes, the book's own figure
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L -₹50.00 (-0.04%)')
+    await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1332 }, 'ws'))
+    // (1332 - 1335.70) x 100, against 1,33,570 invested
+    expect(screen.getByTestId('inst-held')).toHaveTextContent('You hold 100 @ 1,335.70')
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L -₹370.00 (-0.28%)')
+    expect(screen.getByText('-₹370.00 (-0.28%)')).toHaveStyle({ color: trade.loss })
+    // a short gains as the price falls: (1340 - 1332) x 10
+    expect(screen.getByTestId('inst-position')).toHaveTextContent('Position -10 MIS @ 1,340.00')
+    expect(screen.getByTestId('inst-position-pnl')).toHaveTextContent('P&L +₹80.00 (+0.60%)')
+    expect(screen.getByText('+₹80.00 (+0.60%)')).toHaveStyle({ color: trade.profit })
+    // it follows the price
+    await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1340.7 }, 'ws'))
+    expect(screen.getByTestId('inst-held-pnl')).toHaveTextContent('P&L +₹500.00 (+0.37%)')
+  })
+
   test('nothing held: no line', async () => {
     await open('NSE', 'WIPRO', {}, { holdings: [], positions: [] })
     expect(screen.queryByTestId('inst-held')).toBeNull()
