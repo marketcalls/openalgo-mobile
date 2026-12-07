@@ -5,7 +5,15 @@
 // 8.3), and each row's toggle adds to or removes from the current watchlist (design 8.4).
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native'
 import type { Instrument } from '~/core/http/schemas'
 import { log } from '~/core/log/logger'
 import { deliverSymbolPick } from '~/market/chart/symbolPick'
@@ -19,12 +27,20 @@ import { Text } from '~/ui/Text'
 import { TOAST_MS } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
 import { MAX_QUERY, MAX_RESULTS, useSymbolSearch } from '../api'
-import { CATEGORY_LABEL, inCategory, SEARCH_CATEGORIES, type SearchCategory } from '../categories'
+import {
+  CATEGORY_LABEL,
+  CATEGORY_NOUN,
+  inCategory,
+  SEARCH_CATEGORIES,
+  type SearchCategory,
+} from '../categories'
 import { ResultRow } from '../components/ResultRow'
 
 /** The list the Watchlist tab showed last; the first list when the stored id names none. */
 const currentOf = (w: Watchlists) => w.lists.find((l) => l.id === w.activeId) ?? w.lists[0]
 const FULL_COPY = 'This list is full'
+/** The strip's faded edge, in dp (Android). */
+const TAB_FADE = 24
 const ADD_RESULT = {
   duplicate: 'Already in this list',
   full: `${FULL_COPY} (${WATCHLIST_LIMITS.items})`,
@@ -32,7 +48,7 @@ const ADD_RESULT = {
 } as const
 
 export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string }) {
-  const { c } = useTheme()
+  const { c, ui } = useTheme()
   const router = useRouter()
   const { watchlists } = useTrading()
   const [text, setText] = useState('')
@@ -53,6 +69,15 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     [],
   )
   const search = useSymbolSearch(text)
+  // a tab chosen past the edge scrolls into view, with the one before it showing
+  const strip = useRef<ScrollViewInstance>(null)
+  const tabX = useRef(new Map<SearchCategory, number>())
+  const choose = (cat: SearchCategory) => {
+    setTab(cat)
+    const x = tabX.current.get(cat)
+    if (x !== undefined)
+      strip.current?.scrollTo({ x: Math.max(0, x - TAB_FADE * 2), animated: true })
+  }
   const shown = useMemo(
     () => search.all.filter((r) => inCategory(r, tab)).slice(0, MAX_RESULTS),
     [search.all, tab],
@@ -125,7 +150,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
       return (
         <View style={styles.tabEmpty}>
           <Text testID="search-tab-empty" tone="muted" style={styles.center}>
-            {`No ${CATEGORY_LABEL[tab].toLowerCase()} in these results. Type more of the name.`}
+            {`No ${CATEGORY_NOUN[tab]} in these results. Type more of the name.`}
           </Text>
         </View>
       )
@@ -175,10 +200,13 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
         style={[styles.input, { color: c.foreground, borderColor: c.border }]}
       />
       <ScrollView
+        ref={strip}
+        testID="search-tabs"
         horizontal
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         accessibilityRole="tablist"
+        fadingEdgeLength={TAB_FADE}
         style={[styles.tabs, { borderBottomColor: c.border }]}
         contentContainerStyle={styles.tabsRow}
       >
@@ -190,8 +218,9 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
               testID={`search-tab-${cat}`}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
-              onPress={() => setTab(cat)}
-              style={[styles.tab, { borderBottomColor: on ? c.primary : 'transparent' }]}
+              onPress={() => choose(cat)}
+              onLayout={(e) => tabX.current.set(cat, e.nativeEvent.layout.x)}
+              style={[styles.tab, { borderBottomColor: on ? ui.tabIndicator : 'transparent' }]}
             >
               <Text
                 numberOfLines={1}
@@ -239,7 +268,8 @@ const styles = StyleSheet.create({
   },
   statusWrap: { position: 'absolute', left: 16, right: 16, bottom: 48, alignItems: 'center' },
   status: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, maxWidth: '100%' },
-  tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+  // never shrunk by a long list under it: that cut the selected tab's underline off
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth },
   tabsRow: { paddingHorizontal: 8 },
   tab: {
     minHeight: 44,

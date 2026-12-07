@@ -20,8 +20,20 @@ export const CATEGORY_LABEL: Readonly<Record<SearchCategory, string>> = {
   FUTURES: 'Futures',
   OPTIONS: 'Options',
   INDICES: 'Indices',
-  COMMODITIES: 'Commodities',
+  // short, so the strip's last tabs read as tabs past the edge, not a cut word
+  COMMODITIES: 'Commodity',
   CURRENCY: 'Currency',
+}
+
+/** What a tab holds, for "No futures in these results". */
+export const CATEGORY_NOUN: Readonly<Record<SearchCategory, string>> = {
+  ALL: 'symbols',
+  STOCKS: 'stocks',
+  FUTURES: 'futures',
+  OPTIONS: 'options',
+  INDICES: 'indices',
+  COMMODITIES: 'commodities',
+  CURRENCY: 'currency contracts',
 }
 
 /**

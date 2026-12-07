@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
+import { StyleSheet } from 'react-native'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
@@ -10,6 +11,7 @@ import { instrumentHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { WATCHLIST_LIMITS, WatchlistsSchema } from '~/market/watchlists/model'
 import { TOAST_MS, ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import SearchRoute from '../../app/(app)/search'
 import { DEBOUNCE_MS, normalizeQuery } from './api'
@@ -130,7 +132,9 @@ describe('SearchScreen', () => {
     expect(screen.getByTestId('search-tab-ALL')).toBeSelected()
     await type('ni')
     await settle()
-    const all = ['NSE-ITC', 'NSE_INDEX-NIFTY', 'NFO-NIFTY30DEC26FUT', 'NFO-NIFTY30DEC2624000CE']
+    // ranked (rank.ts): the matches first, a share or index before its contracts; ITC, which the
+    // fixture answers to any query, last
+    const all = ['NSE_INDEX-NIFTY', 'NFO-NIFTY30DEC26FUT', 'NFO-NIFTY30DEC2624000CE', 'NSE-ITC']
     expect(shown()).toEqual(all)
 
     await fireEvent.press(screen.getByTestId('search-tab-FUTURES'))
@@ -153,6 +157,21 @@ describe('SearchScreen', () => {
     expect(h.call).toHaveBeenCalledTimes(1)
     expect(h.call.mock.calls[0]?.slice(0, 2)).toEqual(['search', { query: 'NI' }])
     expect(screen.queryByTestId('search-chip-NFO')).toBeNull()
+  })
+
+  test('UX review 2026-12-07: the strip never shrinks under a long list (that cut the underline off), underlines in the theme colour, and fades at its scrolling edge', async () => {
+    const h = setup()
+    await render(h.ui())
+    const strip = screen.getByTestId('search-tabs')
+    expect(StyleSheet.flatten(strip.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 })
+    // Android fades the edge a tab scrolls under, so a cut label reads as more to scroll to
+    expect(strip.props.fadingEdgeLength).toBeGreaterThan(0)
+    const { ui } = buildTheme('dark')
+    expect(screen.getByTestId('search-tab-ALL')).toHaveStyle({ borderBottomColor: ui.tabIndicator })
+    expect(screen.getByTestId('search-tab-STOCKS')).toHaveStyle({
+      borderBottomColor: 'transparent',
+    })
+    void h
   })
 
   test('a tab with none of the results says so (RF 4)', async () => {
@@ -194,11 +213,21 @@ describe('SearchScreen', () => {
     await type('ni')
     await settle()
     expect(listed()).toHaveLength(100)
-    expect(listed().at(-1)).toBe('NFO-C99')
+    // futures before options in All, then the calls in number order
+    expect(listed().slice(0, 6)).toEqual([
+      'NFO-F0',
+      'NFO-F1',
+      'NFO-F2',
+      'NFO-F3',
+      'NFO-F4',
+      'NFO-C0',
+    ])
+    expect(listed().at(-1)).toBe('NFO-C94')
     await fireEvent.press(screen.getByTestId('search-tab-FUTURES'))
     expect(listed()).toEqual(['NFO-F0', 'NFO-F1', 'NFO-F2', 'NFO-F3', 'NFO-F4'])
     await fireEvent.press(screen.getByTestId('search-tab-OPTIONS'))
     expect(listed()).toHaveLength(100)
+    expect(listed().at(-1)).toBe('NFO-C99')
     await fireEvent.press(screen.getByTestId('search-tab-ALL'))
     expect(listed()).toHaveLength(100)
     expect(h.call).toHaveBeenCalledTimes(1)
@@ -369,15 +398,63 @@ describe('SearchScreen', () => {
     await settle()
     expect(screen.getByTestId('search-row-NSE_INDEX-NIFTY')).toHaveTextContent(/Quote only/)
     expect(screen.getByTestId('search-row-NSE-ITC')).not.toHaveTextContent(/Quote only/)
-    expect(screen.getByTestId('search-row-NFO-NIFTY30DEC26FUT')).toHaveTextContent(/30-DEC-26/)
+    // a contract by the name a trader says, its symbol in the line under it
+    expect(screen.getByTestId('search-row-NFO-NIFTY30DEC26FUT')).toHaveTextContent(
+      'NIFTY FUT · 30 Dec 26NFO · NIFTY30DEC26FUT',
+    )
+  })
+
+  // UX review 2026-12-07: "tata" listed BSE first, the far expiry first, and TATASTEEL late
+  test('the answer is ranked before it is shown: TATASTEEL early, NSE before BSE, the nearest expiry first', async () => {
+    const eq = (symbol: string, exchange: string, name: string) => ({
+      symbol,
+      exchange,
+      name,
+      instrumenttype: 'EQ',
+    })
+    const fut = (symbol: string, expiry: string) => ({
+      symbol,
+      exchange: 'NFO',
+      name: 'TATASTEEL',
+      expiry,
+      instrumenttype: 'FUTSTK',
+    })
+    const h = setup({
+      rows: [
+        eq('TATACAP', 'BSE', 'TATA CAPITAL '),
+        eq('TATACAP', 'NSE', 'TATA CAPITAL'),
+        fut('TATASTEEL23FEB27FUT', '23-FEB-27'),
+        fut('TATASTEEL25JAN27FUT', '25-JAN-27'),
+        fut('TATASTEEL29DEC26FUT', '29-DEC-26'),
+        eq('TATASTEEL', 'BSE', 'TATA STEEL'),
+        eq('TATASTEEL', 'NSE', 'TATA STEEL'),
+      ],
+    })
+    await render(h.ui())
+    await type('tata')
+    await settle()
+    expect(shown()).toEqual([
+      'NSE-TATASTEEL',
+      'NSE-TATACAP',
+      'BSE-TATASTEEL',
+      'BSE-TATACAP',
+      'NFO-TATASTEEL29DEC26FUT',
+      'NFO-TATASTEEL25JAN27FUT',
+      'NFO-TATASTEEL23FEB27FUT',
+    ])
+    // the name is trimmed: one space before the exchange
+    expect(screen.getByTestId('search-row-BSE-TATACAP')).toHaveTextContent(
+      'TATACAPTATA CAPITAL · BSE',
+    )
   })
 
   test('shows at most 100 rows', async () => {
     const many = Array.from({ length: 130 }, (_, i) => ({ symbol: `S${i}`, exchange: 'NSE' }))
     const h = setup({ rows: many })
     await render(h.ui())
-    await type('s')
-    await type('s1')
+    await type('z')
+    // a query none of them starts with: they keep their number order
+    await type('zz')
     await settle()
     expect(screen.getByTestId('search-row-NSE-S0')).toBeOnTheScreen()
     expect(screen.queryByTestId('search-row-NSE-S100')).toBeNull()

@@ -5,23 +5,15 @@ import { Badge } from '~/ui/Badge'
 import { Icon, type IconName } from '~/ui/Icon'
 import { ListRow } from '~/ui/ListRow'
 import { useTheme } from '~/ui/theme'
+import { displayOf } from '../rank'
 
 const OPEN: IconName = { ios: 'chevron.right', android: 'chevron_right' }
 const ADD: IconName = { ios: 'plus.circle', android: 'add_circle' }
 const IN_LIST: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
 
-/** The line under the symbol: name, exchange, then expiry and strike when it is a contract. */
-export function describe(row: Instrument): string {
-  const parts: string[] = []
-  if (row.name) parts.push(row.name)
-  parts.push(row.exchange)
-  if (row.expiry) parts.push(row.expiry)
-  if (row.strike != null && row.strike > 0) parts.push(String(row.strike))
-  return parts.join(' · ')
-}
-
 /**
- * One result. Its toggle, at the right edge, is the current watchlist's (design 8.4): a tick while
+ * One result: a contract named as a trader says it, its symbol in the line under it (rank.ts's
+ * displayOf). Its toggle, at the right edge, is the current watchlist's (design 8.4): a tick while
  * the symbol is in that list, which removes it, else a plus, which adds it, unless the list is
  * full. A full list's plus takes the touch and does nothing, so the row under it does not open.
  */
@@ -49,6 +41,7 @@ export function ResultRow({
   const { c } = useTheme()
   const id = `${row.exchange}-${row.symbol}`
   const locked = full && !inList
+  const shown = displayOf(row)
   const label = inList
     ? `Remove ${row.symbol} from ${listName}`
     : locked
@@ -57,8 +50,8 @@ export function ResultRow({
   return (
     <ListRow
       testID={`search-row-${id}`}
-      title={row.symbol}
-      subtitle={describe(row)}
+      title={shown.title}
+      subtitle={shown.subtitle}
       onPress={onPress}
       right={
         <View style={styles.right}>
