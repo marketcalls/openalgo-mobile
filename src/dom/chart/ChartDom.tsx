@@ -57,6 +57,7 @@ import { createFacts, registerScripts } from './openscript'
 import { phoneViewStorage } from './phoneView'
 import { checkJournal, type SetupRun, STATE_KEY, startSetup } from './setup'
 import { chartTheme, keepAppPalette } from './theme'
+import { attachTouchAids, type TouchAids } from './touchAids'
 import { attachTrading, holdTradePushes } from './trading/glue'
 import { savedInterval, widgetOptions } from './widgetOptions'
 
@@ -187,6 +188,8 @@ function openPage(
   let visible = true
   let stopPalette: (() => void) | null = null
   let trading: { dispose(): void } | null = null
+  // the latest button and tap-to-inspect (touchAids.ts)
+  let aids: TouchAids | null = null
   // The floating bar's side (design 4): the intervals the widget offers, the web's interval
   // favourites for ready, and the state it reports from ready on.
   let offered: readonly string[] = []
@@ -338,6 +341,11 @@ function openPage(
       if (!visible) candles.setVisible(false)
     }
     trading = attachTrading(w, client, live, held.seed)
+    aids = attachTouchAids(w, {
+      scheme: scheme(),
+      top: options.legendOffset?.top ?? 0,
+      blocked: () => w.draw.activeTool() !== null,
+    })
     held.stop()
     finished = run?.finish(w).catch(() => {}) ?? finished
     const synced = run !== null
@@ -403,6 +411,7 @@ function openPage(
   return {
     setScheme(next) {
       if (widget && !widget.isDestroyed) widget.setTheme(chartTheme(next))
+      aids?.setScheme(next)
     },
     dispose() {
       disposed = true
@@ -413,6 +422,7 @@ function openPage(
       stopPalette?.()
       candles?.dispose()
       trading?.dispose()
+      aids?.dispose()
       widget?.destroy()
       socket?.close()
       custom?.dispose()

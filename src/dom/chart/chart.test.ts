@@ -1240,6 +1240,93 @@ describe('ChartDom', () => {
     expect(view.to - view.from).toBeLessThan(60)
   })
 
+  /** A touch on `target` at client (x, y), as the trading tests send one (jsdom has no PointerEvent). */
+  function touch(target: EventTarget, type: string, x: number, y: number, id = 1) {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })
+    Object.defineProperty(e, 'pointerId', { value: id })
+    Object.defineProperty(e, 'isPrimary', { value: true })
+    Object.defineProperty(e, 'pointerType', { value: 'touch' })
+    target.dispatchEvent(e)
+  }
+  const plotOf = (w: Widget) => w.root.querySelector<HTMLElement>('.oac-chart') as HTMLElement
+  const cardOf = (w: Widget) => w.root.querySelector<HTMLElement>('[role="status"]') as HTMLElement
+  const latestOf = (w: Widget) =>
+    w.root.querySelector<HTMLButtonElement>(
+      'button[aria-label="Go to the latest bars"]',
+    ) as HTMLButtonElement
+
+  // touchAids.ts: a tap on the price pane shows that bar's values, as a mouse's crosshair does on
+  // OpenAlgo web; the same bar again lets it go; a drag is a pan and picks nothing.
+  test('a tap picks the bar under it: a line marks it and a card gives its time, O, H, L, C and volume; a tap on it again lets it go; a drag picks nothing', async () => {
+    const { w } = await openNifty15m({ width: 360 })
+    const plot = plotOf(w)
+    const card = cardOf(w)
+    expect(card.style.display).toBe('none')
+    const x = 150
+    const index = Math.round(w.chart.timeScale.xToIndex(x))
+    const time = w.chart.dataLayer.indexToTime(index) as number
+    const bar = w.chart.primaryBars().find((b) => b.time === time)
+    expect(bar).toBeDefined()
+
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 202)
+    })
+    expect(card.style.display).toBe('block')
+    const text = card.textContent ?? ''
+    // 15m: the date and the time, then the bar's prices
+    expect(text).toMatch(/^\d{2} [A-Z][a-z]{2},? \d{2}:\d{2}\n/)
+    const fmt = new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    })
+    expect(text).toContain(`O ${fmt.format(bar?.open as number)}`)
+    expect(text).toContain(`H ${fmt.format(bar?.high as number)}`)
+    expect(text).toContain(`L ${fmt.format(bar?.low as number)}`)
+    expect(text).toContain(`C ${fmt.format(bar?.close as number)}`)
+    expect(text).toContain('Vol 100')
+
+    // the same bar again: let go
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 200)
+    })
+    expect(card.style.display).toBe('none')
+
+    // a drag is the chart's pan: nothing is picked
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x + 40, 200)
+    })
+    expect(card.style.display).toBe('none')
+
+    // a pick goes with a new interval
+    await act(async () => {
+      touch(plot, 'pointerdown', x, 200)
+      touch(plot, 'pointerup', x, 200)
+    })
+    expect(card.style.display).toBe('block')
+    await act(async () => void (await w.setInterval('1h')))
+    expect(card.style.display).toBe('none')
+  })
+
+  // touchAids.ts: back in time, a button brings the newest bar back at the zoom the trader chose.
+  test('the latest button shows once the newest bar is off the right edge, and brings it back at the same zoom with the 4-bar pad', async () => {
+    const { w } = await openNifty15m({ width: 360 })
+    const button = latestOf(w)
+    const n = w.chart.primaryBars().length
+    // the default view is on the latest bars: no button
+    expect(button.style.display).toBe('none')
+    // a pan back in time, at a zoom of 50 bars
+    await act(async () => w.chart.setVisibleLogicalRange({ from: n - 400, to: n - 350 }))
+    expect(button.style.display).toBe('flex')
+    await act(async () => button.click())
+    const view = w.chart.getVisibleLogicalRange()
+    expect(view.to).toBeCloseTo(n - 1 + 4, 0)
+    expect(view.to - view.from).toBeCloseTo(50, 0)
+    expect(button.style.display).toBe('none')
+  })
+
   test('an empty history is ready with bars 0; a history 400 sends error with its message', async () => {
     const empty = await mountChart({ answer: (m) => (isHistory(m) ? ok([]) : undefined) })
     empty.push(CHART_TOPICS.init, INIT)
