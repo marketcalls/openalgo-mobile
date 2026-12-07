@@ -265,8 +265,10 @@ Basket review (a tool's held basket, Arbitrage's trade sheet)
 GTT ticket (new and modify)
 - `gtt-screen`, `gtt-ltp`, `gtt-type-{TYPE}` (`SINGLE`, `OCO`; not on a modify), `gtt-side-buy`,
   `gtt-side-sell` * (not on a modify), `gtt-qty`, `gtt-trigger` *, `gtt-price` *, `gtt-sl-trigger`,
-  `gtt-sl-price`, `gtt-tg-trigger`, `gtt-tg-price`, `gtt-issue-{ISSUE}` (the issue in upper case,
-  such as `LTP_UNKNOWN`), `gtt-error`, `gtt-refused`, `gtt-review` *
+  `gtt-sl-price`, `gtt-tg-trigger`, `gtt-tg-price`, `gtt-ltp-note`, each field's group
+  `gtt-field-{FIELD}` (`qty`, `trigger`, `price`, `slTrigger`, `slPrice`, `tgTrigger`,
+  `tgPrice`) with its mistake under it as the field's id plus `-error` (such as
+  `gtt-trigger-error`), `gtt-error`, `gtt-refused`, `gtt-review` *
 - `gtt-review-step`, `gtt-mode-badge` *, `gtt-summary`, `gtt-confirm` *, `gtt-back`
 - `gtt-result` *, `gtt-result-id`, `gtt-done`, `gtt-view-list` * (also after an unknown outcome)
 
@@ -303,7 +305,8 @@ Portfolio
   `pf-seg-funds` (and pf-seg-positions, which the tests name but src builds from the segment id)
 - `pos-row-{ID}` * (a tap opens `pos-sheet`), `pos-qty-{ID}` *, `pos-ltp-{ID}`, `pos-pnl-{ID}`;
   in the sheet `pos-close-{ID}` *, `pos-add-{ID}`, `pos-chart-{ID}`, `pos-sheet-qty`,
-  `pos-sheet-avg`, `pos-sheet-ltp`, `pos-sheet-pnl`, `pos-sheet-close`, `pf-sheet-out`
+  `pos-sheet-avg`, `pos-sheet-ltp`, `pos-sheet-pnl`, `pf-sheet-out` (a sheet's close button is
+  its id plus `-close`, such as pos-sheet-close)
 - `hold-row-{ID}` * (a tap opens `hold-sheet`), `hold-qty-{ID}`, `hold-avg-{ID}`,
   `hold-ltp-{ID}`, `hold-pnl-{ID}`, `hold-pct-{ID}`, `hold-stats`, `hold-stat-invested`,
   `hold-stat-value`, `hold-stat-pnl`, `hold-stat-pct`, `hold-stat-day`; in the sheet

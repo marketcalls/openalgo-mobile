@@ -36,9 +36,9 @@ test('the chain pricing memo re-runs on its throttled tick', () => {
   assert.ok(guardOf(code, 'pricedAt').includes('beat'))
 })
 
-test('the live LTPs memo re-runs on each tick', () => {
+test('the live prices memo re-runs on each tick', () => {
   const code = compiled('src/market/books/useLiveLtps.ts')
-  assert.ok(guardOf(code, 'ltpsAt').includes('version'))
+  assert.ok(guardOf(code, 'pricesAt').includes('version'))
 })
 
 test('the watchlist snapshot is retaken on focus and on the first seed', () => {
