@@ -2,18 +2,19 @@
 // its handle taps, it to full height. The header holds the tabs header's chips, the symbol, the
 // price and the watchlist toggle; the body what the account holds in it, one row of actions (the
 // chart, option chain where the instrument lists options, GTT where the server serves it, and the
-// market depth page), the depth, and at full height the day's quote. BUY and SELL are pinned in
-// the footer, above the gesture bar, at any height; a view-only phone has them (and Create GTT)
-// disabled, with the reason over them. An index shows its day's quote at any height instead of
-// the depth. The depth panel holds the sheet's one subscription (an index, with no book, holds
-// its mode-2 quote instead); the rest only read its quote. An expired or unknown contract shows
-// only that, and takes no feed slot. At half height the sheet grows to keep the depth's first three
-// levels in view under what the account holds and the actions; when even three quarters of the
-// screen cannot, the depth waits for full height rather than show its column heads alone (UX
-// re-score 2026-12-07). Hidden, the panel stays mounted, so its subscription stays.
+// market depth page, which opens over the sheet so its Back returns here), the depth, and at full
+// height the day's quote. BUY and SELL are pinned in the footer, above the gesture bar, at any
+// height; a view-only phone has them (and Create GTT) disabled, with the reason over them. An
+// index shows its day's quote at any height instead of the depth. The depth panel holds the
+// sheet's one subscription (an index, with no book, holds its mode-2 quote instead); the rest only
+// read its quote. An expired or unknown contract shows only that, and takes no feed slot. At half
+// height the sheet grows to keep the depth's first three levels in view under what the account
+// holds and the actions; when even three quarters of the screen cannot, the depth waits for full
+// height rather than show its column heads alone (UX re-score 2026-12-07). Hidden, the panel stays
+// mounted, so its subscription stays.
 import { type Href, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { DepthPanel, ladderPeek } from '~/features/depth'
 import { BrokerBanner } from '~/market/components/SessionBanners'
@@ -52,6 +53,19 @@ const GAP = 16
 const PEEK_LEVELS = 3
 
 type Key = { exchange: string; symbol: string }
+
+/**
+ * Opens a page over the sheet, so its Back returns to the sheet (the market depth page, UX
+ * re-score 2026-12-07: Back landed on the bare watchlist). UIKit puts a screen pushed after a
+ * modal beneath the modal, so on iOS the sheet is replaced instead, as for every other page.
+ */
+export function openOverSheet(
+  router: { push(href: Href): void; replace(href: Href): void },
+  href: string,
+) {
+  if (Platform.OS === 'ios') router.replace(href as Href)
+  else router.push(href as Href)
+}
 
 export function InstrumentSheet({ exchange, symbol }: Key) {
   const router = useRouter()
@@ -119,6 +133,7 @@ function Body(
   },
 ) {
   const { exchange, symbol, go } = p
+  const router = useRouter()
   const gtt = useGttSupport(exchange)
   const viewOnly = useViewOnly()
   const blocked = useBrokerBlocked()
@@ -161,7 +176,7 @@ function Body(
             testID="inst-depth"
             icon={DEPTH}
             title="Depth"
-            onPress={() => go(depthHref(exchange, symbol))}
+            onPress={() => openOverSheet(router, depthHref(exchange, symbol))}
           />
         )}
       </View>

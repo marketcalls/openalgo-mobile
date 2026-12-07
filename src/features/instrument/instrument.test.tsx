@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { Dimensions, StyleSheet } from 'react-native'
+import { Dimensions, Platform, StyleSheet } from 'react-native'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
@@ -37,9 +37,10 @@ jest.mock('~/features/chart/screens/ChartScreen', () => {
 })
 const mockReplace = jest.fn()
 const mockBack = jest.fn()
+const mockPush = jest.fn()
 let mockParams: Record<string, string> = {}
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: mockReplace, back: mockBack }),
+  useRouter: () => ({ replace: mockReplace, back: mockBack, push: mockPush }),
   useLocalSearchParams: () => mockParams,
 }))
 
@@ -49,6 +50,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   jest.useRealTimers()
+  // the platform a test chose
+  jest.restoreAllMocks()
   jest.clearAllMocks()
 })
 
@@ -312,11 +315,22 @@ describe('the actions', () => {
     }
   })
 
-  test('Depth opens the market depth page in place of the sheet', async () => {
+  // UX re-score 2026-12-07: Back from the depth page closed the sheet and landed on the watchlist
+  test('Android: Depth opens the market depth page over the sheet, which stays under it for Back', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
     await open('NSE', 'RELIANCE')
     expect(screen.getByTestId('inst-depth')).toHaveTextContent('Depth')
     await fireEvent.press(screen.getByTestId('inst-depth'))
+    expect(mockPush).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  test('iOS: Depth replaces the sheet (UIKit puts a pushed screen beneath a modal)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios')
+    await open('NSE', 'RELIANCE')
+    await fireEvent.press(screen.getByTestId('inst-depth'))
     expect(mockReplace).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+    expect(mockPush).not.toHaveBeenCalled()
   })
 
   test('an index has no Depth: it has no book', async () => {
