@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { BackHandler, Linking } from 'react-native'
+import { BackHandler, Linking, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import NewOrderRoute from '~/app/(app)/order/new'
+import type { DeviceScope } from '~/core/auth/contract'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { usePrefs } from '~/core/config/prefs'
 import { createProfileRepo, type ServerProfile } from '~/core/config/profile'
@@ -24,9 +25,11 @@ import { LIVE_RISK_COPY } from '~/market/orders/liveRisk'
 import { LIVE_SURPRISE } from '~/market/orders/submit'
 import { HOLD_COPY } from '~/market/orders/useHoldSheet'
 import { BOOK_WAIT_MS } from '~/market/orders/useReviewBook'
+import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import type { TicketParams } from '~/market/types'
 import { ToastHost } from '~/ui/Toast'
+import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import margin from '../../../test/fixtures/openalgo-docs/margin.json'
 import symbolNse from '../../../test/fixtures/openalgo-docs/symbol-nse.json'
@@ -183,10 +186,10 @@ const INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 }
  */
 async function setup(
   routes: Record<string, Route> = {},
-  o: { live?: boolean; caps?: Capabilities } = {},
+  o: { live?: boolean; caps?: Capabilities; scopes?: readonly DeviceScope[] } = {},
 ) {
   // The device's sign-in, as onboarding leaves it (device-only design 8.1).
-  const seed = signedIn(PROFILE)
+  const seed = signedIn(PROFILE, o.scopes ? { scopes: o.scopes } : {})
   bearer = seed.accessToken
   fetchFake = scriptedFetch({ ...BASE_ROUTES, ...routes })
   const sockets = fakeSockets()
@@ -461,6 +464,74 @@ describe('edit', () => {
   })
 })
 
+describe('the head, the chips and Review', () => {
+  const { trade } = buildTheme('dark')
+  const bg = (id: string) =>
+    (StyleSheet.flatten(screen.getByTestId(id).props.style) as { backgroundColor?: string })
+      .backgroundColor
+
+  test("the head takes the side's colour and names the side", async () => {
+    await setup()
+    await open(RELIANCE)
+    expect(bg('ticket-head')).toBe(trade.buy)
+    expect(text('ticket-head-side')).toBe('BUY')
+    await press('ticket-side-sell')
+    expect(bg('ticket-head')).toBe(trade.sell)
+    expect(text('ticket-head-side')).toBe('SELL')
+  })
+
+  test('Review names the side, in its colour', async () => {
+    await setup()
+    await open(RELIANCE)
+    expect(text('ticket-review')).toBe('Review BUY')
+    expect(bg('ticket-review')).toBe(trade.buy)
+    await press('ticket-side-sell')
+    expect(text('ticket-review')).toBe('Review SELL')
+    expect(bg('ticket-review')).toBe(trade.sell)
+  })
+
+  test('the close button leaves the ticket', async () => {
+    await setup()
+    await open(RELIANCE)
+    expect(screen.getByTestId('ticket-close')).toHaveAccessibleName('Close')
+    await press('ticket-close')
+    expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  test("the header's chips: LIVE or ANALYZE as the server was read", async () => {
+    await setup()
+    useConnection.getState().set({ analyzer: 'analyze' })
+    await open(RELIANCE)
+    expect(screen.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
+  })
+
+  test('a view-only phone: Review and Create GTT are disabled, with the reason, and View only shows', async () => {
+    await setup(
+      {},
+      {
+        scopes: ['read:market', 'read:account'],
+        caps: { ...CAPS, features: { 'gtt:zerodha:live': true } },
+      },
+    )
+    useConnection.getState().set({ analyzer: 'live' })
+    await open(RELIANCE)
+    expect(text('view-only-note')).toBe(VIEW_ONLY_REASON)
+    expect(screen.getByTestId('badge-view-only')).toBeTruthy()
+    expect(disabled('ticket-review')).toBe(true)
+    expect(disabled('ticket-gtt')).toBe(true)
+    await press('ticket-review')
+    expect(screen.queryByTestId('ticket-review-step')).toBeNull()
+  })
+
+  test('a phone that may trade shows no reason', async () => {
+    await setup()
+    await open(RELIANCE)
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    expect(disabled('ticket-review')).toBe(false)
+  })
+})
+
 describe('the LIMIT default (controller follow-up 4)', () => {
   const quote = (ltp: number) =>
     act(async () => {
@@ -572,7 +643,56 @@ describe('margin preview', () => {
     expect(bodyOf('margin')).toMatchObject({
       positions: [{ symbol: 'RELIANCE', exchange: 'NSE', action: 'BUY', quantity: '4' }],
     })
-    expect(text('ticket-margin')).toBe('Margin ≈ ₹91,555.76')
+    expect(text('ticket-margin')).toBe('Required ≈ ₹91,555.76')
+  })
+
+  test("required beside the funds' available cash; more than it says so", async () => {
+    await setup()
+    // the unlock's broker check reads the funds too; the ticket's own reads come after
+    const before = requests('funds').length
+    await open(RELIANCE)
+    // the funds are read once there is a margin to compare with, never ahead of a review's reads
+    while (screen.queryByTestId('ticket-margin') === null) {
+      expect(requests('funds')).toHaveLength(before)
+      await pass(100)
+    }
+    expect(text('ticket-margin')).toBe('Required ≈ ₹91,555.76')
+    // then in its turn in the read bucket
+    await pass(5_000)
+    expect(requests('funds')).toHaveLength(before + 1)
+    // the funds fixture's availablecash
+    expect(text('ticket-available')).toBe('Available ₹320.66')
+    expect(text('ticket-shortfall')).toBe('₹91,235.10 more than available')
+  })
+
+  test('funds that cannot be read leave the required margin alone, never a guess', async () => {
+    await setup({ 'POST /api/v1/funds': { status: 500, body: { status: 'error', message: 'x' } } })
+    await open(RELIANCE)
+    await pass(10_000)
+    expect(text('ticket-margin')).toBe('Required ≈ ₹91,555.76')
+    expect(screen.queryByTestId('ticket-available')).toBeNull()
+    expect(screen.queryByTestId('ticket-shortfall')).toBeNull()
+  })
+
+  test('a CNC sell needs no margin: the zero says why', async () => {
+    const zero = ok({ status: 'success', data: { total_margin_required: 0 } })
+    await setup({ 'POST /api/v1/margin': zero })
+    await open({ ...RELIANCE, action: 'SELL' })
+    await pass(700)
+    expect(text('ticket-margin')).toBe('Required ₹0.00')
+    expect(text('ticket-margin-note')).toBe(
+      'A CNC sell delivers shares you hold, so it needs no margin.',
+    )
+    expect(screen.queryByTestId('ticket-shortfall')).toBeNull()
+  })
+
+  test('a zero margin on any other order is not shown: it does not apply', async () => {
+    const zero = ok({ status: 'success', data: { total_margin_required: 0 } })
+    await setup({ 'POST /api/v1/margin': zero })
+    await open(RELIANCE)
+    await pass(700)
+    expect(screen.queryByTestId('ticket-margin')).toBeNull()
+    expect(screen.queryByTestId('ticket-margin-note')).toBeNull()
   })
 
   test('after a 501, no more margin calls that session and no margin line', async () => {
@@ -1751,7 +1871,7 @@ describe('Semi-Auto', () => {
 })
 
 describe('Create GTT', () => {
-  test('shown when the server serves GTT here; it replaces the ticket with the GTT ticket', async () => {
+  test('shown when the server serves GTT here; it opens the GTT ticket over this one, so Back returns here', async () => {
     await setup({}, { caps: { ...CAPS, features: { 'gtt:zerodha:live': true } } })
     useConnection.getState().set({ analyzer: 'live' })
     await open({ ...NIFTY_FUT, action: 'SELL' })
@@ -1759,9 +1879,10 @@ describe('Create GTT', () => {
     expect(text('ticket-gtt')).toBe('Create GTT')
     await press('ticket-gtt')
     // the side and the quantity in units, as the GTT ticket's link takes them
-    expect(mockRouter.replace).toHaveBeenCalledWith(
+    expect(mockRouter.push).toHaveBeenCalledWith(
       `/gtt/new?exchange=NFO&symbol=${FUT}&action=SELL&quantity=195`,
     )
+    expect(mockRouter.replace).not.toHaveBeenCalled()
     expect(requests('gttorderbook')).toHaveLength(0)
   })
 

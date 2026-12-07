@@ -1,9 +1,11 @@
-// The order ticket (design 7.10), a form sheet: edit, then a review that reads the server's mode
-// again and shows it, then one send, then what came of it. The send goes through the order safety
-// of T10: the mode read before it, the live confirm, one request at a time, never retried. An
-// outcome that may hide a placed order is checked against the order book and never re-sent.
+// The order ticket (design 7.10), a form sheet under a head in the side's colour (with its close
+// button) and the tabs header's chips: edit, then a review that reads the server's mode again and
+// shows it, then one send, then what came of it. The send goes through the order safety of T10:
+// the mode read before it, the live confirm, one request at a time, never retried. An outcome that
+// may hide a placed order is checked against the order book and never re-sent. A view-only phone
+// fills the ticket in but cannot review it; the reason shows over Review.
 import { type Href, useRouter } from 'expo-router'
-import { useCallback, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { hasEndpoint } from '~/core/capabilities/gates'
@@ -12,8 +14,9 @@ import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/hapti
 import { qk } from '~/core/query/keys'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { useServices } from '~/core/services/services'
-import { useIsEvented } from '~/market/books/queries'
+import { useFunds, useIsEvented } from '~/market/books/queries'
 import type { Orderbook } from '~/market/books/schemas'
+import { ModeChips } from '~/market/components/ModeChips'
 import { snapPrice } from '~/market/components/OrderFields'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { defaultProduct, isQuoteOnly } from '~/market/instruments/exchanges'
@@ -42,8 +45,9 @@ import {
 import { useConfirmedReview } from '~/market/orders/useConfirmedReview'
 import { useFreshBook } from '~/market/orders/useFreshBook'
 import { openServerPage, useBrokerBlocked } from '~/market/session'
+import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
-import type { Strategy, TicketParams } from '~/market/types'
+import type { Side, Strategy, TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
 import { Skeleton } from '~/ui/Skeleton'
@@ -51,6 +55,7 @@ import { Text } from '~/ui/Text'
 import { ResultView } from '../components/ResultView'
 import { ReviewStep } from '../components/ReviewStep'
 import { TicketForm } from '../components/TicketForm'
+import { TicketHead } from '../components/TicketHead'
 import { useMarginPreview } from '../hooks/useMarginPreview'
 
 type Step =
@@ -84,13 +89,42 @@ function breakdown(plan: Extract<OrderPlan, { kind: 'split' }>): string {
 export function TicketScreen({ params }: { params: TicketParams }) {
   return (
     <View style={styles.fill} testID="ticket-screen">
-      <BrokerBanner />
       {isQuoteOnly(params.exchange) ? (
         <Refused params={params} issue="quote_only" />
       ) : (
         <Listed params={params} />
       )}
     </View>
+  )
+}
+
+/**
+ * The head in the side's colour (none for a ticket that cannot trade), then the broker banner and
+ * the tabs header's chips, over the ticket's body.
+ */
+function Frame(p: {
+  side?: Side
+  exchange: string
+  symbol: string
+  name?: string
+  children: ReactNode
+}) {
+  const router = useRouter()
+  return (
+    <>
+      <TicketHead
+        side={p.side}
+        exchange={p.exchange}
+        symbol={p.symbol}
+        name={p.name}
+        onClose={() => router.back()}
+      />
+      <BrokerBanner />
+      <View style={styles.chips}>
+        <ModeChips />
+      </View>
+      {p.children}
+    </>
   )
 }
 
@@ -102,13 +136,18 @@ function Listed({ params }: { params: TicketParams }) {
   const inst = useInstrument(exchange, symbol)
   if (refused || inst.unknown) return <Refused params={params} issue="unknown_instrument" />
   if (inst.meta) return <Ticket params={params} meta={inst.meta} />
-  if (inst.loading) return <Skeleton />
   const queryKey = qk.symbol(s.profile.get().id, exchange, symbol)
   return (
-    <ErrorState
-      error={s.queryClient.getQueryState(queryKey)?.error}
-      onRetry={() => void s.queryClient.refetchQueries({ queryKey })}
-    />
+    <Frame side={params.action} exchange={exchange} symbol={symbol}>
+      {inst.loading ? (
+        <Skeleton />
+      ) : (
+        <ErrorState
+          error={s.queryClient.getQueryState(queryKey)?.error}
+          onRetry={() => void s.queryClient.refetchQueries({ queryKey })}
+        />
+      )}
+    </Frame>
   )
 }
 
@@ -123,23 +162,11 @@ function Refused({ params, issue }: { params: TicketParams; issue: TicketIssue }
     qty: 1,
   }
   return (
-    <View style={styles.body}>
-      <Title exchange={params.exchange} symbol={params.symbol} />
-      <Text testID="ticket-refused">{issueText(issue, { ticket, meta: 'unknown' })}</Text>
-    </View>
-  )
-}
-
-function Title({ exchange, symbol, name }: { exchange: string; symbol: string; name?: string }) {
-  return (
-    <View style={styles.title}>
-      <Text variant="heading" numberOfLines={1}>
-        {symbol}
-      </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
-        {name && name !== symbol ? `${name} · ${exchange}` : exchange}
-      </Text>
-    </View>
+    <Frame exchange={params.exchange} symbol={params.symbol}>
+      <View style={styles.body}>
+        <Text testID="ticket-refused">{issueText(issue, { ticket, meta: 'unknown' })}</Text>
+      </View>
+    </Frame>
   )
 }
 
@@ -150,6 +177,7 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const blocked = useBrokerBlocked()
+  const viewOnly = useViewOnly()
   const isEvented = useIsEvented()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
   const [ticket, setTicket] = useState(() => initialTicket(params, meta, ltp))
@@ -203,6 +231,10 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   }))
   const plan = issueCodes.length === 0 ? planOrder(ticket, meta) : null
   const margin = useMarginPreview(plan ? plan.spec : null)
+  // What the funds say is available, beside the margin: read once there is a margin to compare it
+  // with, so the read never queues ahead of the review's own (the read bucket); none while the
+  // funds cannot be read.
+  const available = useFunds({ enabled: margin !== null }).data?.availablecash ?? null
 
   const readMode = () =>
     shell.readMode((r) =>
@@ -363,8 +395,9 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
                 : null
             }
             margin={margin}
+            available={available}
             error={step.error}
-            canReview={issueCodes.length === 0 && !blocked}
+            canReview={issueCodes.length === 0 && !blocked && !viewOnly}
             fillPrice={fillPrice}
             onChange={(patch) => {
               if ('price' in patch) setFillPrice(false)
@@ -413,18 +446,19 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
   }
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
-    >
-      <Title exchange={exchange} symbol={symbol} name={meta.name} />
-      {body()}
-    </ScrollView>
+    <Frame side={ticket.action} exchange={exchange} symbol={symbol} name={meta.name}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
+      >
+        {body()}
+      </ScrollView>
+    </Frame>
   )
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { padding: 16, gap: 16 },
-  title: { gap: 2 },
+  chips: { paddingHorizontal: 16, paddingTop: 10 },
 })
