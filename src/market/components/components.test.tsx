@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AccessibilityInfo, Linking, Platform } from 'react-native'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
+import { VIEW_ONLY_REASON } from '../tradeAccess'
 import { DroppedNote } from './DroppedNote'
 import { LiveSurpriseNotice } from './LiveSurpriseNotice'
+import { ModeChips } from './ModeChips'
 import { OutcomeLine } from './OutcomeLine'
 import {
   BrokerBanner,
@@ -13,6 +15,7 @@ import {
   SemiAutoBlockedBanner,
 } from './SessionBanners'
 import { StaleNote } from './StaleNote'
+import { ViewOnlyNote } from './ViewOnlyNote'
 
 const ORIGIN = 'https://algo.example.com'
 
@@ -161,5 +164,79 @@ describe('OutcomeLine', () => {
       <OutcomeLine outcome={{ text: 'Order cancelled', tone: 'neutral' }} onDismiss={() => {}} />,
     )
     expect(screen.queryByTestId('write-outcome-orderbook')).toBeNull()
+  })
+})
+
+/** A sign-in whose view-only flag a test flips, as AuthControl's snapshot changes. */
+function signIn(viewOnly: boolean) {
+  let state = { device: null, availability: null, status: 'ok' as const, viewOnly }
+  const listeners = new Set<() => void>()
+  const auth = {
+    getState: () => state,
+    subscribe: (fn: () => void) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+  }
+  const set = (v: boolean) => {
+    state = { ...state, viewOnly: v }
+    for (const fn of listeners) fn()
+  }
+  const services = { auth, profile: { get: () => ({ id: 'p1' }) } } as unknown as Services
+  const ui = (node: React.ReactElement) => (
+    <ServicesProvider value={services}>{node}</ServicesProvider>
+  )
+  return { ui, set }
+}
+
+describe('view only (one source of truth: the sign-in the tabs header reads)', () => {
+  test('the reason is one short line that says how to trade', () => {
+    expect(VIEW_ONLY_REASON).toBe(
+      'View only: this phone was signed in without Trading. Sign in again with Trading ticked to trade.',
+    )
+  })
+
+  test('ViewOnlyNote shows the reason only while the sign-in is view only, and follows it', async () => {
+    const h = signIn(false)
+    await render(h.ui(<ViewOnlyNote />))
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+    await act(async () => h.set(true))
+    expect(screen.getByTestId('view-only-note')).toHaveTextContent(VIEW_ONLY_REASON)
+    await act(async () => h.set(false))
+    expect(screen.queryByTestId('view-only-note')).toBeNull()
+  })
+
+  test('a services container without a sign-in trades as before', async () => {
+    const services = { profile: { get: () => ({ id: 'p1' }) } } as unknown as Services
+    await render(
+      <ServicesProvider value={services}>
+        <ViewOnlyNote testID="note" />
+      </ServicesProvider>,
+    )
+    expect(screen.queryByTestId('note')).toBeNull()
+  })
+})
+
+describe('ModeChips', () => {
+  test("the header's chips: LIVE or ANALYZE as the server reads, and View only", async () => {
+    const h = signIn(true)
+    useConnection.getState().set({ analyzer: 'analyze' })
+    await render(h.ui(<ModeChips />))
+    expect(screen.getByTestId('mode-chips')).toBeTruthy()
+    expect(screen.getByTestId('mode-badge')).toHaveTextContent('ANALYZE')
+    expect(screen.getByTestId('badge-view-only')).toHaveTextContent('View only')
+    await act(async () => {
+      useConnection.getState().set({ analyzer: 'live' })
+      h.set(false)
+    })
+    expect(screen.getByTestId('mode-badge')).toHaveTextContent('LIVE')
+    expect(screen.queryByTestId('badge-view-only')).toBeNull()
+  })
+
+  test('the broker session shows too, as in the header', async () => {
+    const h = signIn(false)
+    useConnection.getState().set({ analyzer: 'live', brokerSession: 'logged_out' })
+    await render(h.ui(<ModeChips />))
+    expect(screen.getByTestId('badge-broker')).toBeTruthy()
   })
 })
