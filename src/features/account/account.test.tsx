@@ -102,12 +102,17 @@ jest.mock('expo-clipboard', () => ({
   getStringAsync: jest.fn(async () => ''),
   setStringAsync: jest.fn(async () => true),
 }))
-// The native tab bar has no jest renderer: its screens render in a plain slot under the header.
+// The native tab bar has no jest renderer: its screens render in a plain slot under the header,
+// and the props the bar was given are kept for the tests to read.
+const mockTabBar: { props: Record<string, unknown> | null } = { props: null }
 jest.mock('expo-router/native-tabs', () => {
   const { createElement } = jest.requireActual('react')
   const { Slot } = jest.requireActual('expo-router')
   const none = () => null
-  const NativeTabs = () => createElement(Slot)
+  const NativeTabs = (p: Record<string, unknown>) => {
+    mockTabBar.props = p
+    return createElement(Slot)
+  }
   NativeTabs.Trigger = Object.assign(none, { Label: none, Icon: none })
   return { NativeTabs }
 })
@@ -1308,6 +1313,40 @@ describe('the update banner over the tabs', () => {
     })
     // nothing reached GitHub: the stored check is a day fresh, and Play never asks
     expect(fetchFake.calls.filter((c) => c.url.includes('github'))).toEqual([])
+  })
+})
+
+describe('the tab bar and its pinned header (UX review 2026-12-07)', () => {
+  // the tests render without a provider: the dark theme, where the review found them faint
+  const { c, ui } = buildTheme('dark')
+
+  test('all five tabs show their label always, as Kite does, in colours that read in the theme', async () => {
+    usePrefs.setState({ updateCheck: false })
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/watch' })
+    expect(await screen.findByText('watchlist')).toBeOnTheScreen()
+    const bar = mockTabBar.props as Record<string, unknown>
+    expect(bar.labelVisibilityMode).toBe('labeled')
+    expect(bar.iconColor).toEqual({ default: ui.tabInactive, selected: ui.tabActive })
+    expect(bar.labelStyle).toEqual({
+      default: expect.objectContaining({ color: ui.tabInactive }),
+      selected: expect.objectContaining({ color: ui.tabActive }),
+    })
+    expect(bar.indicatorColor).toBe(ui.tabPill)
+    expect(bar.backgroundColor).toBe(c.background)
+  })
+
+  test('the pinned badges sit on a solid background over a hairline, so a heading scrolls under an edge, not under the chips', async () => {
+    usePrefs.setState({ updateCheck: false })
+    await setup({}, PROFILE, true)
+    await renderRouter(ROUTES, { initialUrl: '/watch' })
+    const header = await screen.findByTestId('tabs-header')
+    expect(header).toContainElement(await screen.findByTestId('mode-badge'))
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({
+      backgroundColor: c.background,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: ui.divider,
+    })
   })
 })
 
