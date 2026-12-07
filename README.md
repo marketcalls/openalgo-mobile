@@ -102,7 +102,9 @@ Key page): signed-in devices use it on the server and never see it.
   It opens on the latest candles at the phone's zoom, whatever view was saved. A tap on a candle
   marks it and shows its time, open, high, low, close and volume; back in time, a round button at
   the bottom right returns to the latest candles at the same zoom. The interval sheet ticks the
-  chart's interval.
+  chart's interval, lists custom intervals and adds one (7 minutes, 2 hours, 3 days), built from
+  the server's own as OpenAlgo web builds them. **Bar replay** (More) plays a past session back
+  candle by candle, from a tapped candle, the first one or a date and time, at ¼x to 30x.
   Open orders and positions are drawn on it, a long press starts an order at a price, and
   one-tap chart trading (Account → One-tap trading, off by default) sends the quantity set there.
   Its candles are built and repaired as OpenAlgo web's `/trading` builds and repairs them: every
@@ -143,6 +145,18 @@ Key page): signed-in devices use it on the server and never see it.
 - **Chart, back to the latest candles**: once the newest candle is off the right edge, a round
   button at the bottom right of the price pane brings it back at the same zoom.
 - **Interval sheet**: the chart's interval is ticked, in bold on a tinted row.
+- **Custom intervals** (`src/dom/chart/timeframes.ts`, `customIntervals.ts`): OpenAlgo web's
+  timeframe feed, ported, sits under the chart's history, so an interval the broker does not serve
+  (7m, 2h, 3D, W, M) is built from one it does, in the exchange's session, as on the web's
+  `/trading`. The interval sheet lists the web's custom intervals and the phone's own, each with a
+  remove button, and "Add custom interval" takes a whole number and a unit. Studies that ask for
+  another interval's bars get them from the same resampler.
+- **Bar replay** (`src/dom/chart/replay.ts`, More → Bar replay): OpenAlgo web's replay, on the same
+  engine (openalgo-charts `ReplayController`): the chart's data and live candles pause while it
+  runs, a candle forms over the interval one rung down (5m over 1m, 1h over 15m, D over 1h), and
+  a large faint REPLAY marks the chart. Start on a tapped candle, the first one, or a date and
+  time; play, pause, step either way, scrub to any candle, ¼x to 30x. BUY and SELL are hidden while
+  it runs, and Android's back leaves replay first.
 - **Over a 0.4.0 install**: 0.5.0 installs over it (same package and certificate), stays signed
   in, and keeps the watchlists, the chart drawings and the settings.
 
