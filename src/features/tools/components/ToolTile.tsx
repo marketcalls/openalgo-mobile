@@ -1,11 +1,12 @@
-// One tool on the Tools tab, as a dense Kite row: the web's initials in its colour, the title,
-// and one line under it. A tool that does not open here is dimmed, says why in that line, and a
-// tap says it in full: never a dead tap.
+// One tool on the Tools tab, as a dense Kite row: its own two-letter mark in the web's colour, the
+// title, and a line under it that may wrap to two (tiles.ts). A tool that does not open here is
+// dimmed, says why in that line, and a tap says it in full: never a dead tap.
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { ToolEntry } from '~/market/tools/registry'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import { LATER_NOTE, needsNote, type TileState } from '../model'
+import { tileCopyOf } from '../tiles'
 
 /** The row's least height; it grows with the font scale, up to 1.3. */
 export const TILE_MIN_HEIGHT = 56
@@ -26,6 +27,7 @@ export function ToolTile({
 }) {
   const { c } = useTheme()
   const id = tileId(tool.id)
+  const copy = tileCopyOf(tool)
   const note =
     state.kind === 'needs'
       ? needsNote(state.version, state.product)
@@ -48,7 +50,7 @@ export function ToolTile({
       <View style={[styles.content, note !== null && styles.gated]}>
         <View style={[styles.mark, { backgroundColor: tool.color }]}>
           <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.initials}>
-            {tool.initials}
+            {copy.initials}
           </Text>
         </View>
         <View style={styles.text}>
@@ -59,17 +61,17 @@ export function ToolTile({
             <Text
               tone="muted"
               maxFontSizeMultiplier={MAX_SCALE}
-              numberOfLines={1}
+              numberOfLines={2}
               style={styles.line}
             >
-              {tool.description}
+              {copy.line}
             </Text>
           ) : (
             <Text
               testID={noteId(tool.id)}
               tone="muted"
               maxFontSizeMultiplier={MAX_SCALE}
-              numberOfLines={1}
+              numberOfLines={2}
               style={styles.line}
             >
               {note}
