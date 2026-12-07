@@ -1245,7 +1245,80 @@ describe('diagnostics screen', () => {
   })
 })
 
+/** Answers every Alert with its button that is not Cancel: a server change's confirm. */
+const confirmEveryAlert = () =>
+  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+    buttons?.find((b) => b.style !== 'cancel')?.onPress?.()
+  })
+
+// UX review 2026-12-07: two equal black buttons, and Save live with nothing changed
+describe('server settings: what it shows and asks', () => {
+  const NEW = 'https://algo2.example.com'
+
+  test('Save waits for an address that differs from the one in use', async () => {
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    const save = await screen.findByTestId('server-save')
+    expect(save).toBeDisabled()
+    // the same address, written another way, is no change
+    await fireEvent.changeText(screen.getByTestId('server-url'), `${ORIGIN}/`)
+    expect(screen.getByTestId('server-save')).toBeDisabled()
+    await fireEvent.changeText(screen.getByTestId('server-url'), NEW)
+    expect(screen.getByTestId('server-save')).toBeEnabled()
+  })
+
+  test('a change asks first, naming the new host; Cancel checks and changes nothing', async () => {
+    await setup()
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    await fireEvent.changeText(await screen.findByTestId('server-url'), NEW)
+    await userEvent.press(screen.getByTestId('server-save'))
+    expect(alert).toHaveBeenCalledTimes(1)
+    const [title, body, buttons] = alert.mock.calls[0] ?? []
+    expect(title).toBe('Change the server to algo2.example.com?')
+    expect(body).toBe(
+      "The app checks the new address and moves this phone's sign-in there. Your watchlists stay.",
+    )
+    expect((buttons ?? []).map((b) => b.text)).toEqual(['Cancel', 'Change server'])
+    await act(async () => buttons?.[0]?.onPress?.())
+    expect(kit.readDiscovery).not.toHaveBeenCalled()
+    expect(auth.control.moveTo).not.toHaveBeenCalled()
+    expect(fetchFake.calls.some((c) => c.url.startsWith(NEW))).toBe(false)
+    expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
+    // and Change server goes on to check it
+    await userEvent.press(screen.getByTestId('server-save'))
+    await act(async () => (alert.mock.calls[1]?.[2] ?? [])[1]?.onPress?.())
+    await waitFor(() => expect(kit.readDiscovery).toHaveBeenCalledWith(NEW))
+  })
+
+  test('Test live feed is the secondary button, under the primary Save', async () => {
+    const { c } = buildTheme('dark')
+    await setup()
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    expect(await screen.findByTestId('feed-test')).toHaveStyle({ backgroundColor: c.secondary })
+    expect(screen.getByTestId('server-save')).toHaveStyle({ backgroundColor: c.primary })
+  })
+
+  test('a summary at the top: the server and its version, the live feed now, and the encryption', async () => {
+    await setup()
+    useConnection.getState().set({ feed: 'live', transport: 'https' })
+    await renderRouter(ROUTES, { initialUrl: '/account/server' })
+    const status = await screen.findByTestId('server-status')
+    expect(status).toHaveTextContent('Serveralgo.example.com · OpenAlgo 2.0.3.7', { exact: false })
+    expect(screen.getByTestId('server-status-feed')).toHaveTextContent('Streaming')
+    expect(screen.getByTestId('server-status-transport')).toHaveTextContent('Encrypted (https)')
+    await act(async () => useConnection.getState().set({ feed: 'polling', transport: 'http' }))
+    expect(screen.getByTestId('server-status-feed')).toHaveTextContent(
+      'Polling: prices refresh every few seconds',
+    )
+    expect(screen.getByTestId('server-status-transport')).toHaveTextContent('Not encrypted (http)')
+  })
+})
+
 describe('server settings', () => {
+  beforeEach(() => {
+    confirmEveryAlert()
+  })
   test('a new URL keeps the id, watchlist and sign-in, and stores the probe it ran', async () => {
     // the old server was a tunnel: polling, with a live-feed retry a moment ago
     await setup({}, { ...PROFILE, feedMode: 'polling', lastFeedRetryAt: T0 })
@@ -1688,6 +1761,9 @@ describe('sign out of this device (design 12.4)', () => {
 })
 
 describe('server settings with a sign-in (design 12.5, device-only design 3)', () => {
+  beforeEach(() => {
+    confirmEveryAlert()
+  })
   const NEW = 'https://algo2.example.com'
   const NOT_THIS =
     'This address is a different OpenAlgo server, or it does not know this phone. Check the address.'
@@ -1775,7 +1851,11 @@ describe('server settings with a sign-in (design 12.5, device-only design 3)', (
       ),
     ).toBeOnTheScreen()
     expect(screen.queryByText(/Update OpenAlgo to|install\/update\.sh|docker pull/)).toBeNull()
-    expect(screen.queryByText(new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.')))).toBeNull()
+    // the floor is named nowhere; the summary's line is the server in use, which runs it
+    const floor = new RegExp(MIN_SERVER_VERSION.replace(/\./g, '\\.'))
+    expect(
+      screen.queryAllByText(floor).filter((n) => n.props.testID !== 'server-status-server'),
+    ).toEqual([])
     expect(auth.control.moveTo).not.toHaveBeenCalled()
     expect((await createProfileRepo(kv).load())?.restOrigin).toBe(ORIGIN)
   })
