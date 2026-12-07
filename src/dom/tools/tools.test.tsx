@@ -25,7 +25,6 @@ import {
 } from '~/dom/bridge/protocol'
 import { tokens } from '~/ui/tokens'
 import type { PageSet } from './pages'
-import { seedStores } from './seed'
 
 jest.mock('./tool.css', () => ({}))
 jest.mock('./options.phone.css', () => ({}))
@@ -2750,6 +2749,9 @@ describe('polling mode (plan F RF 6)', () => {
 })
 
 test("a view-only seed marks the page, with the warning tone's colours, and a trading seed clears it (re-score)", () => {
+  // required here: imported at the top, the web stores would load before the first test's
+  // rehydrated theme is in place
+  const { seedStores } = require('./seed') as typeof import('./seed')
   const html = document.documentElement
   seedStores({ broker: 'zerodha', capabilities: CAPS, viewOnly: true }, 'light', 'strategybuilder')
   expect(html.hasAttribute('data-oa-view-only')).toBe(true)
