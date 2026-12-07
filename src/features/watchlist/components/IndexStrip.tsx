@@ -29,6 +29,7 @@ import {
   saveIndexStripOpen,
   toggleIndex,
 } from '../indexStrip'
+import { CHECK } from './ListSheets'
 
 const find = (key: string) => INDEX_CHOICES.find((i) => i.key === key)
 const COLLAPSE: IconName = { ios: 'chevron.up', android: 'expand_less' }
@@ -160,8 +161,10 @@ export function IndexStrip() {
             onPress={() => toggle(i.key)}
             style={styles.pick}
           >
-            <Text>{strip.includes(i.key) ? '✓ ' : '    '}</Text>
-            <Text>{i.symbol}</Text>
+            <Text style={styles.pickName}>{i.symbol}</Text>
+            {strip.includes(i.key) ? (
+              <Icon testID={`index-pick-${i.symbol}-check`} name={CHECK} color={c.foreground} />
+            ) : null}
           </Pressable>
         ))}
         <Pressable
@@ -311,6 +314,7 @@ const styles = StyleSheet.create({
   toggleBar: { minHeight: 32 },
   editLabel: { fontWeight: '600' },
   pick: { minHeight: 48, flexDirection: 'row', alignItems: 'center' },
+  pickName: { flex: 1 },
   panel: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, paddingTop: 8, gap: 16 },
   figure: { minWidth: 80 },
 })

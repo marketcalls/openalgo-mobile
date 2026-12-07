@@ -1,8 +1,7 @@
 // One watchlist row, plain as in Kite (design 17.1): the symbol over its exchange and the held
 // quantity, the LTP in the day change's colour over the change; a tick flashes the LTP alone, as
-// Kite's does, never the whole row. A press opens the instrument
-// sheet; a left swipe asks to remove. It reads only its own symbol, so a tick re-renders this row
-// alone. An expired or unknown contract renders statically: no feed, no poll (ruling 8). In edit
+// Kite's does, never the whole row. A press opens the instrument sheet; a left swipe removes it
+// (the screen offers Undo). It reads only its own symbol, so a tick re-renders this row alone. An expired or unknown contract renders statically: no feed, no poll (ruling 8). In edit
 // mode, as in Kite, the row is the symbol and the edit controls: the price column (or the expired
 // badge) does not shrink, and beside four 44 pt controls it would leave the symbol a letter or two.
 import { type Href, useRouter } from 'expo-router'
@@ -50,7 +49,7 @@ type Props = {
   /** First and last within the row's group, where up and down stop. */
   first?: boolean
   last?: boolean
-  /** Asks to remove the row (it confirms); without it there is no swipe and no remove action. */
+  /** Removes the row (the screen offers Undo); without it there is no swipe and no remove action. */
   onRemove?: (exchange: string, symbol: string) => void
   onMove?: (exchange: string, symbol: string, by: -1 | 1) => void
   /** Edit mode: offers to move the row to a group. */
@@ -194,8 +193,8 @@ function Held({ id, quantity }: { id: string; quantity: number }) {
 }
 
 /**
- * A left swipe past `SWIPE_REMOVE_PX` asks to remove the row (React Native's PanResponder, not
- * gesture-handler: ruling 2). The row springs back either way; the confirm decides.
+ * A left swipe past `SWIPE_REMOVE_PX` removes the row (React Native's PanResponder, not
+ * gesture-handler: ruling 2). The row springs back either way; the screen's Undo brings it back.
  */
 function Swipe(p: { id: string; onRemove?: () => void; children: ReactNode }) {
   const { c } = useTheme()

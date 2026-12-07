@@ -1,11 +1,14 @@
 // Edit mode's controls for one row: move it up or down within its group, move it to another
-// group, or remove it. `EditButton` is the 44 pt control the group headers and the list sheet use too.
+// group, or remove it. `EditButton` is the 44 pt control the group headers and the list sheet use
+// too; each draws a system icon (never a text arrow), and its label says what it does.
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Icon, type IconName } from '~/ui/Icon'
-import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 
+export const UP: IconName = { ios: 'arrow.up', android: 'arrow_upward' }
+export const DOWN: IconName = { ios: 'arrow.down', android: 'arrow_downward' }
 const REGROUP: IconName = { ios: 'folder', android: 'drive_file_move' }
+const REMOVE: IconName = { ios: 'trash', android: 'delete' }
 
 export function EditControls(p: {
   /** `EX-SYM`, the row's testID suffix. */
@@ -23,14 +26,14 @@ export function EditControls(p: {
     <View style={styles.row}>
       <EditButton
         testID={`wl-up-${p.id}`}
-        glyph="↑"
+        icon={UP}
         label={`Move ${p.symbol} up`}
         disabled={p.first}
         onPress={p.onUp}
       />
       <EditButton
         testID={`wl-down-${p.id}`}
-        glyph="↓"
+        icon={DOWN}
         label={`Move ${p.symbol} down`}
         disabled={p.last}
         onPress={p.onDown}
@@ -45,7 +48,7 @@ export function EditControls(p: {
       ) : null}
       <EditButton
         testID={`wl-remove-${p.id}`}
-        glyph="✕"
+        icon={REMOVE}
         label={`Remove ${p.symbol}`}
         danger
         onPress={p.onRemove}
@@ -54,12 +57,11 @@ export function EditControls(p: {
   )
 }
 
-/** A square control showing a glyph or an icon, labelled for screen readers. */
+/** A square control showing an icon, labelled for screen readers. */
 export function EditButton(p: {
   testID: string
   label: string
-  glyph?: string
-  icon?: IconName
+  icon: IconName
   disabled?: boolean
   danger?: boolean
   style?: ViewStyle
@@ -77,11 +79,7 @@ export function EditButton(p: {
       onPress={p.onPress}
       style={[styles.control, p.style, p.disabled && styles.off]}
     >
-      {p.icon ? (
-        <Icon name={p.icon} size={18} color={color} />
-      ) : (
-        <Text style={[styles.glyph, { color }]}>{p.glyph}</Text>
-      )}
+      <Icon testID={`${p.testID}-icon`} name={p.icon} size={20} color={color} />
     </Pressable>
   )
 }
@@ -89,6 +87,5 @@ export function EditButton(p: {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   control: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  glyph: { fontSize: 18, fontWeight: '600' },
   off: { opacity: 0.3 },
 })

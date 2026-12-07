@@ -16,6 +16,7 @@ import {
   createList,
   type Reduced,
   setActive,
+  WATCHLIST_LIMITS,
   type WatchItem,
   type WatchList,
   type Watchlists,
@@ -163,4 +164,32 @@ export function createAndOpen(
   const made = createList(w, name, id)
   if (made.result !== 'ok') return made
   return { next: setActive(made.next, id).next, result: 'ok' }
+}
+
+/**
+ * Undoes a remove (UX review 2026-12-07): puts `item` back at `index` of the list, in its group
+ * if that group is still there. A list gone, a symbol already back in it, or a full list changes
+ * nothing.
+ */
+export function restoreItem(
+  w: Watchlists,
+  listId: string,
+  item: WatchItem,
+  index: number,
+): Reduced<'ok' | 'missing' | 'duplicate' | 'full'> {
+  const list = w.lists.find((l) => l.id === listId)
+  if (!list) return { next: w, result: 'missing' }
+  if (list.items.some((i) => i.exchange === item.exchange && i.symbol === item.symbol))
+    return { next: w, result: 'duplicate' }
+  if (list.items.length >= WATCHLIST_LIMITS.items) return { next: w, result: 'full' }
+  const grouped = item.group !== undefined && list.groups.some((g) => g.id === item.group)
+  const row: WatchItem = grouped
+    ? { exchange: item.exchange, symbol: item.symbol, group: item.group }
+    : { exchange: item.exchange, symbol: item.symbol }
+  const items = [...list.items]
+  items.splice(Math.max(0, Math.min(index, items.length)), 0, row)
+  return {
+    next: { ...w, lists: w.lists.map((l) => (l.id === listId ? { ...l, items } : l)) },
+    result: 'ok',
+  }
 }
