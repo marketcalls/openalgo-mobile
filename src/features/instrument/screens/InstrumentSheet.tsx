@@ -7,12 +7,15 @@
 // disabled, with the reason over them. An index shows its day's quote at any height instead of
 // the depth. The depth panel holds the sheet's one subscription (an index, with no book, holds
 // its mode-2 quote instead); the rest only read its quote. An expired or unknown contract shows
-// only that, and takes no feed slot.
+// only that, and takes no feed slot. At half height the sheet grows to keep the depth's first three
+// levels in view under what the account holds and the actions; when even three quarters of the
+// screen cannot, the depth waits for full height rather than show its column heads alone (UX
+// re-score 2026-12-07). Hidden, the panel stays mounted, so its subscription stays.
 import { type Href, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
-import { DepthPanel } from '~/features/depth'
+import { DepthPanel, ladderPeek } from '~/features/depth'
 import { BrokerBanner } from '~/market/components/SessionBanners'
 import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import { useGttSupport } from '~/market/gtt/queries'
@@ -43,6 +46,10 @@ const DEPTH: IconName = { ios: 'chart.bar.xaxis', android: 'stacked_bar_chart' }
 
 /** The action labels grow with the OS font only this far, so four share one row (ux-bar G9). */
 const MAX_SCALE = 1.3
+/** The body's gap between its blocks (styles.body). */
+const GAP = 16
+/** The depth levels the half height keeps in view. */
+const PEEK_LEVELS = 3
 
 type Key = { exchange: string; symbol: string }
 
@@ -55,10 +62,22 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
   // The sheet is replaced, not stacked under: a push after a modal would sit beneath it on iOS.
   const go = (href: string) => router.replace(href as Href)
   const trades = !unknown && !inst.loading && !isQuoteOnly(exchange)
+  // what the half height must show: the body down to the depth's third level (null until laid out)
+  const { fontScale } = useWindowDimensions()
+  const [space, setSpace] = useState<number | null>(null)
+  const [actionsEnd, setActionsEnd] = useState<number | null>(null)
+  const [ladderTop, setLadderTop] = useState(0)
+  const need =
+    trades && actionsEnd !== null
+      ? actionsEnd + GAP + ladderTop + ladderPeek(PEEK_LEVELS, fontScale)
+      : undefined
+  const hideDepth = !expanded && need !== undefined && space !== null && space + 1 < need
   return (
     <BottomSheet
       testID="instrument-sheet"
       snapPoints={SNAP_POINTS}
+      minFirstBody={need}
+      onBodySpace={setSpace}
       onClose={router.back}
       onSnap={(index) => setExpanded(index === 1)}
       header={<SheetHeader exchange={exchange} symbol={symbol} priced={!unknown} />}
@@ -76,6 +95,9 @@ export function InstrumentSheet({ exchange, symbol }: Key) {
             symbol={symbol}
             meta={inst.meta ?? { exchange, symbol, name: '' }}
             expanded={expanded}
+            hideDepth={hideDepth}
+            onActionsEnd={setActionsEnd}
+            onLadderTop={setLadderTop}
             go={go}
           />
         )}
@@ -88,6 +110,11 @@ function Body(
   p: Key & {
     meta: Pick<InstrumentMeta, 'exchange' | 'symbol' | 'name'>
     expanded: boolean
+    /** The half height cannot show three levels: the depth waits for full height. */
+    hideDepth: boolean
+    /** Where the actions row ends in the body (dp). */
+    onActionsEnd: (y: number) => void
+    onLadderTop: (y: number) => void
     go: (href: string) => void
   },
 ) {
@@ -101,7 +128,11 @@ function Body(
     <>
       {quoteOnly ? <IndexQuote exchange={exchange} symbol={symbol} /> : null}
       {quoteOnly ? null : <HeldLine exchange={exchange} symbol={symbol} />}
-      <View testID="inst-actions" style={styles.actions}>
+      <View
+        testID="inst-actions"
+        style={styles.actions}
+        onLayout={(e) => p.onActionsEnd(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+      >
         <Action
           testID="inst-chart"
           icon={CHART}
@@ -135,7 +166,14 @@ function Body(
         )}
       </View>
       {quoteOnly ? null : (
-        <DepthPanel exchange={exchange} symbol={symbol} onLevel={(t) => go(ticketHref(t))} />
+        <View testID="inst-depth-block" style={p.hideDepth ? styles.hidden : undefined}>
+          <DepthPanel
+            exchange={exchange}
+            symbol={symbol}
+            onLevel={(t) => go(ticketHref(t))}
+            onLadderTop={p.onLadderTop}
+          />
+        </View>
       )}
       {quoteOnly || p.expanded ? <QuoteDetails exchange={exchange} symbol={symbol} /> : null}
     </>
@@ -217,7 +255,8 @@ function Action(p: {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: 16, paddingBottom: 16, gap: 16 },
+  body: { paddingHorizontal: 16, paddingBottom: 16, gap: GAP },
+  hidden: { display: 'none' },
   footer: {
     gap: 8,
     paddingHorizontal: 16,

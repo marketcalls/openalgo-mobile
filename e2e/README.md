@@ -209,8 +209,10 @@ Instrument sheet
 - what the account holds: `inst-held` ("You hold 100 @ 1,335.70") with `inst-held-pnl`
   ("P&L -₹370.00 (-0.28%)", at the live price), and each open position's `inst-position`
   ("Position -10 MIS @ 1,340.00") with its `inst-position-pnl`
-- the depth below them carries the Depth ids (`depth-ladder`, `depth-levels-{N}`,
-  `depth-bid-{N}`, `depth-ask-{N}`, the totals)
+- the depth below them, in `inst-depth-block`, carries the Depth ids (`depth-ladder`,
+  `depth-levels-{N}`, `depth-bid-{N}`, `depth-ask-{N}`, the totals); at half height the sheet
+  grows to keep three levels in view, and where three quarters of the screen cannot, the block is
+  hidden until full height
 - at full height: `inst-quote-details` *, `inst-q-{FIGURE}` (not for flows: the figure is lower
   case, one of open, high, low, close, volume, avg, ltq, ltt, oi, lc and uc; each shows only when
   the quote carries it)

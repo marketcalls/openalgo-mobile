@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { StyleSheet } from 'react-native'
+import { Dimensions, StyleSheet } from 'react-native'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
@@ -12,6 +12,7 @@ import { TickStoreContext } from '~/core/realtime/useQuote'
 import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
+import { ladderPeek } from '~/features/depth'
 import { chartHref, depthHref, gttHref, optionChainHref, ticketHref } from '~/market/links'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
@@ -445,6 +446,63 @@ describe('depth', () => {
     )
     // the panel's book is the sheet's one subscription: the header only reads its quote
     expect(modes(h)).toEqual([{ exchange: 'NSE', symbol: 'RELIANCE', mode: 3, depth: 5 }])
+  })
+
+  // UX re-score 2026-12-07 (a regression): at half height, with the holding and position lines
+  // and the view-only reason, the depth showed its column heads and no level
+  describe('at half height', () => {
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 360, height } },
+    })
+    /** Lays the sheet out as an 800 dp phone does: its header, footer and actions row. */
+    async function layOut(actions: { y: number; height: number }) {
+      await fireEvent(screen.getByTestId('instrument-sheet'), 'layout', layout(0, 800))
+      await fireEvent(screen.getByTestId('instrument-sheet-header'), 'layout', layout(0, 112))
+      await fireEvent(screen.getByTestId('instrument-sheet-footer'), 'layout', layout(0, 150))
+      await fireEvent(
+        screen.getByTestId('inst-actions'),
+        'layout',
+        layout(actions.y, actions.height),
+      )
+    }
+    const shown = () =>
+      StyleSheet.flatten(
+        screen.getByTestId('inst-depth-block', { includeHiddenElements: true }).props.style,
+      )?.display !== 'none'
+    const bodySpace = () =>
+      StyleSheet.flatten(screen.getByTestId('instrument-sheet-body').props.style).maxHeight
+
+    test('the sheet grows to keep three levels in view under the held lines and the reason', async () => {
+      const h = await open('NSE', 'RELIANCE', {}, { viewOnly: true })
+      await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1424, depth: book(5) }, 'ws'))
+      // the held lines and the actions above the depth end 128 dp down the body
+      await layOut({ y: 60, height: 68 })
+      const need = 128 + 16 + ladderPeek(3, Dimensions.get('window').fontScale)
+      expect(bodySpace()).toBeGreaterThanOrEqual(need)
+      // not the whole screen: what the sheet covers shows above it
+      expect(bodySpace()).toBeLessThan(800 - 112 - 150)
+      expect(shown()).toBe(true)
+      expect(screen.getByTestId('depth-bid-2')).toBeOnTheScreen()
+    })
+
+    test('when three quarters of the screen cannot show three levels, the depth waits for full height', async () => {
+      const h = await open('NSE', 'RELIANCE', {}, { viewOnly: true })
+      await act(async () => h.store.put('NSE:RELIANCE', { ltp: 1424, depth: book(5) }, 'ws'))
+      await layOut({ y: 300, height: 68 })
+      // capped at three quarters: 600 - 112 - 150
+      expect(bodySpace()).toBe(338)
+      expect(shown()).toBe(false)
+      // never a bare header: the ladder's heads are hidden with it
+      expect(screen.queryByTestId('depth-ladder')).toBeNull()
+      // still mounted, so the sheet's one subscription holds
+      expect(screen.getByTestId('depth-ladder', { includeHiddenElements: true })).toBeTruthy()
+      expect(modes(h)).toEqual([{ exchange: 'NSE', symbol: 'RELIANCE', mode: 3, depth: 5 }])
+      await expand()
+      expect(shown()).toBe(true)
+      expect(screen.getByTestId('depth-bid-0')).toBeOnTheScreen()
+      await expand()
+      expect(shown()).toBe(false)
+    })
   })
 })
 
