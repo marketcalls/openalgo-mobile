@@ -58,6 +58,8 @@ describe('optionChainTarget', () => {
     ['MCX', 'CRUDEOIL19DEC26FUT', 'CRUDEOIL'],
     ['CDS', 'USDINR26DEC26FUT', 'USDINR'],
     ['CRYPTO', 'BTCUSDFUT', 'BTCUSD'],
+    ['NCO', 'GOLD26DEC26FUT', 'GOLD'],
+    ['NCO', 'SILVERM26DEC261800CE', 'SILVERM'],
   ])('%s opens the chain of its own underlying', (exchange, symbol, name) => {
     expect(target(exchange, symbol, name)).toEqual({ exchange, symbol: name })
   })
@@ -66,7 +68,6 @@ describe('optionChainTarget', () => {
     ['BSE', 'RELIANCE'],
     ['BCD', 'USDINR26DEC26FUT'],
     ['NCDEX', 'GUARSEED26DECFUT'],
-    ['NCO', 'NATGAS26DECFUT'],
     ['MCX_INDEX', 'MCXCOMDEX'],
     ['GLOBAL_INDEX', 'DJI'],
   ])('%s has none', (exchange, symbol) => {
