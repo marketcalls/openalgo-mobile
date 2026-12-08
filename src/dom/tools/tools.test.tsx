@@ -863,7 +863,7 @@ describe('the shell (ux-bar T11)', () => {
     document.documentElement.setAttribute('data-theme', 'zinc')
     const page = await mountTool(OptionToolsDom, { page: 'maxpain', scheme: 'light' })
     await page.init()
-    await waitFor(() => text().includes('Max Pain: 24200'))
+    await waitFor(() => text().includes('Max Pain: 24,200'))
     const html = document.documentElement
     expect([...html.classList]).toEqual([])
     expect(html.hasAttribute('data-theme')).toBe(false)
@@ -878,7 +878,7 @@ describe('the shell (ux-bar T11)', () => {
     expect(useThemeStore.getState().mode).toBe('dark')
     // the same page, with its state: no remount, no request
     expect(q('[data-oa-route="root"] > *')).toBe(pageRoot)
-    expect(text()).toContain('Max Pain: 24200')
+    expect(text()).toContain('Max Pain: 24,200')
     await act(() => new Promise((r) => setTimeout(r, 50)))
     expect(page.sent.slice(calls).filter((m) => m.kind === 'request')).toEqual([])
     await page.rerender('light')
@@ -933,7 +933,7 @@ describe('the shell (ux-bar T11)', () => {
   test('back closes an open picker first (T11-15)', async () => {
     const page = await mountTool(OptionToolsDom, { page: 'maxpain' })
     await page.init()
-    await waitFor(() => text().includes('Max Pain: 24200'))
+    await waitFor(() => text().includes('Max Pain: 24,200'))
     const trigger = q('[data-slot="popover-trigger"]')
     await click(trigger)
     await waitFor(() => q('[data-slot="popover-content"][data-state="open"]'))
@@ -1209,12 +1209,12 @@ describe('the phone stylesheets in the page (ux-bar T11)', () => {
     removeCss = phoneCss('phone.css', 'options.phone.css')
     const page = await mountTool(OptionToolsDom, { page: 'maxpain' })
     await page.init()
-    await waitFor(() => text().includes('Max Pain: 24200'))
+    await waitFor(() => text().includes('Max Pain: 24,200'))
     const h1 = q('#oa-tool h1')
     expect(h1?.textContent).toBe('Max Pain')
     expect(getComputedStyle(h1 as Element).display).toBe('none')
     const badge = [...document.querySelectorAll('[data-slot="badge"]')].find(
-      (b) => b.textContent === 'Max Pain: 24200',
+      (b) => b.textContent === 'Max Pain: 24,200',
     )
     expect(getComputedStyle(badge as Element).display).not.toBe('none')
     // MP-1: the hero number leads the stat grid

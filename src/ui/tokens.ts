@@ -1,4 +1,4 @@
-// GENERATED from openalgo c8b2896ca8e9cb2d0200be29fbb3e9a162ac5276 (frontend/src/index.css) by scripts/gen-tokens.mjs. Do not edit.
+// GENERATED from openalgo 3a2d7d84549e2a4f89591be36b8b1c4720920181 (frontend/src/index.css) by scripts/gen-tokens.mjs. Do not edit.
 export const tokens = {
   light: {
     background: '#ffffff',

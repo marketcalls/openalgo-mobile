@@ -1,4 +1,4 @@
-// GENERATED from openalgo c8b2896ca8e9cb2d0200be29fbb3e9a162ac5276 (broker/*/plugin.json) by scripts/gen-frontend.mjs. Do not edit.
+// GENERATED from openalgo 3a2d7d84549e2a4f89591be36b8b1c4720920181 (broker/*/plugin.json) by scripts/gen-frontend.mjs. Do not edit.
 export const BROKERS: Readonly<
   Record<string, { type: 'IN_stock' | 'crypto'; exchanges: readonly string[]; leverage: boolean }>
 > = {
@@ -99,7 +99,7 @@ export const BROKERS: Readonly<
   },
   indmoney: {
     type: 'IN_stock',
-    exchanges: ['NSE', 'BSE', 'NFO', 'BFO', 'NSE_INDEX', 'BSE_INDEX'],
+    exchanges: ['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'NSE_INDEX', 'BSE_INDEX'],
     leverage: false,
   },
   jainamxts: {

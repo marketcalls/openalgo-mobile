@@ -27,8 +27,9 @@ const ESM_PACKAGES = [
   'cmdk',
   'sonner',
   'react-router',
-  // react-router's ESM-only dependency
+  // react-router's ESM-only dependencies (@remix-run/route-pattern since react-router 8.5)
   'cookie-es',
+  '@remix-run/route-pattern',
   'tailwind-merge',
   'class-variance-authority',
   'clsx',
