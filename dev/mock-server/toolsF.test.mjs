@@ -14,11 +14,16 @@ const istDate = (ts) => new Date(ts * 1000 + IST).toISOString().slice(0, 10)
 const NOW = ist(2026, 11, 27, 11)
 const FUT = `NIFTY${futureExpiries(NOW)[0].replaceAll('-', '')}FUT`
 const OPT = `NIFTY${optionExpiries(NOW)[1].replaceAll('-', '')}24000CE`
+// The mock serves its master at the real clock, so a symbol posted to it comes from the real
+// clock's expiries: OPT, built from NOW, stops existing once its expiry has passed (it was
+// 08-DEC-26, and the endpoint tests failed from that day's 15:30 IST).
+const liveOpt = (strike = 24000) =>
+  `NIFTY${optionExpiries(Date.now())[1].replaceAll('-', '')}${strike}CE`
 const range = { start_date: '2026-11-16', end_date: '2026-11-20' } // Monday to Friday, past
 
 const leg = (o = {}) => ({
   exchange: 'NFO',
-  symbol: OPT,
+  symbol: liveOpt(),
   action: 'BUY',
   quantity: 65,
   product: 'NRML',
@@ -102,7 +107,12 @@ test("daily option history includes today's row after 09:15 IST, and every row h
   assert.ok(after.every((r) => r.close >= 0.05 && Number.isInteger(Math.round(r.close * 20))))
   // Through the endpoint: the default profile serves it and the mock's clock is the real one.
   const m = await mock(t)
-  const r = await post(m, 'history', { ...body, start_date: '2026-11-16', end_date: '2026-11-20' })
+  const r = await post(m, 'history', {
+    ...body,
+    symbol: liveOpt(),
+    start_date: '2026-11-16',
+    end_date: '2026-11-20',
+  })
   assert.equal(r.status, 200, r.text)
   assert.equal(r.json.data.length, 5)
   assert.ok(r.json.data.every((x) => x.oi > 0))
@@ -147,16 +157,17 @@ test('basketorder places each leg once, lists SELL legs first, and the order boo
 
 test('basketFail fails that leg only; basketStall books the legs and answers 502', async (t) => {
   const m = await mock(t)
-  const other = leg({ symbol: OPT.replace('24000', '24050'), action: 'SELL' })
-  await control(m, { basketFail: OPT })
-  const r = await post(m, 'basketorder', basket([leg(), other]))
+  const opt = liveOpt()
+  const other = leg({ symbol: liveOpt(24050), action: 'SELL' })
+  await control(m, { basketFail: opt })
+  const r = await post(m, 'basketorder', basket([leg({ symbol: opt }), other]))
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.results.map((x) => x.status),
     ['success', 'error'],
   )
   assert.deepEqual(r.json.results[1], {
-    symbol: OPT,
+    symbol: opt,
     status: 'error',
     message: 'Insufficient funds',
   })
@@ -164,7 +175,7 @@ test('basketFail fails that leg only; basketStall books the legs and answers 502
 
   await control(m, { basketFail: null, basketStall: true })
   const t0 = Date.now()
-  const stalled = await post(m, 'basketorder', basket([leg(), other]))
+  const stalled = await post(m, 'basketorder', basket([leg({ symbol: opt }), other]))
   assert.equal(stalled.status, 502)
   assert.ok(Date.now() - t0 >= 1900, 'answers after about 2 s')
   assert.equal((await book(m)).length, 3, 'the legs were booked')
