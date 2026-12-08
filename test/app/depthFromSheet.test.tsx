@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { type Href, router, Stack, Tabs } from 'expo-router'
+import { type Href, router, Stack, Tabs, useLocalSearchParams } from 'expo-router'
 import {
   act,
   fireEvent,
@@ -10,7 +10,7 @@ import {
 } from 'expo-router/testing-library'
 import { useEffect } from 'react'
 import { Platform, Pressable, Text } from 'react-native'
-import { openOverSheet } from '~/features/instrument/screens/InstrumentSheet'
+import { openOverSheet, SheetBack } from '~/features/instrument/screens/overSheet'
 import { depthHref, instrumentHref } from '~/market/links'
 
 // The market depth page opened from the instrument sheet (UX re-score 2026-12-07: its Back closed
@@ -34,10 +34,22 @@ function Sheet() {
   )
 }
 
+/** The depth route as the real one is: its page, and the sheet's Back when it came from there. */
+function DepthPage() {
+  const { from } = useLocalSearchParams<{ from?: string }>()
+  return (
+    <>
+      <SheetBack from={from} exchange="NSE" symbol="RELIANCE" />
+      <Text>depth page</Text>
+    </>
+  )
+}
+
 const routes = {
   '(app)/_layout': () => (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="instrument/[key]" options={{ presentation: 'transparentModal' }} />
+      <Stack.Screen name="depth/[key]" options={{ headerShown: true }} />
     </Stack>
   ),
   '(app)/(tabs)/_layout': () => (
@@ -47,7 +59,7 @@ const routes = {
   ),
   '(app)/(tabs)/index': () => <Text>watchlist</Text>,
   '(app)/instrument/[key]': Sheet,
-  '(app)/depth/[key]': () => <Text>depth page</Text>,
+  '(app)/depth/[key]': DepthPage,
 }
 
 type Nav = { routes: { name: string; state?: Nav }[]; index?: number }
@@ -99,4 +111,32 @@ test('iOS: Depth replaces the sheet, as the sheet opens every page there', async
   await act(async () => router.push(instrumentHref('NSE', 'RELIANCE') as Href))
   await act(async () => fireEvent.press(screen.getByText('sheet Depth')))
   expect(appStack(view)).toEqual(['(tabs)', 'depth/[key]'])
+})
+
+// 0.5.1: on iOS the depth page that replaced the sheet went Back to the bare watchlist
+test("iOS: the depth page's Back opens the sheet again in its place, and its edge swipe is off", async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
+  const view = await renderRouter(routes, { initialUrl: '/' })
+  await act(async () => router.push(instrumentHref('NSE', 'RELIANCE') as Href))
+  await act(async () => fireEvent.press(screen.getByText('sheet Depth')))
+  expect(appStack(view)).toEqual(['(tabs)', 'depth/[key]'])
+  await act(async () => fireEvent.press(screen.getByTestId('sheet-back')))
+  expect(appStack(view)).toEqual(['(tabs)', 'instrument/[key]'])
+  expect(screen.getByText('sheet Depth')).toBeOnTheScreen()
+})
+
+test('Android: the depth page keeps the platform Back (the sheet is under it), and no sheet Back', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android')
+  await renderRouter(routes, { initialUrl: '/' })
+  await act(async () => router.push(instrumentHref('NSE', 'RELIANCE') as Href))
+  await act(async () => fireEvent.press(screen.getByText('sheet Depth')))
+  expect(screen.queryByTestId('sheet-back')).toBeNull()
+})
+
+test('a depth page opened anywhere else keeps the platform Back on iOS too', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
+  await renderRouter(routes, { initialUrl: '/' })
+  await act(async () => router.push(depthHref('NSE', 'RELIANCE') as Href))
+  expect(screen.getByText('depth page')).toBeOnTheScreen()
+  expect(screen.queryByTestId('sheet-back')).toBeNull()
 })

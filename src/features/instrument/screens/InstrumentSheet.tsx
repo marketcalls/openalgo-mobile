@@ -14,7 +14,7 @@
 // mounted, so its subscription stays.
 import { type Href, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import { DepthPanel, ladderPeek } from '~/features/depth'
 import { BrokerBanner } from '~/market/components/SessionBanners'
@@ -38,6 +38,7 @@ import { useTheme } from '~/ui/theme'
 import { HeldLine } from '../components/HeldLine'
 import { QuoteDetails } from '../components/QuoteDetails'
 import { SheetHeader } from '../components/SheetHeader'
+import { openOverSheet } from './overSheet'
 
 const SNAP_POINTS = [0.5, 1] as const
 const CHART: IconName = { ios: 'chart.xyaxis.line', android: 'show_chart' }
@@ -53,19 +54,6 @@ const GAP = 16
 const PEEK_LEVELS = 3
 
 type Key = { exchange: string; symbol: string }
-
-/**
- * Opens a page over the sheet, so its Back returns to the sheet (the market depth page, UX
- * re-score 2026-12-07: Back landed on the bare watchlist). UIKit puts a screen pushed after a
- * modal beneath the modal, so on iOS the sheet is replaced instead, as for every other page.
- */
-export function openOverSheet(
-  router: { push(href: Href): void; replace(href: Href): void },
-  href: string,
-) {
-  if (Platform.OS === 'ios') router.replace(href as Href)
-  else router.push(href as Href)
-}
 
 export function InstrumentSheet({ exchange, symbol }: Key) {
   const router = useRouter()
