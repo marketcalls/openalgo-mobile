@@ -139,10 +139,17 @@ function createHost(initial: Live, outbox: Outbox) {
   const deliver = (batch: NativeToDom[]): boolean => {
     const page = handle.current
     if (typeof page?.deliver !== 'function') return false
-    // Expo's proxy runs it through injectJavaScript, whose promise rejects when the WebView went
-    // between the frame and the call ("Unable to find DomWebView", leaving a tool): the batch had
-    // nowhere to go, so it is logged, never left an unhandled rejection
-    const sent: unknown = page.deliver(batch)
+    // The WebView's injectJavaScript rejects when the view went between the frame and the call
+    // ("Unable to find DomWebView", leaving a tool): the batch had nowhere to go, so it is logged,
+    // never left an unhandled rejection. Expo 58's proxy runs `deliver` through injectJavaScript
+    // and drops that promise (build/dom/webview-wrapper.js:28-31), so the batch goes through
+    // injectJavaScript here, in the script the proxy writes, and its promise is kept; a page with
+    // no injectJavaScript (the web stand-in, a WebView already gone) gets `deliver`.
+    const inject = (page as { injectJavaScript?: unknown }).injectJavaScript
+    const sent: unknown =
+      typeof inject === 'function'
+        ? inject(`window._domRefProxy.deliver(${JSON.stringify(batch)})`)
+        : page.deliver(batch)
     if (sent instanceof Promise) sent.catch((e: unknown) => warnFailed('failed deliver', e))
     return true
   }
