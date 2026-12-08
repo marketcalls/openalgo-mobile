@@ -1,6 +1,6 @@
 {
   "name": "openalgo-mobile",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -82,7 +82,7 @@
     "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.0",
     "react-plotly.js": "2.6.0",
-    "react-router": "8.3.0",
+    "react-router": "8.5.3",
     "sonner": "2.0.7",
     "tailwind-merge": "3.4.0",
     "zod": "4.6.7",

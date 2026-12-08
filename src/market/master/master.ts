@@ -14,8 +14,13 @@ import { parseInstrumentsCsv } from './csv'
 import { isOptionRow, type MasterDb, type MasterRow } from './db'
 import { createMemoryMasterDb } from './memoryDb'
 
-/** The exchanges the master covers: the tools' F&O exchanges (useSupportedExchanges.ts:11-17). */
-export const MASTER_EXCHANGES = ['NFO', 'BFO', 'MCX', 'CDS', 'CRYPTO'] as const
+/**
+ * The exchanges the master covers: the tools' F&O exchanges (useSupportedExchanges.ts
+ * toolsFnoExchanges at openalgo.ref, the broker's own F&O venues less CDS, BCD and NCDEX), so NCO
+ * too, which Zerodha offers (broker/zerodha/plugin.json) and the server lists from its symbol
+ * table (search.py /api/underlyings). CDS stays for the option chain's currency pairs.
+ */
+export const MASTER_EXCHANGES = ['NFO', 'BFO', 'MCX', 'CDS', 'NCO', 'CRYPTO'] as const
 /** Fewer option rows than this is a symbol table still being filled, not a master. */
 export const MIN_OPTION_ROWS = 50
 /** How long a download that was not stored holds back the next one. */
@@ -166,7 +171,13 @@ export function createSymbolMaster(d: {
 
     async underlyingsNow(exchange) {
       const store = await db
-      const l = isMasterExchange(exchange) ? await store.loaded(pid, exchange) : null
+      let l = isMasterExchange(exchange) ? await store.loaded(pid, exchange) : null
+      // An exchange the web gives no defaults (NCO) has nothing to show meanwhile: its first ask
+      // waits for the download, as the server's own list would; a failed one answers empty.
+      if (!l && isMasterExchange(exchange) && !DEFAULT_UNDERLYINGS[exchange]?.length) {
+        await ensure(exchange)
+        l = await store.loaded(pid, exchange)
+      }
       const today = l?.day === istDate(now())
       if (isMasterExchange(exchange) && !today) void ensure(exchange)
       if (l) {

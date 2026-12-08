@@ -341,6 +341,46 @@ test('a delivery the page\'s WebView rejects after it is gone (Expo\'s injectJav
   }
 })
 
+/** A page's ref as Expo 58.1.1's DOM wrapper makes it (build/dom/webview-wrapper.js:23-39): a
+ *  handle method runs through the WebView's injectJavaScript and drops its promise; any other
+ *  WebView method is called through, its result returned. */
+function expoProxy(inject: (js: string) => Promise<void>) {
+  return {
+    deliver: (...args: unknown[]) => {
+      const serialized = args.map((a) => JSON.stringify(a)).join(',')
+      void inject(`window._domRefProxy.deliver(${serialized})`)
+    },
+    injectJavaScript: (js: string) => inject(js),
+  }
+}
+
+// 0.5.1: the red debug toast on leaving a tool page stayed after 7f2503d, which caught a promise
+// Expo's proxy never returns
+test('a WebView gone before Expo\'s injectJavaScript runs ("Unable to find DomWebView") is logged, never an unhandled rejection', async () => {
+  const f = frames()
+  const outbox = createOutbox({ schedule: f.schedule })
+  const gone = new Error(
+    'Call to function DomWebView.injectJavaScript has been rejected. Unable to find DomWebView',
+  )
+  const inject = jest.fn((_js: string) => Promise.reject(gone))
+  const unhandled = jest.fn()
+  process.on('unhandledRejection', unhandled)
+  try {
+    const { bridge } = await mount({ outbox, handle: expoProxy(inject) as never })
+    await bridge(loaded)
+    outbox.post(push(1))
+    f.run()
+    // the batch went in the script Expo's own proxy writes for deliver
+    expect(inject).toHaveBeenCalledWith(`window._domRefProxy.deliver(${JSON.stringify([push(1)])})`)
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith('dom', 'failed deliver', gone)
+  } finally {
+    process.off('unhandledRejection', unhandled)
+  }
+})
+
 test('a frame delivers at most maxBatch, and the rest go the next frame', () => {
   const f = frames()
   const outbox = createOutbox({ schedule: f.schedule, maxBatch: 2 })

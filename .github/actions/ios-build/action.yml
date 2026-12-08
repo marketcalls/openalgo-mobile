@@ -17,6 +17,14 @@ runs:
       shell: bash
       run: xcodebuild -version
 
+    - name: Give the Expo module scan time to finish
+      # expo-modules-autolinking 58.1.0 kills its module scan after a fixed 5 s, and a busy runner
+      # took longer: "Scanning for @ExpoModule classes didn't complete", BUILD FAILED (run
+      # 47806030490). Neither package reads a setting for it; this exact-text edit to the pinned
+      # version gives it 120 s, and refuses another version (scripts/patch-expo-scan-timeout.mjs).
+      shell: bash
+      run: node scripts/patch-expo-scan-timeout.mjs node_modules/expo-modules-autolinking
+
     - name: Generate the iOS project (runs pod install)
       shell: bash
       run: npx expo prebuild --platform ios

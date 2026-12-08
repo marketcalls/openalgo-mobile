@@ -11,12 +11,13 @@ import type { LadderRow, LadderSide } from '../model'
 const LEVEL_MIN = 44
 
 /**
- * The height of the ladder's column heads and its first `levels` levels at the OS font scale (a
- * caption line over its 4 dp gap, each level 44 dp unless its 13 sp line grows past it): what the
- * instrument sheet keeps in view at half height.
+ * The height of the ladder's column heads and its first `levels` levels at the OS font scale (the
+ * heads' 13 sp line over its 4 dp gap and hairline, each level 44 dp unless its 13 sp line grows
+ * past it): what the instrument sheet keeps in view at half height. The heads are no target, so
+ * they take a line, not a level's 44 dp (0.5.1: drawn at 48 dp, they cut the third level off).
  */
 export function ladderPeek(levels: number, fontScale: number): number {
-  const head = Math.ceil(16 * fontScale) + 5
+  const head = Math.ceil(18 * fontScale) + 5
   const level = Math.max(LEVEL_MIN, Math.ceil(18 * fontScale) + 4)
   return head + levels * level
 }
@@ -34,7 +35,7 @@ export function Ladder(p: Props) {
   const positions = Array.from({ length: Math.max(p.bids.length, p.asks.length) }, (_, i) => i)
   return (
     <View testID="depth-ladder">
-      <View style={[styles.row, styles.head, { borderBottomColor: c.border }]}>
+      <View testID="depth-head" style={[styles.row, styles.head, { borderBottomColor: c.border }]}>
         <Columns first="Bid" />
         <Columns first="Offer" />
       </View>
@@ -50,7 +51,7 @@ export function Ladder(p: Props) {
 
 function Columns({ first }: { first: string }) {
   return (
-    <View style={styles.cell}>
+    <View style={styles.headCell}>
       <Text variant="caption" tone="muted" style={styles.price}>
         {first}
       </Text>
@@ -145,6 +146,8 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     overflow: 'hidden',
   },
+  // the column heads: a line, aligned with the levels' columns, no target
+  headCell: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 },
   // a strip at the level's foot: the numbers above it sit on the plain background
   bar: { position: 'absolute', bottom: 0, height: 3, opacity: 0.6, borderRadius: 1.5 },
   // a bid's bar grows from the middle of the ladder leftwards, an ask's rightwards

@@ -1,4 +1,4 @@
-// GENERATED from openalgo c8b2896ca8e9cb2d0200be29fbb3e9a162ac5276 (frontend/src/lib/tools.ts, less the tools the app does not ship, and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
+// GENERATED from openalgo 3a2d7d84549e2a4f89591be36b8b1c4720920181 (frontend/src/lib/tools.ts, less the tools the app does not ship, and hooks/useSupportedExchanges.ts) by scripts/gen-frontend.mjs. Do not edit.
 export type ToolEntry = {
   id: string
   /** The web path the tool opens at (its id is this, less the first slash, with - for /). */

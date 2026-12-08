@@ -8,6 +8,7 @@
 // never reads it, and this file is outside `depcruise src`. jsdom, because its imports reach the
 // browser runtime (MarketDataManager, the page-visibility hook).
 import type { Quote } from '~/core/realtime/protocol'
+import { seedImportMetaEnv } from '~/dom/web/env'
 import { liveChain } from '~/market/options/live'
 import { type OptionChain, OptionChainSchema } from '~/market/options/schemas'
 import { chainReply } from '../helpers/chains'
@@ -26,6 +27,9 @@ type WebMerge = (
   interestRate?: number,
 ) => OptionChain
 
+// Its imports read Vite's import.meta.env while they load (api/client.ts, from openalgo's newer
+// MarketDataManager): seeded as every DOM page's prelude seeds it (src/dom/web/env.ts)
+seedImportMetaEnv(globalThis as never)
 const web = require('@/hooks/useOptionChainLive') as { mergeOptionChainMarketData: WebMerge }
 
 const NOW = Date.UTC(2026, 10, 30, 5, 0) // Mon 30 Nov 2026, 10:30 IST

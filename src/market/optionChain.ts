@@ -23,7 +23,7 @@ const listed = (ex: IndexExchange, sym: string): boolean =>
 /**
  * The underlying whose chain the instrument opens, or null when it has none here. A derivative
  * names its underlying in `name`: an NFO contract opens an NSE index's chain or else the stock's,
- * a BFO one only a BSE index's, and MCX, CDS and CRYPTO their own exchange's (design 7.8).
+ * a BFO one only a BSE index's, and MCX, NCO, CDS and CRYPTO their own exchange's (design 7.8).
  */
 export function optionChainTarget(
   meta: Pick<InstrumentMeta, 'exchange' | 'symbol' | 'name'>,
@@ -41,6 +41,7 @@ export function optionChainTarget(
     case 'BFO':
       return name && listed('BSE_INDEX', name) ? { exchange: 'BSE_INDEX', symbol: name } : null
     case 'MCX':
+    case 'NCO':
     case 'CDS':
     case 'CRYPTO':
       return name ? { exchange, symbol: name } : null

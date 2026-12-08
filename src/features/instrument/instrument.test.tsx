@@ -325,11 +325,11 @@ describe('the actions', () => {
     expect(mockReplace).not.toHaveBeenCalled()
   })
 
-  test('iOS: Depth replaces the sheet (UIKit puts a pushed screen beneath a modal)', async () => {
+  test('iOS: Depth replaces the sheet, saying it came from it (its Back opens the sheet again)', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios')
     await open('NSE', 'RELIANCE')
     await fireEvent.press(screen.getByTestId('inst-depth'))
-    expect(mockReplace).toHaveBeenLastCalledWith(depthHref('NSE', 'RELIANCE'))
+    expect(mockReplace).toHaveBeenLastCalledWith(`${depthHref('NSE', 'RELIANCE')}?from=sheet`)
     expect(mockPush).not.toHaveBeenCalled()
   })
 

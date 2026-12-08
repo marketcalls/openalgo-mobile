@@ -496,7 +496,7 @@ describe('openMasterDb', () => {
 
 describe('SymbolMaster', () => {
   test('MASTER_EXCHANGES are the F&O exchanges the tools pick from', () => {
-    expect(MASTER_EXCHANGES).toEqual(['NFO', 'BFO', 'MCX', 'CDS', 'CRYPTO'])
+    expect(MASTER_EXCHANGES).toEqual(['NFO', 'BFO', 'MCX', 'CDS', 'NCO', 'CRYPTO'])
     expect(MIN_OPTION_ROWS).toBe(50)
     expect(RETRY_AFTER_MS).toBe(900_000)
   })
@@ -612,6 +612,45 @@ describe('SymbolMaster', () => {
     // an exchange the master does not cover answers its defaults (none) and downloads nothing
     expect(await h.master.underlyingsNow('NSE')).toEqual({ list: [], source: 'defaults' })
     expect(await h.master.ensure('NSE')).toBe('none')
+    expect(h.calls).toHaveLength(1)
+  })
+
+  test("NCO (Zerodha's NSE commodities, which the tools offer) has no web defaults: a fresh install waits for its master, then lists its option underlyings", async () => {
+    const h = setup()
+    const csv = deferred<string>()
+    h.reply('NCO', csv.promise)
+    // OpenAlgo's symbols for Zerodha's NCO rows: GOLD and SILVERM options, a CRUDEOIL future
+    const nco = csvOf([
+      ...options('GOLD', 40, 'NCO'),
+      ...options('SILVERM', 20, 'NCO'),
+      future('CRUDEOIL', 'NCO'),
+    ])
+    let answered: unknown = null
+    const first = h.master.underlyingsNow('NCO').then((r) => {
+      answered = r
+      return r
+    })
+    await settle()
+    // an empty list is no answer: the picker would show nothing to pick
+    expect(answered).toBeNull()
+    expect(h.calls).toEqual([
+      { id: 'instruments', query: { exchange: 'NCO', format: 'csv' }, authed: true },
+    ])
+    csv.resolve(nco)
+    expect(await first).toEqual({ list: ['GOLD', 'SILVERM'], source: 'today' })
+    expect(await h.master.underlyingsNow('NCO')).toEqual({
+      list: ['GOLD', 'SILVERM'],
+      source: 'today',
+    })
+    expect(h.calls).toHaveLength(1)
+  })
+
+  test('a failed NCO download answers an empty list, and the next ask within 15 min does not wait again', async () => {
+    const h = setup()
+    h.reply('NCO', new ApiError({ kind: 'Network', status: 0, endpoint: 'instruments' }))
+    expectLog('warn', /\[master\] NCO/)
+    expect(await h.master.underlyingsNow('NCO')).toEqual({ list: [], source: 'defaults' })
+    expect(await h.master.underlyingsNow('NCO')).toEqual({ list: [], source: 'defaults' })
     expect(h.calls).toHaveLength(1)
   })
 
