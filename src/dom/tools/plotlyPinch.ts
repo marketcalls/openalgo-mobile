@@ -12,8 +12,14 @@
 //   zoom in, zoom out and reset ("all the charts i should be able to zoom in, zoom out and reset").
 // A zoom never goes wider than the chart's whole range, nor narrower than a fiftieth of it. The
 // y axis autoranges on each change. A 3D scene (Vol Surface) keeps its own rotation and gets none of
-// this. Each chart is set up once, however often the page draws it; plotlyTouch.ts gives every
-// figure a uirevision, so a page's own redraw (a refresh, a new expiry's data) keeps the zoom.
+// this. Each chart is set up once, however often the page draws it.
+//
+// The zoom is kept here, not by Plotly (0.5.1): these gestures call the public Plotly.relayout,
+// which Plotly never records for uirevision (only its own drag zoom, through _guiRelayout, is), so
+// a page that drew a new layout (Strategy Builder's payoff, 8 times a second from live prices on
+// 8 Dec 2026) took the zoom away. plotlyTouch.ts passes every draw through keepZoom, which puts the
+// trader's x ranges back until a reset, a double tap or a new uirevision (another symbol or expiry
+// on a page that names one).
 
 type Range = [number, number]
 
@@ -89,6 +95,47 @@ const linear = (ax: Axis): Range => [ax.r2l(ax.range[0]), ax.r2l(ax.range[1])]
 
 const set = new WeakSet<HTMLElement>()
 
+type Obj = Record<string, unknown>
+const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
+const X_AXIS = /^xaxis\d*$/
+
+/** The page's own last draw of a chart: its uirevision, and each x axis's range if it set one. */
+const pages = new WeakMap<HTMLElement, { rev: unknown; axes: Record<string, unknown[] | null> }>()
+/** The trader's zoom on a chart: each x axis's range, under the page's uirevision of the time. */
+const zooms = new WeakMap<HTMLElement, { rev: unknown; ranges: Record<string, unknown[]> }>()
+
+/**
+ * The layout to draw for a page's own `layout` on `gd`: the trader's zoom put back on its x axes
+ * (and the y axis autoranged, as a zoom does), until a reset or a new uirevision. Its axis objects
+ * are always new: Plotly writes into the layout it draws (a relayout's range, an autorange's), and
+ * those writes must never reach the page's next draw. `layout` itself is never written.
+ */
+export function keepZoom(gd: HTMLElement, layout: Obj): Obj {
+  const out: Obj = { ...layout }
+  const axes: Record<string, unknown[] | null> = {}
+  for (const [key, value] of Object.entries(layout)) {
+    if (!X_AXIS.test(key) && key !== 'yaxis') continue
+    const ax = isObj(value) ? value : {}
+    out[key] = { ...ax }
+    if (!X_AXIS.test(key)) continue
+    const own = ax.autorange !== true && Array.isArray(ax.range) && ax.range.length === 2
+    axes[key] = own ? [...(ax.range as unknown[])] : null
+  }
+  const rev = layout.uirevision
+  pages.set(gd, { rev, axes })
+  const zoom = zooms.get(gd)
+  if (zoom === undefined) return out
+  if (zoom.rev !== rev) {
+    zooms.delete(gd)
+    return out
+  }
+  for (const [name, range] of Object.entries(zoom.ranges)) {
+    out[name] = { ...(isObj(out[name]) ? out[name] : {}), range: [...range], autorange: false }
+  }
+  out.yaxis = { ...(isObj(out.yaxis) ? out.yaxis : {}), autorange: true }
+  return out
+}
+
 /** Sets a drawn chart up for pinch, pan and double tap; again on the same chart does nothing. */
 export function attachPinch(
   gd: Graph,
@@ -125,24 +172,42 @@ export function attachPinch(
   }
   const apply = (ranges: Map<string, Range>) => {
     const update: Record<string, unknown> = { 'yaxis.autorange': true }
+    const kept: Record<string, unknown[]> = {}
+    let whole = true
     for (const [name, ax] of xAxes(gd)) {
       const r = ranges.get(name)
-      if (r !== undefined) update[`${name}.range`] = [ax.l2r(r[0]), ax.l2r(r[1])]
+      if (r === undefined) continue
+      const raw = [ax.l2r(r[0]), ax.l2r(r[1])]
+      update[`${name}.range`] = raw
+      kept[name] = raw
+      const f = full?.get(name)
+      const eps = f === undefined ? 0 : (f[1] - f[0]) * 1e-9
+      if (f === undefined || Math.abs(r[0] - f[0]) > eps || Math.abs(r[1] - f[1]) > eps)
+        whole = false
     }
+    // kept for the page's next draws (keepZoom); zoomed all the way out is no zoom
+    if (whole) zooms.delete(gd)
+    else zooms.set(gd, { rev: pages.get(gd)?.rev, ranges: kept })
     pending = update
     if (frame === 0) frame = requestAnimationFrame(flush)
   }
   const snapshot = () => {
     const now = new Map<string, Range>()
     for (const [name, ax] of xAxes(gd)) now.set(name, linear(ax))
-    // the whole range is what the chart shows before its first zoom
-    if (full === null) full = new Map(now)
+    // the whole range is what the chart shows unzoomed (read again after a reset or a new view)
+    if (full === null || !zooms.has(gd)) full = new Map(now)
     return now
   }
-  /** The whole range again: Plotly's own autorange, read afresh, as the data may have grown. */
+  /** The page's own view again: its x range if it set one, else Plotly's autorange, read afresh. */
   const reset = () => {
     const update: Record<string, unknown> = { 'yaxis.autorange': true }
-    for (const [name] of xAxes(gd)) update[`${name}.autorange`] = true
+    const own = pages.get(gd)?.axes ?? {}
+    for (const [name] of xAxes(gd)) {
+      const range = own[name]
+      if (range) update[`${name}.range`] = [...range]
+      else update[`${name}.autorange`] = true
+    }
+    zooms.delete(gd)
     full = null
     pending = update
     if (frame === 0) frame = requestAnimationFrame(flush)

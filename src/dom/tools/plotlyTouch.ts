@@ -4,7 +4,7 @@
 // trader scrolls the page with a vertical swipe that starts on a chart, and taps for a value: no
 // drag, no zoom, no mode bar, hover kept. The page's figure objects are never written.
 import { EN_IN, type Figure, phoneFigure, plotWidth } from './phoneFigure'
-import { attachPinch, type Relayout, ZOOM_BAND } from './plotlyPinch'
+import { attachPinch, keepZoom, type Relayout, ZOOM_BAND } from './plotlyPinch'
 import { attachStrikeLabels } from './strikeLabels'
 
 type PlotFn = (gd: unknown, ...rest: unknown[]) => unknown
@@ -29,8 +29,8 @@ const PLOTLY_TOP = 100
 
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 
-// One copy per source object, so a page that passes the same layout again gives Plotly the same
-// object (its react diff then sees nothing new), and a new one gives a new copy.
+// One phone copy per source object, so a page that passes the same layout again is not laid out
+// again, and a new one gives a new copy. keepZoom hands Plotly fresh axis objects over it each draw.
 const layouts = new WeakMap<object, { width: number; tool: string; data: unknown; out: Obj }>()
 const configs = new WeakMap<object, { scene: boolean; out: Obj }>()
 const adapted = new WeakSet<object>()
@@ -47,7 +47,7 @@ function touchLayout(fig: Figure, width: number): Obj {
   // A 3D scene keeps its rotation: a false dragmode on the layout would be the scene's default
   // (plotly gl3d layout/defaults.js:112), so Plan F's Vol Surface could not turn.
   const scene = isObj(src) && isObj(src.scene)
-  // a page's redraw keeps the trader's zoom (plotlyPinch.ts): one ui revision for every figure
+  // the page's uirevision, or one for every figure: a new one drops the trader's zoom (keepZoom)
   const ui = {
     uirevision: isObj(src) && src.uirevision !== undefined ? src.uirevision : 'oa-phone',
   }
@@ -87,17 +87,22 @@ export function adaptPlotly(P: PlotlyDraw): void {
     P[name] = function (this: unknown, gd: unknown, ...rest: unknown[]) {
       const width = plotWidth(gd)
       const [first] = rest
+      // the trader's zoom survives the page's own redraws (plotlyPinch.ts keepZoom)
+      const layoutFor = (fig: Figure) => {
+        const out = touchLayout(fig, width)
+        return gd instanceof HTMLElement ? keepZoom(gd, out) : out
+      }
       // react-plotly's form (factory.js:89): (gd, {data, layout, config, frames})
       const drawn = isObj(first)
         ? draw.call(this, gd, {
             ...(first as Figure),
-            layout: touchLayout(first as Figure, width),
+            layout: layoutFor(first as Figure),
             config: touchConfig(first as Figure),
           })
         : (() => {
             const [data, layout, config, ...more] = rest
             const fig = { data, layout, config }
-            return draw.call(this, gd, data, touchLayout(fig, width), touchConfig(fig), ...more)
+            return draw.call(this, gd, data, layoutFor(fig), touchConfig(fig), ...more)
           })()
       // pinch, pan, double tap and the zoom buttons, once the first draw has laid the chart out
       const relayout = P.relayout
