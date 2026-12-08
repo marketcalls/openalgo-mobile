@@ -34,7 +34,7 @@ entered.
 
 ## Setup
 
-What the server and the phone need (`docs/releases/v0.5.0.md` gives the same steps for users):
+What the server and the phone need (`docs/releases/v0.5.1.md` gives the same steps for users):
 
 - **OpenAlgo 2.0.3.7 or later**, and **2.0.3.8** recommended: it closes a sign-in gap over HTTPS
   and shows device sign-in events on OpenAlgo web's Diagnostics.
@@ -50,8 +50,8 @@ What the server and the phone need (`docs/releases/v0.5.0.md` gives the same ste
   port, so prices refresh every few seconds instead of streaming.
 - **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
   From 0.4.0 there is a Google Play build too: CI builds it as an AAB next to the APK (artifact
-  `android-aab`), without the GitHub update check, and 0.4.0's AAB is the first Play upload. It
-  went to Google Play's review on 4 December 2026; `docs/play/README.md` has the state.
+  `android-aab`), without the GitHub update check. 0.4.0's AAB was the first Play upload, and
+  0.5.0 went live on Google Play on 8 December 2026; `docs/play/README.md` has the state.
 
 ## Signing in
 
@@ -79,7 +79,7 @@ Key page): signed-in devices use it on the server and never see it.
   included (a lost phone); changing the OpenAlgo password signs out every device. A phone the
   server signed out says so and offers **Sign in again**.
 
-## Features (0.5.0)
+## Features (0.5.1)
 
 - **Watchlist**: Kite-style list tabs, a Search & add bar with the list's count, sort (as added,
   A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
@@ -134,7 +134,31 @@ Key page): signed-in devices use it on the server and never see it.
   every file, database and setting out of cloud backup and device-to-device transfer
   (`plugins/withNoBackup.js`).
 
-## What changed since 0.4.0
+## What changed since 0.5.0
+
+- **Tool charts keep a zoom** (`src/dom/tools/plotlyPinch.ts` keepZoom): the pinch, pan and zoom
+  buttons zoom through `Plotly.relayout`, which Plotly never records for `uirevision`, so a page
+  that drew a new layout (Strategy Builder's payoff, about 8 times a second from live prices) took
+  the zoom away within a second. Every draw now passes through keepZoom, which puts the trader's x
+  ranges back until a reset, a double tap or a new `uirevision`; reset gives the page's own view.
+- **Market depth at half height** (`src/features/depth/components/Ladder.tsx`): the ladder's
+  column heads were drawn in the levels' 44 dp cells (48 dp) while the sheet counted a line, so
+  the third level was cut off by the pinned footer; the heads take a line now.
+- **Leaving a tool page** (`src/dom/bridge/DomHost.tsx`): Expo 58's DOM proxy drops the promise of
+  a handle method's `injectJavaScript`, so a batch for a WebView already gone was an unhandled
+  rejection; the host calls `injectJavaScript` itself, in the proxy's script, and catches it.
+- **iOS, Back from Market depth** (`src/features/instrument/screens/overSheet.tsx`): the depth page
+  opened from the instrument sheet replaces the sheet on iOS; its header Back now opens the sheet
+  again, and its edge swipe is off.
+- **iOS CI**: the Expo module scan gets 120 s instead of a fixed 5 s
+  (`scripts/patch-expo-scan-timeout.mjs`, run by `.github/actions/ios-build`).
+- **The tool pages at a newer OpenAlgo** (`openalgo.ref`): the pages the phone hosts come from a
+  newer `marketcalls/openalgo` main, with Indian number and date formats on the tool pages
+  (openalgo #2658, #2666).
+- **Over a 0.5.0 or 0.4.0 install**: 0.5.1 installs over it (same package and certificate), stays
+  signed in, and keeps the watchlists, the chart drawings and the settings.
+
+## What changed in 0.5.0
 
 - **Chart, opens on the latest candles at the phone's zoom** (`src/dom/chart/phoneView.ts`): a saved
   view is no longer restored, from chart sync or the phone's own state. OpenAlgo web saves its
@@ -262,12 +286,12 @@ interval favourites and the drawings. The phone follows the first chart of the w
 Each release has `openalgo-mobile-<version>.apk` and `openalgo-mobile-<version>.apk.sha256`.
 
 - **The APK's SHA-256**: with both files in one folder,
-  `shasum -a 256 -c openalgo-mobile-0.5.0.apk.sha256` (macOS) or
-  `sha256sum -c openalgo-mobile-0.5.0.apk.sha256` (Linux). GitHub also shows the digest beside
+  `shasum -a 256 -c openalgo-mobile-0.5.1.apk.sha256` (macOS) or
+  `sha256sum -c openalgo-mobile-0.5.1.apk.sha256` (Linux). GitHub also shows the digest beside
   the APK.
 - **The signing certificate's SHA-256**, the same for every release since 0.1.0:
   `FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55`.
-  `apksigner verify --print-certs openalgo-mobile-0.5.0.apk` prints it in lower case without the
+  `apksigner verify --print-certs openalgo-mobile-0.5.1.apk` prints it in lower case without the
   colons. An APK signed with another certificate is not a release, and it does not install over
   one.
 
@@ -354,7 +378,7 @@ job gates the builds. Open the run under the **Actions** tab and download from
 Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-version-code <n>`
 checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
 signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
-release's (v0.4.0's is 39). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
+release's (v0.5.0's is 51). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
 its `.sha256`, in the release asset's format; it exits 1 on any mismatch. Given an `.aab` and
 `--bundletool <bundletool-all jar>`, it checks the Play build the same way, with Play's target SDK
 and distribution play, and writes `openalgo-mobile-<x.y.z>.aab` and its `.sha256`.
