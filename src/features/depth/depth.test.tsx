@@ -23,6 +23,7 @@ import { buildTheme } from '~/ui/theme'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import DepthRoute from '../../app/(app)/depth/[key]'
 import { DepthPanel } from './components/DepthPanel'
+import { ladderPeek } from './components/Ladder'
 import { CONFIRM_SETTLE_MS, NO_BOOK_MS } from './model'
 import { DepthScreen } from './screens/DepthScreen'
 
@@ -551,6 +552,23 @@ describe('ladder', () => {
     await h.tick({ depth: book(5) })
     const head = screen.getByTestId('depth-ladder').children[0]
     expect(JSON.stringify(head)).toMatch(/Bid.*Orders.*Qty.*Offer.*Orders.*Qty/)
+  })
+
+  // 0.5.1: the heads were drawn in the levels' 44 dp cells (48 dp in all) while the sheet counted
+  // a caption line (21 dp), so at half height the third level was cut by the pinned footer
+  test('the ladder heads are a caption line, not a 44 dp level, and ladderPeek counts them so', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5) })
+    const head = screen.getByTestId('depth-head')
+    for (const cell of screen.getByTestId('depth-head').children as unknown as {
+      props: { style: unknown }
+    }[]) {
+      expect(StyleSheet.flatten(cell.props.style as never)?.minHeight).toBeUndefined()
+    }
+    expect(StyleSheet.flatten(head.props.style).paddingBottom).toBe(4)
+    // a 13 sp line (18 dp at 1.0) under its 4 dp and the hairline: the levels follow at 44 dp
+    expect(ladderPeek(3, 1)).toBe(18 + 5 + 3 * 44)
+    expect(ladderPeek(3, 1.3)).toBe(Math.ceil(18 * 1.3) + 5 + 3 * 44)
   })
 
   test('BUY and SELL open a ticket with no type: LIMIT at the LTP (controller ruling 2026-11-28)', async () => {
