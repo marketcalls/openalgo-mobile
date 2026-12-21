@@ -14,6 +14,7 @@ import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { DeviceCodePanel } from '../components/DeviceCodePanel'
 import { type Draft, useOnboarding } from '../context'
 import { COPY, DEVICE_COPY } from '../copy'
@@ -33,7 +34,8 @@ export function DeviceScreen() {
   const { draft, update } = useOnboarding()
   const kit = useDeviceKit()
   const router = useRouter()
-  const { c } = useTheme()
+  const { c, scheme } = useTheme()
+  const roles = tokens.roles[scheme]
   const [approved, setApproved] = useState<DeviceSignIn | null>(null)
   const [after, setAfter] = useState<After>({ kind: 'checking' })
   const [gone, setGone] = useState<Gone | null>(null)
@@ -112,7 +114,11 @@ export function DeviceScreen() {
   }
 
   return (
-    <ScrollView testID="device-screen" contentContainerStyle={styles.body}>
+    <ScrollView
+      testID="device-screen"
+      style={[styles.screen, { backgroundColor: roles.surface }]}
+      contentContainerStyle={styles.body}
+    >
       {approved ? (
         <View style={styles.after}>
           {after.kind === 'checking' ? (
@@ -203,8 +209,11 @@ export function DeviceScreen() {
   )
 }
 
+// Paper "Sign in" (v3 board, Live light a6LJ and Live dark a6LE): the screen is the look's surface,
+// the body keeps 16 on every side and 16 between its blocks.
 const styles = StyleSheet.create({
-  body: { padding: 16 },
+  screen: { flex: 1 },
+  body: { padding: 16, gap: 16 },
   after: { gap: 16 },
   center: { textAlign: 'center' },
 })

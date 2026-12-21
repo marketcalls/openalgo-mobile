@@ -52,11 +52,24 @@ export function DeviceOffScreen() {
     )
 
   return (
-    <ScrollView testID="device-off-screen" contentContainerStyle={styles.body}>
-      <Text testID="device-off-reason" variant="heading" accessibilityRole="header">
+    <ScrollView
+      testID="device-off-screen"
+      style={{ backgroundColor: c.background }}
+      contentContainerStyle={styles.body}
+    >
+      {/* Paper "Device sign-in off" (a6MO, a6MW): the OnboardingBody heading 18/28 semibold and
+          the paragraph 16/24 regular, both in the look's text colour. */}
+      <Text
+        testID="device-off-reason"
+        variant="heading"
+        accessibilityRole="header"
+        style={styles.heading}
+      >
         {text.reason}
       </Text>
-      <Text testID="device-off-fix">{text.fix}</Text>
+      <Text testID="device-off-fix" style={styles.fix}>
+        {text.fix}
+      </Text>
       {errors.map((line) => (
         <Text key={line} style={{ color: c.destructive }}>
           {line}
@@ -99,7 +112,10 @@ export function DeviceOffScreen() {
 
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 16 },
+  heading: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  fix: { fontSize: 16, lineHeight: 24 },
   actions: { gap: 12 },
+  // Paper's link row: 44 high, the label 14/20 medium underlined.
   link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  linkLabel: { fontWeight: '600', textDecorationLine: 'underline' },
+  linkLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500', textDecorationLine: 'underline' },
 })
