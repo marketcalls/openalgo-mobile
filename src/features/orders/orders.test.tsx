@@ -430,8 +430,8 @@ describe('the books', () => {
     expect(text('order-status-A1')).toBe('Open')
     expect(text('order-time-A1')).toBe('09:30:00')
     // the side in its colour, the stop with its trigger
-    expect(screen.getByTestId('order-side-A1')).toHaveStyle({ color: '#00a63e' })
-    expect(screen.getByTestId('order-side-T1')).toHaveStyle({ color: '#e7000b' })
+    expect(screen.getByTestId('order-side-A1')).toHaveStyle({ color: '#5ea1ff' })
+    expect(screen.getByTestId('order-side-T1')).toHaveStyle({ color: '#fe973b' })
     expect(text('order-price-T1')).toBe('16.00 / trg 16.10')
     expect(text('order-status-T1')).toBe('Trigger pending')
 

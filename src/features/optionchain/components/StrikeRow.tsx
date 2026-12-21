@@ -14,7 +14,7 @@ import type { ChainLeg } from '~/market/options/schemas'
 import { fmtOi, fmtPct, fmtPrice, fmtStrike, signOf } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import {
   type ChainView,
   changePct,

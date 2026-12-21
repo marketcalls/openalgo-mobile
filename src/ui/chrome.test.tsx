@@ -7,7 +7,7 @@ import { contrastRatio } from './contrast'
 import { iconBox } from './Icon'
 import { Switch } from './Switch'
 import { buildTheme, useTheme } from './theme'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 jest.mock('./theme', () => {
   const actual = jest.requireActual('./theme')

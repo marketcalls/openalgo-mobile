@@ -23,7 +23,7 @@ import {
   type ToolIntent,
   type ToolPageId,
 } from '~/dom/bridge/protocol'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import type { PageSet } from './pages'
 
 jest.mock('./tool.css', () => ({}))

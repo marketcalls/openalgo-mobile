@@ -21,7 +21,7 @@ import {
   type Inst,
 } from '~/dom/bridge/protocol'
 import type { DomClient } from '~/dom/web/client'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import type { LiveSocket } from '../liveSocket'
 import {
   bookPrice,

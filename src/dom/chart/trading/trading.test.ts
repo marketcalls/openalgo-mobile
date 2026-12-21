@@ -14,7 +14,7 @@ import {
   type JSONValue,
 } from '~/dom/bridge/protocol'
 import { createDomClient } from '~/dom/web/client'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import type { LiveSocket } from '../liveSocket'
 import { stubCanvas } from '../testCanvas'
 import { attachTrading, holdTradePushes, type TradeSeed } from './glue'

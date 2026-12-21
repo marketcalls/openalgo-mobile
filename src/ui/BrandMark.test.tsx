@@ -2,7 +2,7 @@ import { isHiddenFromAccessibility, render, screen } from '@testing-library/reac
 import { StyleSheet } from 'react-native'
 import { BrandMark } from './BrandMark'
 import { buildTheme, useTheme } from './theme'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 jest.mock('./theme', () => {
   const actual = jest.requireActual('./theme')

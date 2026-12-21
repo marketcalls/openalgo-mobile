@@ -15,7 +15,7 @@
 // nothing of them is saved with the chart.
 import type { Bar } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 
 type Scheme = 'dark' | 'light'
 

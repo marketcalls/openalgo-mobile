@@ -48,7 +48,7 @@ import {
   NATIVE_KEY,
 } from '~/dom/bridge/protocol'
 import { createDomClient } from '~/dom/web/client'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import { WIDGET_KEYS } from '../../../test/fixtures/chartKeys'
 import { HISTORY_INTERVAL_LABELS } from '../../../test/fixtures/intervalLabels'
 import ChartDom from './ChartDom'
@@ -75,6 +75,12 @@ import {
 import { chartTheme, keepAppPalette } from './theme'
 import * as glue from './trading/glue'
 import { LOADING, savedInterval, widgetOptions } from './widgetOptions'
+
+// The v3 BUY and SELL pins, per look (the Paper file's values, as in v3-tokens.ts).
+const TRADE_PIN = {
+  dark: { buy: '#5ea1ff', sell: '#fe973b' },
+  light: { buy: '#1957d2', sell: '#c14900' },
+} as const
 
 const NSE: CalendarSpecJson = {
   timezone: 'Asia/Kolkata',
@@ -333,20 +339,20 @@ describe('widget options and theme', () => {
     await expect(savedFavourites({ ...storage(), getItem: undefined })).resolves.toBeNull()
   })
 
-  test('BUY is green and SELL red in both schemes', () => {
+  test('BUY is blue and SELL orange in both schemes (v3)', () => {
     for (const scheme of ['dark', 'light'] as const) {
       const theme = chartTheme(scheme)
       const base = scheme === 'dark' ? darkTheme : lightTheme
       const trade = tokens.trade[scheme]
       expect(theme).toMatchObject({
-        buy: '#00a63e',
-        upColor: '#00a63e',
-        wickUpColor: '#00a63e',
-        lastPriceUp: '#00a63e',
-        sell: '#e7000b',
-        downColor: '#e7000b',
-        wickDownColor: '#e7000b',
-        lastPriceDown: '#e7000b',
+        buy: trade.buy,
+        upColor: trade.buy,
+        wickUpColor: trade.buy,
+        lastPriceUp: trade.buy,
+        sell: trade.sell,
+        downColor: trade.sell,
+        wickDownColor: trade.sell,
+        lastPriceDown: trade.sell,
         profit: trade.profit,
         loss: trade.loss,
         background: tokens[scheme].background,
@@ -357,8 +363,8 @@ describe('widget options and theme', () => {
       expect(theme.crosshair).toBe(base.crosshair)
       expect(theme.lineColor).toBe(base.lineColor)
     }
-    expect(tokens.trade.dark.buy).toBe('#00a63e')
-    expect(tokens.trade.light.sell).toBe('#e7000b')
+    expect(chartTheme('dark').buy).toBe('#5ea1ff')
+    expect(chartTheme('light').sell).toBe('#c14900')
   })
 
   /** A widget with the page's options and an empty history, outside ChartDom. */
@@ -373,7 +379,7 @@ describe('widget options and theme', () => {
     return { w, container }
   }
 
-  test("the widget's own Theme control keeps BUY green and SELL red", async () => {
+  test("the widget's own Theme control keeps BUY blue and SELL orange", async () => {
     const { w, container } = openWidget()
     const seen: string[] = []
     const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -387,30 +393,30 @@ describe('widget options and theme', () => {
         await tick()
         expect(w.theme()).toBe(name)
         expect(w.chart.theme()).toMatchObject({
-          upColor: '#00a63e',
-          downColor: '#e7000b',
-          wickUpColor: '#00a63e',
-          wickDownColor: '#e7000b',
-          buy: '#00a63e',
-          sell: '#e7000b',
+          upColor: TRADE_PIN[name].buy,
+          downColor: TRADE_PIN[name].sell,
+          wickUpColor: TRADE_PIN[name].buy,
+          wickDownColor: TRADE_PIN[name].sell,
+          buy: TRADE_PIN[name].buy,
+          sell: TRADE_PIN[name].sell,
           background: tokens[name].background,
         })
         // The library's palette once, then the app's, which is not applied again.
         const lib = name === 'dark' ? darkTheme : lightTheme
-        expect(seen).toEqual([lib.upColor, '#00a63e'])
+        expect(seen).toEqual([lib.upColor, TRADE_PIN[name].buy])
       }
       // A palette chartTheme built stays as it is: one event, no second setTheme.
       seen.length = 0
       w.setTheme(chartTheme('light'))
       await tick()
-      expect(seen).toEqual(['#00a63e'])
+      expect(seen).toEqual(['#1957d2'])
       // The app's own palette set in the same task, after the tap, is the one that stays.
       w.setTheme('light')
       w.setTheme(chartTheme('dark'))
       await tick()
       expect(w.chart.theme()).toMatchObject({
         background: tokens.dark.background,
-        upColor: '#00a63e',
+        upColor: '#5ea1ff',
       })
       // Stopped, even with the app's palette already on its way back, the library's stays.
       w.setTheme('light')
@@ -1724,9 +1730,15 @@ describe('ChartDom', () => {
     page.push(CHART_TOPICS.init, INIT)
     await waitFor(page.ready)
     const chart = applied.mock.contexts[0] as Chart
-    expect(chart.theme()).toMatchObject({ background: tokens.dark.background, buy: '#00a63e' })
+    expect(chart.theme()).toMatchObject({
+      background: tokens.dark.background,
+      buy: '#5ea1ff',
+    })
     await page.rerender('light')
-    expect(chart.theme()).toMatchObject({ background: tokens.light.background, sell: '#e7000b' })
+    expect(chart.theme()).toMatchObject({
+      background: tokens.light.background,
+      sell: '#c14900',
+    })
   })
 
   // The topbar's Theme button is off (design 4); a restored layout's theme still switches the
@@ -1744,15 +1756,18 @@ describe('ChartDom', () => {
       await act(async () => w.setTheme(scheme))
       expect(chart.theme()).toMatchObject({
         background: tokens[scheme].background,
-        upColor: '#00a63e',
-        downColor: '#e7000b',
-        buy: '#00a63e',
-        sell: '#e7000b',
+        upColor: TRADE_PIN[scheme].buy,
+        downColor: TRADE_PIN[scheme].sell,
+        buy: TRADE_PIN[scheme].buy,
+        sell: TRADE_PIN[scheme].sell,
       })
     }
     // The app's scheme still wins when it changes.
     await page.rerender('light')
-    expect(chart.theme()).toMatchObject({ background: tokens.light.background, upColor: '#00a63e' })
+    expect(chart.theme()).toMatchObject({
+      background: tokens.light.background,
+      upColor: '#1957d2',
+    })
     expect(page.errors()).toEqual([])
   })
 

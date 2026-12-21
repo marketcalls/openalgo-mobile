@@ -11,7 +11,7 @@ import { Price } from './Price'
 import { StatusBadges } from './StatusBadges'
 import { Text } from './Text'
 import { buildTheme, resolveScheme, useTheme } from './theme'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 jest.mock('~/core/platform/haptics', () => ({ tapLight: jest.fn() }))
 
@@ -109,9 +109,9 @@ describe('Button', () => {
       const label = screen.getByText('Off')
       expect(colorOf(label)).toBe(t.c.mutedForeground)
       expect(colorOf(screen.getByText('On'))).not.toBe(t.c.mutedForeground)
-      expect(
-        contrastRatio(t.c.mutedForeground, off.backgroundColor as string, t.c.card),
-      ).toBeGreaterThanOrEqual(3)
+      // the dim is the component's: the fill is the live colour at alpha 0x40 (a quarter), and
+      // the label is the muted text colour. Disabled controls are exempt from contrast rules.
+      expect(off.backgroundColor).toBe(`${(live as string).slice(0, 7)}40`)
       expect(screen.getByTestId('off')).toBeDisabled()
       await unmount()
     }

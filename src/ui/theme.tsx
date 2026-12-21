@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react'
 import { useColorScheme } from 'react-native'
 import { usePrefs } from '~/core/config/prefs'
-import { type Palette, type StatusPalette, type TradePalette, tokens } from './tokens'
+import { type Palette, type StatusPalette, type TradePalette, tokens } from './v3-tokens'
 
 // The tokens are literal-typed per scheme; the theme exposes plain colour strings.
 type Colors<T> = { [K in keyof T]: string }
@@ -77,7 +77,7 @@ export type Theme = {
   trade: Colors<TradePalette>
   /** The warning colours for the resolved scheme. */
   status: Colors<StatusPalette>
-  /** The indigo palette the analyzer (sandbox) mode shows. */
+  /** The ANALYZE plate: the accent on this look's own ground, as the design shows it. */
   analyzer: Colors<Palette>
   /** The app chrome's colours for the resolved scheme. */
   ui: ChromePalette
@@ -89,7 +89,7 @@ export function buildTheme(scheme: Scheme): Theme {
     c: tokens[scheme],
     trade: tokens.trade[scheme],
     status: tokens.status[scheme],
-    analyzer: tokens.analyzer,
+    analyzer: tokens.analyzer[scheme],
     ui: CHROME[scheme],
   }
 }

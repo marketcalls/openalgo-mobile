@@ -13,7 +13,7 @@ import { createLockController } from '~/core/credentials/lock'
 import { memoryKV } from '../../test/helpers/memoryKV'
 import { deviceEndpointsFor, signedIn } from '../../test/helpers/signedIn'
 import { FORGET_LABEL, LockLayer, LockOverlay } from './LockOverlay'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 const ORIGIN = 'https://algo.example.com'
 

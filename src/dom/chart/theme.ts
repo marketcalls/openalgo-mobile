@@ -3,7 +3,7 @@
 // screen of the app.
 import { type ChartTheme, darkTheme, lightTheme } from 'openalgo-charts'
 import type { Widget } from 'openalgo-charts/widget'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 
 /** Every palette chartTheme has built; the widget passes the same object to its 'theme' event. */
 const built = new WeakSet<ChartTheme>()

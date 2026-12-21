@@ -3,7 +3,7 @@
 // the app's scheme in live mode (no analyzer purple on a DOM page: native's ANALYZE badge says the
 // mode), and toasts where a phone wants them.
 import { NATIVE_KEY, type ToolPageId, type ToolSeed } from '~/dom/bridge/protocol'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import {
   type AlertState,
   useAlertStore,

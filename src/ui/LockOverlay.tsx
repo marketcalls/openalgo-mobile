@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'rea
 import { FullWindowOverlay } from 'react-native-screens'
 import type { LockController } from '~/core/credentials/lock'
 import { BrandMark } from './BrandMark'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 /**
  * Where the lock cover is drawn. On iOS a presented sheet (the ticket, modify, instrument and
