@@ -1,9 +1,10 @@
 // The depth ladder: bids on the left and asks on the right, best first. Each level shows its
-// price, orders and quantity (Kite's order) over a soft bar of its share of the side; a tap opens
+// price, orders and quantity (Kite's order) over a strip of its share of the side; a tap opens
 // a LIMIT ticket. The instrument sheet and the market depth page share it (DepthPanel).
 // The v3 look is the board "Market depth" (Paper file "OpenAlgo Mobile v3", page "Instrument and
 // depth"): caption heads over a rule, 12 dp between the two sides, each level ruled off below,
-// its bar a soft fill behind the level's foot, buy is blue and sell is orange.
+// buy is blue and sell is orange. One departure: the board draws each bar as a soft fill behind
+// the numbers; here it stays a strip along the level's foot, so every price keeps 4.5:1.
 import { Pressable, StyleSheet, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
@@ -36,7 +37,7 @@ export type LadderLook = {
   text3: string
   buy: string
   sell: string
-  /** A level's bar: the soft buy on a bid, the soft sell on an offer. */
+  /** The board's soft fills, kept for reference: the bars draw in buy and sell (see `bar`). */
   buySoft: string
   sellSoft: string
 }
@@ -153,7 +154,7 @@ export function DepthBar({
         side === 'bid' ? styles.fromCentreLeft : styles.fromCentreRight,
         {
           width: `${share * 100}%`,
-          backgroundColor: side === 'bid' ? look.buySoft : look.sellSoft,
+          backgroundColor: side === 'bid' ? look.buy : look.sell,
         },
       ]}
     />
@@ -223,8 +224,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 6,
   },
-  // a soft fill from the level's top to its foot, behind the numbers
-  bar: { position: 'absolute', top: 4, bottom: 4, borderRadius: 2 },
+  // a strip along the level's foot, never behind the numbers: a sell price on the board's soft
+  // fill is 4.2:1 in Live light, under the 4.5:1 that 14 sp text needs
+  bar: { position: 'absolute', bottom: 0, height: 3, opacity: 0.6, borderRadius: 1.5 },
   // a bid's bar grows from the middle of the ladder leftwards, an ask's rightwards
   fromCentreLeft: { right: 0 },
   fromCentreRight: { left: 0 },
