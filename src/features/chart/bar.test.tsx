@@ -2,7 +2,7 @@
 // keep the 0.2.0 double-fire guard, and that nothing in it can place an order before the page is
 // ready or for an instrument that takes no orders (RF 3).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { Dimensions } from 'react-native'
+import { Dimensions, StyleSheet } from 'react-native'
 import { ChartBar, type ChartBarProps } from './components/ChartBar'
 import { ORDER_COOLDOWN_MS } from './model/bar'
 
@@ -173,6 +173,41 @@ test('Draw: an icon named Draw when compact; selected only as the page says', as
   expect(within(draw()).getByText('Draw')).toBeTruthy()
   expect(draw().props.accessibilityState.selected).toBe(true)
   expect(onTrade).not.toHaveBeenCalled()
+})
+
+test("every control's target is 44 dp at least with its slop, however small its plate shows (ux-bar G4)", async () => {
+  const onSymbol = jest.fn()
+  const onInterval = jest.fn()
+  const onDraw = jest.fn()
+  const onMore = jest.fn()
+  for (const [width, fontScale] of [
+    [360, 1],
+    [412, 1],
+    [360, 1.3],
+  ] as const) {
+    windowOf(width, fontScale)
+    await render(<ChartBar {...props({ onSymbol, onInterval, onDraw, onMore })} />)
+    const buttons = within(screen.getByTestId('chart-bar')).getAllByRole('button')
+    expect(buttons).toHaveLength(7)
+    for (const b of buttons) {
+      const s = StyleSheet.flatten(b.props.style)
+      const slop = b.props.hitSlop
+      expect([b.props.testID, s.minHeight + slop.top + slop.bottom >= 44]).toEqual([
+        b.props.testID,
+        true,
+      ])
+    }
+    for (const id of ['chart-bar-draw', 'chart-bar-indicators', 'chart-bar-more']) {
+      const s = StyleSheet.flatten(screen.getByTestId(id).props.style)
+      const slop = screen.getByTestId(id).props.hitSlop
+      expect([id, s.minWidth + slop.left + slop.right >= 44]).toEqual([id, true])
+    }
+    // BUY and SELL keep their 56 dp width, the fill covering it
+    for (const id of ['chart-bar-buy', 'chart-bar-sell']) {
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).minWidth).toBe(56)
+    }
+    await cleanup()
+  }
 })
 
 test('two taps less than 120 ms apart are one trade; a third after 120 ms is another (RF 3)', async () => {

@@ -1,5 +1,5 @@
 // The chart's floating bar (0.3.0 design 2.3, 8.8): `[symbol · interval] [Draw] [Indicators] |
-// [BUY] [SELL] [More]`, a pill in its own strip under the chart (ruling V-R2). BUY and SELL are
+// [BUY] [SELL] [More]`, in its own strip under the chart (ruling V-R2). BUY and SELL are
 // 0.2.0's, moved from the chart page: a tap is the page's trade intent, with its 120 ms guard
 // shared by both sides, and they show only on a ready page for an instrument that takes orders
 // (RF 3). The divider keeps them apart from the chart's own controls (anti-goal 1). On a narrow
@@ -8,12 +8,28 @@
 // absent is text (the symbol, the interval) or left out (Draw, More). The symbol and the interval
 // read as they show (a flow matches the interval's words), Draw, Indicators and More by name. The
 // symbol opens symbol search for this chart, whose pick the chart shows in place (design 8.5).
+// The v3 look is the component "MobileChartBar" (CaE9) on the boards "Chart / Live dark" and
+// "Chart / Live light" (Paper file "OpenAlgo Mobile v3", page "PaL Chart"): a 52 dp bar on the
+// overlay ground inside a 1 dp line, radius 8, with the board's drop shadow; the symbol 13 in the
+// mono face (600) in the text colour and the interval 12 mono in text 2; Draw, Indicators and More
+// 13 (500) in text 2 on a 36 dp plate, radius 6, the accent on the accent soft plate while the
+// drawing tools are out; BUY and SELL 13 mono (600) in the on-fill colour on buy blue and sell
+// orange 36 dp plates, radius 6; the divider 1 by 24 in the line colour.
+// Every plate sits in a 44 dp target, as before: the board's 36 is what shows, not what a thumb
+// must hit. Departures, each to keep what the bar already promised:
+// - BUY and SELL plates are at least 56 dp wide (the trade targets' width), where the board draws
+//   them as wide as their words, so the fill covers the whole target.
+// - The divider keeps 4 dp either side on top of the 2 dp gap (the board has the gap only), so a
+//   tap meant for Indicators does not land on BUY (anti-goal 1).
+// - The board draws no disabled control. Before the page is ready a control's word or icon takes
+//   the quieter text 3 at full strength (text 2 on Draw's plate if the tools are out), where 0.3.0
+//   faded the whole control to 40%, which took its word under 4.5:1.
 import { type JSX, useRef } from 'react'
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { barCompact, ORDER_COOLDOWN_MS } from '../model/bar'
 
 /** The bar's words grow with the OS font only this far (ux-bar G9). */
@@ -24,9 +40,88 @@ const NO_INTERVAL = '—'
 /** What the symbol does, after its name: it reads as it shows. */
 export const SYMBOL_HINT = 'Search for another symbol for this chart'
 
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
 const DRAW: IconName = { ios: 'pencil.and.outline', android: 'draw' }
 const INDICATORS: IconName = { ios: 'function', android: 'function' }
 const MORE: IconName = { ios: 'ellipsis', android: 'more_horiz' }
+
+/** The chart bar's colours for one look: literal copies of the board's values. */
+export type ChartBarLook = {
+  /** The bar's ground. */
+  overlay: string
+  /** The bar's 1 dp edge and the divider. */
+  line: string
+  /** The symbol. */
+  text: string
+  /** The interval; Draw, Indicators and More, as words or icons. */
+  text2: string
+  /** A disabled control's word or icon (Draw and Indicators before the page is ready). */
+  text3: string
+  /** Draw's word or icon while the drawing tools are out. */
+  accent: string
+  /** Draw's plate while the drawing tools are out. */
+  accentSoft: string
+  /** BUY's plate. */
+  buy: string
+  /** SELL's plate. */
+  sell: string
+  /** BUY's and SELL's words on their plates. */
+  onFill: string
+  /** The bar's drop shadow (the board's 0 8 24, not a palette colour). */
+  shadow: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": board "Chart / Live light" (a6TR; bar a6TT) and
+// "Chart / Live dark" (a6TJ; bar a6TQ), with the MobileChartBar component's tones (CaE9).
+const CHART_BAR_LIGHT: ChartBarLook = {
+  overlay: '#ffffff',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  accent: '#c003a0',
+  accentSoft: '#ffe6f7',
+  buy: '#1957d2',
+  sell: '#c14900',
+  onFill: '#ffffff',
+  shadow: '0px 8px 24px #0f0f0f1f',
+}
+
+const CHART_BAR_DARK: ChartBarLook = {
+  overlay: '#171717',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  accent: '#f94ad3',
+  accentSoft: '#401035',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+  onFill: '#0a0a0a',
+  shadow: '0px 8px 24px #00000080',
+}
+
+/** The chart bar's colours for one look (Live light or Live dark). */
+export function chartBarLook(scheme: Scheme): ChartBarLook {
+  return scheme === 'dark' ? CHART_BAR_DARK : CHART_BAR_LIGHT
+}
+
+/**
+ * Draw's, Indicators' or More's plate and ink. The board's: text 2 on no plate, or the accent on
+ * the accent soft plate while selected. Disabled (see the departure above): text 3 on no plate, or
+ * text 2 on the accent soft plate while selected, each at full strength.
+ */
+export function controlInk(
+  look: ChartBarLook,
+  state: { selected: boolean; disabled: boolean },
+): { plate: string; ink: string } {
+  if (state.selected) {
+    return { plate: look.accentSoft, ink: state.disabled ? look.text2 : look.accent }
+  }
+  return { plate: 'transparent', ink: state.disabled ? look.text3 : look.text2 }
+}
 
 export type ChartBarProps = {
   symbol: string
@@ -47,7 +142,8 @@ export type ChartBarProps = {
 }
 
 export function ChartBar(p: ChartBarProps): JSX.Element {
-  const { c, trade } = useTheme()
+  const { scheme } = useTheme()
+  const look = chartBarLook(scheme)
   const { width, fontScale } = useWindowDimensions()
   const compact = barCompact(width, fontScale)
   /** The last tap that counted, on either side. */
@@ -66,7 +162,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
       testID={p.onSymbol ? undefined : 'chart-bar-symbol'}
       numberOfLines={1}
       maxFontSizeMultiplier={MAX_SCALE}
-      style={styles.symbol}
+      style={[styles.symbol, { color: look.text }]}
     >
       {p.symbol}
     </Text>
@@ -76,7 +172,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
       testID={p.onInterval ? undefined : 'chart-bar-interval'}
       numberOfLines={1}
       maxFontSizeMultiplier={MAX_SCALE}
-      style={[styles.interval, { color: c.mutedForeground }]}
+      style={[styles.interval, { color: look.text2 }]}
     >
       {interval}
     </Text>
@@ -85,7 +181,10 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
   return (
     <View
       testID="chart-bar"
-      style={[styles.bar, { backgroundColor: c.card, borderColor: c.border }]}
+      style={[
+        styles.bar,
+        { backgroundColor: look.overlay, borderColor: look.line, boxShadow: look.shadow },
+      ]}
     >
       <View style={styles.title}>
         {p.onSymbol ? (
@@ -121,6 +220,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
           testID="chart-bar-draw"
           label="Draw"
           icon={DRAW}
+          look={look}
           compact={compact}
           selected={p.drawing === true}
           disabled={!p.ready}
@@ -131,6 +231,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
         testID="chart-bar-indicators"
         label="Indicators"
         icon={INDICATORS}
+        look={look}
         compact={compact}
         disabled={!p.ready}
         onPress={p.onIndicators}
@@ -139,7 +240,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
         <>
           <View
             testID="chart-bar-divider"
-            style={[styles.divider, { backgroundColor: c.border }]}
+            style={[styles.divider, { backgroundColor: look.line }]}
           />
           <Pressable
             testID="chart-bar-buy"
@@ -147,15 +248,17 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
             accessibilityLabel="Buy"
             hitSlop={SLOP}
             onPress={() => tap('BUY')}
-            style={[styles.side, { backgroundColor: trade.buy }]}
+            style={styles.side}
           >
-            <Text
-              maxFontSizeMultiplier={MAX_SCALE}
-              numberOfLines={1}
-              style={[styles.sideLabel, { color: trade.onBuy }]}
-            >
-              BUY
-            </Text>
+            <View style={[styles.sidePlate, { backgroundColor: look.buy }]}>
+              <Text
+                maxFontSizeMultiplier={MAX_SCALE}
+                numberOfLines={1}
+                style={[styles.sideLabel, { color: look.onFill }]}
+              >
+                BUY
+              </Text>
+            </View>
           </Pressable>
           <Pressable
             testID="chart-bar-sell"
@@ -163,15 +266,17 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
             accessibilityLabel="Sell"
             hitSlop={SLOP}
             onPress={() => tap('SELL')}
-            style={[styles.side, { backgroundColor: trade.sell }]}
+            style={styles.side}
           >
-            <Text
-              maxFontSizeMultiplier={MAX_SCALE}
-              numberOfLines={1}
-              style={[styles.sideLabel, { color: trade.onSell }]}
-            >
-              SELL
-            </Text>
+            <View style={[styles.sidePlate, { backgroundColor: look.sell }]}>
+              <Text
+                maxFontSizeMultiplier={MAX_SCALE}
+                numberOfLines={1}
+                style={[styles.sideLabel, { color: look.onFill }]}
+              >
+                SELL
+              </Text>
+            </View>
           </Pressable>
         </>
       ) : null}
@@ -180,6 +285,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
           testID="chart-bar-more"
           label="More"
           icon={MORE}
+          look={look}
           compact={compact}
           onPress={p.onMore}
         />
@@ -193,72 +299,89 @@ function Control(p: {
   testID: string
   label: string
   icon: IconName
+  look: ChartBarLook
   compact: boolean
   selected?: boolean
   disabled?: boolean
   onPress(): void
 }) {
-  const { c } = useTheme()
   const disabled = p.disabled === true
-  const color = p.selected ? c.primaryForeground : c.foreground
+  const selected = p.selected === true
+  const { plate, ink } = controlInk(p.look, { selected, disabled })
   return (
     <Pressable
       testID={p.testID}
       accessibilityRole="button"
       accessibilityLabel={p.label}
-      accessibilityState={{ disabled, selected: p.selected === true }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       hitSlop={SLOP}
       onPress={p.onPress}
-      style={[
-        styles.control,
-        p.selected ? { backgroundColor: c.primary } : null,
-        disabled ? styles.disabled : null,
-      ]}
+      style={styles.control}
     >
-      {p.compact ? (
-        <Icon name={p.icon} size={20} color={color} />
-      ) : (
-        <Text maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} style={[styles.word, { color }]}>
-          {p.label}
-        </Text>
-      )}
+      <View style={[styles.plate, { backgroundColor: plate }]}>
+        {p.compact ? (
+          <Icon name={p.icon} size={20} color={ink} />
+        ) : (
+          <Text
+            maxFontSizeMultiplier={MAX_SCALE}
+            numberOfLines={1}
+            style={[styles.word, { color: ink }]}
+          >
+            {p.label}
+          </Text>
+        )}
+      </View>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
+  // the board's floating bar: 52 high (it grows with the OS font), 4 at the sides, a 1 dp line,
+  // radius 8; the 44 dp targets sit centred in it
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    padding: 2,
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 52,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    borderWidth: 1,
   },
-  title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 10 },
+  // 6 before the symbol, as the board's symbol and interval group
+  title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 6 },
   titlePart: { flexShrink: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
-  intervalPart: { minHeight: 44, justifyContent: 'center', paddingLeft: 6, paddingRight: 4 },
-  symbol: { fontSize: 14, fontWeight: '700' },
-  interval: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  control: {
-    minWidth: 40,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    borderRadius: 20,
+  // the board's 5 between the symbol and the interval; 5 after it keeps the target as wide as before
+  intervalPart: { minHeight: 44, justifyContent: 'center', paddingLeft: 5, paddingRight: 5 },
+  symbol: { fontFamily: MONO_FONT, fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  interval: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
+  },
+  // the target: at least 40 by 44, 44 by 48 with the slop (ux-bar G4); the plate fills its width
+  control: { minWidth: 40, minHeight: 44, justifyContent: 'center' },
+  // the board's word plate: 36 high, 6 at the sides, radius 6
+  plate: {
+    minHeight: 36,
+    paddingHorizontal: 6,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  word: { fontSize: 13, fontWeight: '600' },
-  disabled: { opacity: 0.4 },
+  word: { fontSize: 13, lineHeight: 20, fontWeight: '500' },
   divider: { width: 1, height: 24, marginHorizontal: 4 },
-  side: {
-    minWidth: 56,
-    minHeight: 44,
+  // BUY's and SELL's targets, as before: at least 56 by 44; the plate fills their width
+  side: { minWidth: 56, minHeight: 44, justifyContent: 'center' },
+  // the board's BUY and SELL: 36 high, 10 at the sides, radius 6
+  sidePlate: {
+    minHeight: 36,
     paddingHorizontal: 10,
-    borderRadius: 20,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sideLabel: { fontSize: 14, fontWeight: '700' },
+  sideLabel: { fontFamily: MONO_FONT, fontSize: 13, lineHeight: 20, fontWeight: '600' },
 })

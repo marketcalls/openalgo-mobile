@@ -44,6 +44,26 @@
 //   by the module route; while marked, BUY and SELL open the ticket and links are refused. A line
 //   in More's sheet says where the setup comes from. Without a provider, all of this is
 //   today's code path.
+// The v3 look is the boards "Chart / Live dark" and "Chart / Live light" (Paper file "OpenAlgo
+// Mobile v3", page "PaL Chart"), a MobileScreen (CaE2) with no header: the status bar's strip on
+// the canvas (MobileStatusBar, CaDZ), the chart's area on the body's surface (the chart page's own
+// ground, ChartCanvas), and the bar's strip on the canvas with the bar 8 dp in from the sides and
+// 4 dp from its top and bottom, the gesture inset under it on the same canvas (MobileChartBar,
+// CaE9). The overlay line, the notices, the bar and the sheets are their own components'. What the
+// screen paints is only grounds and its own words: the chart page draws everything inside it.
+// The boards draw no failed, unknown or polling state, so those follow the closest specs:
+// - A page that failed or was closed, and an expired or unknown contract, take the component
+//   "ToolFrame"'s (CaEW) blank for a hosted page that did not load: centred in the chart's area,
+//   16 dp apart, 32 in from the sides and 80 from the bottom, the alert icon 32 in text 3, the
+//   message 16/24 (500) in the text colour, centred, and Reload the primary Button.
+// - The polling note takes the ToolFrame's note: 12/16 in text 3, 16 dp in from the sides and 8
+//   from the top and bottom, on the notices band's surface.
+// Departures, each to keep what the screen already promised:
+// - The status bar's and the gesture inset's heights are the device's safe area (the boards draw
+//   32 and 20): the chart keeps clear of whatever the OS puts there. The screen paints their
+//   ground; their time, icons and handle are the OS's own.
+// - The loading cover keeps the shared Skeleton on the chart's surface: no board draws a chart
+//   loading, and the ToolFrame's loading layout is a tool page's.
 import { type Href, useFocusEffect, useRouter } from 'expo-router'
 import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BackHandler, StyleSheet, View } from 'react-native'
@@ -91,12 +111,12 @@ import { depthHref, ordersHref, searchHref } from '~/market/links'
 import { oneTapDefaultsFor } from '~/market/orders/oneTap'
 import { useOpenOrBack } from '~/market/useOpenOrBack'
 import { Button } from '~/ui/Button'
-import { EmptyState } from '~/ui/EmptyState'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { StatusBadges } from '~/ui/StatusBadges'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { AddIntervalSheet } from '../components/AddIntervalSheet'
 import { ChartBar } from '../components/ChartBar'
 import { ChartMoreSheet } from '../components/ChartMoreSheet'
@@ -132,6 +152,44 @@ const EXCHANGES: ReadonlySet<string> = new Set(ALL_EXCHANGES)
 // The wrapper gives the WebView no size without a style, and a new object each render would
 // render the page again (DomHost, spike CHANGES.chart.md §9): one constant.
 const WEBVIEW = { style: { flex: 1 }, containerStyle: { flex: 1 } }
+
+/** The chart screen's colours for one look: literal copies of the board's values. */
+export type ChartScreenLook = {
+  /** The status bar's strip, the bar's strip and the gesture inset under it. */
+  canvas: string
+  /** The chart's area (the chart page's own ground), the loading cover, the screen behind all. */
+  surface: string
+  /** A failed page's or an unknown contract's message. */
+  text: string
+  /** The polling note; the blank's alert icon. */
+  text3: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": board "Chart / Live light" (a6TR; status bar
+// a6TS.e, body a6TS.f, chart a6TX, bar strip a6TT) and "Chart / Live dark" (a6TJ; status bar
+// a6TK.e, body a6TK.f, chart a6TN, bar strip a6TQ); the blank's and the note's tones are the
+// ToolFrame component's (CaEW).
+const CHART_SCREEN_LIGHT: ChartScreenLook = {
+  canvas: '#f5f5f5',
+  surface: '#ffffff',
+  text: '#0f0f0f',
+  text3: '#6e6e6e',
+}
+
+const CHART_SCREEN_DARK: ChartScreenLook = {
+  canvas: '#040404',
+  surface: '#0a0a0a',
+  text: '#f3f3f3',
+  text3: '#828282',
+}
+
+/** The chart screen's colours for one look (Live light or Live dark). */
+export function chartScreenLook(scheme: Scheme): ChartScreenLook {
+  return scheme === 'dark' ? CHART_SCREEN_DARK : CHART_SCREEN_LIGHT
+}
+
+/** The ToolFrame blank's icon (Lucide circle-alert on the board). */
+const ALERT: IconName = { ios: 'exclamationmark.circle', android: 'error' }
 
 const sameInst = (a: Inst, b: Inst) => a.exchange === b.exchange && a.symbol === b.symbol
 /** An instrument the screen can follow the page to: an exchange the app knows, a sane symbol. */
@@ -202,10 +260,12 @@ export function ChartScreen({ initial }: { initial: Inst }): JSX.Element {
 /** An expired or mistyped contract: said so, with no page, no feed slot and no bar. */
 function Unknown({ inst }: { inst: Inst }) {
   const router = useRouter()
+  const { scheme } = useTheme()
+  const look = chartScreenLook(scheme)
   return (
     <Frame>
-      <View style={styles.chart}>
-        <EmptyState title="Expired or unknown" />
+      <View style={[styles.chart, { backgroundColor: look.surface }]}>
+        <Blank title="Expired or unknown" look={look} />
         <ChartOverlay
           inst={inst}
           priced={false}
@@ -224,17 +284,38 @@ function Unknown({ inst }: { inst: Inst }) {
  * page (its viewport has no viewport-fit=cover), so nothing of the page may sit under either.
  */
 function Frame({ children }: { children: ReactNode }) {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <View
       testID="chart-screen"
       style={[
         styles.fill,
-        { backgroundColor: c.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+        // the canvas shows in the insets: the status bar's strip and the gesture inset
+        {
+          backgroundColor: chartScreenLook(scheme).canvas,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        },
       ]}
     >
       {children}
+    </View>
+  )
+}
+
+/**
+ * The ToolFrame's blank (CaEW): the alert icon, the message and its action, centred in the chart's
+ * area. The overlay line stays over it, so Back is always there.
+ */
+function Blank(p: { title: string; look: ChartScreenLook; action?: ReactNode }) {
+  return (
+    <View testID="chart-blank" style={styles.blank}>
+      <Icon name={ALERT} size={32} color={p.look.text3} testID="chart-blank-icon" />
+      <Text testID="chart-blank-title" style={[styles.blankTitle, { color: p.look.text }]}>
+        {p.title}
+      </Text>
+      {p.action}
     </View>
   )
 }
@@ -249,7 +330,8 @@ function Chart({ opening }: { opening: Inst }) {
   epochRef.current = epoch
   const router = useRouter()
   const openOrBack = useOpenOrBack()
-  const { scheme, c } = useTheme()
+  const { scheme } = useTheme()
+  const look = chartScreenLook(scheme)
   const active = useScreenActive()
   const conn = useConnection()
   const polling = conn.feed === 'polling'
@@ -668,12 +750,13 @@ function Chart({ opening }: { opening: Inst }) {
   }, [])
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.background }]}>
+    <View style={[styles.fill, { backgroundColor: look.surface }]}>
       <Frame>
-        <View style={styles.chart}>
+        <View testID="chart-area" style={[styles.chart, { backgroundColor: look.surface }]}>
           {phase.kind === 'failed' ? (
-            <EmptyState
+            <Blank
               title={phase.copy}
+              look={look}
               action={<Button testID="chart-reload" title="Reload" onPress={reload} />}
             />
           ) : (
@@ -699,7 +782,10 @@ function Chart({ opening }: { opening: Inst }) {
                   {`bars ${phase.bars}`}
                 </Text>
               ) : (
-                <View style={[styles.cover, { backgroundColor: c.background }]}>
+                <View
+                  testID="chart-cover"
+                  style={[styles.cover, { backgroundColor: look.surface }]}
+                >
                   <Skeleton />
                 </View>
               )}
@@ -731,7 +817,12 @@ function Chart({ opening }: { opening: Inst }) {
         <ChartNotices>
           <BrokerBanner />
           {polling ? (
-            <Text testID="chart-polling-note" variant="caption" tone="muted" style={styles.note}>
+            <Text
+              testID="chart-polling-note"
+              variant="caption"
+              tone="muted"
+              style={[styles.note, { color: look.text3 }]}
+            >
               {POLLING_NOTE}
             </Text>
           ) : null}
@@ -756,7 +847,11 @@ function Chart({ opening }: { opening: Inst }) {
             />
           ) : null}
         </ChartNotices>
-        <View testID="chart-bar-strip" pointerEvents="box-none" style={styles.strip}>
+        <View
+          testID="chart-bar-strip"
+          pointerEvents="box-none"
+          style={[styles.strip, { backgroundColor: look.canvas }]}
+        >
           {replay !== null ? (
             <ReplayBar
               state={replay}
@@ -856,11 +951,23 @@ function Chart({ opening }: { opening: Inst }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  note: { paddingHorizontal: 16, paddingVertical: 4 },
+  // the ToolFrame's note: 12/16, 16 in, 8 above and below
+  note: { fontSize: 12, lineHeight: 16, paddingHorizontal: 16, paddingVertical: 8 },
   notice: { paddingHorizontal: 16, paddingTop: 8 },
   chart: { flex: 1 },
+  // the MobileChartBar's padding: 8 from the sides, 4 above and below the bar
   strip: { paddingHorizontal: 8, paddingVertical: 4 },
   cover: StyleSheet.absoluteFill,
+  // the ToolFrame's blank: centred, 16 apart, 32 in from the sides, 80 up from the bottom
+  blank: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    paddingHorizontal: 32,
+    paddingBottom: 80,
+  },
+  blankTitle: { fontSize: 16, lineHeight: 24, fontWeight: '500', textAlign: 'center' },
   // the bottom-left corner: the overlay line holds the top-left, and nothing native covers this
   ready: {
     position: 'absolute',
