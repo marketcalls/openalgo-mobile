@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
 import { StyleSheet } from 'react-native'
+import { usePrefs } from '~/core/config/prefs'
 import { profileStorage } from '~/core/config/storage'
 import { ApiError } from '~/core/http/errors'
 import { createOrderEventBus } from '~/core/realtime/orderEvents'
@@ -12,7 +13,8 @@ import { instrumentHref } from '~/market/links'
 import { TradingProvider } from '~/market/trading'
 import { WATCHLIST_LIMITS, WatchlistsSchema } from '~/market/watchlists/model'
 import { TOAST_MS, ToastHost } from '~/ui/Toast'
-import { buildTheme } from '~/ui/theme'
+import { ThemeProvider } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import SearchRoute from '../../app/(app)/search'
 import { DEBOUNCE_MS, normalizeQuery } from './api'
@@ -170,8 +172,10 @@ describe('SearchScreen', () => {
     expect(StyleSheet.flatten(strip.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 })
     // Android fades the edge a tab scrolls under, so a cut label reads as more to scroll to
     expect(strip.props.fadingEdgeLength).toBeGreaterThan(0)
-    const { ui } = buildTheme('dark')
-    expect(screen.getByTestId('search-tab-ALL')).toHaveStyle({ borderBottomColor: ui.tabIndicator })
+    // the board's current underline is the accent (Live dark: #f94ad3)
+    expect(screen.getByTestId('search-tab-ALL')).toHaveStyle({
+      borderBottomColor: tokens.roles.dark.accent,
+    })
     expect(screen.getByTestId('search-tab-STOCKS')).toHaveStyle({
       borderBottomColor: 'transparent',
     })
@@ -701,6 +705,99 @@ describe('SearchScreen', () => {
       )
       await settle(0)
       expect(stored(h.kv)?.map((r) => r.symbol)).toEqual(['NIFTY', 'ITC'])
+    })
+  })
+
+  // The v3 board (Pa8 Search, Search / Live dark and Search / Live light), pinned to the values
+  // Paper reads off it. Each look is drawn with the theme's own tokens (v3-tokens.ts).
+  describe('v3 board, Live light and Live dark', () => {
+    const initialTheme = usePrefs.getState().theme
+    afterEach(() => usePrefs.setState({ theme: initialTheme }))
+
+    const BOARD = {
+      dark: {
+        accent: '#f94ad3',
+        text: '#f3f3f3',
+        text2: '#ababab',
+        text3: '#828282',
+        canvas: '#040404',
+        surface: '#0a0a0a',
+        raised: '#131313',
+        edge: '#636363',
+        line: '#1e1e1e',
+        grid: '#141414',
+        ink: '#f3f3f3',
+      },
+      light: {
+        accent: '#c003a0',
+        text: '#0f0f0f',
+        text2: '#525252',
+        text3: '#6e6e6e',
+        canvas: '#f5f5f5',
+        surface: '#ffffff',
+        raised: '#f6f6f6',
+        edge: '#808080',
+        line: '#e3e3e3',
+        grid: '#f0f0f0',
+        ink: '#0f0f0f',
+      },
+    } as const
+
+    /** The nearest ancestor of a node whose style has the given border radius (the input box). */
+    const boxOf = (node: { parent: unknown; props: { style?: unknown } }) => {
+      let n: { parent: unknown; props: { style?: unknown } } | null = node
+      while (n && StyleSheet.flatten(n.props.style as never)?.borderRadius !== 6)
+        n = n.parent as typeof n
+      return n
+    }
+
+    test.each(['dark', 'light'] as const)('the %s look draws the board colours', async (look) => {
+      usePrefs.setState({ theme: look })
+      const L = BOARD[look]
+      const h = setup({ rows: [ITC, NIFTY] })
+      await render(<ThemeProvider>{h.ui()}</ThemeProvider>)
+
+      // the input box sits on the raised ground with the edge line, 44 high
+      expect(boxOf(screen.getByTestId('search-input'))).toHaveStyle({
+        backgroundColor: L.raised,
+        borderColor: L.edge,
+        height: 44,
+      })
+      // the active tab: text, a 2 px accent underline; the others in text 2
+      expect(screen.getByTestId('search-tab-ALL')).toHaveStyle({ borderBottomColor: L.accent })
+      expect(within(screen.getByTestId('search-tab-ALL')).getByText('All')).toHaveStyle({
+        color: L.text,
+      })
+      expect(within(screen.getByTestId('search-tab-STOCKS')).getByText('Stocks')).toHaveStyle({
+        color: L.text2,
+      })
+      expect(screen.getByTestId('search-tabs')).toHaveStyle({ height: 40 })
+
+      await type('ni')
+      await settle()
+      // a row: surface ground, grid rule, 60 high, title in text
+      const row = screen.getByTestId('search-row-NSE_INDEX-NIFTY')
+      expect(row).toHaveStyle({
+        backgroundColor: L.surface,
+        borderBottomColor: L.grid,
+        minHeight: 60,
+      })
+      expect(within(row).getByText('NIFTY')).toHaveStyle({ color: L.text })
+      expect(within(row).getByText('NIFTY 50 · NSE_INDEX')).toHaveStyle({ color: L.text3 })
+      // the Quote only tag reads in text 2; the toggle is a 44 square hit area
+      expect(within(row).getByText('Quote only')).toHaveStyle({ color: L.text2 })
+      expect(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')).toHaveStyle({
+        width: 44,
+        height: 44,
+      })
+
+      // a toggle add shows the status pill in ink, its text on the canvas
+      await act(async () => void fireEvent.press(screen.getByTestId('search-toggle-NSE-ITC')))
+      await settle(0)
+      expect(screen.getByTestId('search-status')).toHaveStyle({ backgroundColor: L.ink })
+      expect(within(screen.getByTestId('search-status')).getByText(/Added ITC/)).toHaveStyle({
+        color: L.canvas,
+      })
     })
   })
 })

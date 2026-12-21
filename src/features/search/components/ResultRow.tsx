@@ -1,15 +1,18 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { Instrument } from '~/core/http/schemas'
 import { isQuoteOnly } from '~/market/instruments/exchanges'
-import { Badge } from '~/ui/Badge'
 import { Icon, type IconName } from '~/ui/Icon'
-import { ListRow } from '~/ui/ListRow'
+import { Tag } from '~/ui/Tag'
+import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { displayOf } from '../rank'
 
 const OPEN: IconName = { ios: 'chevron.right', android: 'chevron_right' }
-const ADD: IconName = { ios: 'plus.circle', android: 'add_circle' }
+const ADD: IconName = { ios: 'plus', android: 'add' }
 const IN_LIST: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
+/** The mono face (the board's Geist Mono; the app does not bundle it, as Tag). */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 /**
  * One result: a contract named as a trader says it, its symbol in the line under it (rank.ts's
@@ -38,7 +41,8 @@ export function ResultRow({
   /** Add mode: a trailing button opens the instrument sheet instead of adding. */
   onOpen?: () => void
 }) {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
+  const r = tokens.roles[scheme]
   const id = `${row.exchange}-${row.symbol}`
   const locked = full && !inList
   const shown = displayOf(row)
@@ -48,52 +52,90 @@ export function ResultRow({
       ? 'This list is full'
       : `Add ${row.symbol} to ${listName}`
   return (
-    <ListRow
+    <Pressable
       testID={`search-row-${id}`}
-      title={shown.title}
-      subtitle={shown.subtitle}
+      accessibilityRole="button"
       onPress={onPress}
-      right={
-        <View style={styles.right}>
-          {isQuoteOnly(row.exchange) ? <Badge label="Quote only" tone="neutral" /> : null}
-          {onOpen ? (
-            <Pressable
-              testID={`search-open-${id}`}
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${row.symbol}`}
-              onPress={onOpen}
-              hitSlop={8}
-              style={styles.button}
-            >
-              <Icon name={OPEN} size={16} color={c.mutedForeground} />
-            </Pressable>
-          ) : null}
-          <Pressable
-            testID={`search-toggle-${id}`}
-            accessibilityRole="checkbox"
-            accessibilityLabel={label}
-            accessibilityState={{ checked: inList, disabled: locked }}
-            onPress={() => {
-              if (!locked) onToggle()
-            }}
-            style={[styles.button, locked ? styles.locked : null]}
+      style={({ pressed }) => [
+        styles.row,
+        { backgroundColor: pressed ? r.raised : r.surface, borderBottomColor: r.grid },
+      ]}
+    >
+      <View style={styles.main}>
+        <Text numberOfLines={1} style={[styles.title, { color: r.text, fontFamily: MONO_FONT }]}>
+          {shown.title}
+        </Text>
+        {shown.subtitle ? (
+          <Text
+            numberOfLines={1}
+            variant="caption"
+            style={[styles.subtitle, { color: r.text3, fontFamily: MONO_FONT }]}
           >
-            {inList ? (
-              <View testID={`search-added-${id}`}>
-                <Icon name={IN_LIST} size={24} color={c.primary} />
-              </View>
-            ) : (
-              <Icon name={ADD} size={24} color={c.foreground} />
-            )}
+            {shown.subtitle}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.right}>
+        {isQuoteOnly(row.exchange) ? <Tag label="Quote only" tone="neutral" mono={false} /> : null}
+        {onOpen ? (
+          <Pressable
+            testID={`search-open-${id}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${row.symbol}`}
+            onPress={onOpen}
+            hitSlop={8}
+            style={styles.button}
+          >
+            <Icon name={OPEN} size={18} color={r.text3} />
           </Pressable>
-        </View>
-      }
-    />
+        ) : null}
+        <Pressable
+          testID={`search-toggle-${id}`}
+          accessibilityRole="checkbox"
+          accessibilityLabel={label}
+          accessibilityState={{ checked: inList, disabled: locked }}
+          onPress={() => {
+            if (!locked) onToggle()
+          }}
+          style={[styles.button, locked ? styles.locked : null]}
+        >
+          {inList ? (
+            <View testID={`search-added-${id}`}>
+              <Icon name={IN_LIST} size={22} color={r.accent} />
+            </View>
+          ) : (
+            <View style={[styles.plusRing, { borderColor: r.text2 }]}>
+              <Icon name={ADD} size={14} color={r.text2} />
+            </View>
+          )}
+        </Pressable>
+      </View>
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  button: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  row: {
+    minHeight: 60,
+    paddingLeft: 16,
+    paddingRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  main: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  subtitle: { fontSize: 12, lineHeight: 16 },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  plusRing: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   locked: { opacity: 0.4 },
 })
