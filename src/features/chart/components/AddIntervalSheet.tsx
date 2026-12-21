@@ -14,11 +14,14 @@
 // 44 dp box on the raised ground inside a 1 dp edge, radius 6, 11 dp in, its digits mono 14 at the
 // right in the text colour (the placeholder in text 3), the edge and a 2 dp ring 2 dp out in the
 // accent while it has focus; the unit is a Segmented on the sheet's surface: a raised track,
-// radius 6, 2 dp in, the chosen unit lifted onto the surface inside a 1 dp line, radius 4, its word
-// 14 (500) in the text colour and the others in text 2; the line under them is the dialog's reason
-// line, 14 on a 20 dp line in text 2, 20 dp over the footer; the footer is 12 dp by 16 under a
-// 1 dp line, and Add is the primary button, the on-ink word 14 (500) on the ink, radius 6.
+// radius 6, 2 dp in, each unit's segment radius 4 inside a 1 dp edge, its word 14; the line under
+// them is the dialog's reason line, 14 on a 20 dp line in text 2 (a refusal in the loss red), 20 dp
+// over the footer; the footer is 12 dp by 16 under a 1 dp line, and Add is the primary button, the
+// on-ink word 14 (500) on the ink, radius 6.
 // Departures, each to keep what the sheet already promised:
+// - The chosen unit takes the shared segmented look (src/ui/Segmented), the v3 rule for a selected
+//   choice: accent soft inside the accent, its word the accent at 600. The Segmented's lift, the
+//   surface inside the line, read 1.08:1 on the raised track in Live light.
 // - The sheet's own frame (its ground, corners, grabber and scrim) stays the shared BottomSheet's
 //   (src/ui/BottomSheet), as the interval sheet's does, so it draws on the surface rather than
 //   the board's overlay ground; every word here keeps 4.5:1 on either, and the unit choice takes
@@ -34,17 +37,27 @@
 // - The words stay the app's: "Number" then "Unit", where the dialog has "Type" (a select of eight
 //   units) over "Interval", so the field the keyboard opens on comes first; the interval the
 //   number makes keeps its line, where the dialog's reason line is empty until a refusal, and the
-//   refusal takes the reason line's text 2, not the loss red it had.
+//   refusal keeps the loss red it had at 0.5.1, so an error still reads as one.
+// - The whole number box takes a touch and focuses the number, as the 44 dp field did at 0.5.1:
+//   the digits' own 20 dp line is all the input itself covers.
 // - The board's close cross and Cancel are not drawn: the sheet closes from its backdrop, a drag
 //   or the back gesture, as every bottom sheet in the app does.
 // - Paper sets Mona Sans (at 90% width for the micro labels) and Geist Mono, which the app does
 //   not bundle: the system face and the platform mono stand in.
-import { type JSX, useState } from 'react'
-import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { type JSX, useRef, useState } from 'react'
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
 import { type CustomIntervalUnit, customIntervalCode } from '~/dom/bridge/protocol'
 import { intervalName } from '~/market/chart/intervalSheet'
 import { BottomSheet } from '~/ui/BottomSheet'
+import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 
@@ -70,17 +83,17 @@ export type AddIntervalSheetLook = {
    * surface), and every word here is checked against both.
    */
   overlay: string
-  /** The shared sheet's ground; the chosen unit's segment. */
+  /** The shared sheet's ground. */
   surface: string
   /** The number box; the unit track; a disabled Add's plate. */
   raised: string
-  /** The chosen unit's edge; the rule over Add; a disabled Add's edge. */
+  /** The rule over Add; a disabled Add's edge. */
   line: string
   /** The number box's edge. */
   edge: string
-  /** The title; the number; the chosen unit's word. */
+  /** The title; the number. */
   text: string
-  /** The other units' words; the line under them (the interval, or the refusal). */
+  /** The line under the units while it names the interval. */
   text2: string
   /** The fields' labels; the placeholder; a disabled Add's word. */
   text3: string
@@ -90,6 +103,8 @@ export type AddIntervalSheetLook = {
   ink: string
   /** Add's word. */
   onInk: string
+  /** The line under the units when it is a refusal. */
+  loss: string
 }
 
 // Read from the Paper file "OpenAlgo Mobile v3": the components CustomIntervalDialog (Ca4J),
@@ -107,6 +122,7 @@ const ADD_INTERVAL_SHEET_LIGHT: AddIntervalSheetLook = {
   accent: '#c003a0',
   ink: '#0f0f0f',
   onInk: '#fcfcfc',
+  loss: '#cd1622',
 }
 
 const ADD_INTERVAL_SHEET_DARK: AddIntervalSheetLook = {
@@ -121,6 +137,7 @@ const ADD_INTERVAL_SHEET_DARK: AddIntervalSheetLook = {
   accent: '#f94ad3',
   ink: '#f3f3f3',
   onInk: '#0a0a0a',
+  loss: '#ff5e5e',
 }
 
 /** The add sheet's colours for one look (Live light or Live dark). */
@@ -130,16 +147,6 @@ export function addIntervalSheetLook(scheme: Scheme): AddIntervalSheetLook {
 
 /** A plate, its edge and its word. */
 export type Ink = { plate: string; edge: string; ink: string }
-
-/**
- * A unit's segment. The Segmented's on the surface: the chosen one lifted onto the surface inside
- * the line, its word in the text colour; the others bare on the raised track, in text 2.
- */
-export function unitInk(look: AddIntervalSheetLook, on: boolean): Ink {
-  return on
-    ? { plate: look.surface, edge: look.line, ink: look.text }
-    : { plate: 'transparent', edge: 'transparent', ink: look.text2 }
-}
 
 /**
  * Add. The board's primary button: the on-ink word on the ink. Disabled (see the departure
@@ -156,6 +163,11 @@ export function countEdge(look: AddIntervalSheetLook, focused: boolean): string 
   return focused ? look.accent : look.edge
 }
 
+/** The line under the units: a refusal in the loss red (as at 0.5.1), else text 2. */
+export function previewInk(look: AddIntervalSheetLook, refused: boolean): string {
+  return refused ? look.loss : look.text2
+}
+
 export function AddIntervalSheet(p: {
   /** The server serves seconds: a seconds interval can be built. */
   seconds: boolean
@@ -170,6 +182,7 @@ export function AddIntervalSheet(p: {
   const [count, setCount] = useState('')
   const [unit, setUnit] = useState<CustomIntervalUnit>('minutes')
   const [focused, setFocused] = useState(false)
+  const countRef = useRef<TextInputInstance>(null)
   const code = /^\d+$/.test(count) ? customIntervalCode(Number(count), unit) : null
   const hint = count !== '' && code === null ? COUNT_HINT : ''
   const add = addInk(look, code !== null)
@@ -200,10 +213,17 @@ export function AddIntervalSheet(p: {
                 Number
               </Text>
               <View>
-                <View
+                {/* the whole box focuses the number; the input itself stays the one stop a
+                    screen reader or a keyboard lands on */}
+                <Pressable
+                  testID="interval-add-count-field"
+                  accessible={false}
+                  focusable={false}
+                  onPress={() => countRef.current?.focus()}
                   style={[styles.countBox, { backgroundColor: look.raised, borderColor: edge }]}
                 >
                   <TextInput
+                    ref={countRef}
                     testID="interval-add-count"
                     accessibilityLabel="Number"
                     value={count}
@@ -218,7 +238,7 @@ export function AddIntervalSheet(p: {
                     onChangeText={(s) => setCount(s.replace(/[^0-9]/g, ''))}
                     style={[styles.count, { color: look.text }]}
                   />
-                </View>
+                </Pressable>
                 {focused ? (
                   <View
                     testID="interval-add-count-ring"
@@ -243,7 +263,7 @@ export function AddIntervalSheet(p: {
               >
                 {units.map((u) => {
                   const on = unit === u
-                  const ink = unitInk(look, on)
+                  const ink = segmentInk(scheme, on)
                   return (
                     <Pressable
                       key={u}
@@ -256,10 +276,14 @@ export function AddIntervalSheet(p: {
                       <View
                         style={[
                           styles.unitPlate,
-                          { backgroundColor: ink.plate, borderColor: ink.edge },
+                          { backgroundColor: ink.fill, borderColor: ink.edge },
                         ]}
                       >
-                        <Text style={[styles.unitText, { color: ink.ink }]}>{UNIT_WORDS[u]}</Text>
+                        <Text
+                          style={[styles.unitText, { color: ink.text, fontWeight: ink.weight }]}
+                        >
+                          {UNIT_WORDS[u]}
+                        </Text>
                       </View>
                     </Pressable>
                   )
@@ -270,7 +294,7 @@ export function AddIntervalSheet(p: {
           <Text
             testID="interval-add-preview"
             variant="caption"
-            style={[styles.preview, { color: look.text2 }]}
+            style={[styles.preview, { color: previewInk(look, hint !== '') }]}
           >
             {hint || (code === null ? ' ' : intervalName(code))}
           </Text>
@@ -361,7 +385,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unitText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  unitText: { fontSize: 14, lineHeight: 20 },
   // the dialog's reason line
   preview: { minHeight: 20, fontSize: 14, lineHeight: 20 },
   // MobileSheet's footer: 12 by 16 under a 1 dp line

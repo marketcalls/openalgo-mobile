@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { BackHandler, Linking, StyleSheet } from 'react-native'
+import { BackHandler, Linking, Platform, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import NewOrderRoute from '~/app/(app)/order/new'
 import type { DeviceScope } from '~/core/auth/contract'
@@ -28,6 +28,7 @@ import { BOOK_WAIT_MS } from '~/market/orders/useReviewBook'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import type { TicketParams } from '~/market/types'
+import { segmentedLook } from '~/ui/Segmented'
 import { ToastHost } from '~/ui/Toast'
 import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
@@ -481,6 +482,33 @@ describe('the head, the chips and Review', () => {
     expect(text('ticket-head-side')).toBe('SELL')
   })
 
+  // The route asks for the system's grabber (sheetGrabberVisible, src/app/(app)/_layout.tsx),
+  // which only iOS draws: the ticket's own bar shows only on Android, so iOS never shows two.
+  test.each([
+    ['ios', false],
+    ['android', true],
+  ] as const)("%s: the sheet's own grabber only where the system draws none", async (os, own) => {
+    jest.replaceProperty(Platform, 'OS', os)
+    await setup()
+    await open(RELIANCE)
+    expect(screen.getByTestId('ticket-head')).toBeTruthy()
+    // any grabber-sized bar, testID or not
+    const bars = screen.container.queryAll((n) => {
+      const s = StyleSheet.flatten(n.props.style) ?? {}
+      return s.width === 36 && s.height === 4
+    })
+    expect(bars).toHaveLength(own ? 1 : 0)
+    if (!own) {
+      expect(screen.queryByTestId('ticket-grabber')).toBeNull()
+      return
+    }
+    expect(StyleSheet.flatten(screen.getByTestId('ticket-grabber').props.style)).toMatchObject({
+      width: 36,
+      height: 4,
+      backgroundColor: ticketLook('dark').lineStrong,
+    })
+  })
+
   test('Review names the side, in its colour', async () => {
     await setup()
     await open(RELIANCE)
@@ -489,6 +517,35 @@ describe('the head, the chips and Review', () => {
     await press('ticket-side-sell')
     expect(text('ticket-review')).toBe('Review SELL')
     expect(bg('ticket-review')).toBe(trade.sell)
+  })
+
+  // At v0.5.1 the chosen product and type were filled and bold; the v3 board's white lift on the
+  // raised grey read 1.08:1, so MIS and CNC, MARKET and LIMIT barely differed.
+  test('the chosen product and type are unmistakable: the shared segmented look, the others bare', async () => {
+    await setup()
+    await open({ ...RELIANCE, pricetype: 'LIMIT' })
+    const { chosen, other } = segmentedLook('dark')
+    const seg = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const word = (id: string, label: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(id)).getByText(label).props.style)
+    const expectInk = (id: string, label: string, on: boolean) => {
+      const ink = on ? chosen : other
+      expect([id, seg(id)]).toMatchObject([
+        id,
+        { backgroundColor: ink.fill, borderColor: ink.edge },
+      ])
+      expect([id, word(id, label)]).toMatchObject([id, { color: ink.text, fontWeight: ink.weight }])
+    }
+    expectInk('ticket-type-LIMIT', 'LIMIT', true)
+    expectInk('ticket-type-MARKET', 'MARKET', false)
+    expectInk('ticket-product-CNC', 'CNC', true)
+    expectInk('ticket-product-MIS', 'MIS', false)
+    await press('ticket-type-MARKET')
+    await press('ticket-product-MIS')
+    expectInk('ticket-type-MARKET', 'MARKET', true)
+    expectInk('ticket-type-LIMIT', 'LIMIT', false)
+    expectInk('ticket-product-MIS', 'MIS', true)
+    expectInk('ticket-product-CNC', 'CNC', false)
   })
 
   test('the close button leaves the ticket', async () => {

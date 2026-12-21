@@ -1,7 +1,8 @@
 import { contrastRatio } from '~/ui/contrast'
+import { segmentInk } from '~/ui/Segmented'
 import { withAlpha } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
-import { addInk, addIntervalSheetLook, countEdge, unitInk } from './AddIntervalSheet'
+import { addInk, addIntervalSheetLook, countEdge, previewInk } from './AddIntervalSheet'
 
 /**
  * What is behind the sheet's bare words: the spec's overlay ground, and the shared BottomSheet's
@@ -40,6 +41,19 @@ describe('the add interval sheet stays readable', () => {
   )
 
   test.each(['light', 'dark'] as const)(
+    "Live %s: a refusal on the line under the units, in the loss red, reaches 4.5:1 on the spec's ground and on the shared sheet's",
+    (scheme) => {
+      const look = addIntervalSheetLook(scheme)
+      for (const ground of grounds(scheme)) {
+        expect([ground, contrastRatio(previewInk(look, true), ground) >= 4.5]).toEqual([
+          ground,
+          true,
+        ])
+      }
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
     'Live %s: the number and its placeholder reach 4.5:1 in their raised box',
     (scheme) => {
       const look = addIntervalSheetLook(scheme)
@@ -53,11 +67,19 @@ describe('the add interval sheet stays readable', () => {
     (scheme) => {
       const look = addIntervalSheetLook(scheme)
       for (const on of [false, true]) {
-        const { plate, ink } = unitInk(look, on)
+        const { fill, text } = segmentInk(scheme, on)
         // a bare unit shows the raised track behind its word
-        const ground = plate === 'transparent' ? look.raised : plate
-        expect([on, contrastRatio(ink, ground) >= 4.5]).toEqual([on, true])
+        const ground = fill === 'transparent' ? look.raised : fill
+        expect([on, contrastRatio(text, ground) >= 4.5]).toEqual([on, true])
       }
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
+    "Live %s: the chosen unit's edge reaches 3:1 on the raised track, so beside the bare units (WCAG 1.4.11)",
+    (scheme) => {
+      const look = addIntervalSheetLook(scheme)
+      expect(contrastRatio(segmentInk(scheme, true).edge, look.raised)).toBeGreaterThanOrEqual(3)
     },
   )
 
@@ -116,6 +138,7 @@ describe('the v3 add interval sheet look', () => {
       accent: '#f94ad3',
       ink: '#f3f3f3',
       onInk: '#0a0a0a',
+      loss: '#ff5e5e',
     })
   })
 
@@ -132,6 +155,7 @@ describe('the v3 add interval sheet look', () => {
       accent: '#c003a0',
       ink: '#0f0f0f',
       onInk: '#fcfcfc',
+      loss: '#cd1622',
     })
   })
 
@@ -145,14 +169,21 @@ describe('the v3 add interval sheet look', () => {
   )
 
   test.each(['light', 'dark'] as const)(
-    "Live %s: the Segmented's units on the surface: the chosen one lifted onto the surface inside the line in the text colour, the others bare in text 2",
+    'Live %s: the units take the shared segmented look: the chosen one accent soft inside the accent, its word the accent at 600, the others bare in text 2',
     (scheme) => {
       const look = addIntervalSheetLook(scheme)
-      expect(unitInk(look, true)).toEqual({ plate: look.surface, edge: look.line, ink: look.text })
-      expect(unitInk(look, false)).toEqual({
-        plate: 'transparent',
+      const r = tokens.roles[scheme]
+      expect(segmentInk(scheme, true)).toEqual({
+        fill: r.accentSoft,
+        edge: look.accent,
+        text: look.accent,
+        weight: '600',
+      })
+      expect(segmentInk(scheme, false)).toEqual({
+        fill: 'transparent',
         edge: 'transparent',
-        ink: look.text2,
+        text: look.text2,
+        weight: '500',
       })
     },
   )
@@ -168,6 +199,16 @@ describe('the v3 add interval sheet look', () => {
       })
       expect(countEdge(look, false)).toBe(look.edge)
       expect(countEdge(look, true)).toBe(look.accent)
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
+    'Live %s: the line under the units is a refusal in the loss red, as at 0.5.1, and the interval the number makes in text 2',
+    (scheme) => {
+      const look = addIntervalSheetLook(scheme)
+      expect(previewInk(look, true)).toBe(look.loss)
+      expect(previewInk(look, true)).toBe(tokens.roles[scheme].loss)
+      expect(previewInk(look, false)).toBe(look.text2)
     },
   )
 })

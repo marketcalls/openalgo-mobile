@@ -7,8 +7,11 @@
 //
 // The look is the Paper board "Order ticket / Live light" and "/ Live dark" (file "OpenAlgo Mobile
 // v3"): the side choice filled in its side's colour (buy blue, sell orange), the product and type
-// as a track with the chosen segment lifted, inputs on the raised ground with an edge, the margin
+// as a track with the chosen segment marked, inputs on the raised ground with an edge, the margin
 // box on the canvas. Only the look changes here; the handlers, the labels and the testIDs stay.
+// Departure: the board lifts the chosen product and type as a white segment inside a hairline,
+// which read 1.08:1 on the raised track, so MIS and CNC, MARKET and LIMIT barely differed; they
+// take the shared segmented look (src/ui/Segmented), the v3 rule for a selected choice.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Platform, Pressable, StyleSheet, TextInput, type TextInputProps, View } from 'react-native'
@@ -24,6 +27,7 @@ import { useViewOnly } from '~/market/tradeAccess'
 import { PRICE_TYPES, type PriceType } from '~/market/types'
 import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty } from '~/ui/format'
+import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
@@ -49,7 +53,6 @@ export function ticketFormLook(scheme: Scheme) {
   const trade = tokens.trade[scheme]
   return {
     canvas: r.canvas,
-    surface: r.surface,
     raised: r.raised,
     edge: r.edge,
     line: r.line,
@@ -85,7 +88,7 @@ function V3Field({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The side's choice: two filled segments, the chosen one in its side's colour with the on-fill
  * text, the other on a hairline edge. Other choices (product, type) are a track with the chosen
- * segment lifted onto the surface.
+ * segment in the shared segmented look, the others bare on it.
  */
 function Choices({
   label,
@@ -131,6 +134,7 @@ function Choices({
               </Pressable>
             )
           }
+          const ink = segmentInk(scheme, s.on)
           return (
             <Pressable
               key={s.id}
@@ -138,17 +142,9 @@ function Choices({
               accessibilityRole="radio"
               accessibilityState={{ selected: s.on, checked: s.on }}
               onPress={s.onPress}
-              style={[
-                styles.trackSeg,
-                {
-                  backgroundColor: s.on ? v.surface : 'transparent',
-                  borderColor: s.on ? v.line : 'transparent',
-                },
-              ]}
+              style={[styles.trackSeg, { backgroundColor: ink.fill, borderColor: ink.edge }]}
             >
-              <Text
-                style={[styles.choiceText, styles.trackText, { color: s.on ? v.text : v.text2 }]}
-              >
+              <Text style={[styles.choiceText, { color: ink.text, fontWeight: ink.weight }]}>
                 {s.label}
               </Text>
             </Pressable>
@@ -436,7 +432,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   sideText: { fontWeight: '600' },
-  // Paper track choice: 44 px track, 2 padding, 6 radius; segments 4 radius with a hairline.
+  // Paper track choice: 44 px track, 2 padding, 6 radius; segments 4 radius with a 1 px edge.
   track: {
     flexDirection: 'row',
     height: 44,
@@ -450,7 +446,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
   },
-  trackText: { fontWeight: '500' },
   row: { flexDirection: 'row', gap: 12 },
   half: { flex: 1, minWidth: 0 },
   units: { marginTop: 4 },

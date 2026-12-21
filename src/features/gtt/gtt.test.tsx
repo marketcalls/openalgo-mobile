@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { Linking, View } from 'react-native'
+import { Linking, Platform, StyleSheet, View } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import ModifyGttRoute from '~/app/(app)/gtt/[id]/modify'
 import NewGttRoute from '~/app/(app)/gtt/new'
@@ -25,6 +25,7 @@ import { CHECKING } from '~/market/orders/outcome'
 import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { segmentedLook } from '~/ui/Segmented'
 import { ToastHost } from '~/ui/Toast'
 import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
@@ -42,7 +43,7 @@ import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { GttList } from './components/GttList'
 import { earlierGtt, GTT_OTHER_OUT } from './components/GttReview'
 import { GTT_ROW_OUT, useGttWrites } from './hooks/useGttWrites'
-import { STILL_SENDING } from './screens/GttTicketScreen'
+import { gttScreenLook, STILL_SENDING } from './screens/GttTicketScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -330,6 +331,29 @@ afterEach(async () => {
 })
 
 describe('edit', () => {
+  // The board's lifted segment read 1.28:1 on the dark track: Single and OCO barely differed.
+  test('the chosen type is unmistakable: the shared segmented look, the other bare', async () => {
+    await setup()
+    await open({ exchange: 'NSE', symbol: 'RELIANCE' })
+    const { chosen, other } = segmentedLook('dark')
+    const seg = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const word = (id: string, label: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(id)).getByText(label).props.style)
+    const expectInk = (id: string, label: string, on: boolean) => {
+      const ink = on ? chosen : other
+      expect([id, seg(id)]).toMatchObject([
+        id,
+        { backgroundColor: ink.fill, borderColor: ink.edge },
+      ])
+      expect([id, word(id, label)]).toMatchObject([id, { color: ink.text, fontWeight: ink.weight }])
+    }
+    expectInk('gtt-type-SINGLE', 'Single', true)
+    expectInk('gtt-type-OCO', 'OCO', false)
+    await press('gtt-type-OCO')
+    expectInk('gtt-type-OCO', 'OCO', true)
+    expectInk('gtt-type-SINGLE', 'Single', false)
+  })
+
   test('SINGLE BUY of 1 by default; the side and type choices; the LTP', async () => {
     await setup()
     await open({ exchange: 'NSE', symbol: 'RELIANCE' })
@@ -463,6 +487,40 @@ describe('edit', () => {
     await press('gtt-close')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
   })
+
+  // The route asks for the system's grabber (sheetGrabberVisible, src/app/(app)/_layout.tsx),
+  // which only iOS draws: the sheet's own bar shows only on Android, so iOS never shows two. The
+  // home indicator is the system's alone: the sheet keeps only its room, and draws no bar there.
+  test.each([
+    ['ios', false],
+    ['android', true],
+  ] as const)(
+    "%s: the sheet's own grabber only where the system draws none; no home indicator of its own",
+    async (os, own) => {
+      jest.replaceProperty(Platform, 'OS', os)
+      await setup()
+      await open(SELL_RELIANCE)
+      expect(text('gtt-title')).toBe('Create GTT')
+      // any grabber-sized bar, testID or not
+      const bars = screen.container.queryAll((n) => {
+        const s = StyleSheet.flatten(n.props.style) ?? {}
+        return s.width === 36 && s.height === 4
+      })
+      expect(bars).toHaveLength(own ? 1 : 0)
+      if (own) {
+        expect(StyleSheet.flatten(screen.getByTestId('gtt-grabber').props.style)).toMatchObject({
+          width: 36,
+          height: 4,
+          backgroundColor: gttScreenLook('dark').lineStrong,
+        })
+      } else {
+        expect(screen.queryByTestId('gtt-grabber')).toBeNull()
+      }
+      const inset = screen.getByTestId('gtt-gesture-inset')
+      expect(inset.children).toHaveLength(0)
+      expect(StyleSheet.flatten(inset.props.style)).toEqual({ paddingBottom: INSETS.bottom })
+    },
+  )
 
   test('a view-only phone: Review GTT is disabled, with the reason', async () => {
     await setup({}, { scopes: ['read:market', 'read:account'] })

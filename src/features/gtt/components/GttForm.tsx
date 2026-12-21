@@ -9,7 +9,10 @@
 //
 // The look is the Paper board "GTT ticket / Live dark" and "/ Live light" (file "OpenAlgo Mobile
 // v3", boards a6UO and a6UT): the type and side as v3 choices, the fields as v3 boxes in pairs, the
-// LTP in mono, Review as the v3 primary button. Buy is v3 blue and sell v3 orange.
+// LTP in mono, Review as the v3 primary button. Buy is v3 blue and sell v3 orange. Departure: the
+// board lifts the chosen type onto a lighter segment inside a line, which read 1.08:1 (light) and
+// 1.28:1 (dark) on the track; it takes the shared segmented look (src/ui/Segmented), the v3 rule
+// for a selected choice.
 import { type ReactNode, useState } from 'react'
 import {
   Platform,
@@ -30,6 +33,7 @@ import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
 import { Button } from '~/ui/Button'
 import { fmtQty } from '~/ui/format'
+import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
@@ -125,11 +129,11 @@ export function gttTicketLook(scheme: Scheme) {
     overlay: r.overlay,
     surface: r.surface,
     raised: r.raised,
-    /** The type track: the surface under the sheet in dark, the raised grey in light. */
+    /**
+     * The type track: the surface under the sheet in dark, the raised grey in light. The chosen
+     * type on it is the shared segmented look (src/ui/Segmented).
+     */
     track: dark ? r.surface : r.raised,
-    /** The chosen type segment, lifted onto the track. */
-    segOn: dark ? r.pressed : r.surface,
-    segOnBorder: dark ? r.lineStrong : r.line,
     line: r.line,
     lineStrong: r.lineStrong,
     edge: r.edge,
@@ -162,9 +166,9 @@ function V3Label({ children }: { children: string }) {
 type Choice = { id: string; label: string; on: boolean; onPress: () => void; side?: 'BUY' | 'SELL' }
 
 /**
- * A choice of a few. The type: a track with the chosen segment lifted onto it. The side: two
- * boxes, the chosen one filled in its side's colour (buy blue, sell orange) with the on-fill text,
- * the other on a hairline edge.
+ * A choice of a few. The type: a track with the chosen segment in the shared segmented look, the
+ * other bare on it. The side: two boxes, the chosen one filled in its side's colour (buy blue,
+ * sell orange) with the on-fill text, the other on a hairline edge.
  */
 function Choices({
   label,
@@ -187,6 +191,7 @@ function Choices({
       >
         {items.map((item) => {
           const fill = item.side === 'SELL' ? v.sell : v.buy
+          const ink = segmentInk(scheme, item.on)
           return (
             <Pressable
               key={item.id}
@@ -203,10 +208,7 @@ function Choices({
                         borderColor: item.on ? fill : v.edge,
                       },
                     ]
-                  : [
-                      styles.seg,
-                      item.on && { backgroundColor: v.segOn, borderColor: v.segOnBorder },
-                    ]
+                  : [styles.seg, { backgroundColor: ink.fill, borderColor: ink.edge }]
               }
             >
               <Text
@@ -214,7 +216,7 @@ function Choices({
                 style={
                   side
                     ? [styles.sideText, { color: item.on ? v.onFill : v.text2 }]
-                    : [styles.segText, { color: item.on ? v.text : v.text2 }]
+                    : [styles.segText, { color: ink.text, fontWeight: ink.weight }]
                 }
               >
                 {item.label}
@@ -484,9 +486,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'transparent',
   },
-  segText: { fontSize: 14, fontWeight: '500', lineHeight: 20 },
+  segText: { fontSize: 14, lineHeight: 20 },
   sideRow: { flexDirection: 'row', gap: 8 },
   side: {
     flex: 1,
