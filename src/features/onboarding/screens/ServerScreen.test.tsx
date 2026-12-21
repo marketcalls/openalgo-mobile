@@ -2,6 +2,7 @@
 // "Connect to OpenAlgo / Live dark" (a6M0) in "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3).
 // The literal values were read with get_computed_styles and are pinned here per look.
 import { fireEvent, render, screen } from '@testing-library/react-native'
+import { StyleSheet, type TextStyle } from 'react-native'
 import { buildTheme, useTheme } from '~/ui/theme'
 import { ServerScreen } from './ServerScreen'
 
@@ -77,10 +78,10 @@ describe.each(['light', 'dark'] as const)('ServerScreen in the Live %s look', (s
     })
   })
 
-  test('the address field is 48 px high, 6 px radius, raised fill, 16 px on 24 px text', async () => {
+  test('the address field is at least 48 px high, 6 px radius, raised fill, 16 px on 24 px text', async () => {
     await render(<ServerScreen />)
     expect(screen.getByTestId('server-url')).toHaveStyle({
-      height: 48,
+      minHeight: 48,
       borderRadius: 6,
       paddingHorizontal: 12,
       fontSize: 16,
@@ -89,6 +90,23 @@ describe.each(['light', 'dark'] as const)('ServerScreen in the Live %s look', (s
       color: board.text,
     })
   })
+
+  // The address is never clipped (review 2026-12-21: a fixed 48 high field held the 24 line at 1.0,
+  // but at the OS font scale 1.3 the line is 31.2 and, with the field's edges and Android's own
+  // padding, no longer fitted). RNTL lays nothing out, so the field is reckoned from its style.
+  test.each([1, 1.3])(
+    'at the OS font scale %s the address field grows with its text: no fixed height, at least 48',
+    async (scale) => {
+      await render(<ServerScreen />)
+      const field = StyleSheet.flatten(screen.getByTestId('server-url').props.style) as TextStyle
+      expect(field.height).toBeUndefined()
+      expect(field.maxHeight).toBeUndefined()
+      expect(field.minHeight).toBe(48)
+      // the line and the edge above and below: 26 at 1.0, inside the board's 48; 33.2 at 1.3
+      const line = (field.lineHeight as number) * scale + 2 * (field.borderWidth as number)
+      expect(line).toBeCloseTo(scale === 1 ? 26 : 33.2, 5)
+    },
+  )
 
   test('the note under the field is 12 px on 16 px in the board secondary text colour', async () => {
     await render(<ServerScreen />)

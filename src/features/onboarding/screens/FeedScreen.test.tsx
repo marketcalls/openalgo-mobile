@@ -2,6 +2,7 @@
 // "Live feed / Live dark" (a6NG) in "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3). The literal
 // values were read with get_computed_styles and are pinned here per look.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { StyleSheet, type TextStyle } from 'react-native'
 import { buildTheme, useTheme } from '~/ui/theme'
 import { FeedScreen } from './FeedScreen'
 
@@ -106,10 +107,10 @@ describe.each(['light', 'dark'] as const)('FeedScreen in the Live %s look', (sch
     })
   })
 
-  test('the address field is 48 px high, 6 px radius, raised fill, edge border, 16 px on 24 px text', async () => {
+  test('the address field is at least 48 px high, 6 px radius, raised fill, edge border, 16 px on 24 px text', async () => {
     await render(<FeedScreen />)
     expect(screen.getByTestId('feed-url')).toHaveStyle({
-      height: 48,
+      minHeight: 48,
       borderRadius: 6,
       paddingHorizontal: 12,
       fontSize: 16,
@@ -119,6 +120,23 @@ describe.each(['light', 'dark'] as const)('FeedScreen in the Live %s look', (sch
       borderColor: board.edge,
     })
   })
+
+  // The address is never clipped (review 2026-12-21: a fixed 48 high field held the 24 line at 1.0,
+  // but at the OS font scale 1.3 the line is 31.2 and, with the field's edges and Android's own
+  // padding, no longer fitted). RNTL lays nothing out, so the field is reckoned from its style.
+  test.each([1, 1.3])(
+    'at the OS font scale %s the address field grows with its text: no fixed height, at least 48',
+    async (scale) => {
+      await render(<FeedScreen />)
+      const field = StyleSheet.flatten(screen.getByTestId('feed-url').props.style) as TextStyle
+      expect(field.height).toBeUndefined()
+      expect(field.maxHeight).toBeUndefined()
+      expect(field.minHeight).toBe(48)
+      // the line and the edge above and below: 26 at 1.0, inside the board's 48; 33.2 at 1.3
+      const line = (field.lineHeight as number) * scale + 2 * (field.borderWidth as number)
+      expect(line).toBeCloseTo(scale === 1 ? 26 : 33.2, 5)
+    },
+  )
 
   test('the Test button is the primary ink fill until a test has run', async () => {
     await render(<FeedScreen />)

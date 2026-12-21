@@ -501,6 +501,52 @@ describe('positions', () => {
     expect(flat('pf-total-pnl')).toMatchObject({ color: look.loss })
   })
 
+  // The total P&L stays one line, whole, on a 360 dp phone at the OS font scale 1.0 and 1.3 (review
+  // 2026-12-21: the v3 total is 30 in the mono face, so a lakh-sized loss, -₹12,34,567.89, broke
+  // inside the figure at 1.3). It shrinks to fit, and no further than it still reads.
+  // RNTL lays nothing out, so a text's width is reckoned from its glyphs' advances: every glyph of
+  // the mono face is 0.602 em (Menlo, measured with CoreText 2026-12-21; Android's monospace is
+  // 0.600 em); the rupee sign, which Menlo lacks, falls back to a narrower glyph (0.520 em, 0.553
+  // bold), so 0.602 bounds it. The tracking (-0.02 em) narrows the figure and is left out.
+  describe.each([1, 1.3])('the total P&L at 360 dp and font scale %s', (scale) => {
+    const MONO_EM = 0.602
+    const WIDTH = 360
+    /** The least the total is drawn at, in dp: the holdings' figures are 16. */
+    const FLOOR = 16
+    test.each([
+      ["the review's lakh-sized loss", '-1234567.89', '-₹12,34,567.89'],
+      ['a crore-sized loss', '-12345678.9', '-₹1,23,45,678.90'],
+      ['a hundred-crore profit', '1234567890.12', '+₹1,23,45,67,890.12'],
+    ])('%s, %s: one line, whole, shrunk no further than it reads', async (_, pnl, shown) => {
+      await setup({ 'POST /api/v1/positionbook': posBook([pos({ pnl })]) })
+      await show()
+      expect(text('pf-total-pnl')).toBe(shown)
+      const total = screen.getByTestId('pf-total-pnl')
+      // one line that shrinks to fit: never broken inside the figure
+      expect(total.props.numberOfLines).toBe(1)
+      expect(total.props.adjustsFontSizeToFit).toBe(true)
+      const least = total.props.minimumFontScale as number
+      // the room beside More: the line less the summary's padding, More's 44 and the gap between
+      type Box = {
+        paddingLeft: number
+        paddingRight: number
+        gap: number
+        width: number
+        fontSize: number
+      }
+      const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as Box
+      const summary = flat('pf-summary')
+      const room =
+        WIDTH - summary.paddingLeft - summary.paddingRight - flat('pf-more').width - summary.gap
+      const size = flat('pf-total-pnl').fontSize * scale
+      const fit = Math.min(1, room / (shown.length * MONO_EM * size))
+      // at the least size it may take the whole figure fits: nothing of it is cut
+      expect([shown, least <= fit]).toEqual([shown, true])
+      // and the size it shrinks to still reads
+      expect(size * fit).toBeGreaterThanOrEqual(FLOOR)
+    })
+  })
+
   test('a view-only phone: Close, Add and Close all are disabled, each with the reason', async () => {
     await setup({}, { scopes: ['read:market', 'read:account'] })
     await show()

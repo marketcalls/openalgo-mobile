@@ -101,8 +101,9 @@ const styles = StyleSheet.create({
   body: { paddingTop: 32, paddingBottom: 16, paddingHorizontal: 16, gap: 16 },
   mark: { alignSelf: 'center', marginBottom: 8 },
   lead: { fontSize: 14, lineHeight: 20 },
+  // the board's 48 at least; at a larger OS font scale the field grows with its text, never clips it
   field: {
-    height: 48,
+    minHeight: 48,
     borderRadius: 6,
     paddingHorizontal: 12,
     fontFamily: MONO_FONT,
