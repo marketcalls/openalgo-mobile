@@ -1,3 +1,5 @@
+import { toneColors } from '~/ui/Badge'
+import { buildTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import { changeInk, chartOverlayLook, modePlate } from './ChartOverlay'
 
@@ -53,6 +55,16 @@ describe('the overlay line stays readable', () => {
     },
   )
 
+  // the figures, so a change to the danger tone shows here: 5.62:1 in Live light, 6.61:1 in Live
+  // dark (the white word the danger tone had read 2.99:1 on the dark red)
+  test.each([
+    ['light', 5.62],
+    ['dark', 6.61],
+  ] as const)('Live %s: the LIVE word on its red plate reads %s:1', (scheme, ratio) => {
+    const m = modePlate('live', chartOverlayLook(scheme))
+    expect(contrast(m.ink, m.plate)).toBeCloseTo(ratio, 2)
+  })
+
   test.each(['light', 'dark'] as const)(
     'Live %s: the One-tap chip reaches 4.5:1 on its plate',
     (scheme) => {
@@ -79,8 +91,7 @@ describe('the v3 overlay line look', () => {
       text3: '#828282',
       profit: '#3ddf7d',
       loss: '#ff5e5e',
-      ink: '#f3f3f3',
-      onInk: '#0a0a0a',
+      onFill: '#0a0a0a',
       accent: '#f94ad3',
       accentSoft: '#401035',
       oneTapPlate: '#3a2c01',
@@ -94,8 +105,7 @@ describe('the v3 overlay line look', () => {
       text3: '#6e6e6e',
       profit: '#007a34',
       loss: '#cd1622',
-      ink: '#0f0f0f',
-      onInk: '#fcfcfc',
+      onFill: '#ffffff',
       accent: '#c003a0',
       accentSoft: '#ffe6f7',
       oneTapPlate: '#976200',
@@ -131,20 +141,35 @@ describe('the v3 overlay line look', () => {
   )
 
   test.each(['light', 'dark'] as const)(
-    "Live %s: the board's mode plates: LIVE on the ink fill, ANALYZE in the accent inside a dashed edge",
+    "Live %s: the board's mode plates: LIVE red (the loss fill, its word on-fill), ANALYZE in the accent inside a dashed edge",
     (scheme) => {
       const look = chartOverlayLook(scheme)
       expect(modePlate('live', look)).toEqual({
-        plate: look.ink,
-        edge: look.ink,
+        plate: look.loss,
+        edge: look.loss,
         edgeStyle: 'solid',
-        ink: look.onInk,
+        ink: look.onFill,
       })
       expect(modePlate('analyze', look)).toEqual({
         plate: look.accentSoft,
         edge: look.accent,
         edgeStyle: 'dashed',
         ink: look.accent,
+      })
+    },
+  )
+
+  // Review 2026-12-21: the redesign drew LIVE black (or white) here, on a screen that places an
+  // order in one tap, where every other screen draws it red. LIVE is the danger tone of the app's
+  // Badge, the one StatusBadges' LIVE (and the review's ModeBadge) is drawn in.
+  test.each(['light', 'dark'] as const)(
+    "Live %s: LIVE is drawn in exactly StatusBadges' LIVE colours, the Badge's danger tone",
+    (scheme) => {
+      const danger = toneColors('danger', buildTheme(scheme))
+      expect(modePlate('live', chartOverlayLook(scheme))).toMatchObject({
+        plate: danger.bg,
+        edge: danger.bg,
+        ink: danger.fg,
       })
     },
   )

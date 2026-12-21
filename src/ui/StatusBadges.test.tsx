@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react-native'
 import { StyleSheet } from 'react-native'
+import { toneColors } from './Badge'
+import { contrastRatio } from './contrast'
 import { StatusBadges } from './StatusBadges'
 import { buildTheme, useTheme } from './theme'
+import { tokens } from './v3-tokens'
 
 jest.mock('./theme', () => {
   const actual = jest.requireActual('./theme')
@@ -91,4 +94,24 @@ test('maxFontSizeMultiplier bounds every badge label; unset, a label grows as an
   expect(labels()).toEqual([1.3, 1.3, 1.3, 1.3, 1.3])
   await rerender(all())
   expect(labels()).toEqual([undefined, undefined, undefined, undefined, undefined])
+})
+
+// LIVE is red on every screen: the chart's overlay line and the option chain's header draw it in
+// these same colours (their look tests hold them to the Badge's danger tone). Review 2026-12-21:
+// the white word on Live dark's red (#ff5e5e) read 2.99:1, so the word is the v3 on-fill colour,
+// as on the v3 solid loss Tag and the destructive Button.
+describe.each(['dark', 'light'] as const)('the LIVE badge (%s)', (scheme) => {
+  beforeEach(() => mockedTheme.mockReturnValue(buildTheme(scheme)))
+
+  test("drawn in the Badge's danger tone, the loss fill, its word on-fill at 4.5:1 or more", async () => {
+    await render(
+      <StatusBadges transport="https" feed="live" brokerSession="active" analyzer="live" />,
+    )
+    const danger = toneColors('danger', buildTheme(scheme))
+    const roles = tokens.roles[scheme]
+    expect(danger).toEqual({ bg: roles.loss, fg: roles.onFill })
+    expect(bgOf(screen.getByTestId('mode-badge'))).toBe(danger.bg)
+    expect(screen.getByText('LIVE')).toHaveStyle({ color: danger.fg })
+    expect(contrastRatio(danger.fg, danger.bg)).toBeGreaterThanOrEqual(4.5)
+  })
 })

@@ -15,10 +15,11 @@
 // 18 in the mono face (600) in the text colour with its arrow in text 2, the price 16 mono (600) in
 // the text colour over the change 12 mono, green on a day up and red on a day down, and the mode
 // as a 20 dp plate (LIVE on the ink fill, ANALYZE in the accent on the accent soft plate inside a
-// dashed accent edge). The chips are 32 high, 10 at the sides, fully round, their word 12 mono
-// (500): a chip at rest in text 2 inside a 1 dp line, a picked one in the accent on the accent soft
-// plate inside an accent edge. The side and column heads are 12 (500) in text 3, spaced 0.06 em;
-// the column heads' line is 28 high. Departures, each to keep what the header already promised:
+// dashed accent edge; LIVE is red here, see below). The chips are 32 high, 10 at the sides, fully
+// round, their word 12 mono (500): a chip at rest in text 2 inside a 1 dp line, a picked one in
+// the accent on the accent soft plate inside an accent edge. The side and column heads are 12
+// (500) in text 3, spaced 0.06 em; the column heads' line is 28 high. Departures, each to keep
+// what the header already promised:
 // - Every label stays as it was: the column heads keep their case ("Strike", "Delta"), where the
 //   board sets every head in capitals, and the underlying keeps its "▾" (in text 2), where the
 //   board draws a chevron icon.
@@ -29,6 +30,10 @@
 //   lines up with its figures. If the ladder's cells change, the heads follow them.
 // - The chips and the plate are at least 32 and 20 dp high rather than exactly, so a word grown by
 //   the OS font (to 1.3, G9) is not clipped; a chip's 6 dp slop keeps its 44 dp target.
+// - LIVE is red, the app's danger tone (src/ui/Badge: the loss fill, its word on-fill), as
+//   StatusBadges, the leg sheet and the review draw it, where the board puts it on the ink fill: on
+//   a screen that places an order in a tap or two, LIVE reads as it does everywhere else (review
+//   2026-12-21). Its word reads 5.62:1 in Live light and 6.61:1 in Live dark.
 // - The board's condensed sans (90% stretch) has no React Native form: the platform sans stands in.
 import { Platform, Pressable, Text as RNText, ScrollView, StyleSheet, View } from 'react-native'
 import { useQuoteFrom } from '~/core/realtime/useQuote'
@@ -80,13 +85,11 @@ export type ChainHeaderLook = {
   accent: string
   /** A picked chip's plate; ANALYZE's plate. */
   accentSoft: string
-  /** The LIVE plate and its edge. */
-  ink: string
   /** LIVE's word. */
-  onInk: string
+  onFill: string
   /** The change on a day up. */
   profit: string
-  /** The change on a day down. */
+  /** The change on a day down; the LIVE plate and its edge (see above). */
   loss: string
 }
 
@@ -101,8 +104,7 @@ const CHAIN_HEADER_LIGHT: ChainHeaderLook = {
   text3: '#6e6e6e',
   accent: '#c003a0',
   accentSoft: '#ffe6f7',
-  ink: '#0f0f0f',
-  onInk: '#fcfcfc',
+  onFill: '#ffffff',
   profit: '#007a34',
   loss: '#cd1622',
 }
@@ -115,8 +117,7 @@ const CHAIN_HEADER_DARK: ChainHeaderLook = {
   text3: '#828282',
   accent: '#f94ad3',
   accentSoft: '#401035',
-  ink: '#f3f3f3',
-  onInk: '#0a0a0a',
+  onFill: '#0a0a0a',
   profit: '#3ddf7d',
   loss: '#ff5e5e',
 }
@@ -141,13 +142,16 @@ export function changeInk(sign: number, look: ChainHeaderLook): string {
   return sign > 0 ? look.profit : sign < 0 ? look.loss : look.text3
 }
 
-/** The mode plate's colours: LIVE on the ink fill, ANALYZE on the accent soft plate. */
+/**
+ * The mode plate's colours: LIVE red (the loss fill, its word on-fill: the Badge's danger tone, as
+ * StatusBadges draws LIVE), ANALYZE on the accent soft plate.
+ */
 export function modePlate(
   mode: 'live' | 'analyze',
   look: ChainHeaderLook,
 ): { plate: string; edge: string; edgeStyle: 'solid' | 'dashed'; ink: string } {
   return mode === 'live'
-    ? { plate: look.ink, edge: look.ink, edgeStyle: 'solid', ink: look.onInk }
+    ? { plate: look.loss, edge: look.loss, edgeStyle: 'solid', ink: look.onFill }
     : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
 }
 

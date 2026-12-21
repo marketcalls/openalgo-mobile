@@ -1,22 +1,32 @@
 import { StyleSheet, View } from 'react-native'
 import { Text } from './Text'
-import { useTheme } from './theme'
+import { type Theme, useTheme } from './theme'
+import { tokens } from './v3-tokens'
 
 export type Tone = 'neutral' | 'warning' | 'danger' | 'analyze'
 
-/** Background and text colours for a tone, shared by Badge and Banner. */
-export function useToneColors(tone: Tone): { bg: string; fg: string } {
-  const { c, status, analyzer } = useTheme()
+/**
+ * Background and text colours for a tone in one theme. Danger is the loss red with the v3 on-fill
+ * word (white in Live light, near black in Live dark, as on the v3 solid loss Tag): LIVE is drawn
+ * in it on every screen, and a white word on Live dark's red read 2.99:1.
+ */
+export function toneColors(tone: Tone, theme: Theme): { bg: string; fg: string } {
+  const { c, status, analyzer } = theme
   switch (tone) {
     case 'warning':
       return { bg: status.warning, fg: status.onWarning }
     case 'danger':
-      return { bg: c.destructive, fg: '#ffffff' }
+      return { bg: c.destructive, fg: tokens.roles[theme.scheme].onFill }
     case 'analyze':
       return { bg: analyzer.primary, fg: analyzer.primaryForeground }
     default:
       return { bg: c.muted, fg: c.mutedForeground }
   }
+}
+
+/** Background and text colours for a tone, shared by Badge and Banner. */
+export function useToneColors(tone: Tone): { bg: string; fg: string } {
+  return toneColors(tone, useTheme())
 }
 
 /**
