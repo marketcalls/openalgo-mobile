@@ -29,7 +29,12 @@ import { chainReply } from '../../../test/helpers/chains'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { CHAIN_LINK_INCOMPLETE, legTicket, OptionChainScreen, targetFromKey, targetFromU } from '.'
+import { expiryPickerLook } from './components/ExpiryPicker'
+import { legSheetLook } from './components/LegSheet'
+import { strikeRowLook } from './components/StrikeRow'
+import { underlyingPickerLook } from './components/UnderlyingPicker'
 import { chainSession, type LadderRow, ladderItems, noExpiries, ticketCaption } from './model'
+import { optionChainScreenLook } from './screens/OptionChainScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: jest.fn() }))
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() }
@@ -423,7 +428,7 @@ describe('the screen', () => {
   })
 
   // UX re-score 2026-12-07: no CALLS | PUTS line, and the strike count touched the right edge
-  test('CALLS and PUTS name the halves over the column heads; the chips keep the 16 dp gutter', async () => {
+  test("CALLS and PUTS name the halves over the column heads; the chips keep the board's 12 dp gutter", async () => {
     const h = setup()
     await h.show()
     const sides = screen.getByTestId('oc-sides')
@@ -436,13 +441,14 @@ describe('the screen', () => {
     const kids = header?.children.filter((n) => typeof n !== 'string') ?? []
     const ids = kids.map((n) => (typeof n === 'string' ? n : n.props.testID))
     expect(ids.indexOf('oc-colhead') - ids.indexOf('oc-sides')).toBe(1)
-    // the row of chips: the count ends on the gutter, the first expiry starts on it
+    // the row of chips (the v3 board's 48 dp row): the count ends on the gutter, the first expiry
+    // starts on it
     let row = screen.getByTestId('oc-count').parent
-    while (row && StyleSheet.flatten(row.props.style)?.height !== 44) row = row.parent
-    expect(StyleSheet.flatten(row?.props.style).paddingRight).toBe(16)
+    while (row && StyleSheet.flatten(row.props.style)?.height !== 48) row = row.parent
+    expect(StyleSheet.flatten(row?.props.style).paddingRight).toBe(12)
     let scroll = screen.getByTestId('oc-expiry-0').parent
     while (scroll && !scroll.props.horizontal) scroll = scroll.parent
-    expect(StyleSheet.flatten(scroll?.props.contentContainerStyle).paddingLeft).toBe(16)
+    expect(StyleSheet.flatten(scroll?.props.contentContainerStyle).paddingLeft).toBe(12)
   })
 
   test('a cell reads as a sentence; OI bars are neutral and the largest OI is bold', async () => {
@@ -455,14 +461,15 @@ describe('the screen', () => {
     )
     const bar = StyleSheet.flatten(screen.getByTestId('oc-oibar-ce-24550').props.style)
     expect([trade.profit, trade.loss, trade.buy, trade.sell]).not.toContain(bar.backgroundColor)
-    expect(String(bar.backgroundColor).startsWith(c.foreground)).toBe(true)
+    // the v3 board's bar: the strong line colour
+    expect(bar.backgroundColor).toBe(strikeRowLook('dark').lineStrong)
     // the ATM row holds the largest OI each side (the fixture's OI falls away from it)
     const oi = StyleSheet.flatten(screen.getByTestId('oc-ce-oi-24550').props.style)
     expect(oi.fontWeight).toBe('700')
     expect(
       StyleSheet.flatten(screen.getByTestId('oc-ce-oi-24600').props.style).fontWeight,
     ).not.toBe('700')
-    // a number on the ATM band keeps the foreground colour (ux G20)
+    // a number on the ATM row keeps the foreground colour (ux G20)
     expect(StyleSheet.flatten(screen.getByTestId('oc-ce-ltp-24550').props.style).color).toBe(
       c.foreground,
     )
@@ -578,7 +585,7 @@ describe('the screen', () => {
         quantity: 150,
       }),
     )
-    // BUY is green and on the left, SELL red (Button's own variants)
+    // BUY is blue and on the left, SELL orange (the trade palette's fills)
     const pair = screen.getByTestId('oc-leg-trade')
     const ids = within(pair)
       .getAllByRole('button')
@@ -618,6 +625,80 @@ describe('the screen', () => {
     expect(screen.queryByTestId('view-only-note')).toBeNull()
     expect(screen.queryByTestId('badge-view-only')).toBeNull()
     expect(screen.getByTestId('oc-leg-buy')).toBeEnabled()
+  })
+
+  test('the v3 leg sheet: the contract and its LTP side by side, one stepper box, BUY blue and SELL orange over their captions, the facts labelled in text 3', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW)
+    const h = setup()
+    await h.show()
+    await press('oc-ce-ATM')
+    const look = legSheetLook('dark')
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const inkOf = (id: string, words: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(id)).getByText(words).props.style).color
+    // the contract over its expiry line, the LTP over its change
+    expect(style('oc-leg-title')).toMatchObject({
+      color: look.text,
+      fontSize: 18,
+      lineHeight: 28,
+      fontWeight: '600',
+    })
+    expect(style('oc-leg-sub')).toMatchObject({ color: look.text3, fontSize: 12 })
+    expect(style('oc-leg-ltp')).toMatchObject({ color: look.text, fontSize: 16, fontWeight: '600' })
+    expect([look.profit, look.loss, look.text3]).toContain(style('oc-leg-change').color)
+    // one box inside the line; at 1 lot the − step is dead, in text 3 at full strength
+    expect(style('oc-leg-stepper')).toMatchObject({ borderColor: look.line, borderWidth: 1 })
+    expect(style('oc-leg-lots').color).toBe(look.text)
+    expect(screen.getByTestId('oc-leg-lots-dec')).toBeDisabled()
+    expect(inkOf('oc-leg-lots-dec', '−')).toBe(look.text3)
+    expect(inkOf('oc-leg-lots-inc', '+')).toBe(look.text)
+    for (const id of ['oc-leg-lots-dec', 'oc-leg-lots-inc']) {
+      expect(style(id)).toMatchObject({ width: 44, minHeight: 44 })
+      expect(style(id).opacity).toBeUndefined()
+    }
+    // BUY on the buy blue and SELL on the sell orange, their words on-fill, captions in text 2
+    expect(style('oc-leg-buy')).toMatchObject({ backgroundColor: look.buy, minHeight: 48 })
+    expect(style('oc-leg-sell')).toMatchObject({ backgroundColor: look.sell, minHeight: 48 })
+    expect(inkOf('oc-leg-buy', 'BUY')).toBe(look.onFill)
+    expect(inkOf('oc-leg-sell', 'SELL')).toBe(look.onFill)
+    expect(style('oc-leg-buy-caption').color).toBe(look.text2)
+    expect(style('oc-leg-sell-caption').color).toBe(look.text2)
+    // Chart and Depth: ghost words in text 2, still 44 dp targets
+    expect(inkOf('oc-leg-chart', 'Chart')).toBe(look.text2)
+    expect(inkOf('oc-leg-depth', 'Depth')).toBe(look.text2)
+    expect(style('oc-leg-chart').minHeight).toBe(44)
+    expect(style('oc-leg-depth').minHeight).toBe(44)
+    // a fact's label in text 3 over its value in the text colour (a missing one's dash in text 3)
+    const labels = ['Bid', 'Ask', 'OI', 'Volume', 'IV', 'Delta', 'Gamma', 'Theta', 'Vega']
+    for (const label of labels) expect(inkOf('oc-leg-greeks', label)).toBe(look.text3)
+    const values = within(screen.getByTestId('oc-leg-greeks'))
+      .getAllByText(/./)
+      .filter((n) => !labels.includes(String(n.props.children)))
+    expect(values).toHaveLength(labels.length)
+    for (const v of values) {
+      expect(StyleSheet.flatten(v.props.style).color).toBe(
+        v.props.children === '–' ? look.text3 : look.text,
+      )
+    }
+  })
+
+  test("a view-only phone: the leg sheet's disabled BUY and SELL are the raised plate with their words in text 3, never faded", async () => {
+    const h = setup({ viewOnly: true })
+    await h.show()
+    await press('oc-ce-ATM')
+    const look = legSheetLook('dark')
+    for (const [id, words] of [
+      ['oc-leg-buy', 'BUY'],
+      ['oc-leg-sell', 'SELL'],
+    ] as const) {
+      expect(screen.getByTestId(id)).toBeDisabled()
+      const s = StyleSheet.flatten(screen.getByTestId(id).props.style)
+      expect(s).toMatchObject({ backgroundColor: look.raised, borderColor: look.line })
+      expect(s.opacity).toBeUndefined()
+      expect(
+        StyleSheet.flatten(within(screen.getByTestId(id)).getByText(words).props.style).color,
+      ).toBe(look.text3)
+    }
   })
 
   test('chart and depth open from the leg sheet', async () => {
@@ -663,6 +744,41 @@ describe('the screen', () => {
     expect(text(`oc-ce-ltp-${ATM}`)).not.toBe(fmtPrice(stale.ltp))
     expect(screen.queryByTestId('oc-skeleton')).toBeNull()
     expect(text('oc-expiry')).toBe('30 Dec ▾')
+  })
+
+  test('the expiry and count sheets mark the chosen row with its tint, its name in the accent and a tick; rows stay 48 dp', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW)
+    const h = setup()
+    await h.show()
+    const look = expiryPickerLook('dark')
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const inkOf = (row: string, words: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(row)).getByText(words).props.style).color
+    await press('oc-expiry')
+    const sheet = within(screen.getByTestId('oc-expiry-sheet'))
+    // the nearest expiry is the chain's: tinted, its name and tick in the accent, its days in text 2
+    expect(style('oc-expiry-row-0').backgroundColor).toBe(look.accentSoft)
+    expect(inkOf('oc-expiry-row-0', '02 Dec 26')).toBe(look.accent)
+    expect(inkOf('oc-expiry-row-0', '2d')).toBe(look.text2)
+    expect(sheet.getAllByTestId('oc-expiry-sheet-current')).toHaveLength(1)
+    expect(
+      within(screen.getByTestId('oc-expiry-row-0')).getByTestId('oc-expiry-sheet-current'),
+    ).toBeTruthy()
+    // the others: no tint, the name in the text colour, the days in text 3
+    expect(style('oc-expiry-row-1').backgroundColor).toBe('transparent')
+    expect(inkOf('oc-expiry-row-1', '09 Dec 26')).toBe(look.text)
+    expect(inkOf('oc-expiry-row-1', '9d')).toBe(look.text3)
+    for (const i of [0, 1, 2]) expect(style(`oc-expiry-row-${i}`).minHeight).toBe(48)
+    await press('oc-expiry-row-1')
+    await settle()
+    await press('oc-count')
+    expect(style('oc-count-10').backgroundColor).toBe(look.accentSoft)
+    expect(inkOf('oc-count-10', '±10 strikes')).toBe(look.accent)
+    expect(
+      within(screen.getByTestId('oc-count-10')).getByTestId('oc-count-sheet-current'),
+    ).toBeTruthy()
+    expect(style('oc-count-25').backgroundColor).toBe('transparent')
+    expect(style('oc-count-25').minHeight).toBe(48)
   })
 
   test('live: optionchain every 30 s; polling home 5 s, tunnel 10 s; hidden: none (RF 3)', async () => {
@@ -807,6 +923,25 @@ describe('the screen', () => {
     expect(n).toBe(2)
     expect(screen.getAllByTestId(/^oc-row-/)).toHaveLength(21)
     expect(text('oc-refresh-error')).toBe("Couldn't refresh at 10:30:30. Retrying.")
+    // v3: the ToolFrame's failed status line, on the canvas over the line colour's rule; it may
+    // wrap, so the time it failed is never cut off
+    const look = optionChainScreenLook('dark')
+    const words = screen.getByTestId('oc-refresh-error')
+    expect(StyleSheet.flatten(words.props.style)).toMatchObject({
+      color: look.warning,
+      fontSize: 12,
+      lineHeight: 16,
+    })
+    expect(words.props.numberOfLines).toBeUndefined()
+    let band = words.parent
+    while (band && band.type !== 'View') band = band.parent
+    expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
+      backgroundColor: look.canvas,
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+      minHeight: 24,
+      paddingHorizontal: 12,
+    })
     await advance(30_000)
     expect(n).toBe(3)
     expect(screen.queryByTestId('oc-refresh-error')).toBeNull()
@@ -899,6 +1034,103 @@ describe('the screen', () => {
     expect(tintOf()).toBeNull()
   })
 
+  test('the v3 ladder: the money on the raised ground, OI at the edges, LTPs by the strike, the flash under the LTP alone', async () => {
+    jest.useFakeTimers({ now: NOW })
+    const advance = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
+    const h = setup()
+    await render(h.tree(<OptionChainScreen initial={null} />))
+    await advance(0)
+    const look = strikeRowLook('dark')
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    // the row on the surface over the grid rule; spot 24567.8, so the 24550 call is in the money
+    // and its put is not, and the 24600 put is in the money and its call is not
+    expect(style(`oc-row-${ATM}`)).toMatchObject({
+      backgroundColor: look.surface,
+      borderBottomColor: look.grid,
+      borderBottomWidth: 1,
+    })
+    expect(style('oc-ce-ATM').backgroundColor).toBe(look.raised)
+    expect(style('oc-pe-ATM').backgroundColor).toBe('transparent')
+    expect(style('oc-ce-24600').backgroundColor).toBe('transparent')
+    expect(style('oc-pe-24600').backgroundColor).toBe(look.raised)
+    // the OI and its bar at the screen's edges, the LTPs by the strike
+    expect(style(`oc-ce-oi-${ATM}`)).toMatchObject({ textAlign: 'left', color: look.text2 })
+    expect(style(`oc-oibar-ce-${ATM}`).alignSelf).toBe('flex-start')
+    expect(style(`oc-ce-ltp-${ATM}`).textAlign).toBe('right')
+    expect(style(`oc-pe-ltp-${ATM}`).textAlign).toBe('left')
+    expect(style(`oc-pe-oi-${ATM}`).textAlign).toBe('right')
+    expect(style(`oc-oibar-pe-${ATM}`).alignSelf).toBe('flex-end')
+    // the spot's price on its accent pill
+    const spot = screen.getByTestId('oc-spot')
+    const price = within(spot).getByText(/^\d/)
+    expect(StyleSheet.flatten(price.props.style).color).toBe(look.onFill)
+    let pill = price.parent
+    while (pill && pill.type !== 'View') pill = pill.parent
+    expect(StyleSheet.flatten(pill?.props.style)?.backgroundColor).toBe(look.accent)
+    // a tick flashes the LTP's own line; the change under it stays on the half's ground
+    const leg = legAt(chainOf(), ATM, 'ce')
+    await h.tick(`NFO:${leg.symbol}`, { ltp: leg.ltp + 1 })
+    const { ui } = buildTheme('dark')
+    expect(cellTint(`oc-ce-ltp-${ATM}`)).toBe(ui.flash)
+    let cell = screen.getByTestId(`oc-ce-ltp-${ATM}`).parent
+    while (cell && cell.type !== 'View') cell = cell.parent
+    cell = cell?.parent ?? null
+    while (cell && cell.type !== 'View') cell = cell.parent
+    if (!cell) throw new Error('no LTP cell')
+    const change = within(cell).getByText(/%$/)
+    let under = change.parent
+    while (under && under.type !== 'View') under = under.parent
+    expect(under).toBe(cell)
+    expect(StyleSheet.flatten(cell.props.style).backgroundColor).toBeUndefined()
+    await advance(400)
+  })
+
+  test("the v3 screen: the surface under the ladder, the footer line on the canvas under its rule, Back to ATM as the Button's primary", async () => {
+    const look = optionChainScreenLook('dark')
+    const h = setup()
+    await h.show()
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(style('oc-screen').backgroundColor).toBe(look.surface)
+    // the footer line: 12 on a 16 line in text 2, on one line, on the canvas under the line's rule
+    const footer = screen.getByTestId('oc-footer')
+    expect(footer.props.numberOfLines).toBe(1)
+    expect(style('oc-footer')).toMatchObject({ color: look.text2, fontSize: 12, lineHeight: 16 })
+    let band = footer.parent
+    while (band && band.type !== 'View') band = band.parent
+    expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
+      backgroundColor: look.canvas,
+      borderTopColor: look.line,
+      borderTopWidth: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    })
+    // Back to ATM shows once the ATM row has scrolled away, and takes the ladder back to it
+    expect(screen.queryByTestId('oc-jump-atm')).toBeNull()
+    const list = mockList.props.at(-1) as {
+      onViewableItemsChanged: (info: { viewableItems: unknown[] }) => void
+    }
+    await act(async () => list.onViewableItemsChanged({ viewableItems: [] }))
+    const jump = screen.getByTestId('oc-jump-atm')
+    expect(jump.props.accessibilityLabel).toBe('Back to ATM')
+    expect(style('oc-jump-atm')).toMatchObject({
+      backgroundColor: look.ink,
+      borderRadius: 6,
+      minHeight: 36,
+      minWidth: 56,
+    })
+    // its 4 dp slop keeps the target 44 high
+    expect(style('oc-jump-atm').minHeight + 2 * jump.props.hitSlop).toBeGreaterThanOrEqual(44)
+    expect(StyleSheet.flatten(within(jump).getByText('ATM').props.style)).toMatchObject({
+      color: look.onInk,
+      fontSize: 14,
+      fontWeight: '500',
+    })
+    await press('oc-jump-atm')
+    expect(mockList.scrollToIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ index: 10, viewPosition: 0.5 }),
+    )
+  })
+
   test('under reduced motion a moving LTP never flashes (G14)', async () => {
     jest.useFakeTimers({ now: NOW })
     jest.spyOn(motion, 'useReduceMotion').mockReturnValue(true)
@@ -973,6 +1205,51 @@ describe('the underlying picker', () => {
     })
     expect(warned.length).toBeGreaterThan(0)
   })
+
+  test('the sheet: the field on the raised fill, the picked exchange and the current underlying in the accent with a tick; rows stay 48 dp', async () => {
+    expectLog('warn', /the instruments CSV was not stored/)
+    const h = setup({ answers: { search: () => ({ status: 'success', data: [] }) } })
+    await h.show()
+    await press('oc-underlying')
+    await settle()
+    const look = underlyingPickerLook('dark')
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const inkOf = (row: string, words: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(row)).getByText(words).props.style).color
+    // SearchBody's field: the raised fill inside the edge, at least 44 high
+    expect(style('oc-pick-field')).toMatchObject({
+      backgroundColor: look.raised,
+      borderColor: look.edge,
+      minHeight: 44,
+    })
+    expect(screen.getByTestId('oc-pick-search').props.placeholderTextColor).toBe(look.text3)
+    // the chain's exchange is picked: the accent on its soft plate inside the accent
+    expect(style('oc-exchange-NFO')).toMatchObject({
+      backgroundColor: look.accentSoft,
+      borderColor: look.accent,
+    })
+    expect(inkOf('oc-exchange-NFO', 'NFO')).toBe(look.accent)
+    // the chain's underlying is the current row: tinted, its name and tick in the accent
+    expect(style('oc-pick-NIFTY').backgroundColor).toBe(look.accentSoft)
+    expect(inkOf('oc-pick-NIFTY', 'NIFTY')).toBe(look.accent)
+    expect(screen.getAllByTestId('oc-underlying-sheet-current')).toHaveLength(1)
+    expect(
+      within(screen.getByTestId('oc-pick-NIFTY')).getByTestId('oc-underlying-sheet-current'),
+    ).toBeTruthy()
+    // the others: no tint, the name in the text colour
+    expect(style('oc-pick-BANKNIFTY').backgroundColor).toBe('transparent')
+    expect(inkOf('oc-pick-BANKNIFTY', 'BANKNIFTY')).toBe(look.text)
+    for (const n of screen.getAllByTestId(/^oc-pick-[A-Z]/)) {
+      expect(StyleSheet.flatten(n.props.style).minHeight).toBe(48)
+    }
+    // nothing matches: the line in text 2
+    await act(async () => fireEvent.changeText(screen.getByTestId('oc-pick-search'), 'ZZZ'))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 320))))
+    await settle()
+    expect(screen.queryAllByTestId(/^oc-pick-[A-Z]/)).toHaveLength(0)
+    expect(style('oc-pick-none').color).toBe(look.text2)
+    expect(screen.getByText(/No underlying matches/)).toBeTruthy()
+  })
 })
 
 describe('links into the chain', () => {
@@ -1032,6 +1309,10 @@ describe('links into the chain', () => {
     await e.show(<OptionChainRoute />)
     expect(screen.getByText(CHAIN_LINK_INCOMPLETE)).toBeTruthy()
     expect(e.call).not.toHaveBeenCalled()
+    // v3: the screen on the surface (the status bar's strip over it on the canvas)
+    expect(
+      StyleSheet.flatten(screen.getByTestId('oc-screen-incomplete').props.style).backgroundColor,
+    ).toBe(optionChainScreenLook('dark').surface)
     await press('oc-back')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
   })
