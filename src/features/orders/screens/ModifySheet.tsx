@@ -8,10 +8,32 @@
 // until the change's outcome is known, the check included (Global 4): another sheet for the same
 // order, or the tab's Modify and Cancel on it, wait meanwhile. An outcome that reached only the
 // toast, because its sheet had gone, is shown by the next sheet for that order before it sends.
+//
+// The v3 file "OpenAlgo Mobile v3" has no board of its own for this sheet: its look is the order
+// ticket's ("Order ticket / Live light" a6U4 and "/ Live dark" a6TZ, page "Order and GTT"), the
+// form a working order opens into from the Orders board's Modify. The sheet sits on the overlay
+// ground 8 dp below the canvas, rounded 12 at the top; a 4 dp rule in the order's side colour (buy
+// blue, sell orange) and the grabber head it; the side and the symbol in mono 18 over the
+// exchange, product and order id; a row over a hairline holds the title and the mode; then the
+// form, 16 dp apart: the type as a track with the chosen segment lifted, the quantity (or lots,
+// with its units) and the price side by side and the trigger under them, each a raised field with
+// an edge, the LTP, what stops the change in the loss colour, and Modify order in the side colour.
+// Departures: the mode stays the app's ModeBadge (LIVE in the danger colours, shared with the
+// ticket's review), not the board's ink plate; the head has no close button (the sheet closes by
+// its swipe and Done, as before); fields keep a 44 dp least height rather than a fixed 44, so a
+// large font scale is not clipped; the board's gesture bar is the system's own.
 import { useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  type TextInputProps,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
 import { qk } from '~/core/query/keys'
@@ -20,15 +42,7 @@ import { useServices } from '~/core/services/services'
 import { isWorking, type Orderbook, type OrderRow } from '~/market/books/schemas'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { ModeBadge } from '~/market/components/ModeBadge'
-import {
-  Field,
-  fieldText,
-  Input,
-  numberOf,
-  qtyOf,
-  Segments,
-  snapPrice,
-} from '~/market/components/OrderFields'
+import { fieldText, numberOf, qtyOf, snapPrice } from '~/market/components/OrderFields'
 import { BrokerBanner, SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
 import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import type { InstrumentMeta } from '~/market/instruments/meta'
@@ -56,7 +70,7 @@ import { useHoldSheet } from '~/market/orders/useHoldSheet'
 import { useBrokerBlocked } from '~/market/session'
 import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
-import { PRICE_TYPES, type PriceType, type Product } from '~/market/types'
+import { PRICE_TYPES, type PriceType, type Product, type Side } from '~/market/types'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
@@ -65,8 +79,96 @@ import { fmtQty } from '~/ui/format'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { earlierChange, MODIFIED, NOT_READ, ORDER_OUT } from '../hooks/useOrderWrites'
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The modify sheet's colours for one look: literal copies of the board's values. */
+export type ModifySheetLook = {
+  /** The strip above the sheet. */
+  canvas: string
+  /** The sheet's ground, under the head, the title row and the form. */
+  sheet: string
+  /** The hairline under the title row. */
+  line: string
+  /** The grabber. */
+  lineStrong: string
+  /** A field's edge. */
+  edge: string
+  /** A field's ground. */
+  raised: string
+  /** The type track's ground. */
+  track: string
+  /** The chosen type's ground and its edge. */
+  lifted: string
+  liftedEdge: string
+  /** The symbol, the title, field values and the chosen type. */
+  text: string
+  /** The other types and the LTP. */
+  text2: string
+  /** The head's caption, the field labels, the ₹ prefix and the lots' units. */
+  text3: string
+  /** The side's rule and word, by the order's side. */
+  buy: string
+  sell: string
+  /** What stops the change: the rules' issues, a notice, the server's refusal. */
+  loss: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), page "Order and GTT":
+// board "Order ticket / Live light" (a6U4; sheet a6U7.f on a6U7, rule a6U7.g, grabber a6U7.i, head
+// a6U7.j, title row a6U7.r, type track a6U7.x with its chosen segment, field a6U7.B.f, LTP a6U7.I)
+// and "Order ticket / Live dark" (a6TZ; the same layers under a6U2), the lots' units and the full
+// width trigger from "Order ticket / Live dark / SELL futures, view only" (a6U9; a6UC.C, a6UC.a[5]),
+// and the issue line from "GTT ticket / Live dark / Price outside the triggers" (a6UY; a6V1.G).
+// The dark track drops to the surface with the chosen type on pressed and a strong edge; the light
+// one keeps a white segment on the raised track.
+const MODIFY_LIGHT: ModifySheetLook = {
+  canvas: '#f5f5f5',
+  sheet: '#ffffff',
+  line: '#e3e3e3',
+  lineStrong: '#cacaca',
+  edge: '#808080',
+  raised: '#f6f6f6',
+  track: '#f6f6f6',
+  lifted: '#ffffff',
+  liftedEdge: '#e3e3e3',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  buy: '#1957d2',
+  sell: '#c14900',
+  loss: '#cd1622',
+}
+
+const MODIFY_DARK: ModifySheetLook = {
+  canvas: '#040404',
+  sheet: '#171717',
+  line: '#1e1e1e',
+  lineStrong: '#3d3d3d',
+  edge: '#636363',
+  raised: '#131313',
+  track: '#0a0a0a',
+  lifted: '#242424',
+  liftedEdge: '#3d3d3d',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+  loss: '#ff5e5e',
+}
+
+/** The modify sheet's colours for one look (Live light or Live dark). */
+export function modifySheetLook(scheme: Scheme): ModifySheetLook {
+  return scheme === 'dark' ? MODIFY_DARK : MODIFY_LIGHT
+}
+
+function useLook(): ModifySheetLook {
+  return modifySheetLook(useTheme().scheme)
+}
 
 const GONE = 'This order is no longer open.'
 
@@ -92,10 +194,30 @@ const MODIFIED_LIVE_LINE = 'Modified in LIVE mode. The server switched to LIVE a
 type Start = { preset?: ModifyPreset; source?: 'chart' }
 
 export function ModifySheet({ orderid, preset, source }: { orderid: string } & Start) {
+  const look = useLook()
   return (
-    <View style={styles.fill} testID="modify-screen">
-      <BrokerBanner />
-      <OpenOrder orderid={orderid} preset={preset} source={source} />
+    <View style={[styles.fill, { backgroundColor: look.canvas }]} testID="modify-screen">
+      <View testID="modify-sheet" style={[styles.sheet, { backgroundColor: look.sheet }]}>
+        <OpenOrder orderid={orderid} preset={preset} source={source} />
+      </View>
+    </View>
+  )
+}
+
+/** The top of the sheet: the side's 4 dp rule once the order is known, then the grabber. */
+function SheetTop({ side }: { side?: Side }) {
+  const look = useLook()
+  return (
+    <View>
+      {side ? (
+        <View
+          testID="modify-head-rule"
+          style={[styles.rule, { backgroundColor: side === 'BUY' ? look.buy : look.sell }]}
+        />
+      ) : null}
+      <View style={styles.grabber}>
+        <View style={[styles.grabberBar, { backgroundColor: look.lineStrong }]} />
+      </View>
     </View>
   )
 }
@@ -201,8 +323,13 @@ function OpenOrder({ orderid, preset, source }: { orderid: string } & Start) {
     return <EmptyState title={GONE} />
   }
 
+  // the side of the order the form is for: an order that is no longer open has no rule
+  const side = row && row !== 'gone' && isWorking(row) ? row.action : undefined
+
   return (
     <>
+      <SheetTop side={side} />
+      <BrokerBanner />
       {earlier !== null ? (
         <Banner testID="modify-earlier" tone="neutral" text={earlierChange(earlier)} />
       ) : null}
@@ -219,12 +346,14 @@ function Instrument({ row, me, preset, source }: { row: OrderRow; me: object } &
   if (refused || inst.unknown) {
     const ticket = ticketOf(row, { pricetype: 'MARKET', qty: 1 })
     return (
-      <View style={styles.body}>
+      <>
         <Title row={row} />
-        <Text testID="modify-refused">
-          {issueText('unknown_instrument', { ticket, meta: 'unknown' })}
-        </Text>
-      </View>
+        <View style={styles.body}>
+          <Text testID="modify-refused">
+            {issueText('unknown_instrument', { ticket, meta: 'unknown' })}
+          </Text>
+        </View>
+      </>
     )
   }
   if (inst.meta)
@@ -465,90 +594,189 @@ function ModifyForm({
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
   const edit = step.kind === 'edit' ? step : null
+  const look = useLook()
+  const stops = [styles.stop, { color: look.loss }]
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
-    >
+    <>
       <Title row={row} />
-      <View style={styles.modeRow}>
-        <Text variant="heading">Modify order</Text>
+      <View style={[styles.titleRow, { borderBottomColor: look.line }]}>
+        <Text style={[styles.titleText, { color: look.text }]}>Modify order</Text>
         {mode.now ? <ModeBadge mode={mode.now} testID="modify-mode-badge" /> : null}
       </View>
-      {mode.error !== undefined ? (
-        <ErrorState error={mode.error} onRetry={read} />
-      ) : mode.now === null ? (
-        <Skeleton rows={1} />
-      ) : null}
-      {step.kind === 'closing' ? (
-        <Text testID="modify-closing">{step.line}</Text>
-      ) : step.kind === 'modified_live' ? (
-        <View style={styles.form}>
-          <LiveSurpriseNotice text={MODIFIED_LIVE} />
-          <Text>{MODIFIED}</Text>
-          <Button testID="modify-done" title="Done" onPress={() => router.back()} />
-        </View>
-      ) : step.kind === 'check' ? (
-        <View style={styles.form}>
-          <Text testID="modify-check">{step.line ?? CHECKING}</Text>
-          {step.line === null ? <Skeleton rows={1} /> : null}
-          <Button testID="modify-done" title="Done" onPress={() => router.back()} />
-        </View>
-      ) : (
-        <View style={styles.form}>
-          <Fields form={form} meta={meta} ltp={ltp} onChange={set} />
-          {issues.map(({ id, text }) => (
-            <Text key={id} testID={`modify-issue-${id}`} tone="loss">
-              {text}
-            </Text>
-          ))}
-          {edit?.notice ? (
-            <Text testID="modify-notice" tone="loss">
-              {edit.notice}
-            </Text>
-          ) : null}
-          {edit?.error ? (
-            <Text testID="modify-error" tone="loss">
-              {edit.error}
-            </Text>
-          ) : null}
-          {edit?.semiAuto ? <SemiAutoBlockedBanner message={edit.semiAuto} /> : null}
-          <ViewOnlyNote />
-          <Button
-            testID="modify-confirm"
-            title="Modify order"
-            loading={step.kind === 'sending'}
-            disabled={issues.length > 0 || mode.now === null || blocked || viewOnly || guard.busy()}
-            onPress={() => {
-              if (mode.now !== null) confirm(mode.now)
-            }}
-          />
-        </View>
-      )}
-    </ScrollView>
+      <ScrollView
+        style={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
+      >
+        {mode.error !== undefined ? (
+          <ErrorState error={mode.error} onRetry={read} />
+        ) : mode.now === null ? (
+          <Skeleton rows={1} />
+        ) : null}
+        {step.kind === 'closing' ? (
+          <Text testID="modify-closing">{step.line}</Text>
+        ) : step.kind === 'modified_live' ? (
+          <View style={styles.form}>
+            <LiveSurpriseNotice text={MODIFIED_LIVE} />
+            <Text>{MODIFIED}</Text>
+            <Button testID="modify-done" title="Done" onPress={() => router.back()} />
+          </View>
+        ) : step.kind === 'check' ? (
+          <View style={styles.form}>
+            <Text testID="modify-check">{step.line ?? CHECKING}</Text>
+            {step.line === null ? <Skeleton rows={1} /> : null}
+            <Button testID="modify-done" title="Done" onPress={() => router.back()} />
+          </View>
+        ) : (
+          <View style={styles.form}>
+            <Fields form={form} meta={meta} ltp={ltp} onChange={set} />
+            {issues.map(({ id, text }) => (
+              <Text key={id} testID={`modify-issue-${id}`} style={stops}>
+                {text}
+              </Text>
+            ))}
+            {edit?.notice ? (
+              <Text testID="modify-notice" style={stops}>
+                {edit.notice}
+              </Text>
+            ) : null}
+            {edit?.error ? (
+              <Text testID="modify-error" style={stops}>
+                {edit.error}
+              </Text>
+            ) : null}
+            {edit?.semiAuto ? <SemiAutoBlockedBanner message={edit.semiAuto} /> : null}
+            <ViewOnlyNote />
+            <View style={styles.actions}>
+              <Button
+                testID="modify-confirm"
+                title="Modify order"
+                variant={row.action === 'BUY' ? 'buy' : 'sell'}
+                loading={step.kind === 'sending'}
+                disabled={
+                  issues.length > 0 || mode.now === null || blocked || viewOnly || guard.busy()
+                }
+                onPress={() => {
+                  if (mode.now !== null) confirm(mode.now)
+                }}
+              />
+            </View>
+          </View>
+        )}
+      </ScrollView>
+    </>
   )
 }
 
+/** The head: the side in its colour beside the symbol, in mono, over the exchange, product and id. */
 function Title({ row }: { row: OrderRow }) {
-  const { trade } = useTheme()
+  const look = useLook()
   return (
-    <View style={styles.title}>
-      <Text variant="heading" numberOfLines={1}>
-        {row.symbol}
-      </Text>
-      <View style={styles.line}>
+    <View testID="modify-head" style={styles.head}>
+      <View style={styles.headLine}>
         <Text
-          variant="caption"
-          style={[styles.side, { color: row.action === 'BUY' ? trade.buy : trade.sell }]}
+          testID="modify-head-side"
+          style={[styles.mono, styles.side, { color: row.action === 'BUY' ? look.buy : look.sell }]}
         >
           {row.action}
         </Text>
-        <Text variant="caption" tone="muted">
-          {`${row.exchange} · ${row.product || '--'} · ${row.orderid}`}
+        <Text numberOfLines={1} style={[styles.mono, styles.symbol, { color: look.text }]}>
+          {row.symbol}
         </Text>
       </View>
+      <Text style={[styles.mono, styles.caption, { color: look.text3 }]}>
+        {`${row.exchange} · ${row.product || '--'} · ${row.orderid}`}
+      </Text>
     </View>
+  )
+}
+
+/** A field's label above its control, in the board's caption: small, medium, spaced capitals. */
+function V3Field({ label, children }: { label: string; children: ReactNode }) {
+  const look = useLook()
+  return (
+    <View style={styles.field}>
+      <Text importantForAccessibility="no" style={[styles.label, { color: look.text3 }]}>
+        {label}
+      </Text>
+      {children}
+    </View>
+  )
+}
+
+/**
+ * The number field: the raised ground inside the edge, the value at the right in mono, a ₹ before
+ * a price. `label` is its accessible name, so a screen reader tells a price from a trigger.
+ */
+function V3Input({
+  label,
+  prefix = false,
+  ...rest
+}: TextInputProps & { label: string; prefix?: boolean }) {
+  const look = useLook()
+  return (
+    <View style={[styles.inputBox, { backgroundColor: look.raised, borderColor: look.edge }]}>
+      {prefix ? (
+        <Text
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+          style={[styles.mono, styles.prefix, { color: look.text3 }]}
+        >
+          ₹
+        </Text>
+      ) : null}
+      <TextInput
+        accessibilityLabel={label}
+        {...rest}
+        selectTextOnFocus
+        placeholderTextColor={look.text3}
+        style={[styles.mono, styles.input, { color: look.text }]}
+      />
+    </View>
+  )
+}
+
+type Choice = { id: string; label: string; on: boolean; onPress: () => void }
+
+/**
+ * One choice of a few as the board's track: the chosen segment lifted onto its own ground with an
+ * edge. A screen reader hears a radio group named by `label`, each choice a radio, checked when
+ * chosen. Each choice is the track's 44 dp less its 2 dp inset: 40 dp, as before.
+ */
+function Track({ label, items }: { label: string; items: Choice[] }) {
+  const look = useLook()
+  return (
+    <V3Field label={label}>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+        style={[styles.track, { backgroundColor: look.track }]}
+      >
+        {items.map((s) => (
+          <Pressable
+            key={s.id}
+            testID={s.id}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: s.on, checked: s.on }}
+            onPress={s.onPress}
+            style={[
+              styles.segment,
+              {
+                backgroundColor: s.on ? look.lifted : 'transparent',
+                borderColor: s.on ? look.liftedEdge : 'transparent',
+              },
+            ]}
+          >
+            <Text
+              style={[styles.mono, styles.segmentText, { color: s.on ? look.text : look.text2 }]}
+            >
+              {s.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </V3Field>
   )
 }
 
@@ -559,11 +787,13 @@ function Fields(p: {
   onChange: (patch: Partial<Form>) => void
 }) {
   const { form: f, meta } = p
+  const look = useLook()
   const [qty, setQty] = useState(() => fieldText(f.qty))
   const [price, setPrice] = useState(() => fieldText(f.price))
   const [trigger, setTrigger] = useState(() => fieldText(f.trigger))
   const pt = f.pricetype
   const lotsValid = Number.isInteger(f.qty) && f.qty >= 1
+  const qtyLabel = meta.lots ? 'Lots' : 'Quantity'
 
   const onBlur = (field: 'price' | 'trigger', setText: (s: string) => void) => () => {
     const n = snapPrice(f[field], meta)
@@ -573,7 +803,7 @@ function Fields(p: {
 
   return (
     <>
-      <Segments
+      <Track
         label="Type"
         items={PRICE_TYPES.map((t) => ({
           id: `modify-type-${t}`,
@@ -582,40 +812,56 @@ function Fields(p: {
           onPress: () => p.onChange({ pricetype: t }),
         }))}
       />
-      <Field label={meta.lots ? 'Lots' : 'Quantity'}>
-        <Input
-          testID="modify-qty"
-          value={qty}
-          keyboardType="number-pad"
-          onChangeText={(s) => {
-            setQty(s)
-            // blank is NaN, which the ticket rules refuse
-            p.onChange({ qty: qtyOf(s) })
-          }}
-        />
-        {meta.lots && lotsValid ? (
-          <Text variant="caption" tone="muted" testID="modify-qty-units">
-            {`${fmtQty(f.qty)} × ${fmtQty(meta.lotsize)} = ${fmtQty(f.qty * meta.lotsize)}`}
-          </Text>
-        ) : null}
-      </Field>
-      {pt === 'LIMIT' || pt === 'SL' ? (
-        <Field label="Price">
-          <Input
-            testID="modify-price"
-            value={price}
-            keyboardType="decimal-pad"
-            onChangeText={(s) => {
-              setPrice(s)
-              p.onChange({ price: numberOf(s) })
-            }}
-            onBlur={onBlur('price', setPrice)}
-          />
-        </Field>
-      ) : null}
+      <View style={styles.pair}>
+        <View style={styles.half}>
+          <V3Field label={qtyLabel}>
+            <View style={styles.units}>
+              <V3Input
+                label={qtyLabel}
+                testID="modify-qty"
+                value={qty}
+                keyboardType="number-pad"
+                onChangeText={(s) => {
+                  setQty(s)
+                  // blank is NaN, which the ticket rules refuse
+                  p.onChange({ qty: qtyOf(s) })
+                }}
+              />
+              {meta.lots && lotsValid ? (
+                <Text
+                  testID="modify-qty-units"
+                  style={[styles.mono, styles.small, { color: look.text3 }]}
+                >
+                  {`${fmtQty(f.qty)} × ${fmtQty(meta.lotsize)} = ${fmtQty(f.qty * meta.lotsize)}`}
+                </Text>
+              ) : null}
+            </View>
+          </V3Field>
+        </View>
+        <View style={styles.half}>
+          {pt === 'LIMIT' || pt === 'SL' ? (
+            <V3Field label="Price">
+              <V3Input
+                label="Price"
+                prefix
+                testID="modify-price"
+                value={price}
+                keyboardType="decimal-pad"
+                onChangeText={(s) => {
+                  setPrice(s)
+                  p.onChange({ price: numberOf(s) })
+                }}
+                onBlur={onBlur('price', setPrice)}
+              />
+            </V3Field>
+          ) : null}
+        </View>
+      </View>
       {pt === 'SL' || pt === 'SL-M' ? (
-        <Field label="Trigger price">
-          <Input
+        <V3Field label="Trigger price">
+          <V3Input
+            label="Trigger price"
+            prefix
             testID="modify-trigger"
             value={trigger}
             keyboardType="decimal-pad"
@@ -625,9 +871,9 @@ function Fields(p: {
             }}
             onBlur={onBlur('trigger', setTrigger)}
           />
-        </Field>
+        </V3Field>
       ) : null}
-      <Text variant="mono" tone="muted" testID="modify-ltp">
+      <Text testID="modify-ltp" style={[styles.mono, styles.small, { color: look.text2 }]}>
         {`LTP ${p.ltp === undefined ? '--' : fmtTick(p.ltp, meta.tick, p.ltp)}`}
       </Text>
     </>
@@ -635,11 +881,82 @@ function Fields(p: {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  // Paper: the sheet 8 below the canvas's top, rounded 12 at its top.
+  fill: { flex: 1, paddingTop: 8 },
+  sheet: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
+  rule: { height: 4 },
+  grabber: { alignItems: 'center', paddingTop: 6 },
+  grabberBar: { width: 36, height: 4, borderRadius: 2 },
+  // Paper head: 16 in, 4 then 6 from the grabber (no close button, so 16 on the right too).
+  head: { paddingHorizontal: 16, paddingTop: 10, gap: 2 },
+  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  mono: { fontFamily: MONO_FONT },
+  side: { flexShrink: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  symbol: { flexShrink: 1, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  caption: { fontSize: 12, lineHeight: 16 },
+  // Paper status row: 8 over, 12 under, 16 in, over a hairline.
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  titleText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  scroll: { flex: 1 },
   body: { padding: 16, gap: 16 },
-  title: { gap: 2 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  side: { fontWeight: '700' },
-  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  form: { gap: 14 },
+  form: { gap: 16 },
+  field: { gap: 6 },
+  // Paper field label: 12 medium, 0.06em tracking, capitals.
+  label: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
+    textTransform: 'uppercase',
+  },
+  // Paper track: 44 high, 2 in, radius 6; a segment radius 4 with a 1 dp edge.
+  track: { flexDirection: 'row', minHeight: 44, padding: 2, borderRadius: 6 },
+  segment: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  segmentText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  pair: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1, minWidth: 0 },
+  // Paper field: 44 high, radius 6, 1 dp edge, 11 in, the value at the right.
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 6,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+  },
+  prefix: { fontSize: 14, lineHeight: 20 },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 42,
+    padding: 0,
+    textAlign: 'right',
+    fontSize: 14,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+  },
+  small: { fontSize: 12, lineHeight: 16 },
+  // Paper: the lots' units 4 under their field.
+  units: { gap: 4 },
+  // Paper issue line: 14 on 20, in the loss colour.
+  stop: { fontSize: 14, lineHeight: 20 },
+  // Paper actions: 4 more above the first button.
+  actions: { paddingTop: 4 },
 })

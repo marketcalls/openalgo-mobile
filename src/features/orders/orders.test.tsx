@@ -28,7 +28,6 @@ import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
-import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import symbolNse from '../../../test/fixtures/openalgo-docs/symbol-nse.json'
 import trades from '../../../test/fixtures/openalgo-docs/tradebook.json'
@@ -42,19 +41,31 @@ import {
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
+import { orderActionsLook } from './components/OrderActions'
+import { orderRowLook } from './components/OrderRow'
 import { earlierChange, ORDER_OUT, ROW_OUT } from './hooks/useOrderWrites'
 import { orderSummary, useOrderWrites } from './index'
-import { MODIFY_HOLD, MODIFY_STILL_SENDING } from './screens/ModifySheet'
+import { MODIFY_HOLD, MODIFY_STILL_SENDING, modifySheetLook } from './screens/ModifySheet'
+import { orderBookLook } from './screens/OrderBookScreen'
+import { ordersLook } from './screens/OrdersScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
 let mockParams: Record<string, string> = {}
 /** Each render's `usePreventRemove(prevent, …)`, as the native stack would see it. */
 const mockPreventRemove = jest.fn()
+/** Each render's `<Stack.Screen options>`: what a screen sets on its stack header. */
+const mockHeader = jest.fn()
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   usePreventRemove: (prevent: boolean, cb: unknown) => mockPreventRemove(prevent, cb),
+  Stack: {
+    Screen: ({ options }: { options: unknown }) => {
+      mockHeader(options)
+      return null
+    },
+  },
 }))
 jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
@@ -440,6 +451,39 @@ describe('the books', () => {
     expect(text('order-status-C1')).toBe('Complete')
   })
 
+  // v3 board "Orders / Live dark": the body on the surface, the Tabs strip (current tab over the
+  // accent underline, the rest in text 2, every tab a 44 dp target), and BookStats (raised chips,
+  // the counts in the sides' colours, ruled off below; Cancel all at the right at 48 dp).
+  test('the tab follows the board: the Tabs strip, the raised statistic chips, Cancel all at the right', async () => {
+    const look = ordersLook('dark')
+    await setup({ 'POST /api/v1/orderbook': BOOK })
+    await show(['orders'])
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('orders-screen').backgroundColor).toBe(look.surface)
+    expect(flat('orders-segments')).toMatchObject({
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+    })
+    expect(flat('orders-seg-open')).toMatchObject({ borderBottomColor: look.accent })
+    expect(flat('orders-seg-all')).toMatchObject({ borderBottomColor: 'transparent' })
+    expect(flat('orders-seg-open-label')).toMatchObject({ color: look.text, fontSize: 14 })
+    expect(flat('orders-seg-all-label')).toMatchObject({ color: look.text2, fontSize: 14 })
+    for (const id of ['open', 'all', 'trades']) {
+      expect(flat(`orders-seg-${id}`).minHeight).toBeGreaterThanOrEqual(44)
+      expect(flat(`orders-seg-${id}`).minWidth).toBeGreaterThanOrEqual(44)
+    }
+    expect(flat('orders-header')).toMatchObject({
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+    })
+    expect(flat('orders-stat-open-chip')).toMatchObject({ backgroundColor: look.raised })
+    expect(flat('orders-stat-open')).toMatchObject({ color: look.text2 })
+    expect(flat('orders-stat-open-count')).toMatchObject({ color: look.text })
+    expect(flat('orders-stat-buy-count')).toMatchObject({ color: look.buy })
+    expect(flat('orders-stat-sell-count')).toMatchObject({ color: look.sell })
+    expect(flat('orders-cancel-all').minHeight).toBeGreaterThanOrEqual(48)
+  })
+
   test("a link naming the segment opens it: the ticket's result opens All orders", async () => {
     await setup({ 'POST /api/v1/orderbook': BOOK })
     mockParams = { segment: 'all' }
@@ -463,6 +507,29 @@ describe('the books', () => {
     await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
     expect(screen.getAllByTestId('banner-broker')).toHaveLength(1)
     expect(screen.getByTestId('badge-broker')).toBeTruthy()
+  })
+
+  // v3 board "Orders / Live dark": the header on the canvas over a hairline, the book on the
+  // surface. The stack's header (title, back) and the badge strip under it share the canvas.
+  test("the book's own screen wears the board's header: the stack's header and the badges on the canvas, the book on the surface", async () => {
+    const look = orderBookLook('dark')
+    await setup({ 'POST /api/v1/orderbook': BOOK })
+    mockHeader.mockClear()
+    await show(['orderbook'])
+    expect(mockHeader).toHaveBeenLastCalledWith({
+      headerStyle: { backgroundColor: look.canvas },
+      headerTintColor: look.text,
+      headerTitleStyle: { fontSize: 18, fontWeight: '600', color: look.text },
+    })
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(style('orderbook-screen').backgroundColor).toBe(look.surface)
+    const strip = style('orderbook-badges')
+    expect([strip.backgroundColor, strip.borderBottomColor, strip.borderBottomWidth]).toEqual([
+      look.canvas,
+      look.line,
+      1,
+    ])
+    expect(within(screen.getByTestId('orderbook-badges')).getByTestId('mode-badge')).toBeTruthy()
   })
 
   test("owner 2026-11-28: the broker banner goes by itself once the minute's check finds the broker logged in", async () => {
@@ -562,8 +629,10 @@ describe('the books', () => {
     expect(screen.queryByTestId('orders-cancel-all')).toBeNull()
   })
 
-  test('each status in its own colour: complete green, rejected red, working amber, cancelled grey', async () => {
-    const { trade, status, c } = buildTheme('dark')
+  // v3 board "Orders / Live dark" (StatusPill, plate form): the status's colour is on its dot; the
+  // word sits in the text colour on the raised plate (its 4.5:1 is pinned in OrderRow.look.test).
+  test('each status in its own colour: complete green, rejected red, working grey, cancelled dim grey', async () => {
+    const look = orderRowLook('dark')
     await setup({
       'POST /api/v1/orderbook': book([
         order({ orderid: 'O1' }),
@@ -579,10 +648,15 @@ describe('the books', () => {
       const label = StyleSheet.flatten(screen.getByTestId(`order-status-${id}-label`).props.style)
       return [box.backgroundColor, label.color]
     }
-    expect(pill('C1')[1]).toBe(trade.profit)
-    expect(pill('R1')[1]).toBe(trade.loss)
-    expect(pill('O1')).toEqual([status.warning, status.onWarning])
-    expect(pill('X1')).toEqual([c.muted, c.mutedForeground])
+    const dot = (id: string) =>
+      StyleSheet.flatten(screen.getByTestId(`order-status-${id}-dot`).props.style).backgroundColor
+    expect(dot('C1')).toBe(look.profit)
+    expect(dot('R1')).toBe(look.loss)
+    expect(dot('O1')).toBe(look.text2)
+    expect(dot('X1')).toBe(look.text3)
+    // still each its own colour
+    expect(new Set(['C1', 'R1', 'O1', 'X1'].map(dot)).size).toBe(4)
+    for (const id of ['C1', 'R1', 'O1', 'X1']) expect(pill(id)).toEqual([look.raised, look.text])
     expect(text('order-status-R1')).toBe('Rejected')
   })
 
@@ -669,6 +743,33 @@ describe('row actions', () => {
     expect(text('order-detail-id')).toBe('A1')
     expect(text('order-detail-filled')).toBe('0 / 1')
     expect(text('order-detail-avg')).toBe('--')
+  })
+
+  // v3 board "Orders / Live dark", expanded row: the details on the canvas ground inside a line,
+  // Cancel the danger outline (loss line and label, no fill), every action a 48 dp target.
+  test('the details and actions follow the board: canvas grid, Cancel in the loss outline', async () => {
+    const look = orderActionsLook('dark')
+    await setup()
+    await show(['orders'])
+    await press('order-row-A1')
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('order-details')).toMatchObject({
+      backgroundColor: look.canvas,
+      borderColor: look.line,
+      borderWidth: 1,
+    })
+    expect(flat('order-detail-id')).toMatchObject({ color: look.text, fontSize: 14 })
+    expect(flat('order-cancel')).toMatchObject({
+      backgroundColor: 'transparent',
+      borderColor: look.loss,
+      borderWidth: 1,
+      minHeight: 48,
+    })
+    expect(within(screen.getByTestId('order-cancel')).getByText('Cancel')).toHaveStyle({
+      color: look.loss,
+    })
+    for (const id of ['order-modify', 'order-depth', 'order-chart'])
+      expect(flat(id).minHeight).toBeGreaterThanOrEqual(48)
   })
 
   test('Modify opens the modify sheet for the row', async () => {
@@ -983,6 +1084,14 @@ describe('cancel all', () => {
     await press('order-row-A1')
     expect(disabled('order-modify')).toBe(true)
     expect(disabled('order-cancel')).toBe(true)
+    // a disabled Cancel in dark dims as a disabled Button does: a quarter outline, a muted label
+    const off = orderActionsLook('dark')
+    expect(StyleSheet.flatten(screen.getByTestId('order-cancel').props.style).borderColor).toBe(
+      `${off.loss}40`,
+    )
+    expect(within(screen.getByTestId('order-cancel')).getByText('Cancel')).toHaveStyle({
+      color: off.text3,
+    })
     expect(screen.getAllByTestId('view-only-note')).toHaveLength(2)
     // reading stays open
     expect(disabled('order-depth')).toBe(false)
@@ -1019,6 +1128,34 @@ describe('modify', () => {
     expect(Object.keys(sent)).toHaveLength(11)
     expect(text('toast')).toBe('Order modified')
     expect(mockRouter.back).toHaveBeenCalledTimes(1)
+  })
+
+  // The order ticket's board ("Order ticket / Live dark"), as the modify sheet takes it: the
+  // order's side as the 4 dp rule and the head's word, the fields on the raised ground, the chosen
+  // type lifted, Modify order in the side's colour at the Button's 48 dp.
+  test('the sheet follows the order ticket board: side rule, v3 fields, confirm in the side colour', async () => {
+    const look = modifySheetLook('dark')
+    await setup()
+    await show(['orders'])
+    await openModify('A1')
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('modify-sheet')).toMatchObject({
+      backgroundColor: look.sheet,
+      borderTopLeftRadius: 12,
+    })
+    expect(flat('modify-head-rule')).toMatchObject({ backgroundColor: look.buy, height: 4 })
+    expect(text('modify-head-side')).toBe('BUY')
+    expect(flat('modify-head-side')).toMatchObject({ color: look.buy, fontSize: 18 })
+    expect(screen.getByTestId('modify-price').props.accessibilityLabel).toBe('Price')
+    expect(flat('modify-price')).toMatchObject({ color: look.text, fontSize: 14 })
+    expect(flat('modify-type-LIMIT')).toMatchObject({
+      backgroundColor: look.lifted,
+      borderColor: look.liftedEdge,
+      minHeight: 40,
+    })
+    expect(flat('modify-ltp')).toMatchObject({ color: look.text2 })
+    expect(disabled('modify-confirm')).toBe(false)
+    expect(flat('modify-confirm')).toMatchObject({ backgroundColor: look.buy, minHeight: 48 })
   })
 
   test('a view-only phone (a modify link from the chart): Modify order is disabled, with the reason', async () => {

@@ -6,9 +6,22 @@
 // positions are read every `POLL_RATES.positions`. While the broker is blocked they show what was
 // last read, dimmed. A view-only phone opens the sheets with their order buttons disabled and the
 // reason. The broker banner is the tabs layout's (ruling 9).
+// The v3 look is the boards "Portfolio" and "Portfolio / Holdings" (Paper file "OpenAlgo Mobile
+// v3", page "Pa9 Portfolio", Live dark and Live light): the body on the surface; the segments as
+// the Tabs strip (44 high, a hairline below, each tab its label's width with 12 at the sides, the
+// current one in the text colour over the accent underline, the rest in text 2); then the
+// PortfolioSummary on the canvas, ruled off below: for positions the Total P&L caption (12,
+// uppercase, tracked, text 3), the total 30 in the mono face (profit green, loss red, a flat one
+// in the text colour) and the open count 12 in text 2 under it, More (a 44 dp target, a 20 dp
+// ellipsis in text 2) at the right, 16 above and below, 16 at the left and 8 at the right; for
+// holdings the five figures two to a line, each its caption over a 16 mono figure (value and
+// investment in the text colour, the rest green, red or flat).
+// Departures: the captions' 90% width cannot be drawn in React Native; Geist Mono is not bundled,
+// so the platform mono stands in; and the open count shows "0 open" when nothing is open (the
+// board drops the count with More), as it is the book's own figure.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { FlatList, Pressable, StyleSheet, View } from 'react-native'
+import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { qk } from '~/core/query/keys'
 import { POLL_RATES } from '~/core/realtime/polling'
 import { quoteKey } from '~/core/realtime/protocol'
@@ -39,7 +52,7 @@ import { fmtPct, fmtQty, fmtRupee, fmtSignedRupee } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { FundsView } from '../components/FundsView'
 import { HoldingRow, holdingId } from '../components/HoldingRow'
 import { PositionRow, pnlTone, positionId } from '../components/PositionRow'
@@ -85,13 +98,80 @@ const rowKey = (r: { exchange: string; symbol: string }) => quoteKey(r.exchange,
 
 const isProduct = (p: string): p is Product => (PRODUCTS as readonly string[]).includes(p)
 
-const MORE: IconName = { ios: 'ellipsis.circle', android: 'more_vert' }
+/** The board's More: a horizontal ellipsis. */
+const MORE: IconName = { ios: 'ellipsis', android: 'more_horiz' }
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The Portfolio tab's colours for one look: literal copies of the board's values. */
+export type PortfolioLook = {
+  /** The body's ground under the tabs and the books. */
+  surface: string
+  /** The summary's ground: Total P&L, or the holdings' figures. */
+  canvas: string
+  /** The hairline under the tabs and under the summary. */
+  line: string
+  /** The current tab's underline. */
+  accent: string
+  /** The current tab's label, a flat total or figure, and the holdings' value and investment. */
+  text: string
+  /** The other tabs' labels, the open count and the More icon. */
+  text2: string
+  /** The summary's captions. */
+  text3: string
+  /** A total or figure above zero. */
+  profit: string
+  /** A total or figure below zero. */
+  loss: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": boards "Portfolio / Live dark" (a6Q7; body
+// a6Q8.f, tabs a6QB, summary a6QC) and "Portfolio / Live light" (a6RJ; body a6RK.f, tabs a6RR,
+// summary a6RQ), "Portfolio / Live dark / Holdings" (a6QI; summary a6QN) and "Portfolio / Live
+// light / Holdings" (a6RU; summary a6S1), with the Tabs (Ca1J) and PortfolioSummary (CaEI)
+// components.
+const PORTFOLIO_DARK: PortfolioLook = {
+  surface: '#0a0a0a',
+  canvas: '#040404',
+  line: '#1e1e1e',
+  accent: '#f94ad3',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  profit: '#3ddf7d',
+  loss: '#ff5e5e',
+}
+
+const PORTFOLIO_LIGHT: PortfolioLook = {
+  surface: '#ffffff',
+  canvas: '#f5f5f5',
+  line: '#e3e3e3',
+  accent: '#c003a0',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  profit: '#007a34',
+  loss: '#cd1622',
+}
+
+/** The Portfolio tab's colours for one look (Live light or Live dark). */
+export function portfolioLook(scheme: Scheme): PortfolioLook {
+  return scheme === 'dark' ? PORTFOLIO_DARK : PORTFOLIO_LIGHT
+}
+
+/** A signed figure's colour: profit green above zero, loss red below, else the text colour. */
+const signedInk = (n: number | undefined, look: PortfolioLook) => {
+  const tone = pnlTone(n)
+  return tone === 'profit' ? look.profit : tone === 'loss' ? look.loss : look.text
+}
 
 /** The sheet open over the tab: a row's, by its id, or the positions' overflow. */
 type Open = { kind: 'position'; id: string } | { kind: 'holding'; id: string } | { kind: 'more' }
 
 export function PortfolioScreen() {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
+  const look = portfolioLook(scheme)
   const blocked = useBrokerBlocked()
   const screenActive = useScreenActive()
   const trading = useTrading()
@@ -184,7 +264,7 @@ export function PortfolioScreen() {
     )
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.background }]} testID="portfolio-screen">
+    <View style={[styles.fill, { backgroundColor: look.surface }]} testID="portfolio-screen">
       {writes.liveSurprise !== null ? (
         <View style={styles.notice}>
           <LiveSurpriseNotice text={writes.liveSurprise} onDismiss={writes.dismissLiveSurprise} />
@@ -202,46 +282,50 @@ export function PortfolioScreen() {
           onViewOrderbook={() => go(ordersHref({ segment: 'all' }))}
         />
       ) : null}
-      <View style={styles.segments}>
+      <View
+        testID="pf-segments"
+        accessibilityRole="tablist"
+        style={[styles.segments, { borderBottomColor: look.line }]}
+      >
         {SEGMENTS.map((s) => (
-          <Pressable
+          <SegmentTab
             key={s.id}
-            testID={`pf-seg-${s.id}`}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: segment === s.id }}
+            id={s.id}
+            label={s.label}
+            on={segment === s.id}
+            look={look}
             onPress={() => setSegment(s.id)}
-            style={[
-              styles.segment,
-              { borderBottomColor: segment === s.id ? c.primary : 'transparent' },
-            ]}
-          >
-            <Text
-              tone={segment === s.id ? 'default' : 'muted'}
-              style={{ fontWeight: segment === s.id ? '700' : '400' }}
-            >
-              {s.label}
-            </Text>
-          </Pressable>
+          />
         ))}
       </View>
       {segment === 'positions' ? (
         <>
-          <View style={styles.header}>
+          <View
+            testID="pf-summary"
+            style={[styles.summary, { backgroundColor: look.canvas, borderBottomColor: look.line }]}
+          >
             <View style={styles.stats}>
-              <Text variant="caption" tone="muted">
+              <Text testID="pf-total-caption" style={[styles.caption, { color: look.text3 }]}>
                 Total P&L
               </Text>
-              <Text variant="title" tone={pnlTone(totalPnl)} testID="pf-total-pnl">
+              <Text
+                testID="pf-total-pnl"
+                style={[styles.total, { color: signedInk(totalPnl, look) }]}
+              >
                 {positions.data === undefined ? '--' : fmtSignedRupee(totalPnl)}
               </Text>
+              {positions.data === undefined ? null : (
+                <Text testID="pf-open-count" style={[styles.openCount, { color: look.text2 }]}>
+                  {`${fmtQty(open)} open`}
+                </Text>
+              )}
             </View>
-            {positions.data === undefined ? null : (
-              <Text variant="caption" tone="muted" testID="pf-open-count">
-                {`${fmtQty(open)} open`}
-              </Text>
-            )}
             {open > 0 ? (
-              <MoreButton testID="pf-more" onPress={() => openSheet({ kind: 'more' })} />
+              <MoreButton
+                testID="pf-more"
+                color={look.text2}
+                onPress={() => openSheet({ kind: 'more' })}
+              />
             ) : null}
           </View>
           <BookView
@@ -261,7 +345,7 @@ export function PortfolioScreen() {
         </>
       ) : segment === 'holdings' ? (
         <>
-          <HoldStats stats={holdings.data?.stats} live={holdLive} />
+          <HoldStats stats={holdings.data?.stats} live={holdLive} look={look} />
           <BookView
             q={holdings}
             dropped={holdings.data?.dropped ?? 0}
@@ -320,8 +404,45 @@ export function PortfolioScreen() {
   )
 }
 
-/** The header's overflow: a 44 px target. */
-function MoreButton({ testID, onPress }: { testID: string; onPress: () => void }) {
+/**
+ * One tab of the strip (the board's Tabs, size 44): the current one's label in the text colour over
+ * the 2 dp accent underline, which lies over the strip's hairline as on the board; the rest in text 2.
+ */
+function SegmentTab(p: {
+  id: Segment
+  label: string
+  on: boolean
+  look: PortfolioLook
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      testID={`pf-seg-${p.id}`}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: p.on }}
+      onPress={p.onPress}
+      style={[styles.segment, { borderBottomColor: p.on ? p.look.accent : 'transparent' }]}
+    >
+      <Text
+        testID={`pf-seg-${p.id}-label`}
+        style={[styles.segmentLabel, { color: p.on ? p.look.text : p.look.text2 }]}
+      >
+        {p.label}
+      </Text>
+    </Pressable>
+  )
+}
+
+/** The header's overflow: a 44 px target, the board's 20 dp ellipsis. */
+function MoreButton({
+  testID,
+  color,
+  onPress,
+}: {
+  testID: string
+  color: string
+  onPress: () => void
+}) {
   return (
     <Pressable
       testID={testID}
@@ -330,7 +451,7 @@ function MoreButton({ testID, onPress }: { testID: string; onPress: () => void }
       onPress={onPress}
       style={styles.more}
     >
-      <Icon name={MORE} size={22} />
+      <Icon name={MORE} size={20} color={color} testID={`${testID}-icon`} />
     </Pressable>
   )
 }
@@ -348,7 +469,9 @@ function HoldStats(p: {
     live: { pnl: number | undefined; live: boolean; ltp: number | undefined }
     day: number | undefined
   }[]
+  look: PortfolioLook
 }) {
+  const { look } = p
   const s = p.stats
   const anyLive = p.live.some((h) => h.live.live)
   const invested = s?.totalinvvalue
@@ -365,29 +488,33 @@ function HoldStats(p: {
     ? p.live.reduce((n, h) => n + (h.live.ltp ?? 0) * h.row.quantity - (h.day ?? 0), 0)
     : 0
   const dayPct = day !== undefined && before > 0 ? (day / before) * 100 : undefined
-  const cell = (label: string, id: string, text: string, tone?: 'profit' | 'loss' | 'default') => (
+  // the board's figure: its caption over the 16 mono figure, half the line wide
+  const cell = (label: string, id: string, text: string, color: string) => (
     <View style={styles.statCell}>
-      <Text variant="caption" tone="muted">
+      <Text testID={`${id}-label`} style={[styles.caption, { color: look.text3 }]}>
         {label}
       </Text>
-      <Text variant="mono" tone={tone} testID={id}>
+      <Text testID={id} style={[styles.statFigure, { color }]}>
         {text}
       </Text>
     </View>
   )
   return (
-    <View testID="hold-stats" style={styles.holdStats}>
-      {cell('Current value', 'hold-stat-value', fmtRupee(value))}
-      {cell('Investment', 'hold-stat-invested', fmtRupee(invested))}
-      {cell('P&L', 'hold-stat-pnl', fmtSignedRupee(pnl), pnlTone(pnl))}
-      {cell('P&L %', 'hold-stat-pct', fmtPct(pct), pnlTone(pct))}
+    <View
+      testID="hold-stats"
+      style={[styles.holdStats, { backgroundColor: look.canvas, borderBottomColor: look.line }]}
+    >
+      {cell('Current value', 'hold-stat-value', fmtRupee(value), look.text)}
+      {cell('Investment', 'hold-stat-invested', fmtRupee(invested), look.text)}
+      {cell('P&L', 'hold-stat-pnl', fmtSignedRupee(pnl), signedInk(pnl, look))}
+      {cell('P&L %', 'hold-stat-pct', fmtPct(pct), signedInk(pct, look))}
       {cell(
         "Day's P&L",
         'hold-stat-day',
         day === undefined
           ? '--'
           : `${fmtSignedRupee(day)}${dayPct === undefined ? '' : ` (${fmtPct(dayPct)})`}`,
-        pnlTone(day),
+        signedInk(day, look),
       )}
     </View>
   )
@@ -449,29 +576,69 @@ function BookView<T>(p: {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   notice: { paddingHorizontal: 16, paddingTop: 8 },
-  segments: { flexDirection: 'row', paddingHorizontal: 8 },
+  // the board's strip: edge to edge, a 1 dp hairline below
+  segments: { flexDirection: 'row', borderBottomWidth: 1 },
+  // a tab: its label's width with 12 at the sides, at least 44 by 44 (the board's size 44); the
+  // 2 dp underline sits 1 dp into the strip's hairline (the board's bottom -1), so the strip stays
+  // 44 high overall; a tab may shrink (its label wraps) only at very large text sizes
   segment: {
-    flex: 1,
+    minWidth: 44,
     minHeight: 44,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 1,
     borderBottomWidth: 2,
+    marginBottom: -1,
   },
-  header: {
+  segmentLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500', textAlign: 'center' },
+  // the board's PortfolioSummary, positions: 16 above and below, 16 at the left and 8 at the right
+  // (More's own 44 dp box takes the rest), 12 between, ruled off below
+  summary: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 16,
+    paddingLeft: 16,
+    paddingRight: 8,
+    borderBottomWidth: 1,
   },
-  stats: { flex: 1 },
+  // the caption, the total and the open count, 4 between
+  stats: { flex: 1, gap: 4 },
+  // the summary's captions: 12, medium, uppercase, tracked 0.06 em
+  caption: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
+    textTransform: 'uppercase',
+  },
+  // the total: 30 in the mono face, medium, tracked -0.02 em
+  total: {
+    fontFamily: MONO_FONT,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '500',
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  openCount: { fontSize: 12, lineHeight: 16 },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  // the board's PortfolioSummary, holdings: two figures to a line, 16 at the sides, 8 above and
+  // below (and 8 more round each figure), ruled off below
   holdStats: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingHorizontal: 16,
     paddingVertical: 8,
-    gap: 12,
+    borderBottomWidth: 1,
   },
-  statCell: { minWidth: '40%' },
+  statCell: { width: '50%', paddingVertical: 8, gap: 4 },
+  statFigure: {
+    fontFamily: MONO_FONT,
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
 })

@@ -281,12 +281,15 @@ Orders
 - `orderbook-screen`: the same book as its own screen with a back button (`/orderbook`, no tab
   bar), which a tool's `tool-held-orderbook` and `basket-view-orders` open over the live tool;
   Back returns to the tool
-- `orders-screen`, `orders-list`, `orders-stats` (chips on Open and All orders:
-  `orders-stat-open`, `-completed`, `-rejected`, `-buy`, `-sell`), `orders-cancel-all` (on Open,
-  only while an order is open), `orders-empty` (Open's empty state) and its `orders-empty-action`,
-  `orders-seg-{SEGMENT}`, `orders-seg-gtt` ("GTT", while the server serves GTT for the broker in
-  this mode), `order-row-{ID}`, `order-status-{ID}` (the pill; `-label` on its text),
-  `order-side-{ID}`, `order-qty-{ID}`, `order-price-{ID}`, `order-time-{ID}`, `trade-row-{ID}`
+- `orders-screen`, `orders-list`, `orders-header` (the statistics and Cancel all), `orders-stats`
+  (chips on Open and All orders: `orders-stat-open`, `-completed`, `-rejected`, `-buy`, `-sell`,
+  each with `-chip` on its chip and `-count` on its count), `orders-cancel-all` (on Open, only
+  while an order is open), `orders-empty` (Open's empty state) and its `orders-empty-action`,
+  `orders-segments` (the tab strip), `orders-seg-{SEGMENT}` (`-label` on its text),
+  `orders-seg-gtt` ("GTT", while the server serves GTT for the broker in this mode),
+  `order-row-{ID}`, `order-status-{ID}` (the pill; `-dot` on its tone dot, `-label`
+  on its text), `order-side-{ID}`, `order-qty-{ID}`, `order-price-{ID}`, `order-time-{ID}`,
+  `trade-row-{ID}`
 - under a tapped row: `order-details`, `order-detail-id`, `order-detail-filled`,
   `order-detail-avg`, `order-detail-trigger`, then `order-modify` *, `order-cancel` *,
   `order-depth`, `order-chart`, `order-pending`
@@ -299,10 +302,11 @@ Orders
   last write's line on the Orders and Portfolio tabs)
 
 Modify
-- `modify-screen`, `modify-price` *, `modify-trigger`, `modify-qty`, `modify-qty-units`,
-  `modify-ltp`, `modify-mode-badge`, `modify-check`, `modify-confirm` *, `modify-done`,
-  `modify-wait`, `modify-earlier`, `modify-closing`, `modify-notice`, `modify-error`,
-  `modify-refused`, `modify-issue-{ISSUE}`
+- `modify-screen`, `modify-sheet` (the sheet's ground), `modify-head-rule` (the side's rule),
+  `modify-head`, `modify-head-side`, `modify-type-{TYPE}`, `modify-price` *, `modify-trigger`,
+  `modify-qty`, `modify-qty-units`, `modify-ltp`, `modify-mode-badge`, `modify-check`,
+  `modify-confirm` *, `modify-done`, `modify-wait`, `modify-earlier`, `modify-closing`,
+  `modify-notice`, `modify-error`, `modify-refused`, `modify-issue-{ISSUE}`
 
 Portfolio
 - `portfolio-screen`, `portfolio-list`, `pf-total-pnl`, `pf-open-count`, `pf-more` (the
