@@ -3,7 +3,7 @@
 // ticket shows it as it is; a sheet with its own head and a fixed footer (a tool's held order)
 // gives it its title, its own ids and a footer of its own.
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import { ModeBadge } from '~/market/components/ModeBadge'
 import type { AnalyzerMode } from '~/market/orders/analyzerGate'
 import type { Side } from '~/market/types'
@@ -11,6 +11,28 @@ import { Button } from '~/ui/Button'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
+
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/**
+ * The review's colours for a look: the board's canvas for the summary box, its hairline, the text
+ * and the buy and sell colours. Pinned to the Paper board "Order ticket / Live dark / Review"
+ * (a6UE) and "GTT ticket / Live dark / Review" (a6V3), file "OpenAlgo Mobile v3".
+ */
+export function reviewStepLook(scheme: Scheme) {
+  const r = tokens.roles[scheme]
+  const trade = tokens.trade[scheme]
+  return {
+    canvas: r.canvas,
+    line: r.line,
+    text: r.text,
+    text2: r.text2,
+    buy: trade.buy,
+    sell: trade.sell,
+  }
+}
 
 export const OTHER_OUT =
   "An earlier order's outcome isn't known yet. This one can be sent once it is."
@@ -81,15 +103,19 @@ export function ReviewStep(p: {
   footer?: ReactNode
 }) {
   const ids = { ...TICKET_IDS, ...p.ids }
+  const { scheme } = useTheme()
+  const look = reviewStepLook(scheme)
   return (
     <View style={styles.wrap} testID={ids.step}>
       <View style={styles.modeRow}>
         {p.title ?? <Text variant="heading">Review</Text>}
         {p.mode ? <ModeBadge mode={p.mode} testID={ids.mode} /> : null}
       </View>
-      <Text variant="mono" testID={ids.summary}>
-        {p.summary}
-      </Text>
+      <View style={[styles.summary, { backgroundColor: look.canvas, borderColor: look.line }]}>
+        <Text testID={ids.summary} style={styles.mono}>
+          {p.summary}
+        </Text>
+      </View>
       {p.split ? (
         <Text testID={ids.split}>{`Sent as ${p.split.orders} orders: ${p.split.breakdown}`}</Text>
       ) : null}
@@ -117,7 +143,7 @@ export function ReviewStep(p: {
       {p.footer !== undefined ? (
         p.footer
       ) : (
-        <>
+        <View style={styles.actions}>
           <Button
             testID={ids.confirm}
             title={`Place ${p.side} order`}
@@ -133,7 +159,7 @@ export function ReviewStep(p: {
             disabled={p.sending}
             onPress={p.onBack}
           />
-        </>
+        </View>
       )}
     </View>
   )
@@ -148,6 +174,15 @@ export const canConfirm = (p: {
 }) => p.mode !== null && !p.bookPending && !p.otherOut && !p.blocked
 
 const styles = StyleSheet.create({
-  wrap: { gap: 14 },
-  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  wrap: { gap: 16 },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // The board's summary box: a canvas ground, a hairline and a 6 px radius.
+  summary: {
+    padding: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderStyle: 'solid',
+  },
+  mono: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 22, fontWeight: '500' },
+  actions: { gap: 8 },
 })

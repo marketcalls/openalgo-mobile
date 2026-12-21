@@ -6,17 +6,21 @@
 // there are mistakes (it shows them) and is disabled only when nothing may be sent (the broker is
 // blocked, or the phone is view only, whose reason shows over it). A modify keeps the GTT's own
 // type, side and product: a modify replaces the GTT, and they are not its to change.
+//
+// The look is the Paper board "GTT ticket / Live dark" and "/ Live light" (file "OpenAlgo Mobile
+// v3", boards a6UO and a6UT): the type and side as v3 choices, the fields as v3 boxes in pairs, the
+// LTP in mono, Review as the v3 primary button. Buy is v3 blue and sell v3 orange.
 import { type ReactNode, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
 import {
-  Field,
-  fieldText,
-  Input,
-  numberOf,
-  qtyOf,
-  Segments,
-  snapPrice,
-} from '~/market/components/OrderFields'
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  TextInput,
+  type TextInputProps,
+  View,
+  type ViewStyle,
+} from 'react-native'
+import { fieldText, numberOf, qtyOf, snapPrice } from '~/market/components/OrderFields'
 import { SemiAutoBlockedBanner } from '~/market/components/SessionBanners'
 import { ViewOnlyNote } from '~/market/components/ViewOnlyNote'
 import type { GttType } from '~/market/gtt/schemas'
@@ -26,6 +30,8 @@ import { fmtTick } from '~/market/instruments/tick'
 import { Button } from '~/ui/Button'
 import { fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 
 type PriceKey = 'trigger' | 'price' | 'slTrigger' | 'slPrice' | 'tgTrigger' | 'tgPrice'
 /** A field a mistake shows under. */
@@ -105,6 +111,143 @@ const FIELDS: Record<GttType, { key: PriceKey; id: string; label: string }[]> = 
   ],
 }
 
+/** The board's colours for the GTT ticket in one look: the Paper "GTT ticket" boards, by role. */
+export function gttTicketLook(scheme: Scheme) {
+  const r = tokens.roles[scheme]
+  const trade = tokens.trade[scheme]
+  const dark = scheme === 'dark'
+  return {
+    canvas: r.canvas,
+    overlay: r.overlay,
+    surface: r.surface,
+    raised: r.raised,
+    /** The type track: the surface under the sheet in dark, the raised grey in light. */
+    track: dark ? r.surface : r.raised,
+    /** The chosen type segment, lifted onto the track. */
+    segOn: dark ? r.pressed : r.surface,
+    segOnBorder: dark ? r.lineStrong : r.line,
+    line: r.line,
+    lineStrong: r.lineStrong,
+    edge: r.edge,
+    text: r.text,
+    text2: r.text2,
+    text3: r.text3,
+    ink: r.ink,
+    onInk: r.onInk,
+    buy: trade.buy,
+    sell: trade.sell,
+    onFill: trade.onBuy,
+    loss: trade.loss,
+  }
+}
+
+/** A field's caption above its control: small, medium, spaced capitals (the board's label). */
+function V3Label({ children }: { children: string }) {
+  const { scheme } = useTheme()
+  return (
+    <Text
+      variant="caption"
+      importantForAccessibility="no"
+      style={[styles.label, { color: gttTicketLook(scheme).text3 }]}
+    >
+      {children}
+    </Text>
+  )
+}
+
+type Choice = { id: string; label: string; on: boolean; onPress: () => void; side?: 'BUY' | 'SELL' }
+
+/**
+ * A choice of a few. The type: a track with the chosen segment lifted onto it. The side: two
+ * boxes, the chosen one filled in its side's colour (buy blue, sell orange) with the on-fill text,
+ * the other on a hairline edge.
+ */
+function Choices({
+  label,
+  items,
+  side = false,
+}: {
+  label: string
+  items: Choice[]
+  side?: boolean
+}) {
+  const { scheme } = useTheme()
+  const v = gttTicketLook(scheme)
+  return (
+    <View style={styles.field}>
+      <V3Label>{label}</V3Label>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+        style={side ? styles.sideRow : [styles.track, { backgroundColor: v.track }]}
+      >
+        {items.map((item) => {
+          const fill = item.side === 'SELL' ? v.sell : v.buy
+          return (
+            <Pressable
+              key={item.id}
+              testID={item.id}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: item.on, checked: item.on }}
+              onPress={item.onPress}
+              style={
+                side
+                  ? [
+                      styles.side,
+                      {
+                        backgroundColor: item.on ? fill : 'transparent',
+                        borderColor: item.on ? fill : v.edge,
+                      },
+                    ]
+                  : [
+                      styles.seg,
+                      item.on && { backgroundColor: v.segOn, borderColor: v.segOnBorder },
+                    ]
+              }
+            >
+              <Text
+                variant={side ? 'mono' : 'body'}
+                style={
+                  side
+                    ? [styles.sideText, { color: item.on ? v.onFill : v.text2 }]
+                    : [styles.segText, { color: item.on ? v.text : v.text2 }]
+                }
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}
+
+/** A box in the board's input look: raised, an edge hairline, the value in mono at the right. */
+function V3Input({ label, prefix, ...p }: TextInputProps & { label: string; prefix?: string }) {
+  const { scheme } = useTheme()
+  const v = gttTicketLook(scheme)
+  return (
+    <View style={styles.field}>
+      <V3Label>{label}</V3Label>
+      <View style={[styles.inputBox, { backgroundColor: v.raised, borderColor: v.edge }]}>
+        {prefix ? (
+          <Text variant="mono" style={[styles.prefix, { color: v.text3 }]}>
+            {prefix}
+          </Text>
+        ) : null}
+        <TextInput
+          accessibilityLabel={label}
+          {...p}
+          selectTextOnFocus
+          placeholderTextColor={v.text3}
+          style={[styles.inputText, { color: v.text }]}
+        />
+      </View>
+    </View>
+  )
+}
+
 export function GttForm(p: {
   ticket: GttTicketState
   meta: InstrumentMeta
@@ -123,6 +266,8 @@ export function GttForm(p: {
   onReview: () => void
 }) {
   const { ticket: t, meta } = p
+  const { scheme } = useTheme()
+  const v = gttTicketLook(scheme)
   const [qty, setQty] = useState(() => fieldText(t.qty))
   const qtyValid = Number.isInteger(t.qty) && t.qty >= 1
   /** The fields left at least once, and whether Review has been pressed: what shows mistakes. */
@@ -136,6 +281,8 @@ export function GttForm(p: {
     (placed.ltp.status || reviewed || (left.has('slTrigger') && left.has('tgTrigger')))
       ? placed.ltp
       : null
+  // The price fields in pairs, as the board lays them out: trigger beside its limit price.
+  const priceRows = chunkPairs(FIELDS[t.type])
 
   return (
     <View style={styles.form}>
@@ -145,7 +292,7 @@ export function GttForm(p: {
         </Text>
       ) : (
         <>
-          <Segments
+          <Choices
             label="Type"
             items={TYPES.map(({ type, label }) => ({
               id: `gtt-type-${type}`,
@@ -154,8 +301,9 @@ export function GttForm(p: {
               onPress: () => p.onChange({ type }),
             }))}
           />
-          <Segments
+          <Choices
             label="Side"
+            side
             items={(['BUY', 'SELL'] as const).map((side) => ({
               id: `gtt-side-${side.toLowerCase()}`,
               label: side,
@@ -167,9 +315,15 @@ export function GttForm(p: {
         </>
       )}
 
-      <FieldGroup field="qty" mistake={mistake('qty')} errorId="gtt-qty-error">
-        <Field label={meta.lots ? 'Lots' : 'Quantity'}>
-          <Input
+      <View style={styles.row}>
+        <FieldGroup
+          field="qty"
+          mistake={mistake('qty')}
+          errorId="gtt-qty-error"
+          style={styles.cell}
+        >
+          <V3Input
+            label={meta.lots ? 'Lots' : 'Quantity'}
             testID="gtt-qty"
             value={qty}
             keyboardType="number-pad"
@@ -184,28 +338,43 @@ export function GttForm(p: {
               {`${fmtQty(t.qty)} × ${fmtQty(meta.lotsize)} = ${fmtQty(t.qty * meta.lotsize)}`}
             </Text>
           ) : null}
-        </Field>
-      </FieldGroup>
-
-      {FIELDS[t.type].map((f) => (
-        <FieldGroup key={f.key} field={f.key} mistake={mistake(f.key)} errorId={`${f.id}-error`}>
-          <PriceField
-            testID={f.id}
-            label={f.label}
-            value={t[f.key]}
-            meta={meta}
-            onChange={(n) => p.onChange({ [f.key]: n })}
-            onLeave={() => leave(f.key)}
-          />
         </FieldGroup>
+        <View style={styles.cell} />
+      </View>
+
+      {priceRows.map((pair) => (
+        <View key={pair.map((f) => f.key).join('-')} style={styles.row}>
+          {pair.map((f) => (
+            <FieldGroup
+              key={f.key}
+              field={f.key}
+              mistake={mistake(f.key)}
+              errorId={`${f.id}-error`}
+              style={styles.cell}
+            >
+              <PriceField
+                testID={f.id}
+                label={f.label}
+                value={t[f.key]}
+                meta={meta}
+                onChange={(n) => p.onChange({ [f.key]: n })}
+                onLeave={() => leave(f.key)}
+              />
+            </FieldGroup>
+          ))}
+        </View>
       ))}
 
       <View style={styles.ltp}>
-        <Text variant="mono" tone="muted" testID="gtt-ltp">
+        <Text variant="mono" testID="gtt-ltp" style={[styles.ltpText, { color: v.text2 }]}>
           {`LTP ${p.ltp === undefined ? '--' : fmtTick(p.ltp, meta.tick, p.ltp)}`}
         </Text>
         {ltpNote ? (
-          <Text testID="gtt-ltp-note" tone={ltpNote.status ? 'muted' : 'loss'}>
+          <Text
+            testID="gtt-ltp-note"
+            tone={ltpNote.status ? 'muted' : 'loss'}
+            style={styles.ltpNote}
+          >
             {ltpNote.text}
           </Text>
         ) : null}
@@ -218,17 +387,26 @@ export function GttForm(p: {
       {p.semiAuto ? <SemiAutoBlockedBanner message={p.semiAuto} /> : null}
 
       <ViewOnlyNote />
-      <Button
-        testID="gtt-review"
-        title="Review GTT"
-        disabled={!p.canWrite}
-        onPress={() => {
-          setReviewed(true)
-          if (p.issues.length === 0) p.onReview()
-        }}
-      />
+      <View style={styles.review}>
+        <Button
+          testID="gtt-review"
+          title="Review GTT"
+          disabled={!p.canWrite}
+          onPress={() => {
+            setReviewed(true)
+            if (p.issues.length === 0) p.onReview()
+          }}
+        />
+      </View>
     </View>
   )
+}
+
+/** The fields in pairs: a SINGLE's trigger and limit price, an OCO's stop-loss and target pairs. */
+function chunkPairs<T>(items: T[]): T[][] {
+  const rows: T[][] = []
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2))
+  return rows
 }
 
 /** A field and, under it, its mistake once it shows. */
@@ -236,10 +414,11 @@ function FieldGroup(p: {
   field: FieldKey
   mistake: string | undefined
   errorId: string
+  style?: StyleProp<ViewStyle>
   children: ReactNode
 }) {
   return (
-    <View testID={`gtt-field-${p.field}`} style={styles.group}>
+    <View testID={`gtt-field-${p.field}`} style={[styles.group, p.style]}>
       {p.children}
       {p.mistake ? (
         <Text testID={p.errorId} tone="loss" variant="caption" style={styles.mistake}>
@@ -261,29 +440,83 @@ function PriceField(p: {
 }) {
   const [text, setText] = useState(() => fieldText(p.value))
   return (
-    <Field label={p.label}>
-      <Input
-        testID={p.testID}
-        value={text}
-        keyboardType="decimal-pad"
-        onChangeText={(s) => {
-          setText(s)
-          p.onChange(numberOf(s))
-        }}
-        onBlur={() => {
-          const n = snapPrice(p.value, p.meta)
-          setText(fieldText(n))
-          p.onChange(n)
-          p.onLeave()
-        }}
-      />
-    </Field>
+    <V3Input
+      testID={p.testID}
+      label={p.label}
+      prefix="₹"
+      value={text}
+      keyboardType="decimal-pad"
+      onChangeText={(s) => {
+        setText(s)
+        p.onChange(numberOf(s))
+      }}
+      onBlur={() => {
+        const n = snapPrice(p.value, p.meta)
+        setText(fieldText(n))
+        p.onChange(n)
+        p.onLeave()
+      }}
+    />
   )
 }
 
 const styles = StyleSheet.create({
-  form: { gap: 14 },
+  form: { gap: 16 },
+  row: { flexDirection: 'row', gap: 12 },
+  cell: { flex: 1, minWidth: 0 },
   group: { gap: 4 },
-  mistake: { fontSize: 13 },
+  field: { gap: 6 },
+  label: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    letterSpacing: 0.72,
+    textTransform: 'uppercase',
+  },
+  track: { flexDirection: 'row', height: 44, padding: 2, borderRadius: 6 },
+  seg: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  segText: { fontSize: 14, fontWeight: '500', lineHeight: 20 },
+  sideRow: { flexDirection: 'row', gap: 8 },
+  side: {
+    flex: 1,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  sideText: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 11,
+    borderWidth: 1,
+    borderRadius: 6,
+  },
+  inputText: {
+    flex: 1,
+    minWidth: 0,
+    padding: 0,
+    textAlign: 'right',
+    fontSize: 14,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+  },
+  prefix: { fontSize: 14, lineHeight: 20 },
+  // The board's error line: sans 12 on 16.
+  mistake: { fontSize: 12, lineHeight: 16 },
   ltp: { gap: 4 },
+  ltpText: { fontSize: 12, lineHeight: 16 },
+  // The board's LTP note: sans 14 on 20.
+  ltpNote: { fontSize: 14, lineHeight: 20 },
+  review: { paddingTop: 4 },
 })

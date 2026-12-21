@@ -52,7 +52,8 @@ import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { GttForm } from '../components/GttForm'
+import { useTheme } from '~/ui/theme'
+import { GttForm, gttTicketLook } from '../components/GttForm'
 import { GttHead } from '../components/GttHead'
 import {
   changeLine,
@@ -126,8 +127,13 @@ export function GttTicketScreen({
   mode: { kind: 'new'; params: GttParams } | { kind: 'modify'; triggerId: string }
 }) {
   const router = useRouter()
+  const { scheme } = useTheme()
+  const v = gttTicketLook(scheme)
   return (
-    <View style={styles.fill} testID="gtt-screen">
+    <View style={[styles.fill, { backgroundColor: v.overlay }]} testID="gtt-screen">
+      <View style={styles.grabber}>
+        <View style={[styles.grabberBar, { backgroundColor: v.lineStrong }]} />
+      </View>
       <GttHead
         title={mode.kind === 'new' ? 'Create GTT' : 'Modify GTT'}
         onClose={() => router.back()}
@@ -245,20 +251,23 @@ function Listed({
 /** Why there is no GTT to fill in, under the contract's name when there is one. */
 function Refused({ at, text }: { at?: { exchange: string; symbol: string }; text: string }) {
   return (
-    <View style={styles.body}>
+    <View style={styles.section}>
       {at ? <Title exchange={at.exchange} symbol={at.symbol} /> : null}
       <Text testID="gtt-refused">{text}</Text>
     </View>
   )
 }
 
+/** The contract, as the board shows it: the symbol in mono, the name and exchange under it. */
 function Title({ exchange, symbol, name }: { exchange: string; symbol: string; name?: string }) {
+  const { scheme } = useTheme()
+  const v = gttTicketLook(scheme)
   return (
     <View style={styles.title}>
-      <Text variant="heading" numberOfLines={1}>
+      <Text variant="mono" numberOfLines={1} style={[styles.symbol, { color: v.text }]}>
         {symbol}
       </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
+      <Text variant="mono" numberOfLines={1} style={[styles.subline, { color: v.text3 }]}>
         {name && name !== symbol ? `${name} · ${exchange}` : exchange}
       </Text>
     </View>
@@ -529,17 +538,24 @@ function Gtt({
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
+      contentContainerStyle={{ paddingBottom: 16 + insets.bottom }}
     >
-      <Title exchange={exchange} symbol={symbol} name={meta.name} />
-      {body()}
+      <View style={styles.contract}>
+        <Title exchange={exchange} symbol={symbol} name={meta.name} />
+      </View>
+      <View style={styles.section}>{body()}</View>
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  body: { padding: 16, gap: 16 },
+  fill: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
+  grabber: { alignItems: 'center', paddingTop: 8 },
+  grabberBar: { width: 36, height: 4, borderRadius: 2 },
+  section: { padding: 16, gap: 16 },
+  contract: { paddingHorizontal: 16, paddingTop: 12 },
   title: { gap: 2 },
-  chips: { paddingHorizontal: 16, paddingTop: 10 },
+  symbol: { fontSize: 18, fontWeight: '600', lineHeight: 28 },
+  subline: { fontSize: 12, lineHeight: 16 },
+  chips: { paddingHorizontal: 16, paddingTop: 12 },
 })

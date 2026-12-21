@@ -44,7 +44,7 @@ import { AUTH_OK, fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { earlierOutcome, OTHER_OUT } from './components/ReviewStep'
-import { STILL_SENDING } from './screens/TicketScreen'
+import { STILL_SENDING, ticketLook } from './screens/TicketScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -470,13 +470,14 @@ describe('the head, the chips and Review', () => {
     (StyleSheet.flatten(screen.getByTestId(id).props.style) as { backgroundColor?: string })
       .backgroundColor
 
-  test("the head takes the side's colour and names the side", async () => {
+  test("the head carries the side's colour as a rule and names the side", async () => {
     await setup()
     await open(RELIANCE)
-    expect(bg('ticket-head')).toBe(trade.buy)
+    expect(bg('ticket-head-rule')).toBe(trade.buy)
+    expect(bg('ticket-head')).toBeUndefined()
     expect(text('ticket-head-side')).toBe('BUY')
     await press('ticket-side-sell')
-    expect(bg('ticket-head')).toBe(trade.sell)
+    expect(bg('ticket-head-rule')).toBe(trade.sell)
     expect(text('ticket-head-side')).toBe('SELL')
   })
 
@@ -1921,5 +1922,37 @@ describe('order events', () => {
     await confirm()
     expect(screen.getByText('Order placed')).toBeTruthy()
     expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+// The v3 ticket's look, pinned to the Paper board "Order ticket / Live light" and "/ Live dark"
+// (file "OpenAlgo Mobile v3"). If the board changes, change both.
+describe('the v3 ticket look', () => {
+  test('Live dark', () => {
+    expect(ticketLook('dark')).toEqual({
+      canvas: '#040404',
+      sheet: '#171717',
+      line: '#1e1e1e',
+      lineStrong: '#3d3d3d',
+      text: '#f3f3f3',
+      text2: '#ababab',
+      text3: '#828282',
+      buy: '#5ea1ff',
+      sell: '#fe973b',
+    })
+  })
+
+  test('Live light', () => {
+    expect(ticketLook('light')).toEqual({
+      canvas: '#f5f5f5',
+      sheet: '#ffffff',
+      line: '#e3e3e3',
+      lineStrong: '#cacaca',
+      text: '#0f0f0f',
+      text2: '#525252',
+      text3: '#6e6e6e',
+      buy: '#1957d2',
+      sell: '#c14900',
+    })
   })
 })

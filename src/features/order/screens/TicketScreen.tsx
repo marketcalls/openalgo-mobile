@@ -1,4 +1,4 @@
-// The order ticket (design 7.10), a form sheet under a head in the side's colour (with its close
+// The order ticket (design 7.10), a form sheet under a head with the side's 4 px rule (and its close
 // button) and the tabs header's chips: edit, then a review that reads the server's mode again and
 // shows it, then one send, then what came of it. The send goes through the order safety of T10:
 // the mode read before it, the live confirm, one request at a time, never retried. An outcome that
@@ -6,7 +6,7 @@
 // fills the ticket in but cannot review it; the reason shows over Review.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { hasEndpoint } from '~/core/capabilities/gates'
 import { ENDPOINTS } from '~/core/http/endpoints'
@@ -50,12 +50,14 @@ import { useTrading } from '~/market/trading'
 import type { Side, Strategy, TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { ResultView } from '../components/ResultView'
 import { ReviewStep } from '../components/ReviewStep'
 import { TicketForm } from '../components/TicketForm'
-import { TicketHead } from '../components/TicketHead'
 import { useMarginPreview } from '../hooks/useMarginPreview'
 
 type Step =
@@ -86,9 +88,38 @@ function breakdown(plan: Extract<OrderPlan, { kind: 'split' }>): string {
   return [head, ...rest.map(fmtQty)].join(' + ')
 }
 
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+const CLOSE: IconName = { ios: 'xmark', android: 'close' }
+
+/**
+ * The v3 order ticket's colours for one look (Paper "Order ticket / Live light" and "/ Live
+ * dark"): the sheet on the overlay over the canvas, the side's 4 px rule (the head is not filled
+ * with the side), the line under the chips. Buy is blue and sell orange.
+ */
+export function ticketLook(scheme: Scheme) {
+  const r = tokens.roles[scheme]
+  const trade = tokens.trade[scheme]
+  return {
+    canvas: r.canvas,
+    sheet: r.overlay,
+    line: r.line,
+    lineStrong: r.lineStrong,
+    text: r.text,
+    text2: r.text2,
+    text3: r.text3,
+    buy: trade.buy,
+    sell: trade.sell,
+  }
+}
+
 export function TicketScreen({ params }: { params: TicketParams }) {
+  const { scheme } = useTheme()
   return (
-    <View style={styles.fill} testID="ticket-screen">
+    <View
+      style={[styles.fill, { backgroundColor: ticketLook(scheme).canvas }]}
+      testID="ticket-screen"
+    >
       {isQuoteOnly(params.exchange) ? (
         <Refused params={params} issue="quote_only" />
       ) : (
@@ -99,8 +130,65 @@ export function TicketScreen({ params }: { params: TicketParams }) {
 }
 
 /**
- * The head in the side's colour (none for a ticket that cannot trade), then the broker banner and
- * the tabs header's chips, over the ticket's body.
+ * The head of the v3 ticket: a 4 px rule in the side's colour (none for a ticket that cannot
+ * trade), the grabber, the side and the symbol with the name and exchange under them, and the
+ * close button.
+ */
+function OrderHead(p: {
+  side?: Side
+  exchange: string
+  symbol: string
+  name?: string
+  onClose: () => void
+}) {
+  const { scheme } = useTheme()
+  const v = ticketLook(scheme)
+  const sideColor = p.side === 'BUY' ? v.buy : p.side === 'SELL' ? v.sell : undefined
+  const sub = p.name && p.name !== p.symbol ? `${p.name} · ${p.exchange}` : p.exchange
+  return (
+    <View>
+      {sideColor ? (
+        <View testID="ticket-head-rule" style={[styles.rule, { backgroundColor: sideColor }]} />
+      ) : null}
+      <View style={styles.grabber}>
+        <View style={[styles.bar, { backgroundColor: v.lineStrong }]} />
+      </View>
+      <View testID="ticket-head" style={styles.head}>
+        <View style={styles.headText}>
+          <View style={styles.headLine}>
+            {p.side ? (
+              <Text
+                testID="ticket-head-side"
+                style={[styles.mono, styles.side, { color: sideColor }]}
+              >
+                {p.side}
+              </Text>
+            ) : null}
+            <Text numberOfLines={1} style={[styles.mono, styles.symbol, { color: v.text }]}>
+              {p.symbol}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={[styles.mono, styles.caption, { color: v.text3 }]}>
+            {sub}
+          </Text>
+        </View>
+        <Pressable
+          testID="ticket-close"
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={p.onClose}
+          style={styles.close}
+        >
+          <Icon name={CLOSE} size={20} color={v.text2} />
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
+/**
+ * The head, then the broker banner and the tabs header's chips over a line, over the ticket's
+ * body, on the sheet.
  */
 function Frame(p: {
   side?: Side
@@ -110,9 +198,11 @@ function Frame(p: {
   children: ReactNode
 }) {
   const router = useRouter()
+  const { scheme } = useTheme()
+  const v = ticketLook(scheme)
   return (
-    <>
-      <TicketHead
+    <View testID="ticket-sheet" style={[styles.sheet, { backgroundColor: v.sheet }]}>
+      <OrderHead
         side={p.side}
         exchange={p.exchange}
         symbol={p.symbol}
@@ -120,11 +210,11 @@ function Frame(p: {
         onClose={() => router.back()}
       />
       <BrokerBanner />
-      <View style={styles.chips}>
+      <View style={[styles.chips, { borderBottomColor: v.line }]}>
         <ModeChips />
       </View>
       {p.children}
-    </>
+    </View>
   )
 }
 
@@ -458,7 +548,31 @@ function Ticket({ params, meta }: { params: TicketParams; meta: InstrumentMeta }
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, paddingTop: 8 },
+  sheet: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
+  rule: { height: 4 },
+  grabber: { alignItems: 'center', paddingTop: 6 },
+  bar: { width: 36, height: 4, borderRadius: 2 },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingTop: 4,
+  },
+  headText: { flex: 1, minWidth: 0, gap: 2, paddingTop: 6 },
+  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  mono: { fontFamily: MONO_FONT },
+  side: { flexShrink: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  symbol: { flexShrink: 1, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  caption: { fontSize: 12, lineHeight: 16 },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  chips: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
   body: { padding: 16, gap: 16 },
-  chips: { paddingHorizontal: 16, paddingTop: 10 },
 })

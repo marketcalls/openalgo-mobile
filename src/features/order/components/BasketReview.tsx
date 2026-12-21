@@ -36,7 +36,8 @@ import { fmtPrice, fmtQty } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import {
   type BasketOutcome,
   basketCounts,
@@ -48,6 +49,30 @@ import { canConfirm, earlierOutcome, OTHER_OUT } from './ReviewStep'
 
 /** Dense numeric rows stop growing with the OS font scale here (G9). */
 const MAX_SCALE = 1.3
+
+/**
+ * The basket review's colours for a look: the summary box's canvas and hairline, the text tones,
+ * buy and sell for the legs' sides, profit and loss, and the warning for the legging risk and an
+ * unclear leg. Pinned to the v3 palette in tokens.roles, tokens.trade and tokens.status (file
+ * "OpenAlgo Mobile v3"; the order ticket's review board a6UE carries the same summary box).
+ */
+export function basketReviewLook(scheme: Scheme) {
+  const r = tokens.roles[scheme]
+  const trade = tokens.trade[scheme]
+  const status = tokens.status[scheme]
+  return {
+    canvas: r.canvas,
+    line: r.line,
+    text: r.text,
+    text2: r.text2,
+    text3: r.text3,
+    buy: trade.buy,
+    sell: trade.sell,
+    profit: trade.profit,
+    loss: trade.loss,
+    warning: status.warning,
+  }
+}
 const INFO: IconName = { ios: 'info.circle', android: 'info' }
 const READING_BOOK = 'Reading the order book'
 const UNKNOWN_LEG = 'A leg is expired or unknown here, so the basket cannot be sent.'
@@ -221,7 +246,8 @@ export function BasketReview(p: {
   const legs = spec.legs
   const s = useServices()
   const router = useRouter()
-  const { c, status } = useTheme()
+  const { c, scheme } = useTheme()
+  const look = basketReviewLook(scheme)
   const sub = useBasketSubmit({ spec, onBegin: p.onBegin, onOutcome: p.onOutcome })
   const margin = useBasketMargin(legs)
   /** The MARKET legs' LTPs, by quote key, as their rows hear them. */
@@ -332,7 +358,7 @@ export function BasketReview(p: {
     )
   }
 
-  const leggingColor = sub.mode === 'live' ? status.onWarning : c.mutedForeground
+  const leggingColor = sub.mode === 'live' ? look.warning : c.mutedForeground
   return (
     <View testID="basket-review" style={styles.fill}>
       {outcome?.kind === 'placed' && outcome.liveSurprise ? (
@@ -389,19 +415,25 @@ export function BasketReview(p: {
           after(outcome)
         ) : (
           <>
-            <Text testID="basket-net" variant="mono" maxFontSizeMultiplier={MAX_SCALE}>
-              {netLine(net)}
-            </Text>
-            {margin !== null ? (
-              <Text
-                testID="basket-margin"
-                variant="mono"
-                tone="muted"
-                maxFontSizeMultiplier={MAX_SCALE}
-              >
-                {`Margin ≈ ₹${fmtPrice(margin)}`}
+            {/* the board's summary box: the net and the margin, on the canvas with a hairline */}
+            <View
+              testID="basket-summary"
+              style={[styles.summary, { backgroundColor: look.canvas, borderColor: look.line }]}
+            >
+              <Text testID="basket-net" variant="mono" maxFontSizeMultiplier={MAX_SCALE}>
+                {netLine(net)}
               </Text>
-            ) : null}
+              {margin !== null ? (
+                <Text
+                  testID="basket-margin"
+                  variant="mono"
+                  tone="muted"
+                  maxFontSizeMultiplier={MAX_SCALE}
+                >
+                  {`Margin ≈ ₹${fmtPrice(margin)}`}
+                </Text>
+              ) : null}
+            </View>
             {legs.length >= 2 ? (
               <View testID="basket-legging" style={styles.legging}>
                 <Icon name={INFO} size={14} color={leggingColor} />
@@ -456,7 +488,8 @@ function LegRow(p: {
   onUnknown(i: number, unknown: boolean): void
 }) {
   const { leg, n, onUnknown } = p
-  const { c, trade, status } = useTheme()
+  const { c, trade, scheme } = useTheme()
+  const look = basketReviewLook(scheme)
   const inst = useInstrument(leg.exchange, leg.symbol)
   useEffect(() => onUnknown(n - 1, inst.unknown), [onUnknown, n, inst.unknown])
   const [open, setOpen] = useState(false)
@@ -471,11 +504,7 @@ function LegRow(p: {
   const side = leg.action === 'BUY' ? 'Buy' : 'Sell'
   const line = p.line
   const lineColor =
-    line?.tone === 'failed'
-      ? c.destructive
-      : line?.tone === 'unclear'
-        ? status.onWarning
-        : c.foreground
+    line?.tone === 'failed' ? c.destructive : line?.tone === 'unclear' ? look.warning : c.foreground
   return (
     <View testID={`basket-leg-${n}`} style={[styles.legWrap, { borderColor: c.border }]}>
       <View
@@ -578,6 +607,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12 },
   terms: { alignItems: 'flex-end', gap: 2 },
   footer: { gap: 8, paddingTop: 12, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  summary: { gap: 4, padding: 12, borderRadius: 6, borderWidth: 1, borderStyle: 'solid' },
   legging: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   leggingText: { flexShrink: 1 },
 })
