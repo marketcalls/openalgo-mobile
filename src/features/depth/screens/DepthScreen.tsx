@@ -6,7 +6,7 @@
 // (volume, average, last quantity); an expired or unknown contract shows only that, and takes no
 // feed slot (ruling 8). A book that does not come is a read error, with a retry (design 7.11).
 import { type Href, useRouter } from 'expo-router'
-import { Platform, ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { istClock } from '~/core/realtime/marketHours'
 import { type Quote, quoteKey } from '~/core/realtime/protocol'
@@ -63,6 +63,14 @@ export function depthLook(scheme: Scheme) {
 
 // The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in.
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/**
+ * A quote figure's cell: the board's 126 dp, wider at a larger OS font so the widest figure (a
+ * 14-character volume, 1,23,45,67,890, in the mono face at 14 sp: 118 dp at 1.0) and the widest
+ * label (LOWER CIRCUIT, 104 dp at 1.0) keep one line. At 360 dp and font 1.3 a cell is 156 dp, two
+ * to a row; the board's 126 held neither the volume (153 dp) nor the label (136).
+ */
+const statWidth = (fontScale: number) => Math.max(126, Math.ceil(120 * fontScale))
 
 type Key = { exchange: string; symbol: string }
 
@@ -244,8 +252,9 @@ function Header(p: Key & { name?: string; q: Quote | undefined }) {
 function Stat({ testID, label, value }: { testID: string; label: string; value: string }) {
   const { scheme } = useTheme()
   const v = depthLook(scheme)
+  const { fontScale } = useWindowDimensions()
   return (
-    <View style={styles.stat}>
+    <View style={[styles.stat, { width: statWidth(fontScale) }]}>
       <Text variant="caption" style={[styles.statLabel, { color: v.text3 }]}>
         {label}
       </Text>
@@ -275,7 +284,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, paddingTop: 12, borderTopWidth: 1 },
-  stat: { width: 126, flexShrink: 0, gap: 2 },
+  // as wide as statWidth: the board's 126 at the default font size
+  stat: { flexShrink: 0, gap: 2 },
   statLabel: {
     fontSize: 12,
     lineHeight: 16,
