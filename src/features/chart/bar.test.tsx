@@ -3,7 +3,7 @@
 // ready or for an instrument that takes no orders (RF 3).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { Dimensions, StyleSheet } from 'react-native'
-import { ChartBar, type ChartBarProps } from './components/ChartBar'
+import { ChartBar, type ChartBarProps, chartBarLook } from './components/ChartBar'
 import { ORDER_COOLDOWN_MS } from './model/bar'
 
 let onTrade: jest.Mock
@@ -252,4 +252,20 @@ test('until the page is ready, Indicators is disabled and BUY and SELL are absen
   expect(screen.getByTestId('chart-bar-buy')).toBeTruthy()
   await fireEvent.press(screen.getByTestId('chart-bar-indicators'))
   expect(onIndicators).toHaveBeenCalledTimes(1)
+})
+
+test("until the page is ready, Draw's and Indicators' words are text 3 at 400; then text 2 at 500", async () => {
+  // 412 dp at font 1.0: the words show (the app's default look is Live dark)
+  windowOf(412, 1)
+  const look = chartBarLook('dark')
+  const word = (name: string) =>
+    StyleSheet.flatten(within(screen.getByRole('button', { name })).getByText(name).props.style)
+  await render(<ChartBar {...props({ ready: false, onDraw: jest.fn() })} />)
+  for (const name of ['Draw', 'Indicators']) {
+    expect([name, word(name)]).toMatchObject([name, { color: look.text3, fontWeight: '400' }])
+  }
+  await screen.rerender(<ChartBar {...props({ ready: true, onDraw: jest.fn() })} />)
+  for (const name of ['Draw', 'Indicators']) {
+    expect([name, word(name)]).toMatchObject([name, { color: look.text2, fontWeight: '500' }])
+  }
 })

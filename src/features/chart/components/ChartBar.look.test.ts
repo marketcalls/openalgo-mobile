@@ -1,5 +1,5 @@
 import { tokens } from '~/ui/v3-tokens'
-import { chartBarLook, controlInk } from './ChartBar'
+import { chartBarLook, controlInk, controlWeight } from './ChartBar'
 
 // WCAG relative luminance and contrast ratio, for the text the chart bar draws.
 const channel = (hex: string, i: number) => {
@@ -66,6 +66,22 @@ describe('the chart bar stays readable', () => {
         ink: look.text2,
       })
       expect(contrast(look.text3, look.overlay)).toBeLessThan(contrast(look.text2, look.overlay))
+    },
+  )
+
+  // Review 2026-12-21: text 3 alone sits only 1.53:1 (light) and 1.67:1 (dark) from the live text
+  // 2, so a disabled Draw or Indicators read as live before the chart was ready. Its word also
+  // drops a weight, 500 to 400, the way a disabled Button's label drops to the muted colour.
+  test.each(['light', 'dark'] as const)(
+    "Live %s: a disabled control's word is lighter than a live one's, 400 to the board's 500",
+    (scheme) => {
+      expect(controlWeight({ disabled: false })).toBe('500')
+      expect(controlWeight({ disabled: true })).toBe('400')
+      // text 3 is the quietest grey of the palette that keeps a word at 4.5:1 on the bar: the
+      // edge grey, the next one down, is under it, so the colour cannot recede further
+      const look = chartBarLook(scheme)
+      expect(contrast(look.text3, look.overlay)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(tokens.roles[scheme].edge, look.overlay)).toBeLessThan(4.5)
     },
   )
 })

@@ -23,7 +23,7 @@
 //   tap meant for Indicators does not land on BUY (anti-goal 1).
 // - The board draws no disabled control. Before the page is ready a control's word or icon takes
 //   the quieter text 3 at full strength (text 2 on Draw's plate if the tools are out), where 0.3.0
-//   faded the whole control to 40%, which took its word under 4.5:1.
+//   faded the whole control to 40%, which took its word under 4.5:1; a word also drops to 400.
 import { type JSX, useRef } from 'react'
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
@@ -121,6 +121,15 @@ export function controlInk(
     return { plate: look.accentSoft, ink: state.disabled ? look.text2 : look.accent }
   }
   return { plate: 'transparent', ink: state.disabled ? look.text3 : look.text2 }
+}
+
+/**
+ * Draw's, Indicators' or More's word weight: the board's 500, or 400 while disabled. Text 3 alone
+ * sits only 1.53:1 (light) or 1.67:1 (dark) from the live text 2, and it is the quietest grey that
+ * keeps the word at 4.5:1 on the bar, so the lighter word is the disabled control's second cue.
+ */
+export function controlWeight(state: { disabled: boolean }): '400' | '500' {
+  return state.disabled ? '400' : '500'
 }
 
 export type ChartBarProps = {
@@ -326,7 +335,7 @@ function Control(p: {
           <Text
             maxFontSizeMultiplier={MAX_SCALE}
             numberOfLines={1}
-            style={[styles.word, { color: ink }]}
+            style={[styles.word, { color: ink, fontWeight: controlWeight({ disabled }) }]}
           >
             {p.label}
           </Text>
