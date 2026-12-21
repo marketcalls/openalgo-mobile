@@ -4,6 +4,7 @@
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Icon, type IconName } from '~/ui/Icon'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 
 export const UP: IconName = { ios: 'arrow.up', android: 'arrow_upward' }
 export const DOWN: IconName = { ios: 'arrow.down', android: 'arrow_downward' }
@@ -67,8 +68,10 @@ export function EditButton(p: {
   style?: ViewStyle
   onPress: () => void
 }) {
-  const { c } = useTheme()
-  const color = p.danger ? c.destructive : c.foreground
+  const { c, scheme } = useTheme()
+  // v3 board (Watchlist / Live dark, Edit): the reorder control is muted text (text 3) and the
+  // remove control is the loss colour, both drawn without a fill.
+  const color = p.danger ? c.destructive : tokens.roles[scheme].text3
   return (
     <Pressable
       testID={p.testID}

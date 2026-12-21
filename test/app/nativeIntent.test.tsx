@@ -2,7 +2,7 @@
 // too (a `url` listener that never fires), and the first mock required stays.
 import 'expo-linking'
 import { render } from '@testing-library/react-native'
-import { ExpoRoot, router, Slot, useLocalSearchParams } from 'expo-router'
+import { ExpoRoot, type Href, router, Slot, useLocalSearchParams } from 'expo-router'
 import { getMockContext } from 'expo-router/build/testing-library/mock-config'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { Text } from 'react-native'
@@ -198,7 +198,7 @@ describe('a link while the app runs', () => {
 
 test('in the app, router.push still opens the ticket with its values', async () => {
   await renderRouter(routes, { initialUrl: '/chart/NSE%3ASBIN' })
-  await act(async () => router.push(ticketHref(SELL)))
+  await act(async () => router.push(ticketHref(SELL) as Href))
   expect(screen.getByTestId('ticket')).toHaveTextContent('"action":"SELL"', { exact: false })
   expect(screen.getByTestId('ticket')).toHaveTextContent('"quantity":"1000"', { exact: false })
   expect(screen.queryByTestId('toast')).toBeNull()

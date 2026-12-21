@@ -24,6 +24,7 @@ import { loadWatchlists, saveWatchlists } from '~/market/watchlists/store'
 import { ToastHost } from '~/ui/Toast'
 import * as themeModule from '~/ui/theme'
 import { buildTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { newGroupId, newListId, useSeedQuotes } from './api'
@@ -603,10 +604,10 @@ describe('WatchlistScreen', () => {
     expect(screen.getByTestId('wl-count')).toHaveTextContent('7/250')
     const tab = screen.getByTestId('wl-tab-default')
     expect(tab).toBeSelected()
-    // the theme's tab underline, as Search's categories have (UX review 2026-12-07)
+    // the v3 board's accent underline on the selected list (Watchlist / Live dark)
     expect(tab).toHaveStyle({
       borderBottomWidth: 2,
-      borderBottomColor: buildTheme('dark').ui.tabIndicator,
+      borderBottomColor: tokens.roles.dark.accent,
     })
     expect(tab).toHaveTextContent('Watchlist')
   })
@@ -1792,4 +1793,27 @@ describe.each([
     await h.flush()
     expect(screen.getByTestId('watch-ltp-NSE-RELIANCE')).toHaveStyle({ color: want.profit })
   })
+})
+
+// The v3 board "Watchlist / Live light" (a6L1) and "Watchlist / Live dark" (a6KO): the screen's
+// ground is the surface (Body a6L2.f / a6KP.f), the edit hint sits on the line and muted text.
+describe('WatchlistScreen v3 board, literal look values', () => {
+  test.each([
+    ['light', { surface: '#ffffff', line: '#e3e3e3', muted: '#6e6e6e' }],
+    ['dark', { surface: '#0a0a0a', line: '#1e1e1e', muted: '#828282' }],
+  ] as const)(
+    '%s look: the screen ground, the edit hint line and its muted text',
+    async (scheme, want) => {
+      jest.spyOn(themeModule, 'useTheme').mockImplementation(() => buildTheme(scheme))
+      const h = setup()
+      await render(h.wrap(<WatchlistScreen />))
+      await settle()
+      expect(screen.getByTestId('watchlist-screen')).toHaveStyle({ backgroundColor: want.surface })
+      await fireEvent.press(screen.getByTestId('wl-edit'))
+      expect(screen.getByTestId('wl-edit-hint')).toHaveStyle({
+        borderBottomColor: want.line,
+        color: want.muted,
+      })
+    },
+  )
 })
