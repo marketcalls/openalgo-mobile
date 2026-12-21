@@ -25,8 +25,8 @@ export type ChromePalette = {
   tabIndicator: string
   /** The hairline under the pinned header and between sections. */
   divider: string
-  /** A switch that is off; null keeps the platform's own colours (the light theme's read well). */
-  switchOff: { track: string; thumb: string } | null
+  /** The off track and knob of the Switch, in both looks (v3 edge grey and text). */
+  switchOff: { track: string; thumb: string }
   /** The tint behind a price that just ticked up or down. */
   flashUp: string
   flashDown: string
@@ -55,8 +55,8 @@ function chrome(scheme: Scheme): ChromePalette {
     tabPill: dark ? '#404040' : '#e5e5e5',
     tabIndicator: c.foreground,
     divider: c.border,
-    // neutral-500 track (4:1 on the dark background) under a neutral-200 thumb
-    switchOff: dark ? { track: '#737373', thumb: '#e5e5e5' } : null,
+    // v3 Switch off: the edge grey as the track (3:1 on the ground) under the text colour as the knob
+    switchOff: { track: tokens.roles[scheme].edge, thumb: tokens.roles[scheme].text },
     // light enough that the profit or loss text on it keeps four fifths of its contrast
     flashUp: withAlpha(trade.profit, dark ? 0.15 : 0.1),
     flashDown: withAlpha(trade.loss, dark ? 0.15 : 0.1),

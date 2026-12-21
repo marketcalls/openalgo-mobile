@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
 import { Text } from './Text'
 import { useTheme, withAlpha } from './theme'
+import { tokens } from './v3-tokens'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'buy' | 'sell'
 
@@ -32,12 +33,15 @@ export function Button({
   testID?: string
 }) {
   const { c, trade, scheme } = useTheme()
+  // Paper "OpenAlgo Mobile v3" Button: solid fills take their on-fill text; a secondary is raised
+  // with a hairline border. Buy is v3 blue and sell v3 orange; destructive is the loss red.
+  const roles = tokens.roles[scheme]
   const colors = {
-    primary: { bg: c.primary, fg: c.primaryForeground },
-    secondary: { bg: c.secondary, fg: c.secondaryForeground },
-    destructive: { bg: c.destructive, fg: '#ffffff' },
-    buy: { bg: trade.buy, fg: trade.onBuy },
-    sell: { bg: trade.sell, fg: trade.onSell },
+    primary: { bg: c.primary, fg: c.primaryForeground, bd: 'transparent' },
+    secondary: { bg: c.secondary, fg: c.secondaryForeground, bd: roles.line },
+    destructive: { bg: c.destructive, fg: roles.onFill, bd: 'transparent' },
+    buy: { bg: trade.buy, fg: trade.onBuy, bd: 'transparent' },
+    sell: { bg: trade.sell, fg: trade.onSell, bd: 'transparent' },
   }[variant]
   const inactive = disabled || loading
   const dimmed = disabled && !loading && scheme === 'dark'
@@ -58,7 +62,11 @@ export function Button({
         tapLight()
         onPress()
       }}
-      style={[styles.button, { backgroundColor: fill }, inactive && !dimmed && styles.inactive]}
+      style={[
+        styles.button,
+        { backgroundColor: fill, borderColor: colors.bd },
+        inactive && !dimmed && styles.inactive,
+      ]}
     >
       {loading ? (
         <ActivityIndicator color={colors.fg} />
@@ -72,11 +80,13 @@ export function Button({
 const styles = StyleSheet.create({
   button: {
     minHeight: 48,
-    borderRadius: 8,
-    paddingHorizontal: 16,
+    borderRadius: 6,
+    borderWidth: 1,
+    // Paper's 44 size: 16 less the 1px border
+    paddingHorizontal: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { fontWeight: '600' },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
   inactive: { opacity: 0.5 },
 })
