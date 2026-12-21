@@ -11,6 +11,18 @@ import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { isQuoteOnly, usesLots } from '~/market/instruments/exchanges'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
+
+// The quote details' colours, literal copies of the board's Live dark and Live light tokens. The
+// board is "Instrument sheet / Live dark / Full height" (a6WM, the quote details layer a6WO.bd);
+// the light look has no full-height board, so its values are the same roles in the light tokens.
+const QUOTE_DARK = { line: '#1e1e1e', label: '#828282', value: '#f3f3f3' } as const
+const QUOTE_LIGHT = { line: '#e3e3e3', label: '#6e6e6e', value: '#0f0f0f' } as const
+
+/** The quote details' colours for one look: the hairline above, the labels and the figures. */
+export function quoteLook(scheme: Scheme) {
+  return scheme === 'dark' ? QUOTE_DARK : QUOTE_LIGHT
+}
 
 type Figure = { id: string; label: string; value: string }
 
@@ -48,17 +60,20 @@ function figures(q: Quote | undefined, lots: boolean, traded: boolean): Figure[]
 }
 
 export function QuoteDetails({ exchange, symbol }: { exchange: string; symbol: string }) {
+  const { scheme } = useTheme()
+  const v = quoteLook(scheme)
   const active = useScreenActive()
   const q = useQuote(quoteKey(exchange, symbol), active)
   const stale = useFeedStale()
   return (
-    <View testID="inst-quote-details" style={[styles.grid, { opacity: stale ? 0.5 : 1 }]}>
+    <View
+      testID="inst-quote-details"
+      style={[styles.grid, { borderTopColor: v.line, opacity: stale ? 0.5 : 1 }]}
+    >
       {figures(q, usesLots(exchange), !isQuoteOnly(exchange)).map((f) => (
         <View key={f.id} style={styles.cell}>
-          <Text variant="caption" tone="muted">
-            {f.label}
-          </Text>
-          <Text variant="mono" testID={`inst-q-${f.id}`}>
+          <Text style={[styles.label, { color: v.label }]}>{f.label}</Text>
+          <Text testID={`inst-q-${f.id}`} style={[styles.value, { color: v.value }]}>
             {f.value}
           </Text>
         </View>
@@ -67,7 +82,23 @@ export function QuoteDetails({ exchange, symbol }: { exchange: string; symbol: s
   )
 }
 
+// The board's layout: a hairline above, three figures to a row at 126px, 12px between rows; a label
+// in the 12px caption (uppercase, 0.06em, medium) over its figure in 14px mono.
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
-  cell: { width: '33%', gap: 2 },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 12,
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
+  cell: { width: 126, flexShrink: 0, gap: 2 },
+  label: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
+    textTransform: 'uppercase',
+  },
+  value: { fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
 })

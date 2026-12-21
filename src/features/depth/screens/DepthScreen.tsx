@@ -6,7 +6,7 @@
 // (volume, average, last quantity); an expired or unknown contract shows only that, and takes no
 // feed slot (ruling 8). A book that does not come is a read error, with a retry (design 7.11).
 import { type Href, useRouter } from 'expo-router'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { istClock } from '~/core/realtime/marketHours'
 import { type Quote, quoteKey } from '~/core/realtime/protocol'
@@ -30,10 +30,39 @@ import { Change } from '~/ui/Change'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { DepthPanel } from '../components/DepthPanel'
 
 /** The footer's own padding above and below its buttons, before the safe-area inset. */
 const FOOTER_PAD = 12
+
+// The depth screen's colours, literal copies of the board's Live dark and Live light values
+// (Paper file "OpenAlgo Mobile v3", boards "Market depth / Live dark" a6X1 and "/ Live light" a6XE:
+// the body and footer on the surface, the title, quote and stats, the hairlines above the stats).
+const DEPTH_DARK = {
+  surface: '#0a0a0a',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  text3: '#828282',
+  profit: '#3ddf7d',
+  loss: '#ff5e5e',
+} as const
+const DEPTH_LIGHT = {
+  surface: '#ffffff',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  text3: '#6e6e6e',
+  profit: '#007a34',
+  loss: '#cd1622',
+} as const
+
+/** The depth screen's colours for one look: the surface, the hairlines, the text and the gain and loss. */
+export function depthLook(scheme: Scheme) {
+  return scheme === 'dark' ? DEPTH_DARK : DEPTH_LIGHT
+}
+
+// The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in.
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 type Key = { exchange: string; symbol: string }
 
@@ -49,8 +78,12 @@ export function DepthScreen({ exchange, symbol }: Key) {
   const refused = useIsUnknown(exchange, symbol)
   const inst = useInstrument(exchange, symbol)
   const name = inst.meta?.name
+  const { scheme } = useTheme()
   return (
-    <View style={styles.fill} testID="depth-screen">
+    <View
+      style={[styles.fill, { backgroundColor: depthLook(scheme).surface }]}
+      testID="depth-screen"
+    >
       <BrokerBanner />
       <View style={styles.chips}>
         <ModeChips />
@@ -88,6 +121,7 @@ function Depth(p: Key & { name?: string }) {
   const blocked = useBrokerBlocked()
   const viewOnly = useViewOnly()
   const insets = useSafeAreaInsets()
+  const { scheme } = useTheme()
   // The panel holds the book subscription; the header only reads its quote (ruling 31).
   const q = useQuote(quoteKey(exchange, symbol), active)
   const open = (t: TicketParams) => router.push(ticketHref(t) as Href)
@@ -103,7 +137,10 @@ function Depth(p: Key & { name?: string }) {
       {/* The home indicator or gesture bar sits under the screen's bottom edge. */}
       <View
         testID="depth-footer"
-        style={[styles.footer, { paddingBottom: FOOTER_PAD + insets.bottom }]}
+        style={[
+          styles.footer,
+          { backgroundColor: depthLook(scheme).surface, paddingBottom: FOOTER_PAD + insets.bottom },
+        ]}
       >
         <ViewOnlyNote />
         <View style={styles.pair}>
@@ -132,12 +169,14 @@ function Depth(p: Key & { name?: string }) {
 }
 
 function Title({ exchange, symbol, name }: Key & { name?: string }) {
+  const { scheme } = useTheme()
+  const v = depthLook(scheme)
   return (
     <View style={styles.title}>
-      <Text variant="heading" numberOfLines={1}>
+      <Text variant="heading" numberOfLines={1} style={[styles.symbol, { color: v.text }]}>
         {symbol}
       </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
+      <Text variant="caption" numberOfLines={1} style={[styles.name, { color: v.text3 }]}>
         {name ? `${name} · ${exchange}` : exchange}
       </Text>
     </View>
@@ -153,6 +192,8 @@ function Header(p: Key & { name?: string; q: Quote | undefined }) {
   const openOrBack = useOpenOrBack()
   const stale = useFeedStale()
   const traded = !isQuoteOnly(exchange)
+  const { scheme } = useTheme()
+  const v = depthLook(scheme)
   return (
     <View style={styles.header}>
       <View style={styles.titleRow}>
@@ -164,12 +205,14 @@ function Header(p: Key & { name?: string; q: Quote | undefined }) {
           onPress={() => openOrBack('chart/[key]', p, chartHref(exchange, symbol))}
         />
       </View>
-      <View style={{ opacity: stale ? 0.5 : 1 }}>
-        <Text variant="title" testID="depth-ltp" style={styles.ltp}>
-          {fmtPrice(q?.ltp)}
-        </Text>
-        <Change change={q?.change} pct={q?.changePct} testID="depth-change" />
-        <View style={styles.stats}>
+      <View style={[styles.quoteBlock, { opacity: stale ? 0.5 : 1 }]}>
+        <View style={styles.quote}>
+          <Text variant="title" testID="depth-ltp" style={[styles.ltp, { color: v.text }]}>
+            {fmtPrice(q?.ltp)}
+          </Text>
+          <Change change={q?.change} pct={q?.changePct} testID="depth-change" />
+        </View>
+        <View style={[styles.stats, { borderTopColor: v.line }]}>
           <Stat testID="depth-open" label="Open" value={fmtPrice(q?.open)} />
           <Stat testID="depth-high" label="High" value={fmtPrice(q?.high)} />
           <Stat testID="depth-low" label="Low" value={fmtPrice(q?.low)} />
@@ -199,28 +242,49 @@ function Header(p: Key & { name?: string; q: Quote | undefined }) {
 }
 
 function Stat({ testID, label, value }: { testID: string; label: string; value: string }) {
+  const { scheme } = useTheme()
+  const v = depthLook(scheme)
   return (
     <View style={styles.stat}>
-      <Text variant="caption" tone="muted">
+      <Text variant="caption" style={[styles.statLabel, { color: v.text3 }]}>
         {label}
       </Text>
-      <Text variant="mono" testID={testID}>
+      <Text variant="mono" testID={testID} style={[styles.statValue, { color: v.text }]}>
         {value}
       </Text>
     </View>
   )
 }
 
+// The board's type: the title and quote in the mono face, labels in 12px caps, figures in 14px mono.
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { padding: 16, gap: 16 },
-  header: { gap: 8 },
+  header: { gap: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { flex: 1, minWidth: 0, gap: 2 },
-  ltp: { fontVariant: ['tabular-nums'] },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 8 },
-  stat: { width: '33%', gap: 2 },
+  symbol: { fontFamily: MONO_FONT, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  name: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  quoteBlock: { gap: 16 },
+  quote: { gap: 2 },
+  ltp: {
+    fontFamily: MONO_FONT,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, paddingTop: 12, borderTopWidth: 1 },
+  stat: { width: 126, flexShrink: 0, gap: 2 },
+  statLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
+    textTransform: 'uppercase',
+  },
+  statValue: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
   chips: { paddingHorizontal: 16, paddingTop: 8 },
   footer: { gap: 8, paddingHorizontal: 16, paddingTop: FOOTER_PAD },
-  pair: { flexDirection: 'row', gap: 12 },
+  pair: { flexDirection: 'row', gap: 8 },
 })

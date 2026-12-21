@@ -12,6 +12,7 @@
 // LTP in mono, Review as the v3 primary button. Buy is v3 blue and sell v3 orange.
 import { type ReactNode, useState } from 'react'
 import {
+  Platform,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -32,6 +33,9 @@ import { fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
+
+// The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in.
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 type PriceKey = 'trigger' | 'price' | 'slTrigger' | 'slPrice' | 'tgTrigger' | 'tgPrice'
 /** A field a mistake shows under. */
@@ -502,8 +506,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 6,
   },
+  // The board's number input: mono, right-aligned. Every box here is a number (quantity or price).
   inputText: {
     flex: 1,
+    fontFamily: MONO_FONT,
     minWidth: 0,
     padding: 0,
     textAlign: 'right',

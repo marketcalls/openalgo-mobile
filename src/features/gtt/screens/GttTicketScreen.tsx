@@ -52,8 +52,8 @@ import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
-import { GttForm, gttTicketLook } from '../components/GttForm'
+import { type Scheme, useTheme } from '~/ui/theme'
+import { GttForm } from '../components/GttForm'
 import { GttHead } from '../components/GttHead'
 import {
   changeLine,
@@ -63,6 +63,26 @@ import {
   placementLine,
 } from '../components/GttResultView'
 import { GttReview } from '../components/GttReview'
+
+// The sheet's own look (design 17.3, the Paper board "GTT ticket / Live dark" a6UO and "/ Live light"
+// a6UT in file "OpenAlgo Mobile v3"): the sheet's ground, the grabber and the gesture bar, the
+// contract's symbol and its line. Literal copies of the board's tokens, pinned in
+// GttTicketScreen.look.test.tsx. The fields and the review keep their own looks.
+export function gttScreenLook(scheme: Scheme) {
+  return scheme === 'dark'
+    ? {
+        overlay: '#171717',
+        lineStrong: '#3d3d3d',
+        text: '#f3f3f3',
+        text3: '#828282',
+      }
+    : {
+        overlay: '#ffffff',
+        lineStrong: '#cacaca',
+        text: '#0f0f0f',
+        text3: '#6e6e6e',
+      }
+}
 
 type Step =
   | { kind: 'edit'; error?: string; semiAuto?: string }
@@ -128,7 +148,7 @@ export function GttTicketScreen({
 }) {
   const router = useRouter()
   const { scheme } = useTheme()
-  const v = gttTicketLook(scheme)
+  const v = gttScreenLook(scheme)
   return (
     <View style={[styles.fill, { backgroundColor: v.overlay }]} testID="gtt-screen">
       <View style={styles.grabber}>
@@ -261,7 +281,7 @@ function Refused({ at, text }: { at?: { exchange: string; symbol: string }; text
 /** The contract, as the board shows it: the symbol in mono, the name and exchange under it. */
 function Title({ exchange, symbol, name }: { exchange: string; symbol: string; name?: string }) {
   const { scheme } = useTheme()
-  const v = gttTicketLook(scheme)
+  const v = gttScreenLook(scheme)
   return (
     <View style={styles.title}>
       <Text variant="mono" numberOfLines={1} style={[styles.symbol, { color: v.text }]}>
@@ -289,6 +309,7 @@ function Gtt({
   const trading = useTrading()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { scheme } = useTheme()
   const blocked = useBrokerBlocked()
   const viewOnly = useViewOnly()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
@@ -535,16 +556,20 @@ function Gtt({
     }
   }
 
+  const v = gttScreenLook(scheme)
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingBottom: 16 + insets.bottom }}
-    >
-      <View style={styles.contract}>
-        <Title exchange={exchange} symbol={symbol} name={meta.name} />
+    <View style={styles.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
+        <View style={styles.contract}>
+          <Title exchange={exchange} symbol={symbol} name={meta.name} />
+        </View>
+        <View style={styles.section}>{body()}</View>
+      </ScrollView>
+      {/* The board's gesture inset: the bar under the sheet, above the system's own inset. */}
+      <View testID="gtt-gesture-inset" style={[styles.inset, { paddingBottom: insets.bottom }]}>
+        <View style={[styles.insetBar, { backgroundColor: v.lineStrong }]} />
       </View>
-      <View style={styles.section}>{body()}</View>
-    </ScrollView>
+    </View>
   )
 }
 
@@ -558,4 +583,7 @@ const styles = StyleSheet.create({
   symbol: { fontSize: 18, fontWeight: '600', lineHeight: 28 },
   subline: { fontSize: 12, lineHeight: 16 },
   chips: { paddingHorizontal: 16, paddingTop: 12 },
+  body: { flex: 1 },
+  inset: { height: 20, alignItems: 'center', justifyContent: 'center' },
+  insetBar: { width: 108, height: 4, borderRadius: 2 },
 })

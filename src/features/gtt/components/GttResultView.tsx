@@ -17,25 +17,32 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
-import { tokens } from '~/ui/v3-tokens'
 
 const CIRCLE_CHECK: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+// The placed result's colours, literal copies of the v3 palette (v3-tokens.ts): the card's canvas
+// ground, its hairline, the text and the profit tick.
+const RESULT_DARK = {
+  canvas: '#040404',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  profit: '#3ddf7d',
+} as const
+const RESULT_LIGHT = {
+  canvas: '#f5f5f5',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  profit: '#007a34',
+} as const
+
 /**
- * The placed result's colours for a look: the board's canvas for the card, its hairline, the text,
- * and the profit tick. Pinned to the Paper board "GTT ticket / Live dark / Placed" (a6V8), file
- * "OpenAlgo Mobile v3".
+ * The placed result's colours for a look. Pinned to the Paper board "GTT ticket / Live dark /
+ * Placed" (a6V8), file "OpenAlgo Mobile v3"; the light values follow the Foundations tokens, as
+ * that file has no light placed board.
  */
 export function gttResultLook(scheme: Scheme) {
-  const r = tokens.roles[scheme]
-  const trade = tokens.trade[scheme]
-  return {
-    canvas: r.canvas,
-    line: r.line,
-    text: r.text,
-    profit: trade.profit,
-  }
+  return scheme === 'dark' ? RESULT_DARK : RESULT_LIGHT
 }
 
 /** `liveSurprise`: the review showed ANALYZE, but the server took it LIVE (`Outcome`). */

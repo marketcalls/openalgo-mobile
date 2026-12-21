@@ -611,7 +611,7 @@ describe('ladder', () => {
     expect(pad().paddingBottom).toBe(12)
   })
 
-  test('each bar is a strip under its level, never behind the numbers, as wide as its share', async () => {
+  test('each bar is a soft fill from its level top to foot, as wide as its share', async () => {
     const h = await open('NSE', 'RELIANCE')
     await h.tick({
       depth: {
@@ -624,12 +624,12 @@ describe('ladder', () => {
       },
     })
     const bar = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
-    // under the text: pinned to the level's foot, a few px tall, so no digit sits on it
+    // the v3 board: a soft fill inset 4 dp from the level's top and foot, behind the numbers
     for (const id of ['depth-bar-bid-0', 'depth-bar-bid-1', 'depth-bar-ask-0']) {
       expect(bar(id).position).toBe('absolute')
-      expect(bar(id).bottom).toBe(0)
-      expect(bar(id).height).toBeLessThanOrEqual(4)
-      expect(bar(id).top).toBeUndefined()
+      expect(bar(id).top).toBe(4)
+      expect(bar(id).bottom).toBe(4)
+      expect(bar(id).borderRadius).toBe(2)
     }
     expect(bar('depth-bar-bid-0').width).toBe('100%')
     expect(bar('depth-bar-bid-1').width).toBe('25%')
@@ -638,12 +638,12 @@ describe('ladder', () => {
     expect(bar('depth-bar-ask-0').left).toBe(0)
   })
 
-  test("prices read in the theme's text colours for gains and losses, never on a bar", async () => {
+  test("prices read in the theme's buy blue and sell orange, never on a bar", async () => {
     const { trade } = buildTheme('dark')
     const h = await open('NSE', 'RELIANCE')
     await h.tick({ depth: book(5) })
-    expect(screen.getByTestId('depth-bid-price-0')).toHaveStyle({ color: trade.profit })
-    expect(screen.getByTestId('depth-ask-price-0')).toHaveStyle({ color: trade.loss })
+    expect(screen.getByTestId('depth-bid-price-0')).toHaveStyle({ color: trade.buy })
+    expect(screen.getByTestId('depth-ask-price-0')).toHaveStyle({ color: trade.sell })
   })
 })
 

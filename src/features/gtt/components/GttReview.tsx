@@ -10,26 +10,33 @@ import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
-import { tokens } from '~/ui/v3-tokens'
 
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 /**
  * The GTT review's colours for a look: the board's canvas for the summary box, its hairline, the
- * text and the buy and sell colours. Pinned to the Paper board "GTT ticket / Live dark / Review"
- * (a6V3) and its Live light twin, file "OpenAlgo Mobile v3".
+ * text and the buy and sell colours. Literal values copied from the v3 palette (v3-tokens.ts),
+ * pinned to the Paper board "GTT ticket / Live dark / Review" (a6V3) and its Live light twin, file
+ * "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3). The light twin has no board of its own yet.
  */
 export function gttReviewLook(scheme: Scheme) {
-  const r = tokens.roles[scheme]
-  const trade = tokens.trade[scheme]
-  return {
-    canvas: r.canvas,
-    line: r.line,
-    text: r.text,
-    text2: r.text2,
-    buy: trade.buy,
-    sell: trade.sell,
-  }
+  return scheme === 'dark'
+    ? {
+        canvas: '#040404',
+        line: '#1e1e1e',
+        text: '#f3f3f3',
+        text2: '#ababab',
+        buy: '#5ea1ff',
+        sell: '#fe973b',
+      }
+    : {
+        canvas: '#f5f5f5',
+        line: '#e3e3e3',
+        text: '#0f0f0f',
+        text2: '#525252',
+        buy: '#1957d2',
+        sell: '#c14900',
+      }
 }
 
 /** Another GTT ticket's write on the same GTT (or a new one) has an outcome not known yet. */
@@ -67,7 +74,9 @@ export function GttReview(p: {
   return (
     <View style={styles.wrap} testID="gtt-review-step">
       <View style={styles.modeRow}>
-        <Text variant="heading">{p.modify ? 'Review the change' : 'Review GTT'}</Text>
+        <Text variant="heading" style={styles.heading}>
+          {p.modify ? 'Review the change' : 'Review GTT'}
+        </Text>
         {p.mode ? <ModeBadge mode={p.mode} testID="gtt-mode-badge" /> : null}
       </View>
       <View style={[styles.summary, { backgroundColor: look.canvas, borderColor: look.line }]}>
@@ -107,6 +116,8 @@ export function GttReview(p: {
 const styles = StyleSheet.create({
   wrap: { gap: 16 },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // The board's "Review GTT" title: 18 px on a 28 px line.
+  heading: { lineHeight: 28 },
   // The board's summary box: a canvas ground, a hairline and a 6 px radius.
   summary: {
     padding: 12,
