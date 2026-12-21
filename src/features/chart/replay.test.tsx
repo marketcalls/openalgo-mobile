@@ -7,6 +7,13 @@ import { istTime, ReplayJumpSheet, ReplaySpeedSheet } from './components/ReplayS
 const utc = (iso: string) => Date.parse(iso) / 1000
 /** 07 Dec 2026, 10:15 IST. */
 const T = utc('2026-12-07T04:45:00Z')
+/**
+ * T on the replay clock. The clock is Intl's en-IN short date, so its words are the platform's date
+ * data: CLDR 48 and before spell the year "26" (0.5.1's form), CLDR 49 (ICU 79) "’26" (U+2019). A
+ * phone shows its OS's form; the test pins the exact one its own ICU gives.
+ */
+const CLOCK =
+  Number(process.versions.cldr?.split('.')[0]) >= 49 ? '07 Dec ’26, 10:15' : '07 Dec 26, 10:15'
 
 const state = (o: Partial<ChartReplayState> = {}): ChartReplayState => ({
   phase: 'active',
@@ -27,7 +34,7 @@ function bar(s: ChartReplayState) {
 
 test('the labels: speeds as the video spells them, the clock in India time', () => {
   expect([0.25, 0.5, 1, 10, 30].map(speedLabel)).toEqual(['¼x', '½x', '1x', '10x', '30x'])
-  expect(replayTime(T)).toMatch(/^07 Dec [’']?26, 10:15$/)
+  expect(replayTime(T)).toBe(CLOCK)
   expect(replayTime(null)).toBe('')
 })
 
@@ -51,7 +58,7 @@ test('picking: the hint, Cancel, Jump to date and First candle; loading has Canc
 test('running: the clock and count, play or pause by state, the steps, the speed, the jump and the way out', async () => {
   const { calls, ui } = bar(state())
   const r = await render(ui)
-  expect(screen.getByTestId('replay-time').props.children).toMatch(/^07 Dec [’']?26, 10:15$/)
+  expect(screen.getByTestId('replay-time').props.children).toBe(CLOCK)
   expect(screen.getByTestId('replay-count').props.children).toBe('13 / 202')
   expect(screen.getByTestId('replay-play').props.accessibilityLabel).toBe('Play')
   await fireEvent.press(screen.getByTestId('replay-play'))

@@ -166,6 +166,15 @@ describe('the replay sheets stay readable', () => {
 const utc = (iso: string) => Date.parse(iso) / 1000
 /** 07 Dec 2026, 10:15 IST. */
 const T = utc('2026-12-07T04:45:00Z')
+/**
+ * The jump's words for 05 Dec 2026 at 15:30. The date is Intl's en-IN short date, so its words are
+ * the platform's date data: CLDR 48 and before spell the year "26", CLDR 49 (ICU 79) "’26"
+ * (U+2019). A phone shows its OS's form; the test pins the exact one its own ICU gives.
+ */
+const JUMP_5 =
+  Number(process.versions.cldr?.split('.')[0]) >= 49
+    ? 'Jump to 05 Dec ’26, 15:30'
+    : 'Jump to 05 Dec 26, 15:30'
 const styleOf = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID).props.style)
 
 describe('the replay sheets as drawn (Live dark)', () => {
@@ -235,9 +244,7 @@ describe('the replay sheets as drawn (Live dark)', () => {
     await fireEvent.press(screen.getByTestId('replay-day-5'))
     expect(words('5')).toMatchObject({ color: look.accent, fontWeight: '600' })
     expect(styleOf('replay-jump-confirm')).toMatchObject({ backgroundColor: look.ink })
-    expect(
-      StyleSheet.flatten(screen.getByText(/^Jump to 05 Dec [’']?26, 15:30$/).props.style).color,
-    ).toBe(look.onInk)
+    expect(StyleSheet.flatten(screen.getByText(JUMP_5).props.style).color).toBe(look.onInk)
   })
 
   test("the time's box takes the accent edge and its ring while it has focus", async () => {
