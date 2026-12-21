@@ -46,6 +46,10 @@ export function ResultRow({
   const id = `${row.exchange}-${row.symbol}`
   const locked = full && !inList
   const shown = displayOf(row)
+  // a share's line leads with its company name, the one thing in a row that may be cut: the
+  // exchange after it is drawn apart and never shrinks, so a share's NSE and BSE rows always differ
+  const company = row.name?.trim() ?? ''
+  const cut = company !== '' && shown.subtitle.startsWith(`${company} · `) ? company : ''
   const label = inList
     ? `Remove ${row.symbol} from ${listName}`
     : locked
@@ -62,12 +66,26 @@ export function ResultRow({
       ]}
     >
       <View style={styles.main}>
-        <Text numberOfLines={1} style={[styles.title, { color: r.text, fontFamily: MONO_FONT }]}>
-          {shown.title}
-        </Text>
-        {shown.subtitle ? (
+        {/* the title wraps rather than cut: a contract's strike, side and expiry stay in view */}
+        <Text style={[styles.title, { color: r.text, fontFamily: MONO_FONT }]}>{shown.title}</Text>
+        {cut ? (
+          <View style={styles.line}>
+            <Text
+              numberOfLines={1}
+              variant="caption"
+              style={[styles.subtitle, styles.company, { color: r.text3, fontFamily: MONO_FONT }]}
+            >
+              {cut}
+            </Text>
+            <Text
+              variant="caption"
+              style={[styles.subtitle, styles.keep, { color: r.text3, fontFamily: MONO_FONT }]}
+            >
+              {shown.subtitle.slice(cut.length)}
+            </Text>
+          </View>
+        ) : shown.subtitle ? (
           <Text
-            numberOfLines={1}
             variant="caption"
             style={[styles.subtitle, { color: r.text3, fontFamily: MONO_FONT }]}
           >
@@ -119,6 +137,8 @@ const styles = StyleSheet.create({
     minHeight: 60,
     paddingLeft: 16,
     paddingRight: 8,
+    // a wrapped title keeps off the rules; a one-line row stays 60 high at font 1.0 and 1.3
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -127,6 +147,10 @@ const styles = StyleSheet.create({
   main: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   subtitle: { fontSize: 12, lineHeight: 16 },
+  // the company name, then the exchange and what follows it
+  line: { flexDirection: 'row' },
+  company: { flexShrink: 1 },
+  keep: { flexShrink: 0, maxWidth: '100%' },
   right: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   plusRing: {
