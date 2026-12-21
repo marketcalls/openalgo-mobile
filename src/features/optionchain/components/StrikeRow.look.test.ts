@@ -1,7 +1,15 @@
 import { contrastRatio } from '~/ui/contrast'
 import { buildTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
-import { cellAlign, halfGround, legChangeInk, ltpInk, strikeRowLook } from './StrikeRow'
+import {
+  ATM_EDGE,
+  cellAlign,
+  halfGround,
+  legChangeInk,
+  ltpInk,
+  strikeMark,
+  strikeRowLook,
+} from './StrikeRow'
 
 describe('the ladder stays readable', () => {
   test.each(['light', 'dark'] as const)(
@@ -35,6 +43,38 @@ describe('the ladder stays readable', () => {
       }
       // the spot's price on its pill
       expect(contrastRatio(look.onFill, look.accent)).toBeGreaterThanOrEqual(4.5)
+      // the ATM strike on its mark's fill
+      const mark = strikeMark(true, look)
+      if (!mark) throw new Error('the ATM strike has no mark')
+      expect(contrastRatio(look.text, mark.backgroundColor)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
+    "Live %s: the ATM row stands out by its strike's edge, 3:1 against every ground around it",
+    (scheme) => {
+      const look = strikeRowLook(scheme)
+      const mark = strikeMark(true, look)
+      if (!mark) throw new Error('the ATM strike has no mark')
+      expect(mark.borderWidth).toBeGreaterThanOrEqual(1)
+      // the strikes above and below on the surface, the rules between the rows, the halves beside
+      // it on either ground, and the mark's own fill inside the edge
+      for (const ground of [look.surface, look.grid, look.raised, mark.backgroundColor]) {
+        expect(contrastRatio(mark.borderColor, ground)).toBeGreaterThanOrEqual(3)
+      }
+      // the other strikes carry no mark: the ATM's is the only one
+      expect(strikeMark(false, look)).toBeNull()
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
+    "Live %s: the money keeps the board's raised ground, as no fill can reach 1.25:1 with text 3 at 4.5:1",
+    (scheme) => {
+      const look = strikeRowLook(scheme)
+      // a flat change and a missing Greek, in text 3, sit on an in-the-money half: a fill lifted
+      // 1.25:1 off the surface would leave text 3 under 4.5:1 on it, whatever its colour
+      expect(contrastRatio(look.text3, look.surface) / 4.5).toBeLessThan(1.25)
+      expect(halfGround(true, look)).toBe(look.raised)
     },
   )
 })
@@ -49,6 +89,14 @@ describe('the ladder picks its tones and sides', () => {
     expect(legChangeInk(1, look)).toBe(look.profit)
     expect(legChangeInk(-1, look)).toBe(look.loss)
     expect(legChangeInk(0, look)).toBe(look.text3)
+    // the ATM strike as the v3 OptionChainTable (Ca7M) marks it: accent soft inside a 1 accent edge
+    expect(strikeMark(true, look)).toEqual({
+      backgroundColor: look.accentSoft,
+      borderColor: look.accent,
+      borderWidth: ATM_EDGE,
+    })
+    expect(ATM_EDGE).toBe(1)
+    expect(strikeMark(false, look)).toBeNull()
   })
 
   test('the outer figure at the screen edge, the inner one by the strike', () => {
@@ -62,7 +110,9 @@ describe('the ladder picks its tones and sides', () => {
 // The ladder's look, pinned to the Paper boards "Option chain / Live light" (a6Y8; ladder a6YB.H,
 // rows a6YB.J, spot marker a6YB.N) and "Option chain / Live dark" (a6Y3; ladder a6Y6.H, rows a6Y6.J,
 // spot marker a6Y6.N), and "Option chain / Live dark / Greeks" (a6YI; ladder a6YL.H), in file
-// "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3). If the board changes, change this too.
+// "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3); the ATM strike's mark (accent soft, accent
+// edge) from the v3 OptionChainTable component (Ca7M) in "OpenAlgo v3 design system"
+// (01M9ZQK67DPVAG0T5M81QT0ZKG). If the board changes, change this too.
 describe('the v3 ladder look', () => {
   test('Live dark', () => {
     expect(strikeRowLook('dark')).toEqual({
@@ -76,6 +126,7 @@ describe('the v3 ladder look', () => {
       profit: '#3ddf7d',
       loss: '#ff5e5e',
       accent: '#f94ad3',
+      accentSoft: '#401035',
       onFill: '#0a0a0a',
     })
   })
@@ -92,6 +143,7 @@ describe('the v3 ladder look', () => {
       profit: '#007a34',
       loss: '#cd1622',
       accent: '#c003a0',
+      accentSoft: '#ffe6f7',
       onFill: '#ffffff',
     })
   })

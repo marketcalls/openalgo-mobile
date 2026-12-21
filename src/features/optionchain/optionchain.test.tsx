@@ -1053,6 +1053,22 @@ describe('the screen', () => {
     expect(style('oc-pe-ATM').backgroundColor).toBe('transparent')
     expect(style('oc-ce-24600').backgroundColor).toBe('transparent')
     expect(style('oc-pe-24600').backgroundColor).toBe(look.raised)
+    // the ATM row stands out by its strike: accent soft inside a 1 dp accent edge; the next
+    // strike, like every other, sits on the row's surface with no edge
+    const strikeCell = (strike: number, label: string) => {
+      let cell = within(screen.getByTestId(`oc-row-${strike}`)).getByText(label).parent
+      while (cell && cell.type !== 'View') cell = cell.parent
+      if (!cell) throw new Error(`no strike cell for ${label}`)
+      return StyleSheet.flatten(cell.props.style)
+    }
+    expect(strikeCell(ATM, '24,550')).toMatchObject({
+      backgroundColor: look.accentSoft,
+      borderColor: look.accent,
+      borderWidth: 1,
+    })
+    const next = strikeCell(24600, '24,600')
+    expect(next.backgroundColor).toBeUndefined()
+    expect(next.borderWidth).toBeUndefined()
     // the OI and its bar at the screen's edges, the LTPs by the strike
     expect(style(`oc-ce-oi-${ATM}`)).toMatchObject({ textAlign: 'left', color: look.text2 })
     expect(style(`oc-oibar-ce-${ATM}`).alignSelf).toBe('flex-start')

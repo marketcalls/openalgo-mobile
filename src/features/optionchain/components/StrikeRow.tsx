@@ -14,10 +14,18 @@
 // over its bar (3 high, 2 round, at least 4 long, in the strong line colour, as long as the leg's
 // share of its side's largest OI), 4 dp apart; the LTP 14 (20 line, 500) in the text colour over its
 // change 12 (16 line), green up and red down; a Greek 13 (20 line) in the text colour; the strike
-// 14 (20 line, 600) in the text colour, centred in its 76 dp column. As on the board, no band marks
-// the ATM strike: the spot marker beside it does. The spot marker is a 1 dp accent line either side
-// of a fully round accent pill, 22 high and 8 at the sides, its price 12 mono (600) in the on-fill
-// colour. Departures, each to keep what the ladder already promised:
+// 14 (20 line, 600) in the text colour, centred in its 76 dp column. The spot marker is a 1 dp
+// accent line either side of a fully round accent pill, 22 high and 8 at the sides, its price 12
+// mono (600) in the on-fill colour. Departures, each to keep what the ladder already promised:
+// - The ATM strike is marked as the v3 OptionChainTable component (Ca7M) marks it and the v3 brief
+//   asks ("ATM row marked with the accent"): its cell on accent soft inside a 1 dp accent edge
+//   (review 2026-12-21: with the 0.5.1 ATM band gone the ATM row did not stand out). The edge is
+//   3:1 or more against every ground around it (Live light 5.58 on the surface, 5.17 on the raised
+//   ground, 4.90 on the rule, 4.76 on its fill; Live dark 6.55, 6.15, 6.10, 5.17), and the strike
+//   keeps 4.5:1 on its fill (light 16.35, dark 14.09).
+// - The money keeps the board's raised ground, 1.08:1 on the surface in Live light and 1.07:1 in
+//   Live dark: a flat change and a missing Greek sit on it in text 3, so no fill of any colour
+//   lifts it to 1.25:1 and keeps them at 4.5:1 (the most is 1.13:1 light, 1.14:1 dark).
 // - The largest OI each side stays bold (700, ux OC-5), where the board sets every OI at 400.
 // - A flat change (none, or 0.00%) is in text 3, where the board draws every change green or red.
 // - A missing Greek ("–") is in text 3, as the v3 OptionChainTable component (Ca7M) draws a
@@ -99,8 +107,10 @@ export type StrikeRowLook = {
   profit: string
   /** The change on a day down. */
   loss: string
-  /** The spot marker's lines and pill. */
+  /** The spot marker's lines and pill; the ATM strike's edge. */
   accent: string
+  /** The ATM strike's ground, inside its edge. */
+  accentSoft: string
   /** The spot price on its pill. */
   onFill: string
 }
@@ -119,6 +129,7 @@ const STRIKE_ROW_LIGHT: StrikeRowLook = {
   profit: '#007a34',
   loss: '#cd1622',
   accent: '#c003a0',
+  accentSoft: '#ffe6f7',
   onFill: '#ffffff',
 }
 
@@ -133,6 +144,7 @@ const STRIKE_ROW_DARK: StrikeRowLook = {
   profit: '#3ddf7d',
   loss: '#ff5e5e',
   accent: '#f94ad3',
+  accentSoft: '#401035',
   onFill: '#0a0a0a',
 }
 
@@ -144,6 +156,19 @@ export function strikeRowLook(scheme: Scheme): StrikeRowLook {
 /** A half's ground: raised in the money, else the row's surface shows through. */
 export function halfGround(itm: boolean, look: StrikeRowLook): string {
   return itm ? look.raised : 'transparent'
+}
+
+/** The ATM strike's edge, in dp (the v3 OptionChainTable component's 1). */
+export const ATM_EDGE = 1
+
+/** The ATM strike's mark: accent soft inside an accent edge; every other strike has none. */
+export function strikeMark(
+  atm: boolean,
+  look: StrikeRowLook,
+): { backgroundColor: string; borderColor: string; borderWidth: number } | null {
+  return atm
+    ? { backgroundColor: look.accentSoft, borderColor: look.accent, borderWidth: ATM_EDGE }
+    : null
 }
 
 /** The LTP's colour: the text colour, text 2 while the feed is late. */
@@ -210,7 +235,7 @@ export const StrikeRow = memo(function StrikeRow(p: StrikeRowProps) {
       ]}
     >
       <LegCells {...p} side="ce" leg={live.ce} itm={p.item.ceItm} id={id} look={look} />
-      <View style={styles.strike}>
+      <View style={[styles.strike, strikeMark(p.item.atm, look)]}>
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
