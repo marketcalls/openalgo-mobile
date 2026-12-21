@@ -76,10 +76,12 @@ import { chartTheme, keepAppPalette } from './theme'
 import * as glue from './trading/glue'
 import { LOADING, savedInterval, widgetOptions } from './widgetOptions'
 
-// The v3 BUY and SELL pins, per look (the Paper file's values, as in v3-tokens.ts).
+// The v3 BUY, SELL, profit and loss pins, per look (the Paper file's values, as in v3-tokens.ts).
+// The v3 chart boards draw candles, wicks, volume and the last-price tag in profit and loss, and
+// only the trade layer (order lines) in buy and sell.
 const TRADE_PIN = {
-  dark: { buy: '#5ea1ff', sell: '#fe973b' },
-  light: { buy: '#1957d2', sell: '#c14900' },
+  dark: { buy: '#5ea1ff', sell: '#fe973b', profit: '#3ddf7d', loss: '#ff5e5e' },
+  light: { buy: '#1957d2', sell: '#c14900', profit: '#007a34', loss: '#cd1622' },
 } as const
 
 const NSE: CalendarSpecJson = {
@@ -339,20 +341,21 @@ describe('widget options and theme', () => {
     await expect(savedFavourites({ ...storage(), getItem: undefined })).resolves.toBeNull()
   })
 
-  test('BUY is blue and SELL orange in both schemes (v3)', () => {
+  test('candles rise in profit green and fall in loss red; BUY is blue and SELL orange (v3)', () => {
     for (const scheme of ['dark', 'light'] as const) {
       const theme = chartTheme(scheme)
       const base = scheme === 'dark' ? darkTheme : lightTheme
       const trade = tokens.trade[scheme]
+      // Candles, wicks and the last-price tag in profit and loss; the trade layer in buy and sell.
       expect(theme).toMatchObject({
         buy: trade.buy,
-        upColor: trade.buy,
-        wickUpColor: trade.buy,
-        lastPriceUp: trade.buy,
+        upColor: trade.profit,
+        wickUpColor: trade.profit,
+        lastPriceUp: trade.profit,
         sell: trade.sell,
-        downColor: trade.sell,
-        wickDownColor: trade.sell,
-        lastPriceDown: trade.sell,
+        downColor: trade.loss,
+        wickDownColor: trade.loss,
+        lastPriceDown: trade.loss,
         profit: trade.profit,
         loss: trade.loss,
         background: tokens[scheme].background,
@@ -365,6 +368,18 @@ describe('widget options and theme', () => {
     }
     expect(chartTheme('dark').buy).toBe('#5ea1ff')
     expect(chartTheme('light').sell).toBe('#c14900')
+    for (const scheme of ['dark', 'light'] as const) {
+      expect(chartTheme(scheme)).toMatchObject({
+        upColor: TRADE_PIN[scheme].profit,
+        wickUpColor: TRADE_PIN[scheme].profit,
+        lastPriceUp: TRADE_PIN[scheme].profit,
+        downColor: TRADE_PIN[scheme].loss,
+        wickDownColor: TRADE_PIN[scheme].loss,
+        lastPriceDown: TRADE_PIN[scheme].loss,
+        buy: TRADE_PIN[scheme].buy,
+        sell: TRADE_PIN[scheme].sell,
+      })
+    }
   })
 
   /** A widget with the page's options and an empty history, outside ChartDom. */
@@ -379,7 +394,7 @@ describe('widget options and theme', () => {
     return { w, container }
   }
 
-  test("the widget's own Theme control keeps BUY blue and SELL orange", async () => {
+  test("the widget's own Theme control keeps the app's candle colours and BUY blue and SELL orange", async () => {
     const { w, container } = openWidget()
     const seen: string[] = []
     const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -393,30 +408,34 @@ describe('widget options and theme', () => {
         await tick()
         expect(w.theme()).toBe(name)
         expect(w.chart.theme()).toMatchObject({
-          upColor: TRADE_PIN[name].buy,
-          downColor: TRADE_PIN[name].sell,
-          wickUpColor: TRADE_PIN[name].buy,
-          wickDownColor: TRADE_PIN[name].sell,
+          upColor: TRADE_PIN[name].profit,
+          downColor: TRADE_PIN[name].loss,
+          wickUpColor: TRADE_PIN[name].profit,
+          wickDownColor: TRADE_PIN[name].loss,
+          lastPriceUp: TRADE_PIN[name].profit,
+          lastPriceDown: TRADE_PIN[name].loss,
           buy: TRADE_PIN[name].buy,
           sell: TRADE_PIN[name].sell,
           background: tokens[name].background,
         })
         // The library's palette once, then the app's, which is not applied again.
         const lib = name === 'dark' ? darkTheme : lightTheme
-        expect(seen).toEqual([lib.upColor, TRADE_PIN[name].buy])
+        expect(lib.upColor).not.toBe(TRADE_PIN[name].profit)
+        expect(seen).toEqual([lib.upColor, TRADE_PIN[name].profit])
       }
       // A palette chartTheme built stays as it is: one event, no second setTheme.
       seen.length = 0
       w.setTheme(chartTheme('light'))
       await tick()
-      expect(seen).toEqual(['#1957d2'])
+      expect(seen).toEqual(['#007a34'])
       // The app's own palette set in the same task, after the tap, is the one that stays.
       w.setTheme('light')
       w.setTheme(chartTheme('dark'))
       await tick()
       expect(w.chart.theme()).toMatchObject({
         background: tokens.dark.background,
-        upColor: '#5ea1ff',
+        upColor: '#3ddf7d',
+        buy: '#5ea1ff',
       })
       // Stopped, even with the app's palette already on its way back, the library's stays.
       w.setTheme('light')
@@ -1743,7 +1762,7 @@ describe('ChartDom', () => {
 
   // The topbar's Theme button is off (design 4); a restored layout's theme still switches the
   // widget by name (widget-persist.ts), as that button did.
-  test("the widget's own theme switch keeps the app's BUY and SELL colours", async () => {
+  test("the widget's own theme switch keeps the app's candle and BUY and SELL colours", async () => {
     const applied = jest.spyOn(Chart.prototype, 'setSessionCalendar')
     const built = jest.spyOn(glue, 'attachTrading')
     const page = await mountChart({ scheme: 'dark' })
@@ -1756,8 +1775,8 @@ describe('ChartDom', () => {
       await act(async () => w.setTheme(scheme))
       expect(chart.theme()).toMatchObject({
         background: tokens[scheme].background,
-        upColor: TRADE_PIN[scheme].buy,
-        downColor: TRADE_PIN[scheme].sell,
+        upColor: TRADE_PIN[scheme].profit,
+        downColor: TRADE_PIN[scheme].loss,
         buy: TRADE_PIN[scheme].buy,
         sell: TRADE_PIN[scheme].sell,
       })
@@ -1766,7 +1785,8 @@ describe('ChartDom', () => {
     await page.rerender('light')
     expect(chart.theme()).toMatchObject({
       background: tokens.light.background,
-      upColor: '#1957d2',
+      upColor: '#007a34',
+      buy: '#1957d2',
     })
     expect(page.errors()).toEqual([])
   })
