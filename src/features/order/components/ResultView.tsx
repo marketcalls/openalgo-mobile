@@ -4,7 +4,8 @@
 // notice; queued points to the web Action Center; an unknown outcome says what the order book
 // shows. Nothing here sends the order again: the way on is the order book.
 // The placed result is the v3 board's card (Paper file "OpenAlgo Mobile v3", boards a6UJ and a6V8):
-// a canvas ground with a hairline, a profit tick, the heading, the mono id and the status.
+// a canvas ground with a hairline, a profit tick (an error mark in loss once the broker rejected
+// the order), the heading, the mono id and the status.
 import { Platform, StyleSheet, View } from 'react-native'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
@@ -23,6 +24,7 @@ import { SplitResult } from './SplitResult'
 
 const SANDBOX = 'Analyzer (sandbox)'
 const CIRCLE_CHECK: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
+const CIRCLE_ERROR: IconName = { ios: 'exclamationmark.circle.fill', android: 'error' }
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 /**
@@ -45,6 +47,20 @@ export function resultLook(scheme: Scheme) {
 }
 
 type Look = ReturnType<typeof resultLook>
+
+/**
+ * The mark beside "Order placed" for what became of the order: the board's profit tick, and once
+ * the broker rejected it the error mark in loss, as the rejection line under it reads.
+ */
+export function resultMark(
+  scheme: Scheme,
+  status: string | null | undefined,
+): { name: IconName; color: string } {
+  const look = resultLook(scheme)
+  return status === 'rejected'
+    ? { name: CIRCLE_ERROR, color: look.loss }
+    : { name: CIRCLE_CHECK, color: look.profit }
+}
 
 /** A placed order's status, as the order book or its order event showed it: rejected in danger. */
 function PlacedStatus({ status, look }: { status: string; look: Look }) {
@@ -70,6 +86,7 @@ export function ResultView(p: {
   const { result: r } = p
   const { scheme } = useTheme()
   const look = resultLook(scheme)
+  const mark = resultMark(scheme, p.placedStatus)
   const orderbook = (
     <Button
       testID="view-orderbook"
@@ -87,7 +104,7 @@ export function ResultView(p: {
         <>
           <View style={[styles.card, { backgroundColor: look.canvas, borderColor: look.line }]}>
             <View style={styles.headRow}>
-              <Icon name={CIRCLE_CHECK} size={20} color={look.profit} />
+              <Icon name={mark.name} size={20} color={mark.color} testID="order-result-mark" />
               <Text variant="heading" style={[styles.heading, { color: look.text }]}>
                 Order placed
               </Text>
