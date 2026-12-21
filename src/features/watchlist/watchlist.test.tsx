@@ -22,6 +22,7 @@ import {
 } from '~/market/watchlists/model'
 import { loadWatchlists, saveWatchlists } from '~/market/watchlists/store'
 import { ToastHost } from '~/ui/Toast'
+import * as themeModule from '~/ui/theme'
 import { buildTheme } from '~/ui/theme'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { memoryKV } from '../../../test/helpers/memoryKV'
@@ -1730,5 +1731,65 @@ describe('WatchlistScreen', () => {
     await act(async () => useConnection.getState().set({ brokerSession: 'active', banned: null }))
     await settle()
     expect(h.count('multiquotes')).toBe(1)
+  })
+})
+
+// Paper "OpenAlgo Mobile v3" WatchRow skin: literal values pinned for both looks (Foundations).
+describe.each([
+  [
+    'light',
+    {
+      row: '#ffffff',
+      divider: '#f0f0f0',
+      symbol: '#0f0f0f',
+      exchange: '#6e6e6e',
+      held: '#525252',
+      onFill: '#ffffff',
+      profit: '#007a34',
+    },
+  ],
+  [
+    'dark',
+    {
+      row: '#0a0a0a',
+      divider: '#141414',
+      symbol: '#f3f3f3',
+      exchange: '#828282',
+      held: '#ababab',
+      onFill: '#0a0a0a',
+      profit: '#3ddf7d',
+    },
+  ],
+] as const)('WatchRow v3 skin, %s look', (scheme, want) => {
+  beforeEach(() => {
+    jest.spyOn(themeModule, 'useTheme').mockImplementation(() => buildTheme(scheme))
+  })
+
+  test('the row ground, its divider and the text colours follow the look', async () => {
+    const h = setup()
+    await render(h.wrap(<WatchRow exchange="NSE" symbol="RELIANCE" held={10} reduceMotion />))
+    expect(screen.getByTestId('watch-swipe-NSE-RELIANCE')).toHaveStyle({
+      backgroundColor: want.row,
+      borderBottomColor: want.divider,
+    })
+    expect(screen.getByText('RELIANCE')).toHaveStyle({ color: want.symbol })
+    expect(screen.getByTestId('watch-ex-NSE-RELIANCE')).toHaveStyle({ color: want.exchange })
+    expect(screen.getByTestId('watch-held-NSE-RELIANCE')).toHaveStyle({ color: want.held })
+  })
+
+  test('the Remove label on the loss fill takes the on-fill colour', async () => {
+    const h = setup()
+    await render(
+      h.wrap(<WatchRow exchange="NSE" symbol="RELIANCE" reduceMotion onRemove={() => {}} />),
+    )
+    expect(screen.getByText('Remove')).toHaveStyle({ color: want.onFill })
+  })
+
+  test('a profit day shows the LTP in the profit colour', async () => {
+    const h = setup()
+    await render(h.wrap(<Probe />))
+    await settle()
+    await h.flush()
+    expect(screen.getByTestId('watch-ltp-NSE-RELIANCE')).toHaveStyle({ color: want.profit })
   })
 })

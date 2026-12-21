@@ -19,6 +19,7 @@ import { Sheet } from '~/ui/Sheet'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import {
   DEFAULT_INDEX_STRIP,
   INDEX_CHOICES,
@@ -37,7 +38,10 @@ const EXPAND: IconName = { ios: 'chevron.down', android: 'expand_more' }
 
 export function IndexStrip() {
   const { storage } = useServices()
-  const { c } = useTheme()
+  const { c, scheme } = useTheme()
+  // Paper "OpenAlgo Mobile v3" IndexStrip: the strip sits on the canvas ground, and its expand
+  // chevron is the secondary text colour
+  const roles = tokens.roles[scheme]
   const [strip, setStrip] = useState<readonly string[]>(DEFAULT_INDEX_STRIP)
   const [shown, setShown] = useState(true)
   // false until the saved choices are read, so a change cannot be overwritten by that read, and
@@ -88,7 +92,13 @@ export function IndexStrip() {
   const chips = strip.map(find).filter((i): i is IndexChoice => i !== undefined)
   const current = chips.find((i) => i.key === open)
   return (
-    <View style={[styles.wrap, { borderBottomColor: c.border }, !shown && styles.collapsed]}>
+    <View
+      style={[
+        styles.wrap,
+        { backgroundColor: roles.canvas, borderBottomColor: c.border },
+        !shown && styles.collapsed,
+      ]}
+    >
       <View style={styles.row}>
         {shown ? (
           <>
@@ -146,7 +156,7 @@ export function IndexStrip() {
           hitSlop={8}
           style={[styles.toggle, !shown && styles.toggleBar]}
         >
-          <Icon name={shown ? COLLAPSE : EXPAND} size={16} color={c.mutedForeground} />
+          <Icon name={shown ? COLLAPSE : EXPAND} size={16} color={roles.text2} />
         </Pressable>
       </View>
       {shown && current ? <Panel index={current} /> : null}
@@ -192,12 +202,16 @@ function LiveTickerItem({ index }: { index: IndexChoice }) {
 }
 
 function TickerText(p: { index: IndexChoice; ltp?: number; change?: number; pct?: number }) {
+  const { scheme } = useTheme()
   const sign = signOf(p.change ?? p.pct)
+  const tone = sign > 0 ? 'profit' : sign < 0 ? 'loss' : 'muted'
+  // Paper: a flat day reads in the secondary text colour, not the muted one
+  const flat = tone === 'muted' ? { color: tokens.roles[scheme].text2 } : undefined
   return (
     <Text testID={`index-ticker-${p.index.symbol}`} variant="caption" numberOfLines={1}>
       <Text variant="caption" tone="muted">{`${p.index.symbol} `}</Text>
       {`${fmtPrice(p.ltp)} `}
-      <Text variant="caption" tone={sign > 0 ? 'profit' : sign < 0 ? 'loss' : 'muted'}>
+      <Text variant="caption" tone={tone} style={flat}>
         {fmtPct(p.pct)}
       </Text>
     </Text>
