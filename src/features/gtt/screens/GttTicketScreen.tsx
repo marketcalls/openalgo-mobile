@@ -51,6 +51,7 @@ import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
 import { Skeleton } from '~/ui/Skeleton'
+import { drawsOwnGrabber } from '~/ui/sheetGrabber'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { GttForm } from '../components/GttForm'
@@ -65,9 +66,10 @@ import {
 import { GttReview } from '../components/GttReview'
 
 // The sheet's own look (design 17.3, the Paper board "GTT ticket / Live dark" a6UO and "/ Live light"
-// a6UT in file "OpenAlgo Mobile v3"): the sheet's ground, the grabber and the gesture bar, the
-// contract's symbol and its line. Literal copies of the board's tokens, pinned in
-// GttTicketScreen.look.test.tsx. The fields and the review keep their own looks.
+// a6UT in file "OpenAlgo Mobile v3"): the sheet's ground, the grabber (off iOS, which draws its
+// own; the board's gesture bar is the system's own everywhere), the contract's symbol and its
+// line. Literal copies of the board's tokens, pinned in GttTicketScreen.look.test.tsx. The fields
+// and the review keep their own looks.
 export function gttScreenLook(scheme: Scheme) {
   return scheme === 'dark'
     ? {
@@ -151,8 +153,14 @@ export function GttTicketScreen({
   const v = gttScreenLook(scheme)
   return (
     <View style={[styles.fill, { backgroundColor: v.overlay }]} testID="gtt-screen">
+      {/* The grabber's room stays on iOS, which draws the sheet's own grabber (drawsOwnGrabber). */}
       <View style={styles.grabber}>
-        <View style={[styles.grabberBar, { backgroundColor: v.lineStrong }]} />
+        {drawsOwnGrabber() ? (
+          <View
+            testID="gtt-grabber"
+            style={[styles.grabberBar, { backgroundColor: v.lineStrong }]}
+          />
+        ) : null}
       </View>
       <GttHead
         title={mode.kind === 'new' ? 'Create GTT' : 'Modify GTT'}
@@ -309,7 +317,6 @@ function Gtt({
   const trading = useTrading()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { scheme } = useTheme()
   const blocked = useBrokerBlocked()
   const viewOnly = useViewOnly()
   const ltp = useLiveQuote(exchange, symbol, 1)?.ltp
@@ -556,7 +563,6 @@ function Gtt({
     }
   }
 
-  const v = gttScreenLook(scheme)
   return (
     <View style={styles.body}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
@@ -565,17 +571,17 @@ function Gtt({
         </View>
         <View style={styles.section}>{body()}</View>
       </ScrollView>
-      {/* The board's gesture inset: the bar under the sheet, above the system's own inset. */}
-      <View testID="gtt-gesture-inset" style={[styles.inset, { paddingBottom: insets.bottom }]}>
-        <View style={[styles.insetBar, { backgroundColor: v.lineStrong }]} />
-      </View>
+      {/* The room for the system's own home indicator or navigation bar: the board's gesture bar
+      is the system's, so the sheet draws none of its own there. */}
+      <View testID="gtt-gesture-inset" style={{ paddingBottom: insets.bottom }} />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
-  grabber: { alignItems: 'center', paddingTop: 8 },
+  // 8 over the 4 dp bar, kept when the system draws the grabber.
+  grabber: { height: 12, alignItems: 'center', paddingTop: 8 },
   grabberBar: { width: 36, height: 4, borderRadius: 2 },
   section: { padding: 16, gap: 16 },
   contract: { paddingHorizontal: 16, paddingTop: 12 },
@@ -584,6 +590,4 @@ const styles = StyleSheet.create({
   subline: { fontSize: 12, lineHeight: 16 },
   chips: { paddingHorizontal: 16, paddingTop: 12 },
   body: { flex: 1 },
-  inset: { height: 20, alignItems: 'center', justifyContent: 'center' },
-  insetBar: { width: 108, height: 4, borderRadius: 2 },
 })
