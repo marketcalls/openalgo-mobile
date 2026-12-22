@@ -26,10 +26,13 @@
 //   StatusBadges, the review and the leg sheet draw it, where the board puts it on the ink fill:
 //   on a screen that places an order in one tap, LIVE reads as it does everywhere else (review
 //   2026-12-21). Its word reads 5.62:1 in Live light and 6.61:1 in Live dark.
-// - A long symbol shrinks to fit and, past the least size it may take, is cut in the middle, never
-//   at its tail: an option's strike and its CE or PE stay in view (review 2026-12-21). The line
-//   reckons the size itself (overlaySymbolSize): React Native 0.88's layout never reads
-//   minimumFontScale, so adjustsFontSizeToFit had no floor and never cut (review 2026-12-22).
+// - A long symbol shrinks to fit beside the exchange, never under 12 dp drawn, and one that does
+//   not fit at 12 dp takes a second line: it is never cut, so an option's strike, its expiry and
+//   its CE or PE stay in view (reviews 2026-12-21 and -22). The line reckons the size itself
+//   (overlaySymbolFit): React Native 0.88's layout never reads minimumFontScale, so
+//   adjustsFontSizeToFit had no floor and never cut. The floor is in dp drawn alone: 0.7 of the
+//   symbol's size, 14.56 dp at the OS font's 1.3, cut BANKNIFTY30DEC2552000CE in the middle on a
+//   320 dp phone and took its month out of view (review 2026-12-22).
 import { type JSX, type ReactNode, useState } from 'react'
 import {
   type LayoutChangeEvent,
@@ -44,7 +47,7 @@ import type { Inst } from '~/dom/bridge/protocol'
 import { isQuoteOnly } from '~/market/instruments/exchanges'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
 import type { Product } from '~/market/types'
-import { drawnScale, fitMonoSize, monoWidth } from '~/ui/fitText'
+import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
 import { fmtPct, fmtPrice, fmtSigned, signOf } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
@@ -58,16 +61,22 @@ const MAX_SCALE = OVERLAY_MAX_SCALE
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
-/** The symbol's size (sp) and the exchange's after it, 8 dp on (the board's 4 and its own 4). */
+/**
+ * The symbol's size (sp) and its line, and the exchange's size after it, 8 dp on (the board's 4
+ * and its own 4).
+ */
 const SYMBOL_SIZE = 16
+const SYMBOL_LINE = 24
 const EXCHANGE_SIZE = 12
 const EXCHANGE_GAP = 8
 /**
- * The least a long symbol shrinks to: 0.7 of its size (at the OS font's 1.3, a 24-letter option
- * symbol in full beside an exchange on a 360 dp phone), and never under 12 dp drawn, the
- * exchange's own size at 1.0. Past it the symbol is cut in the middle.
+ * The least a long symbol is drawn at, in dp, whatever the OS font scale: 12, the exchange's own
+ * size at 1.0. Shrunk to fit beside the exchange down to here, and past it on a second line, never
+ * cut. At 12 dp a 23-letter index option symbol (BANKNIFTY30DEC2552000CE) fits on one line beside
+ * its exchange on a 320 dp phone at the OS font's 1.3, and a 24-letter one (the longest an NSE
+ * stock option's runs to) at 1.0; at 1.3 the estimate puts the 24-letter one on a second line,
+ * though a device draws it on one.
  */
-const SYMBOL_MIN_SCALE = 0.7
 const SYMBOL_LEAST_DP = 12
 
 /** The overlay line's colours for one look: literal copies of the board's values. */
@@ -144,23 +153,25 @@ export function modePlate(
 }
 
 /**
- * The symbol's size, in sp as the style takes it, on a head row `headWidth` dp wide (Back's column
- * and the exchange included) at the OS font scale `fontScale`: 16 when it fits beside the
- * exchange, else as large as fits, never under its floor (see SYMBOL_MIN_SCALE).
+ * The symbol on a head row `headWidth` dp wide (Back's column and the exchange included) at the OS
+ * font scale `fontScale`: 16 on its 24 line when it fits beside the exchange, else as large as
+ * fits, never under 12 dp drawn; one that does not fit at 12 dp takes a second line (see
+ * fitMonoWhole). The size and line height are in sp, as the style takes them.
  */
-export function overlaySymbolSize(
+export function overlaySymbolFit(
   symbol: string,
   exchange: string,
   headWidth: number,
   fontScale: number,
-): number {
+) {
   const scale = drawnScale(fontScale, MAX_SCALE)
   const room = headWidth - HEAD_INDENT - EXCHANGE_GAP - monoWidth(exchange, EXCHANGE_SIZE * scale)
-  return fitMonoSize({
+  return fitMonoWhole({
     text: symbol,
     room,
     base: SYMBOL_SIZE,
-    floor: Math.max(SYMBOL_SIZE * SYMBOL_MIN_SCALE, SYMBOL_LEAST_DP / scale),
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
     scale,
   })
 }
@@ -189,7 +200,7 @@ export function ChartOverlay(p: {
   // chart spans the window)
   const win = useWindowDimensions()
   const [headWidth, setHeadWidth] = useState<number | null>(null)
-  const symbolSize = overlaySymbolSize(
+  const symbolFit = overlaySymbolFit(
     symbol,
     exchange,
     headWidth ?? win.width - WRAP_RIGHT - INSET,
@@ -216,10 +227,11 @@ export function ChartOverlay(p: {
         >
           <Text
             testID="chart-overlay-symbol"
-            numberOfLines={1}
-            ellipsizeMode="middle"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.symbol, { color: look.text, fontSize: symbolSize }]}
+            style={[
+              styles.symbol,
+              { color: look.text, fontSize: symbolFit.size, lineHeight: symbolFit.lineHeight },
+            ]}
           >
             {symbol}
           </Text>
@@ -359,11 +371,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingLeft: 14,
   },
-  // its size is overlaySymbolSize's (16 when it fits); the line stays 24 high as it shrinks
+  // its size and line are overlaySymbolFit's (16 on 24 when it fits); on one line the line stays
+  // 24 high as it shrinks
   symbol: {
     fontFamily: MONO_FONT,
     fontSize: SYMBOL_SIZE,
-    lineHeight: 24,
+    lineHeight: SYMBOL_LINE,
     fontWeight: '600',
     flexShrink: 1,
   },

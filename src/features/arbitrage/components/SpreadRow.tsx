@@ -29,13 +29,20 @@
 // - The zones stay 8 dp apart, where the board sets 12: at 12 the three zones no longer fit 412 dp
 //   at font 1.3, and the mids would drop there (ARB-L2).
 // - The spread zone stays 84 dp, where the board draws 76: '+999.99%' at 16 sp (600) needs up to
-//   81.9 dp at font 1 (ARB-L2). The board's legs take their own width; here they keep a fixed zone
-//   (MID) so the columns line up from row to row.
+//   81.9 dp at font 1 (ARB-L2). The board's legs take their own width; here they keep a zone at
+//   least MID wide, their figures at its right edge, so they line up from row to row.
+// - A row whose mids need more than MID (an MCX silver pair's 'B 1,48,731.00') widens its mids zone
+//   into what the underlying does not need, never into its least, and keeps the board's size;
+//   where the row has no such room the mids shrink, never under 12 dp drawn, and past that take a
+//   second line (midsFit). They are never cut (review 2026-12-22: on a 411 dp phone at font 1.0
+//   Android drew 12 sp at a whole 32 px, where 2.625 gives 31.5, and 'B 1,48,731.00' needed
+//   95.6 dp of the 95: the silver rows read 'B 1,48,731.…').
 // - Paper sets Geist Mono, which the app does not bundle: the platform mono stands in.
 import { memo } from 'react'
 import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { Direction, SpreadRow } from '~/market/arbitrage/spread'
 import type { ArbPair } from '~/market/arbitrage/universe'
+import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
 import { fmtPct, fmtPrice, fmtSigned } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -45,14 +52,20 @@ export const MAX_SCALE = 1.3
 const SIDE = 16
 const GAP = 8
 /**
- * The zones' widths at font scale 1: the underlying's least, the mids, the spread. MID holds
- * 'B 1,32,456.00' (12 sp in Menlo, 93.9 dp; 13 sp in SF once, 88.6) and RIGHT '+999.99%' (16 sp
- * 600: 77.1 dp in Menlo, 81.9 in SF, the wider of SF and Roboto as Chrome measures it); LEFT the
- * exchange and months (93.9 dp in Menlo). At 412 dp and 1.3 the mids still fit (ARB-L2).
+ * The zones' widths at font scale 1: the underlying's least, the mids' least, the spread. MID holds
+ * 'B 1,32,456.00' by its glyphs (12 sp in Menlo, 93.9 dp; 13 sp in SF once, 88.6), though not as
+ * Android draws it at every density: a row whose mids need more widens the zone (midsFit). RIGHT
+ * holds '+999.99%' (16 sp 600: 77.1 dp in Menlo, 81.9 in SF, the wider of SF and Roboto as Chrome
+ * measures it); LEFT the exchange and months (93.9 dp in Menlo). At 412 dp and 1.3 the mids still
+ * fit (ARB-L2).
  */
 const LEFT = 100
 const MID = 95
 const RIGHT = 84
+/** The mids: the board's 12 on an 18 dp line, never drawn under 12 dp. */
+const MID_SIZE = 12
+const MID_LINE = 18
+const MID_LEAST_DP = 12
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
@@ -159,18 +172,64 @@ export function pctInk(pct: number | undefined, look: SpreadRowLook, ink: Spread
 export const sideInk = (letter: 'B' | 'S', look: SpreadRowLook): string =>
   letter === 'B' ? look.buy : look.sell
 
+/** A row's zones: see rowColumns. */
+export type RowColumns = {
+  /** The row shows the mids. */
+  mids: boolean
+  /** The underlying's least, the mids' least and the spread's width, in dp. */
+  left: number
+  mid: number
+  right: number
+  /** The most the mids may take, in dp: the row less the underlying's least, the spread, gaps. */
+  most: number
+  /** The OS font scale the row's words are drawn at (to 1.3). */
+  scale: number
+}
+
 /**
  * The row's zones at a width and font scale (at most 1.3): the mids show only when all three fit
  * at their widths, so the underlying (which takes the rest) and the spread % never truncate
  * first; otherwise the trade sheet shows them.
  */
-export function rowColumns(
-  widthDp: number,
-  fontScale: number,
-): { mids: boolean; left: number; mid: number; right: number } {
-  const s = Math.min(fontScale, MAX_SCALE)
+export function rowColumns(widthDp: number, fontScale: number): RowColumns {
+  const s = drawnScale(fontScale, MAX_SCALE)
   const [left, mid, right] = [LEFT * s, MID * s, RIGHT * s]
-  return { mids: left + mid + right + 2 * GAP <= widthDp - 2 * SIDE, left, mid, right }
+  return {
+    mids: left + mid + right + 2 * GAP <= widthDp - 2 * SIDE,
+    left,
+    mid,
+    right,
+    most: widthDp - 2 * SIDE - 2 * GAP - left - right,
+    scale: s,
+  }
+}
+
+/**
+ * A row's mids, each line its side's letter and a space, then the mid (`lines`): the zone's width,
+ * in dp, and the size and line height both take, in sp. The zone is the columns' least, or as wide
+ * as the wider line needs at the board's 12 where the row has that room (columns.most, which keeps
+ * the underlying its least); where it has not, the mids shrink to fit, never under 12 dp drawn,
+ * and past that take a second line (fitMonoWhole). The mids are never cut.
+ */
+export function midsFit(
+  lines: readonly string[],
+  columns: RowColumns,
+): { width: number; size: number; lineHeight: number; oneLine: boolean } {
+  const scale = columns.scale
+  // the wider line: the mono face gives every glyph one advance
+  let text = ''
+  for (const line of lines) if ([...line].length > [...text].length) text = line
+  const most = Math.max(columns.mid, columns.most)
+  const width = Math.min(most, Math.max(columns.mid, monoWidth(text, MID_SIZE * scale)))
+  const fit = fitMonoWhole({
+    text,
+    room: width,
+    base: MID_SIZE,
+    line: MID_LINE,
+    floor: MID_LEAST_DP / scale,
+    scale,
+  })
+  return { width, ...fit }
 }
 
 /** `NFO-NIFTY-NEAR-NEXT`: the row's part of its testIDs (`{X}` is [A-Z0-9&_-]). */
@@ -205,7 +264,7 @@ export type SpreadRowProps = {
   row: SpreadRow
   /** The first snapshot is still out: a number not known yet is a bar, not `--`. */
   pending: boolean
-  columns: ReturnType<typeof rowColumns>
+  columns: RowColumns
   onPress(pair: ArbPair): void
 }
 
@@ -222,25 +281,29 @@ export const SpreadRowView = memo(function SpreadRowView({
   const waiting = pending && !row.hasData
   const ink = row.fresh || waiting ? freshInks(look) : staleInks(look)
   const pct = row.spreadPct
+  const near = fmtPrice(row.nearMid)
+  const far = fmtPrice(row.farMid)
+  const fit = midsFit([l ? `${l.near} ${near}` : near, l ? `${l.far} ${far}` : far], columns)
+  const midSize = { fontSize: fit.size, lineHeight: fit.lineHeight }
   // one line, as the board's: the side's letter and a space, then the mid. Two texts, not one
-  // with a span: a nested text is no view on a phone, and e2e finds the mid by its testID.
-  const mid = (letter: 'B' | 'S' | undefined, value: number | undefined, testID: string) => (
+  // with a span: a nested text is no view on a phone, and e2e finds the mid by its testID. The mid
+  // sets no line count: it is sized to show whole (midsFit), and never cut.
+  const mid = (letter: 'B' | 'S' | undefined, value: string, testID: string) => (
     <View style={styles.midLine}>
       {letter ? (
         <Text
           maxFontSizeMultiplier={MAX_SCALE}
-          style={[styles.mid, styles.letter, { color: sideInk(letter, look) }]}
+          style={[styles.mid, styles.letter, midSize, { color: sideInk(letter, look) }]}
         >
           {`${letter} `}
         </Text>
       ) : null}
       <Text
         testID={testID}
-        numberOfLines={1}
         maxFontSizeMultiplier={MAX_SCALE}
-        style={[styles.mid, styles.midValue, { color: ink.mid }]}
+        style={[styles.mid, styles.midValue, midSize, { color: ink.mid }]}
       >
-        {fmtPrice(value)}
+        {value}
       </Text>
     </View>
   )
@@ -277,13 +340,13 @@ export const SpreadRowView = memo(function SpreadRowView({
         </Text>
       </View>
       {columns.mids ? (
-        <View style={[styles.mids, { width: columns.mid }]}>
+        <View style={[styles.mids, { width: waiting ? columns.mid : fit.width }]}>
           {waiting ? (
             <Bars color={look.raised} />
           ) : (
             <>
-              {mid(l?.near, row.nearMid, `arb-row-near-${id}`)}
-              {mid(l?.far, row.farMid, `arb-row-far-${id}`)}
+              {mid(l?.near, near, `arb-row-near-${id}`)}
+              {mid(l?.far, far, `arb-row-far-${id}`)}
             </>
           )}
         </View>
@@ -371,7 +434,12 @@ const styles = StyleSheet.create({
   sub: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 16 },
   mids: { alignItems: 'flex-end' },
   midLine: { flexDirection: 'row', alignItems: 'baseline' },
-  mid: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 18 },
+  mid: {
+    fontFamily: MONO_FONT,
+    fontVariant: ['tabular-nums'],
+    fontSize: MID_SIZE,
+    lineHeight: MID_LINE,
+  },
   letter: { fontWeight: '600' },
   midValue: { flexShrink: 1 },
   right: { alignItems: 'flex-end' },

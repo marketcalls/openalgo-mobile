@@ -3,7 +3,8 @@
 // far as it must (to about 4 pt) and is never ellipsized (review 2026-12-22). So a text that must
 // stay on one line takes its size from here, from the width it has and an estimate of its glyphs
 // that errs wide, with its floor applied here too; past the floor, the text's own numberOfLines
-// and ellipsizeMode cut it. A text that must show whole, as the symbol an order is confirmed by,
+// and ellipsizeMode cut it, or, where what the cut keeps matters, its owner cuts it to the glyphs
+// monoGlyphs counts. A text that must show whole, as the symbol an order is confirmed by,
 // takes its size from fitMonoWhole instead and sets no numberOfLines: past the floor it takes a
 // second line, never cut.
 // Only the mono face is estimated: the texts sized here are drawn in it, where every glyph has the
@@ -25,6 +26,17 @@ const glyphs = (text: string) => [...text].length
 /** The most a one-line mono `text` drawn at `dp` takes, in dp, its spare included. */
 export function monoWidth(text: string, dp: number): number {
   return glyphs(text) * MONO_EM * (1 + SPARE_RATIO) * dp + SPARE_DP
+}
+
+/**
+ * The most glyphs of the mono face that fit `room` dp drawn at `dp`, by monoWidth's estimate (so
+ * they surely fit); none in a room too small for one. A text that must be cut to its room is cut
+ * to this many glyphs by its owner, as the chart bar cuts an option symbol.
+ */
+export function monoGlyphs(room: number, dp: number): number {
+  // a text sized to fill its room (fitMonoSize) counts whole despite the division's rounding
+  const n = Math.floor((room - SPARE_DP) / (MONO_EM * (1 + SPARE_RATIO) * dp) + 1e-6)
+  return Math.max(0, n)
 }
 
 /**

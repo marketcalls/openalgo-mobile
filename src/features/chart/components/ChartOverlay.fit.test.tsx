@@ -1,37 +1,46 @@
-// A long option symbol on the chart's overlay line keeps its strike and its CE or PE on a 360 dp
-// phone at the OS font scale 1.0 and 1.3 (review 2026-12-21: the symbol was cut at its tail, so
-// BANKNIFTY30DEC2658000PE could lose its strike and its PE on the screen that places an order in
-// one tap). The symbol shrinks to fit, and only past the least size it may take is it cut, in the
-// middle, never at the tail.
+// A long option symbol on the chart's overlay line shows whole, its strike and its CE or PE in
+// view, on a 320, 360 and 411 dp phone at the OS font scale 1.0, 1.3 and 2.0 (review 2026-12-21:
+// the symbol was cut at its tail, so BANKNIFTY30DEC2658000PE could lose its strike and its PE on
+// the screen that places an order in one tap). The symbol shrinks to fit beside the exchange, never
+// under 12 dp drawn; one that does not fit at 12 dp takes a second line. It is never cut.
 // React Native 0.88 runs only the new architecture, whose layout parses minimumFontScale but never
 // reads it (review 2026-12-22): a symbol left to adjustsFontSizeToFit could shrink to about 4 pt
 // and never be cut. So the line reckons the symbol's size itself, and these tests read the size it
-// passes.
+// passes. Its floor is in dp drawn alone (review 2026-12-22, LEGIBILITY-1): 0.7 of its 16 sp, 14.56
+// dp at the OS font's 1.3, cut BANKNIFTY30DEC2552000CE in the middle on a 320 dp phone, which took
+// its month out of view.
 // RNTL lays nothing out, so a text's width is reckoned from its glyphs' advances: every glyph of
 // the mono face is 0.602 em (Menlo, measured with CoreText 2026-12-21; Android's monospace, Droid
 // Sans Mono, is 0.600 em by its metrics).
 import { fireEvent, render, screen } from '@testing-library/react-native'
 import { Dimensions, StyleSheet } from 'react-native'
-import { ChartOverlay, overlaySymbolSize } from './ChartOverlay'
+import { ChartOverlay, overlaySymbolFit } from './ChartOverlay'
 
 const MONO_EM = 0.602
-const WIDTH = 360
+/** The symbol's size (sp) and its line on the head row. */
+const SIZE = 16
+const LINE = 24
 /** The least a symbol is drawn at, in dp: the exchange beside it is 12. */
 const FLOOR = 12
+/** Menlo's ascent and descent, in ems: a line under this would clip the glyphs. */
+const MENLO_LINE_EM = 1.164
 
-// the review's two, a SENSEX weekly and the longest an NSE stock option's runs to (a ten-letter
-// name and a five-figure strike)
+// the review's, a SENSEX weekly and the longest an NSE stock option's runs to (a ten-letter name
+// and a five-figure strike)
 const CASES = [
   ['NIFTY30DEC2626000CE', 'NFO'],
   ['BANKNIFTY30DEC2658000PE', 'NFO'],
+  ['BANKNIFTY30DEC2552000CE', 'NFO'],
+  ['FINNIFTY30DEC2524000CE', 'NFO'],
   ['SENSEX30DEC2685000CE', 'BFO'],
   ['ULTRACEMCO30DEC2612000CE', 'NFO'],
 ] as const
-/** Longer than any symbol the line meets: it takes the floor and is cut in the middle. */
+/** Longer than any symbol the line meets: it takes the floor and a second line. */
 const EXTREME = ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789CE', 'NFO'] as const
 
 type Style = {
   fontSize: number
+  lineHeight?: number
   left?: number
   right?: number
   paddingLeft?: number
@@ -66,15 +75,23 @@ const show = (symbol: string, exchange: string) =>
     />,
   )
 
+const symbolNode = () => screen.getByTestId('chart-overlay-symbol') as unknown as Node
+
 /** The head row's width on a `width` dp phone: the line less the page's 56 at the right and its 2 in. */
 const headWidth = (width: number) => {
   const wrap = styleOf(screen.getByTestId('chart-overlay') as unknown as Node)
   return width - (wrap.left ?? 0) - (wrap.right ?? 0) - (wrap.paddingLeft ?? 0)
 }
 
+/** Lays the head row out at the width a `width` dp phone gives it. */
+const layOut = (width: number) =>
+  fireEvent(screen.getByTestId('chart-overlay-head'), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: headWidth(width), height: 44 } },
+  })
+
 /** The room beside Back for the symbol: the head row less Back's column and the exchange after it. */
 const roomOf = (width: number, scale: number, exchange: string) => {
-  const sym = screen.getByTestId('chart-overlay-symbol') as unknown as Node
+  const sym = symbolNode()
   const exch = screen.getByText(exchange) as unknown as Node
   const head = sym.parent as Node
   expect(exch.parent).toBe(head)
@@ -87,103 +104,158 @@ const roomOf = (width: number, scale: number, exchange: string) => {
   )
 }
 
-describe.each([1, 1.3])('the overlay line at 360 dp and font scale %s', (scale) => {
-  test.each(CASES)(
-    '%s on %s: shown whole, its strike and its side in view',
-    async (symbol, exchange) => {
-      mockWindow(WIDTH, scale)
-      await show(symbol, exchange)
-      const sym = screen.getByTestId('chart-overlay-symbol') as unknown as Node
+/**
+ * The symbol is whole: never cut, shrunk no further than it must and never under the floor, on one
+ * line at the row's own line height when it fits, else on more lines at the floor, which hold it.
+ * Returns the size it is drawn at, in dp, and whether it is on one line.
+ */
+const expectWhole = (symbol: string, room: number, scale: number, label: string) => {
+  const sym = symbolNode()
+  const s = styleOf(sym)
+  const drawn = s.fontSize * scaled(sym, scale)
+  // never cut: no line limit, no ellipsis, and the size is the line's own (React Native's shrink
+  // to fit has no floor on the new architecture)
+  expect([label, sym.props.numberOfLines]).toEqual([label, undefined])
+  expect([label, sym.props.ellipsizeMode]).toEqual([label, undefined])
+  expect([label, sym.props.adjustsFontSizeToFit]).toEqual([label, undefined])
+  expect([label, sym.props.minimumFontScale]).toEqual([label, undefined])
+  expect([label, s.fontSize <= SIZE]).toEqual([label, true])
+  expect([label, drawn >= FLOOR - 1e-9]).toEqual([label, true])
+  const oneLine = s.lineHeight === LINE
+  if (oneLine) {
+    // on one line, in the row's 24: all of it fits beside the exchange at the size it is drawn at
+    expect([label, monoWidth(symbol, drawn) <= room]).toEqual([label, true])
+  } else {
+    // at the floor, on as many lines as it needs, none clipping its glyphs
+    expect([label, drawn]).toEqual([label, expect.closeTo(FLOOR, 6)])
+    expect([label, (s.lineHeight ?? 0) >= s.fontSize * MENLO_LINE_EM]).toEqual([label, true])
+  }
+  return { drawn, oneLine }
+}
 
-      // one line; past its least size it is cut in the middle, never at the tail; the size is the
-      // line's own (React Native's shrink to fit has no floor on the new architecture)
-      expect(sym.props.numberOfLines).toBe(1)
-      expect(sym.props.ellipsizeMode).toBe('middle')
-      expect(sym.props.adjustsFontSizeToFit).toBeUndefined()
-      expect(sym.props.minimumFontScale).toBeUndefined()
-
-      // before the line is laid out it reckons from the window, after from its head row: the same
-      // here, and either way the whole symbol fits at the size it is drawn at, which still reads
-      const space = roomOf(WIDTH, scale, exchange)
-      for (const phase of ['window', 'laid out']) {
-        if (phase === 'laid out') {
-          await fireEvent(screen.getByTestId('chart-overlay-head'), 'layout', {
-            nativeEvent: { layout: { x: 0, y: 0, width: headWidth(WIDTH), height: 44 } },
-          })
-        }
-        const drawn = styleOf(sym).fontSize * scaled(sym, scale)
-        expect([phase, symbol, monoWidth(symbol, drawn) <= space]).toEqual([phase, symbol, true])
-        expect(drawn).toBeGreaterThanOrEqual(FLOOR)
-        expect(styleOf(sym).fontSize).toBe(
-          overlaySymbolSize(symbol, exchange, headWidth(WIDTH), scale),
+describe.each([320, 360, 411])('the overlay line on a %s dp phone', (width) => {
+  describe.each([1, 1.3, 2])('at font scale %s', (scale) => {
+    test.each(CASES)(
+      '%s on %s: shown whole, its strike and its side in view',
+      async (symbol, exchange) => {
+        mockWindow(width, scale)
+        await show(symbol, exchange)
+        const room = roomOf(width, scale, exchange)
+        // before the line is laid out it reckons from the window, after from its head row: the same
+        // here, and either way the whole symbol shows at a size that still reads
+        const before = expectWhole(symbol, room, scale, 'window')
+        await layOut(width)
+        const after = expectWhole(symbol, room, scale, 'laid out')
+        expect(after).toEqual(before)
+        expect(styleOf(symbolNode()).fontSize).toBe(
+          overlaySymbolFit(symbol, exchange, headWidth(width), scale).size,
         )
-      }
-    },
-  )
+      },
+    )
 
-  test('a symbol longer than any it meets takes the floor and is cut in the middle', async () => {
-    const [symbol, exchange] = EXTREME
-    mockWindow(WIDTH, scale)
-    await show(symbol, exchange)
-    const sym = screen.getByTestId('chart-overlay-symbol') as unknown as Node
-    const drawn = styleOf(sym).fontSize * scaled(sym, scale)
-    // the floor: 12 dp at 1.0 (the exchange's own size), 0.7 of the symbol's 20.8 at 1.3
-    expect(drawn).toBeCloseTo(scale === 1 ? 12 : 14.56, 6)
-    expect(monoWidth(symbol, drawn)).toBeGreaterThan(roomOf(WIDTH, scale, exchange))
-    expect(sym.props.numberOfLines).toBe(1)
-    expect(sym.props.ellipsizeMode).toBe('middle')
+    test('a symbol longer than any it meets takes the floor and a second line, never cut', async () => {
+      const [symbol, exchange] = EXTREME
+      mockWindow(width, scale)
+      await show(symbol, exchange)
+      await layOut(width)
+      const { drawn, oneLine } = expectWhole(symbol, roomOf(width, scale, exchange), scale, 'x')
+      expect(drawn).toBeCloseTo(FLOOR, 6)
+      expect(oneLine).toBe(false)
+    })
   })
+})
 
+// LEGIBILITY-1's own: at 320 dp and the OS font's 1.3 the review's two index options were cut in
+// the middle at 14.56 dp, losing DEC. At 12 dp drawn they fit on one line.
+test.each(['BANKNIFTY30DEC2552000CE', 'FINNIFTY30DEC2524000CE'])(
+  '%s on a 320 dp phone at font scale 1.3: whole on one line',
+  async (symbol) => {
+    mockWindow(320, 1.3)
+    await show(symbol, 'NFO')
+    await layOut(320)
+    const { drawn, oneLine } = expectWhole(symbol, roomOf(320, 1.3, 'NFO'), 1.3, symbol)
+    expect(oneLine).toBe(true)
+    expect(drawn).toBeGreaterThanOrEqual(FLOOR)
+  },
+)
+
+// The longest an NSE stock option's symbol runs to (24 letters) on a 320 dp phone: on one line at
+// the OS font's 1.0; at 1.3 the estimate, which errs wide, puts it on a second line at 12 dp (a
+// device draws its 24 glyphs in about 176 of the 180 dp the row leaves it), never cut.
+test.each([
+  [1, true],
+  [1.3, false],
+] as const)(
+  'ULTRACEMCO30DEC2612000CE on a 320 dp phone at font scale %s: one line %s',
+  async (scale, one) => {
+    const [symbol, exchange] = CASES[5]
+    mockWindow(320, scale)
+    await show(symbol, exchange)
+    await layOut(320)
+    const { drawn, oneLine } = expectWhole(symbol, roomOf(320, scale, exchange), scale, symbol)
+    expect(oneLine).toBe(one)
+    if (!one) expect(drawn).toBeCloseTo(FLOOR, 6)
+  },
+)
+
+describe.each([1, 1.3])('the overlay line at font scale %s', (scale) => {
   test('the size follows the head row it is laid out in, not the window', async () => {
     const [symbol, exchange] = CASES[1]
-    mockWindow(WIDTH, scale)
+    mockWindow(360, scale)
     await show(symbol, exchange)
-    const sym = screen.getByTestId('chart-overlay-symbol') as unknown as Node
+    const sym = symbolNode()
     // a landscape chart: all of it at the full size
     await fireEvent(screen.getByTestId('chart-overlay-head'), 'layout', {
       nativeEvent: { layout: { x: 0, y: 0, width: 700, height: 44 } },
     })
     expect(styleOf(sym).fontSize).toBe(16)
-    // a narrow one: down to the floor
+    expect(styleOf(sym).lineHeight).toBe(LINE)
+    // a narrow one: down to the floor, 12 dp drawn at either scale, and a second line
     await fireEvent(screen.getByTestId('chart-overlay-head'), 'layout', {
       nativeEvent: { layout: { x: 0, y: 0, width: 150, height: 44 } },
     })
-    expect(styleOf(sym).fontSize * scaled(sym, scale)).toBeCloseTo(scale === 1 ? 12 : 14.56, 6)
+    expect(styleOf(sym).fontSize * scaled(sym, scale)).toBeCloseTo(FLOOR, 6)
+    expect(styleOf(sym).lineHeight).not.toBe(LINE)
   })
 })
 
 // The size the line reckons, in sp (the style's), for a head row 302 dp wide (a 360 dp phone): the
 // figures measured with the estimate (0.602 em a glyph, 3% and 2 dp spare).
-describe('overlaySymbolSize at 360 dp', () => {
+describe('overlaySymbolFit at 360 dp', () => {
   const HEAD = 302
   test.each([
-    // symbol, exchange, font scale, size in sp, drawn in dp
-    ['RELIANCE', 'NSE', 1, 16, 16],
-    ['NIFTY30DEC2626000CE', 'NFO', 1, 16, 16],
-    ['BANKNIFTY30DEC2658000PE', 'NFO', 1, 15.54, 15.54],
-    ['ULTRACEMCO30DEC2612000CE', 'NFO', 1, 14.9, 14.9],
-    [EXTREME[0], 'NFO', 1, 12, 12],
-    ['RELIANCE', 'NSE', 1.3, 16, 20.8],
-    ['NIFTY30DEC2626000CE', 'NFO', 1.3, 14.04, 18.25],
-    ['BANKNIFTY30DEC2658000PE', 'NFO', 1.3, 11.6, 15.07],
-    ['ULTRACEMCO30DEC2612000CE', 'NFO', 1.3, 11.2, 14.56],
-    [EXTREME[0], 'NFO', 1.3, 11.2, 14.56],
+    // symbol, exchange, font scale, size in sp, drawn in dp, on one line
+    ['RELIANCE', 'NSE', 1, 16, 16, true],
+    ['NIFTY30DEC2626000CE', 'NFO', 1, 16, 16, true],
+    ['BANKNIFTY30DEC2658000PE', 'NFO', 1, 15.54, 15.54, true],
+    ['ULTRACEMCO30DEC2612000CE', 'NFO', 1, 14.9, 14.9, true],
+    [EXTREME[0], 'NFO', 1, 12, 12, false],
+    ['RELIANCE', 'NSE', 1.3, 16, 20.8, true],
+    ['NIFTY30DEC2626000CE', 'NFO', 1.3, 14.04, 18.25, true],
+    ['BANKNIFTY30DEC2658000PE', 'NFO', 1.3, 11.6, 15.07, true],
+    ['ULTRACEMCO30DEC2612000CE', 'NFO', 1.3, 11.11, 14.45, true],
+    [EXTREME[0], 'NFO', 1.3, 9.23, 12, false],
     // the line's words grow only to 1.3: at 2.0 the symbol is drawn as at 1.3
-    ['BANKNIFTY30DEC2658000PE', 'NFO', 2, 11.6, 15.07],
-  ] as const)('%s on %s at %s: %s sp, %s dp', (symbol, exchange, scale, sp, dp) => {
-    const size = overlaySymbolSize(symbol, exchange, HEAD, scale)
-    expect(size).toBeCloseTo(sp, 1)
-    expect(size * Math.min(scale, 1.3)).toBeCloseTo(dp, 1)
-  })
+    ['BANKNIFTY30DEC2658000PE', 'NFO', 2, 11.6, 15.07, true],
+  ] as const)(
+    '%s on %s at %s: %s sp, %s dp, one line %s',
+    (symbol, exchange, scale, sp, dp, one) => {
+      const fit = overlaySymbolFit(symbol, exchange, HEAD, scale)
+      expect(fit.size).toBeCloseTo(sp, 1)
+      expect(fit.size * Math.min(scale, 1.3)).toBeCloseTo(dp, 1)
+      expect(fit.oneLine).toBe(one)
+      expect(fit.lineHeight).toBe(one ? LINE : Math.round((fit.size * LINE) / SIZE))
+    },
+  )
 
-  test('never under the floor, never over 16, at 320, 360 and 412 dp', () => {
+  test('never under 12 dp drawn, never over 16, at 320, 360 and 412 dp', () => {
     for (const width of [320, 360, 412]) {
       for (const scale of [0.85, 1, 1.3, 2]) {
         const s = Math.min(scale, 1.3)
         for (const [symbol, exchange] of [...CASES, EXTREME]) {
-          const size = overlaySymbolSize(symbol, exchange, width - 58, scale)
+          const { size } = overlaySymbolFit(symbol, exchange, width - 58, scale)
           expect(size).toBeLessThanOrEqual(16)
-          expect(size * s).toBeGreaterThanOrEqual(Math.max(12, 16 * 0.7 * s) - 1e-9)
+          expect(size * s).toBeGreaterThanOrEqual(FLOOR - 1e-9)
         }
       }
     }

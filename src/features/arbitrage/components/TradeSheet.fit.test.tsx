@@ -1,8 +1,11 @@
 // Each leg of the trade sheet keeps its head ("SELL", "Near · 30 Dec") on one line and its
-// contract whole, expiry included, on a 360 dp phone at the OS font scale 1.0 and 1.3 (review
-// 2026-12-22: at 1.3 the mono bid and ask beside them squeezed the leg's left column to about
-// 103 dp, cutting the contract's expiry and breaking "Near · 30 Dec" over three lines). Where the
-// head or the contract would not fit beside the bid and ask, the bid and ask go under the head.
+// contract whole, expiry included, on a 360 dp phone at the OS font scale 1.0, 1.1, 1.15 (Android's
+// "Large") and 1.3 (review 2026-12-22: at 1.3 the mono bid and ask beside them squeezed the leg's
+// left column to about 103 dp, cutting the contract's expiry and breaking "Near · 30 Dec" over
+// three lines). Where the head or the contract would not fit beside the bid and ask, the bid and
+// ask go under the head. At 1.1 and 1.15 NIFTY's contract would fit beside them and only the head,
+// its leg's name, sends them under (review 2026-12-22: no test reached a scale where the name
+// decided, so legsStack's name could be reckoned at nothing and every test still passed).
 // RNTL lays nothing out, so a text's width is reckoned from its glyphs' advances, measured with
 // CoreText 2026-12-22 at the size drawn: each leg's name in SF Pro at 500 (Roboto, the Android
 // face, is narrower), and every glyph of the mono face 0.602 em (Menlo, "×" and "·" too;
@@ -16,18 +19,25 @@ import { type Services, ServicesProvider } from '~/core/services/services'
 import type { SpreadRow } from '~/market/arbitrage/spread'
 import type { ArbLeg, ArbPair } from '~/market/arbitrage/universe'
 import { ThemeProvider } from '~/ui/theme'
-import { TradeSheet } from './TradeSheet'
+import { legsStack, TradeSheet } from './TradeSheet'
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }))
 
 const WIDTH = 360
+/** The OS font scales: 1.15 is Android's "Large"; at 1.1 and 1.15 only NIFTY's head stacks it. */
+const SCALES = [1, 1.1, 1.15, 1.3]
 const MONO_EM = 0.602
-/** Each leg's name in SF Pro medium, em by the size drawn (dp). */
+/**
+ * Each leg's name in SF Pro medium, em by the size drawn (dp): 14 at the OS font's 1.0, 15.4 at
+ * 1.1, 16.1 at 1.15 and 18.2 at 1.3.
+ */
 const NAME_EMS: Record<string, Record<number, number>> = {
-  'Near · 30 Dec': { 14: 6.4706, 18.2: 6.2589 },
-  'Far · 27 Jan': { 14: 5.4457, 18.2: 5.2503 },
-  'Near · 29 Dec': { 14: 6.452, 18.2: 6.2403 },
-  'Far · 26 Jan': { 14: 5.5174, 18.2: 5.322 },
+  'Near · 30 Dec': { 14: 6.4706, 15.4: 6.388, 16.1: 6.3499, 18.2: 6.2589 },
+  'Far · 27 Jan': { 14: 5.4457, 15.4: 5.3695, 16.1: 5.3344, 18.2: 5.2503 },
+  'Near · 29 Dec': { 14: 6.452, 15.4: 6.3695, 16.1: 6.3314, 18.2: 6.2403 },
+  'Far · 26 Jan': { 14: 5.5174, 15.4: 5.4412, 16.1: 5.4061, 18.2: 5.322 },
+  // the widest name a leg takes
+  'Near · 04 May': { 14: 6.6001, 15.4: 6.5176, 16.1: 6.4795, 18.2: 6.3888 },
 }
 
 const leg = (symbol: string, expiry: string): ArbLeg => ({
@@ -163,7 +173,7 @@ const nameWidth = (t: Node, scale: number) => {
   return em * size
 }
 
-describe.each([1, 1.3])('the trade sheet’s legs at 360 dp and font scale %s', (scale) => {
+describe.each(SCALES)('the trade sheet’s legs at 360 dp and font scale %s', (scale) => {
   beforeEach(() => {
     jest.spyOn(Dimensions, 'get').mockImplementation(() => ({
       width: WIDTH,
@@ -250,4 +260,49 @@ test('at 360 dp the bid and ask sit beside the head where it all fits (font 1.0,
   await draw(nifty)
   expect(top()).toBe('column')
   spy.mockRestore()
+})
+
+// legsStack on its own (review 2026-12-22): where a leg's contract fits beside its bid and ask, its
+// head alone, the widest side and the widest name, decides whether they go under it. The sheet's
+// measures, restated here: the form 16 dp in at each side and 12 dp between a leg's head and its
+// bid and ask; a side tag 6 dp in inside its 1 dp edge, 8 dp before the name; a bid or ask cell
+// 7 dp in inside its 1 dp line, laid out for 21 glyphs at the least ("Ask 26,012.80 × 9,999").
+describe('legsStack: a leg’s name alone can send its bid and ask under the head', () => {
+  const NIFTY = {
+    symbol: 'NIFTY30DEC26FUT',
+    figures: ['Bid 26,010.00 × 1,500', 'Ask 26,012.80 × 1,500'],
+    qty: '75 (1 × 75)',
+  }
+  /** A glyph of a leg's 12 dp mono words at the OS font scale `scale` (they grow to 1.3), in dp. */
+  const glyph = (scale: number) => MONO_EM * 12 * Math.min(scale, 1.3)
+  /** The room a leg's head and contract have beside its bid and ask in a sheet `width` dp wide. */
+  const beside = (width: number, scale: number) =>
+    width - 2 * 16 - 12 - (21 * glyph(scale) + 2 * (7 + 1))
+  /** SELL, the widest side, and "Near · 04 May", the widest name, on one line, in dp. */
+  const widestHead = (scale: number) => {
+    const size = 14 * scale
+    const em = NAME_EMS['Near · 04 May']?.[Math.round(size * 10) / 10]
+    if (em === undefined) throw new Error(`no measure at ${size}`)
+    return 2 * (6 + 1) + 4 * glyph(scale) + 8 + em * size
+  }
+  const stacks = (width: number, fontScale: number) =>
+    legsStack({ width, fontScale, legs: [NIFTY] })
+
+  test.each([1.1, 1.15])(
+    'at 360 dp and font scale %s the contract fits beside the bid and ask and the head does not: they go under',
+    (scale) => {
+      const room = beside(360, scale)
+      expect(NIFTY.symbol.length * glyph(scale)).toBeLessThanOrEqual(room)
+      expect(widestHead(scale)).toBeGreaterThan(room)
+      expect(stacks(360, scale)).toBe(true)
+    },
+  )
+
+  test('at font scale 1.0 the widest name decides: under where it is 0.5 dp too wide, beside with 2 dp to spare', () => {
+    // the sheet's width at which the widest head just fills the room beside the bid and ask
+    const exact = 360 - beside(360, 1) + widestHead(1)
+    expect(NIFTY.symbol.length * glyph(1)).toBeLessThan(beside(exact - 0.5, 1))
+    expect(stacks(exact - 0.5, 1)).toBe(true)
+    expect(stacks(exact + 2, 1)).toBe(false)
+  })
 })

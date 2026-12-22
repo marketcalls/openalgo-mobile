@@ -1,6 +1,6 @@
 // The one-line mono text's size, reckoned in JS (React Native 0.88's layout never reads
 // minimumFontScale, so a text with adjustsFontSizeToFit shrinks without a floor and is never cut).
-import { drawnScale, fitMonoSize, fitMonoWhole, MONO_EM, monoWidth } from './fitText'
+import { drawnScale, fitMonoSize, fitMonoWhole, MONO_EM, monoGlyphs, monoWidth } from './fitText'
 
 /** The mono face's widest glyph: Menlo 0.602 em (CoreText); Android's monospace is 0.600. */
 const MENLO_EM = 0.602
@@ -20,6 +20,34 @@ describe('monoWidth', () => {
 
   test('counts a glyph, not a UTF-16 unit', () => {
     expect(monoWidth('₹', 10)).toBe(monoWidth('1', 10))
+  })
+})
+
+describe('monoGlyphs', () => {
+  test('the most glyphs whose estimate fits the room: one more does not', () => {
+    for (const dp of [11, 14.3, 16]) {
+      for (const room of [9, 40.7, 53.8, 61.2, 177, 300]) {
+        const n = monoGlyphs(room, dp)
+        expect([dp, room, monoWidth('X'.repeat(n), dp) <= room]).toEqual([dp, room, true])
+        expect([dp, room, monoWidth('X'.repeat(n + 1), dp) > room]).toEqual([dp, room, true])
+      }
+    }
+  })
+
+  test('a text sized to fill its room fits it to the glyph, whatever the rounding', () => {
+    for (const scale of [1, 1.3]) {
+      for (const room of [40.7, 53.8, 61.2]) {
+        const text = 'BANKNIFTY30DEC2552000CE'.slice(0, 8)
+        const sp = fitMonoSize({ text, room, base: 30, floor: 1, scale })
+        expect([scale, room, monoGlyphs(room, sp * scale)]).toEqual([scale, room, 8])
+      }
+    }
+  })
+
+  test('none in a room too small for one, or under nothing', () => {
+    expect(monoGlyphs(5, 11)).toBe(0)
+    expect(monoGlyphs(0, 11)).toBe(0)
+    expect(monoGlyphs(-10, 11)).toBe(0)
   })
 })
 
