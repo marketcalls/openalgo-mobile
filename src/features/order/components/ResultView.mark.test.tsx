@@ -3,19 +3,22 @@ import { usePrefs } from '~/core/config/prefs'
 import { ThemeProvider } from '~/ui/theme'
 import { ResultView } from './ResultView'
 
-// The app's symbol mock keeps only a testID; this one also keeps the glyph and its tint, so the
-// mark the card draws can be read.
+// The app's symbol mock keeps only a testID; this one also keeps the glyph, its tint and its size,
+// so the mark the card draws can be read.
 jest.mock('expo-symbols', () => {
   const { createElement } = require('react')
   const { View } = require('react-native')
   return {
-    SymbolView: (p: { testID?: string; name: unknown; tintColor?: string }) =>
-      createElement(View, { testID: p.testID, symbol: p.name, tint: p.tintColor }),
+    SymbolView: (p: { testID?: string; name: unknown; tintColor?: string; size?: number }) =>
+      createElement(View, { testID: p.testID, symbol: p.name, tint: p.tintColor, size: p.size }),
   }
 })
 
-const TICK = { ios: 'checkmark.circle.fill', android: 'check_circle' }
-const ERROR = { ios: 'exclamationmark.circle.fill', android: 'error' }
+// The board's mark is an outline ring (Lucide circle-check, stroke only, a6UM.ae), and the app's
+// error mark is the outline exclamationmark.circle elsewhere: so the outline symbols on iOS.
+// Android's Material names stay.
+const TICK = { ios: 'checkmark.circle', android: 'check_circle' }
+const ERROR = { ios: 'exclamationmark.circle', android: 'error' }
 const LOOKS = {
   dark: { profit: '#3ddf7d', loss: '#ff5e5e' },
   light: { profit: '#007a34', loss: '#cd1622' },
@@ -35,6 +38,8 @@ async function placed(theme: 'dark' | 'light', placedStatus: string | null) {
     </ThemeProvider>,
   )
   const mark = screen.getByTestId('order-result-mark', { includeHiddenElements: true })
+  // the board's 20 dp mark, whichever it is
+  expect(mark.props.size).toBe(20)
   return { symbol: mark.props.symbol, tint: mark.props.tint }
 }
 

@@ -32,9 +32,11 @@ describe('the v3 placed result look', () => {
 
 // The mark beside "Order placed" follows what became of the order: the board's profit tick while
 // it stands, and once the broker rejected it the error mark in the loss colour, as the rejection
-// line under it (and the error haptic) say. Never a green tick on a rejected order.
-const TICK = { ios: 'checkmark.circle.fill', android: 'check_circle' }
-const ERROR = { ios: 'exclamationmark.circle.fill', android: 'error' }
+// line under it (and the error haptic) say. Never a green tick on a rejected order. Both are outline
+// marks on iOS, as the board's ring is (Lucide circle-check, stroke only, a6UM.ae) and as the app's
+// error mark is elsewhere; Android's Material names stay.
+const TICK = { ios: 'checkmark.circle', android: 'check_circle' }
+const ERROR = { ios: 'exclamationmark.circle', android: 'error' }
 
 describe("the placed result's mark follows the outcome", () => {
   test.each([

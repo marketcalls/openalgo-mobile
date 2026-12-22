@@ -23,8 +23,10 @@ import { tokens } from '~/ui/v3-tokens'
 import { SplitResult } from './SplitResult'
 
 const SANDBOX = 'Analyzer (sandbox)'
-const CIRCLE_CHECK: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
-const CIRCLE_ERROR: IconName = { ios: 'exclamationmark.circle.fill', android: 'error' }
+// Outline marks on iOS: the board's tick is a ring drawn as a stroke (Lucide circle-check, a6UM.ae),
+// and the app's error mark is the outline exclamationmark.circle elsewhere (ToolScreen, SignOut).
+const CIRCLE_CHECK: IconName = { ios: 'checkmark.circle', android: 'check_circle' }
+const CIRCLE_ERROR: IconName = { ios: 'exclamationmark.circle', android: 'error' }
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 /**

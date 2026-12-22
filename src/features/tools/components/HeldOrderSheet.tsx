@@ -19,8 +19,8 @@
 // "MobileSheet" (CaE6) whose footer holds the actions. A 4 dp rule in the side's colour (buy blue,
 // sell orange) heads the sheet; the head is the side in its colour and the symbol in the text
 // colour, the mono face 18 (600) on a 28 dp line, over the caption (exchange, product and the tool)
-// in mono 12 on 16 in text 3, with the mode beside it as the board's review head places it. The
-// review's body is the order ticket's own (ReviewStep). An outcome sits in the board's result card:
+// in mono 12 on 16 in text 3, with the mode 8 dp under it as the board's status chips row places
+// it (a6UH.r). The review's body is the order ticket's own (ReviewStep). An outcome sits in the board's result card:
 // the canvas ground inside a 1 dp line, radius 6, 16 dp padding and 6 between its lines, the line
 // in the sans face 14 on 20 in the text colour and the wait under it in text 2; the result's parts
 // 16 apart. The footer is the sheet's: a 1 dp line over it, 12 dp above its parts and 8 between
@@ -34,11 +34,16 @@
 //   line spans the content's width the same way.
 // - No close cross at the head's right: Cancel (and Done) stays the way out, with the backdrop and
 //   Android's back, and a cross beside them would be a second way to do the same thing.
-// - No status chips row under the head: the mode sits beside the head, where the board's review
-//   head draws it (ReviewStep's mode badge), so it is not said twice.
+// - The mode is said once: ReviewStep's mode badge sits where the board's status chips row puts
+//   the plate, 8 dp under the head, and there is no Review heading with a second one beside it.
+//   The head has the sheet's whole width (review 2026-12-22: beside the badge, a long option's
+//   head was cut on a 360 dp phone).
 // - The side and the symbol are one line of text, the side in its colour, a space, then the symbol,
 //   rather than two boxes 8 dp apart: the mono space stands in for the gap, and the line still reads
-//   as the order ("SELL NIFTY…") to a screen reader and when it is cut.
+//   as the order ("SELL NIFTY…") to a screen reader. The head is the one place the review shows the
+//   contract, so the line is never cut at its end: it shrinks to fit the head's width, to 0.75 of
+//   the board's 18 at the least (reckoned here: React Native ignores minimumFontScale), and a line
+//   still too long is cut in the middle, so the side, the strike and CE or PE stay (headSize).
 // - The result card has no tick and no "Order placed": the sheet shows an outcome being checked or
 //   not known, and keeps its own words.
 // - The buttons keep the shared Button's 48 dp target, where the board draws 44.
@@ -55,7 +60,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { BackHandler, Platform, ScrollView, StyleSheet, View } from 'react-native'
+import {
+  BackHandler,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useStore } from 'zustand'
 import { ApiError } from '~/core/http/errors'
@@ -94,7 +106,7 @@ import { useBrokerBlocked } from '~/market/session'
 import { useTrading } from '~/market/trading'
 import type { Side } from '~/market/types'
 import { Button } from '~/ui/Button'
-import { Sheet } from '~/ui/Sheet'
+import { SHEET_PAD, Sheet } from '~/ui/Sheet'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
@@ -175,9 +187,32 @@ export function HeldRule({ side }: { side: Side }) {
   )
 }
 
+/** The head's type size, the board's mono 18 (sp, before the OS font scale). */
+const HEAD_SIZE = 18
+/** The least the head shrinks to, as a share of HEAD_SIZE: past it the line is cut in the middle. */
+export const HEAD_LEAST = 0.75
+/**
+ * The mono face's advance, in em: a little over Menlo's 0.602 (regular and bold, CoreText) and
+ * Android's monospace, Droid Sans Mono, 0.600 by its metrics, so a line reckoned to fit does.
+ */
+const MONO_EM = 0.61
+
+/**
+ * The head's type size (sp, before the OS font scale) that shows `line` whole in `room` dp at the
+ * OS `fontScale`: the board's 18 where it fits, else smaller, to HEAD_LEAST of it at the least;
+ * React Native ignores minimumFontScale, so the size is reckoned here from the glyphs' advance. A
+ * line still too long is cut in the middle (HeldHead), never at its end. In quarter points, down.
+ */
+export function headSize(line: string, room: number, fontScale: number): number {
+  const whole = room / (line.length * MONO_EM * fontScale)
+  const size = Math.min(HEAD_SIZE, Math.max(HEAD_SIZE * HEAD_LEAST, whole))
+  return Math.floor(size * 4) / 4
+}
+
 /**
  * The order's head: the side in its colour and the symbol, over the caption (`meta`), or a
- * skeleton while the contract is being read (`meta` null).
+ * skeleton while the contract is being read (`meta` null). The line is sized to the head's width
+ * (headSize): the sheet's, the window less its padding, until the head is laid out.
  */
 export function HeldHead({
   side,
@@ -190,14 +225,25 @@ export function HeldHead({
 }) {
   const { scheme } = useTheme()
   const look = heldOrderLook(scheme)
+  const { width, fontScale } = useWindowDimensions()
+  const [laid, setLaid] = useState<number | null>(null)
+  const fit = { fontSize: headSize(`${side} ${symbol}`, laid ?? width - 2 * SHEET_PAD, fontScale) }
   return (
-    <View testID="tool-held-head" style={styles.head}>
+    <View
+      testID="tool-held-head"
+      style={styles.head}
+      onLayout={(e) => setLaid(e.nativeEvent.layout.width)}
+    >
       <Text
         testID="tool-held-headline"
-        style={[styles.headline, { color: look.text }]}
+        style={[styles.headline, fit, { color: look.text }]}
         numberOfLines={1}
+        ellipsizeMode="middle"
       >
-        <Text testID="tool-held-side" style={[styles.headline, { color: heldSideInk(side, look) }]}>
+        <Text
+          testID="tool-held-side"
+          style={[styles.headline, fit, { color: heldSideInk(side, look) }]}
+        >
           {side}
         </Text>
         {` ${symbol}`}
@@ -685,6 +731,7 @@ function HeldReview({
                 wait: 'tool-held-wait',
               }}
               title={head}
+              modeUnderTitle
               summary={orderTerms(order, inst.meta)}
               split={null}
               side={order.action}

@@ -3,7 +3,9 @@ import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { useTheme } from './theme'
 
-const PAD = 16
+/** The card's padding on every side, in dp. */
+export const SHEET_PAD = 16
+const PAD = SHEET_PAD
 
 /**
  * A page sheet on iOS; on Android a card at the bottom over a dimmed backdrop. Its content ends

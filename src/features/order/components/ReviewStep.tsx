@@ -94,8 +94,14 @@ export function ReviewStep(p: {
   onBack: () => void
   /** Ids in place of the ticket's, by name. */
   ids?: Partial<ReviewIds>
-  /** In place of the "Review" heading; the mode badge stays beside it. */
+  /** In place of the "Review" heading; the mode badge stays beside it (under it: modeUnderTitle). */
   title?: ReactNode
+  /**
+   * The title takes the whole width, and the mode badge sits 8 dp under it, where the board's
+   * status chips row places the mode (a6UH.r): a title that is the order's side and contract (a
+   * tool's held order) keeps the contract whole on a narrow phone. Beside it by default.
+   */
+  modeUnderTitle?: boolean
   /**
    * In place of the Confirm and Back buttons: a sheet that keeps them in a fixed footer of its
    * own passes null.
@@ -105,11 +111,12 @@ export function ReviewStep(p: {
   const ids = { ...TICKET_IDS, ...p.ids }
   const { scheme } = useTheme()
   const look = reviewStepLook(scheme)
+  const badge = p.mode ? <ModeBadge mode={p.mode} testID={ids.mode} /> : null
   return (
     <View style={styles.wrap} testID={ids.step}>
-      <View style={styles.modeRow}>
+      <View style={p.modeUnderTitle ? styles.modeUnder : styles.modeRow}>
         {p.title ?? <Text variant="heading">Review</Text>}
-        {p.mode ? <ModeBadge mode={p.mode} testID={ids.mode} /> : null}
+        {badge !== null && p.modeUnderTitle ? <View style={styles.modePlate}>{badge}</View> : badge}
       </View>
       <View style={[styles.summary, { backgroundColor: look.canvas, borderColor: look.line }]}>
         <Text testID={ids.summary} style={styles.mono}>
@@ -176,6 +183,10 @@ export const canConfirm = (p: {
 const styles = StyleSheet.create({
   wrap: { gap: 16 },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // the title across the whole width, the mode 8 dp under it (the board's status chips row)
+  modeUnder: { gap: 8 },
+  // the badge keeps its own width rather than the column's
+  modePlate: { alignSelf: 'flex-start' },
   // The board's summary box: a canvas ground, a hairline and a 6 px radius.
   summary: {
     padding: 12,
