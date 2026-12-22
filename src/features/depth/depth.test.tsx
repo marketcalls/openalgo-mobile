@@ -948,6 +948,74 @@ describe('on a 360 dp phone at font scale 1.3', () => {
   })
 })
 
+// At the largest OS font sizes (review 2026-12-22): Android's largest is 2.0, iOS's accessibility
+// sizes reach 3.571 (AX5). A quote cell grows 120 dp a scale, so at 3.0 it asked for 360 dp on a
+// 360 dp phone whose page is 328 wide and its text ran off the right edge. Each cell is held to its
+// row, and its caption and figure, with no line limit, wrap inside it. RNTL lays nothing out, so a
+// percentage cap is read against the row, which has no side padding and spans the page.
+describe.each([2, 3, 3.571])('on a 360 dp phone at font scale %s', (scale) => {
+  /** The page's width inside its 16 dp gutters. */
+  const BODY = 360 - 32
+  beforeEach(() => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation(() => ({ width: 360, height: 740, scale: 3, fontScale: scale }))
+  })
+  type Host = { type: string; props: Record<string, unknown>; parent: Host | null }
+  const styleOf = (n: unknown) =>
+    (StyleSheet.flatten((n as Host).props.style as never) ?? {}) as Record<string, unknown>
+  /** The nearest View holding `n`. */
+  const viewAbove = (n: unknown) => {
+    let p = (n as Host).parent
+    while (p && p.type !== 'View') p = p.parent
+    if (!p) throw new Error('in no View')
+    return p
+  }
+  /** The width a cell takes in a row `row` dp wide: its width, held to its max width. */
+  const laidWidth = (st: Record<string, unknown>, row: number) => {
+    const max =
+      st.maxWidth === '100%' ? row : typeof st.maxWidth === 'number' ? st.maxWidth : Infinity
+    return Math.min(st.width as number, max)
+  }
+
+  test('each quote cell keeps inside the page, its caption and figure wrapping in it', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({
+      ltp: 99999.95,
+      open: 99999.95,
+      high: 99999.95,
+      low: 99999.95,
+      close: 99999.95,
+      volume: 1234567890,
+      avgPrice: 99999.95,
+      lastQty: 12500000,
+      ltt: Date.UTC(2026, 11, 21, 9, 59, 59),
+      lowerCircuit: 89999.95,
+      upperCircuit: 109999.95,
+      depth: book(5),
+    })
+    const row = viewAbove(viewAbove(screen.getByTestId('depth-open')))
+    const rowStyle = styleOf(row)
+    expect(rowStyle).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
+    for (const side of ['padding', 'paddingHorizontal', 'paddingLeft', 'paddingRight']) {
+      expect([side, rowStyle[side] ?? 0]).toEqual([side, 0])
+    }
+    const ids = ['open', 'high', 'low', 'prev-close', 'volume', 'avg', 'ltq', 'ltt', 'lc', 'uc']
+    for (const id of ids) {
+      const value = screen.getByTestId(`depth-${id}`)
+      const cell = viewAbove(value)
+      const st = styleOf(cell)
+      expect([id, laidWidth(st, BODY) <= BODY, st.height]).toEqual([id, true, undefined])
+      const label = (cell as unknown as { children: Host[] }).children[0] as Host
+      expect([id, value.props.numberOfLines, label.props.numberOfLines]).toEqual([
+        id,
+        undefined,
+        undefined,
+      ])
+    }
+  })
+})
+
 describe('the page as a whole', () => {
   test("the header's chips: LIVE or ANALYZE, and View only", async () => {
     useConnection.getState().set({ analyzer: 'analyze' })

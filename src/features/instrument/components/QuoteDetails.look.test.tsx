@@ -142,3 +142,73 @@ describe('the quote details at 360 dp and font scale 1.3', () => {
     }
   })
 })
+
+// At the largest OS font sizes (review 2026-12-22): Android's largest is 2.0, iOS's accessibility
+// sizes reach 3.571 (AX5). A cell grows 120 dp a scale, so at 3.0 it asked for 360 dp on a 360 dp
+// phone whose sheet body is 328 wide and its text ran off the right edge. Each cell is held to the
+// grid, and its label and figure, with no line limit, wrap inside it. RNTL lays nothing out, so a
+// percentage cap is read against the grid, which has no side padding and spans the sheet's body.
+describe.each([2, 3, 3.571])('the quote details at 360 dp and font scale %s', (scale) => {
+  /** The instrument sheet's body inside its 16 dp gutters. */
+  const BODY = 360 - 32
+  afterEach(() => jest.restoreAllMocks())
+  /** The width a cell takes in a grid `grid` dp wide: its width, held to its max width. */
+  const laidWidth = (st: Record<string, unknown>, grid: number) => {
+    const max =
+      st.maxWidth === '100%' ? grid : typeof st.maxWidth === 'number' ? st.maxWidth : Infinity
+    return Math.min(st.width as number, max)
+  }
+
+  test('each cell keeps inside the sheet, its label and figure wrapping in it', async () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation(() => ({ width: 360, height: 740, scale: 3, fontScale: scale }))
+    ;(useScreenActive as jest.Mock).mockReturnValue(true)
+    usePrefs.setState({ theme: 'dark' })
+    const store = createTickStore()
+    store.seed(
+      'NFO:IDEA26DECFUT',
+      {
+        ltp: 99999.95,
+        open: 99999.95,
+        high: 99999.95,
+        low: 99999.95,
+        close: 99999.95,
+        volume: 1234567890,
+        avgPrice: 99999.95,
+        lastQty: 12500000,
+        ltt: Date.UTC(2026, 11, 21, 9, 59, 59),
+        oi: 1234567890,
+        lowerCircuit: 89999.95,
+        upperCircuit: 109999.95,
+      },
+      Date.now(),
+    )
+    await render(
+      <ThemeProvider>
+        <TickStoreContext.Provider value={store}>
+          <QuoteDetails exchange="NFO" symbol="IDEA26DECFUT" />
+        </TickStoreContext.Provider>
+      </ThemeProvider>,
+    )
+    const grid = StyleSheet.flatten(screen.getByTestId('inst-quote-details').props.style)
+    for (const side of ['padding', 'paddingHorizontal', 'paddingLeft', 'paddingRight'] as const) {
+      expect([side, grid[side] ?? 0]).toEqual([side, 0])
+    }
+    const ids = ['open', 'high', 'low', 'close', 'volume', 'avg', 'ltq', 'ltt', 'oi', 'lc', 'uc']
+    for (const id of ids) {
+      const value = screen.getByTestId(`inst-q-${id}`)
+      const cell = value.parent as unknown as {
+        props: { style: unknown }
+        children: { props: { numberOfLines?: number } }[]
+      }
+      const st = StyleSheet.flatten(cell.props.style as never) as Record<string, unknown>
+      expect([id, laidWidth(st, BODY) <= BODY, st.height]).toEqual([id, true, undefined])
+      expect([id, value.props.numberOfLines, cell.children[0]?.props.numberOfLines]).toEqual([
+        id,
+        undefined,
+        undefined,
+      ])
+    }
+  })
+})
