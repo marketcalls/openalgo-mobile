@@ -863,7 +863,6 @@ export function TradeSheet(p: {
                 onFocus={() => setLotsFocused(true)}
                 onBlur={() => setLotsFocused(false)}
                 keyboardType="number-pad"
-                selectTextOnFocus
                 maxLength={3}
                 maxFontSizeMultiplier={MAX_SCALE}
                 style={[styles.lotsInput, { color: look.text }]}
@@ -1202,7 +1201,6 @@ function LegBlock(p: {
           placeholder={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
           placeholderTextColor={look.text3}
           keyboardType="decimal-pad"
-          selectTextOnFocus
           maxFontSizeMultiplier={MAX_SCALE}
           style={[
             styles.priceInput,

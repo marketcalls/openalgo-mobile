@@ -394,7 +394,6 @@ export function ArbFiltersSheet(p: {
                   placeholder="e.g. 0.5"
                   placeholderTextColor={look.text3}
                   keyboardType="decimal-pad"
-                  selectTextOnFocus
                   maxFontSizeMultiplier={MAX_SCALE}
                   style={[styles.minInput, { color: look.text }]}
                 />

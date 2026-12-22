@@ -293,7 +293,6 @@ export function AddIntervalSheet(p: {
                     autoFocus
                     maxLength={6}
                     placeholder="7"
-                    selectTextOnFocus
                     placeholderTextColor={look.text3}
                     onFocus={() => setFocused(true)}
                     onBlur={() => setFocused(false)}
