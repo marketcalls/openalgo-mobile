@@ -4,8 +4,9 @@ import { createStore } from 'zustand/vanilla'
 import { usePrefs } from '~/core/config/prefs'
 import { useConnection } from '~/core/services/connection'
 import type { SurfaceMode } from '~/dom/bridge/protocol'
+import { toneColors } from '~/ui/Badge'
 import { contrastRatio } from '~/ui/contrast'
-import { ThemeProvider } from '~/ui/theme'
+import { buildTheme, ThemeProvider } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import type { ToolStatus } from '../hooks/useToolGateway'
 import {
@@ -82,6 +83,17 @@ describe('the tool header stays readable', () => {
     expect(contrastRatio(off.ink, look.surface)).toBeGreaterThanOrEqual(4.5)
   })
 
+  // the figures, so a change to the danger tone shows here: 5.62:1 in Live light, 6.61:1 in Live
+  // dark (the white word the danger tone had read 2.99:1 on the dark red)
+  test.each([
+    ['light', 5.62],
+    ['dark', 6.61],
+  ] as const)('Live %s: the LIVE word on its red plate reads %s:1', (scheme, ratio) => {
+    const m = toolModePlate('live', toolHeaderLook(scheme))
+    expect(contrastRatio(m.ink, m.plate)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(m.ink, m.plate)).toBeCloseTo(ratio, 2)
+  })
+
   test.each(SCHEMES)('Live %s: nothing in the header is faded', async (scheme) => {
     await show(scheme, { analyzer: 'analyze', surface: 'map' })
     for (const id of [
@@ -148,7 +160,7 @@ describe('the tool header draws the board', () => {
   })
 
   test.each(SCHEMES)(
-    'Live %s: LIVE on the ink plate, ANALYZE on the accent soft',
+    'Live %s: LIVE red (the loss fill, its word on-fill), ANALYZE on the accent soft',
     async (scheme) => {
       const look = toolHeaderLook(scheme)
       await show(scheme)
@@ -158,15 +170,15 @@ describe('the tool header draws the board', () => {
         lineHeight: 16,
         fontWeight: '500',
         letterSpacing: 0.72,
-        color: look.onInk,
+        color: look.onFill,
       })
       expect(flat('tool-mode-plate')).toMatchObject({
         minHeight: 20,
         paddingHorizontal: 6,
         borderRadius: 4,
         borderWidth: 1,
-        backgroundColor: look.ink,
-        borderColor: look.ink,
+        backgroundColor: look.loss,
+        borderColor: look.loss,
         borderStyle: 'solid',
       })
       expect(toolModePlate('analyze', look)).toEqual({
@@ -175,6 +187,30 @@ describe('the tool header draws the board', () => {
         edgeStyle: 'dashed',
         ink: look.accent,
       })
+    },
+  )
+
+  // Review 2026-12-21: the redesign drew LIVE black (or white) here, on the screens that place held
+  // orders and baskets, where every other screen draws it red. LIVE is the danger tone of the app's
+  // Badge, the one StatusBadges' LIVE (and the review's ModeBadge, which this header drew at
+  // v0.5.1) is drawn in: the plate on the screen, not only the look, and its word at 4.5:1.
+  test.each(SCHEMES)(
+    "Live %s: LIVE is drawn in exactly StatusBadges' LIVE colours, the Badge's danger tone",
+    async (scheme) => {
+      const danger = toneColors('danger', buildTheme(scheme))
+      expect(toolModePlate('live', toolHeaderLook(scheme))).toMatchObject({
+        plate: danger.bg,
+        edge: danger.bg,
+        ink: danger.fg,
+      })
+      await show(scheme)
+      expect(screen.getByTestId('tool-mode').props.children).toBe('LIVE')
+      expect(flat('tool-mode').color).toBe(danger.fg)
+      expect(flat('tool-mode-plate')).toMatchObject({
+        backgroundColor: danger.bg,
+        borderColor: danger.bg,
+      })
+      expect(contrastRatio(danger.fg, danger.bg)).toBeGreaterThanOrEqual(4.5)
     },
   )
 
@@ -245,8 +281,8 @@ describe('the v3 tool header look', () => {
       text2: '#ababab',
       accent: '#f94ad3',
       accentSoft: '#401035',
-      ink: '#f3f3f3',
-      onInk: '#0a0a0a',
+      loss: '#ff5e5e',
+      onFill: '#0a0a0a',
       warning: '#f9c635',
     })
   })
@@ -261,8 +297,8 @@ describe('the v3 tool header look', () => {
       text2: '#525252',
       accent: '#c003a0',
       accentSoft: '#ffe6f7',
-      ink: '#0f0f0f',
-      onInk: '#fcfcfc',
+      loss: '#cd1622',
+      onFill: '#ffffff',
       warning: '#976200',
     })
   })
@@ -277,11 +313,12 @@ describe('the v3 tool header look', () => {
     const look = toolHeaderLook(scheme)
     expect(lineInk('muted', look)).toBe(look.text2)
     expect(lineInk('warning', look)).toBe(look.warning)
+    // LIVE red: the loss fill, its word on-fill
     expect(toolModePlate('live', look)).toEqual({
-      plate: look.ink,
-      edge: look.ink,
+      plate: look.loss,
+      edge: look.loss,
       edgeStyle: 'solid',
-      ink: look.onInk,
+      ink: look.onFill,
     })
     expect(surfaceSegment(true, look)).toEqual({
       plate: look.raised,

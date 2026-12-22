@@ -9,10 +9,15 @@
 // ground (the status bar's too) over a 1 dp rule in the line colour. The row is 52 high, 4 dp
 // between its parts and 8 at its end: Back a 44 dp square with the chevron (22) in the text colour,
 // the title 18 (600) on a 28 dp line in the text colour, then the mode as a 20 dp plate (LIVE on
-// the ink fill, ANALYZE in the accent on the accent soft plate inside a dashed accent edge). The
-// line under it is 24 high, 16 at the sides, its words 12 mono on a 16 dp line in text 2 (a
-// failure in the warning colour), and a load's progress a 2 dp bar in the accent along its foot.
-// Departures, each to keep what the header already promised:
+// the ink fill, ANALYZE in the accent on the accent soft plate inside a dashed accent edge; LIVE is
+// red here, see below). The line under it is 24 high, 16 at the sides, its words 12 mono on a
+// 16 dp line in text 2 (a failure in the warning colour), and a load's progress a 2 dp bar in the
+// accent along its foot. Departures, each to keep what the header already promised:
+// - LIVE is red, the app's danger tone (src/ui/Badge: the loss fill, its word on-fill), as
+//   StatusBadges, the chart, the option chain and the review's ModeBadge (this header's mode at
+//   v0.5.1) draw it, where the board puts it on the ink fill: on the screens that place held orders
+//   and baskets, LIVE reads as it does everywhere else (review 2026-12-21). Its word reads 5.62:1
+//   in Live light and 6.61:1 in Live dark.
 // - The board's refresh button at the row's end (refresh-cw, 18, in text 2) is not drawn: the way
 //   to load again is the page's own button, which the line names ("Tap Refresh to retry."), and a
 //   header button would send the hosted page something it is not sent today.
@@ -74,10 +79,10 @@ export type ToolHeaderLook = {
   accent: string
   /** ANALYZE's plate. */
   accentSoft: string
-  /** The LIVE plate and its edge. */
-  ink: string
+  /** The LIVE plate and its edge (see above). */
+  loss: string
   /** LIVE's word. */
-  onInk: string
+  onFill: string
   /** The line when the last update failed, or contracts are without live prices. */
   warning: string
 }
@@ -94,8 +99,8 @@ const TOOL_HEADER_LIGHT: ToolHeaderLook = {
   text2: '#525252',
   accent: '#c003a0',
   accentSoft: '#ffe6f7',
-  ink: '#0f0f0f',
-  onInk: '#fcfcfc',
+  loss: '#cd1622',
+  onFill: '#ffffff',
   warning: '#976200',
 }
 
@@ -108,8 +113,8 @@ const TOOL_HEADER_DARK: ToolHeaderLook = {
   text2: '#ababab',
   accent: '#f94ad3',
   accentSoft: '#401035',
-  ink: '#f3f3f3',
-  onInk: '#0a0a0a',
+  loss: '#ff5e5e',
+  onFill: '#0a0a0a',
   warning: '#f9c635',
 }
 
@@ -123,13 +128,16 @@ export function lineInk(tone: Subtitle['tone'], look: ToolHeaderLook): string {
   return tone === 'warning' ? look.warning : look.text2
 }
 
-/** The mode plate's colours: LIVE on the ink fill, ANALYZE on the accent soft plate. */
+/**
+ * The mode plate's colours: LIVE red (the loss fill, its word on-fill: the Badge's danger tone, as
+ * StatusBadges draws LIVE), ANALYZE on the accent soft plate.
+ */
 export function toolModePlate(
   mode: 'live' | 'analyze',
   look: ToolHeaderLook,
 ): { plate: string; edge: string; edgeStyle: 'solid' | 'dashed'; ink: string } {
   return mode === 'live'
-    ? { plate: look.ink, edge: look.ink, edgeStyle: 'solid', ink: look.onInk }
+    ? { plate: look.loss, edge: look.loss, edgeStyle: 'solid', ink: look.onFill }
     : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
 }
 
