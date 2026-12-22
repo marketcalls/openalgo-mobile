@@ -2,6 +2,7 @@
 // field, the number input, one choice of a few, and what a price or quantity field holds.
 import { createContext, type ReactNode, useContext } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
 import type { InstrumentMeta } from '../instruments/meta'
@@ -78,13 +79,16 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   )
 }
 
-export function Input(p: React.ComponentProps<typeof TextInput>) {
+export function Input({ onFocus, ...p }: React.ComponentProps<typeof TextInput>) {
   const { c } = useTheme()
   const label = useContext(FieldLabel)
+  const cursor = useCursorAtEnd(p.value, onFocus)
   return (
     <TextInput
       accessibilityLabel={label}
       {...p}
+      ref={cursor.ref}
+      onFocus={cursor.onFocus}
       placeholderTextColor={c.mutedForeground}
       style={[styles.input, { color: c.foreground, borderColor: c.border }]}
     />

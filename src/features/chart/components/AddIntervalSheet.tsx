@@ -61,6 +61,7 @@ import { tapLight } from '~/core/platform/haptics'
 import { type CustomIntervalUnit, customIntervalCode } from '~/dom/bridge/protocol'
 import { intervalName } from '~/market/chart/intervalSheet'
 import { BottomSheet } from '~/ui/BottomSheet'
+import { putCursorAtEnd } from '~/ui/cursorAtEnd'
 import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -294,7 +295,10 @@ export function AddIntervalSheet(p: {
                     maxLength={6}
                     placeholder="7"
                     placeholderTextColor={look.text3}
-                    onFocus={() => setFocused(true)}
+                    onFocus={() => {
+                      setFocused(true)
+                      putCursorAtEnd(countRef.current, count)
+                    }}
                     onBlur={() => setFocused(false)}
                     onChangeText={(s) => setCount(s.replace(/[^0-9]/g, ''))}
                     style={[styles.count, { color: look.text }]}

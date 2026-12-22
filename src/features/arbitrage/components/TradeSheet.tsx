@@ -145,6 +145,7 @@ import { useViewOnly } from '~/market/tradeAccess'
 import type { Side } from '~/market/types'
 import { BottomSheet } from '~/ui/BottomSheet'
 import { Button } from '~/ui/Button'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
 import { segmentedLook, segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
@@ -531,6 +532,7 @@ export function TradeSheet(p: {
   const [done, setDone] = useState(false)
   /** The lots box has focus: its edge takes the accent. */
   const [lotsFocused, setLotsFocused] = useState(false)
+  const lotsCursor = useCursorAtEnd(lotsText, () => setLotsFocused(true))
 
   // The sheet holds its own legs, as a leg sheet does: the list's holds go as it scrolls.
   const { realtime, store } = s
@@ -860,7 +862,8 @@ export function TradeSheet(p: {
                 accessibilityLabel="Lots"
                 value={lotsText}
                 onChangeText={setLotsText}
-                onFocus={() => setLotsFocused(true)}
+                ref={lotsCursor.ref}
+                onFocus={lotsCursor.onFocus}
                 onBlur={() => setLotsFocused(false)}
                 keyboardType="number-pad"
                 maxLength={3}
@@ -1095,6 +1098,10 @@ function LegBlock(p: {
   const look = useLook()
   const [focused, setFocused] = useState(false)
   const { which, leg } = p
+  const cursor = useCursorAtEnd(p.price, () => {
+    setFocused(true)
+    p.onFocusPrice(which)
+  })
   const ids = LEG_IDS[which]
   const tag = actionInk(p.action, look)
   // the field goes at MARKET, and a field that goes with the focus may never hear its blur
@@ -1184,10 +1191,8 @@ function LegBlock(p: {
           accessibilityLabel={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
           value={p.price}
           onChangeText={p.onPrice}
-          onFocus={() => {
-            setFocused(true)
-            p.onFocusPrice(which)
-          }}
+          ref={cursor.ref}
+          onFocus={cursor.onFocus}
           onBlur={() => {
             setFocused(false)
             p.onBlurPrice(which)

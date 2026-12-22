@@ -176,31 +176,53 @@ appId: in.openalgo.mobile
 
 # More: the sheet, then Heikin Ashi, which More shows as the selected type when reopened. Heikin
 # Ashi is the twelfth type, below the fold of the sheet's first snap point (run 46582022224's
-# hierarchy ends at the tenth); Candles is the first
+# hierarchy ends at the tenth); Candles is the first.
+# The sheet opens at 60%, where its list starts at the middle of the screen (y 1195 of 2400 at
+# the default size). A scroll that centres a row puts it on that edge, and at the list's end
+# Heikin Ashi is under the sheet's header: the tap at its clipped bounds lands on the title, the
+# sheet stays open, and the next tap, aimed at the bar's More, opens the sheet's Market depth row
+# (main run 51007278260, branch run 51034928349, three taps out of three). The handle takes the
+# sheet to full height first, where Heikin Ashi shows at every scroll position, and no scroll in
+# the sheet centres. The sheet opens at 60% each time (it mounts anew).
 - tapOn:
     id: chart-bar-more
     waitToSettleTimeoutMs: 500
 - assertVisible:
     id: chart-more-sheet
 - takeScreenshot: chart-more
+- tapOn:
+    id: chart-more-sheet-handle
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-more-sheet-handle
+    text: "Collapse"
 - scrollUntilVisible:
     element:
       id: chart-more-type-HEIKIN-ASHI
     direction: DOWN
-    centerElement: true
     timeout: 60000
     waitToSettleTimeoutMs: 500
 - tapOn:
     id: chart-more-type-HEIKIN-ASHI
     waitToSettleTimeoutMs: 500
+# picking a type closes the sheet
+- extendedWaitUntil:
+    notVisible:
+      id: chart-more-sheet
+    timeout: 10000
 - tapOn:
     id: chart-bar-more
     waitToSettleTimeoutMs: 500
+- tapOn:
+    id: chart-more-sheet-handle
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: chart-more-sheet-handle
+    text: "Collapse"
 - scrollUntilVisible:
     element:
       id: chart-more-type-HEIKIN-ASHI
     direction: DOWN
-    centerElement: true
     timeout: 60000
     waitToSettleTimeoutMs: 500
 - assertVisible:

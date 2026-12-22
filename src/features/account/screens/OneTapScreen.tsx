@@ -66,6 +66,7 @@ import {
 } from '~/market/orders/oneTap'
 import { useViewOnly } from '~/market/tradeAccess'
 import { confirm } from '~/ui/confirm'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { segmentInk } from '~/ui/Segmented'
 // the theme's switch: its off track is visible in dark (0.5.0)
 import { Switch } from '~/ui/Switch'
@@ -253,6 +254,7 @@ function SegmentDefaults({
   const setPrefs = usePrefs((p) => p.setPrefs)
   const key = testKey(seg.id)
   const [text, setText] = useState(String(mine.qty))
+  const cursor = useCursorAtEnd(text)
   // a stepper, or a qty kept from typing, shows as the stored number
   useEffect(() => setText(String(mine.qty)), [mine.qty])
 
@@ -329,6 +331,8 @@ function SegmentDefaults({
               testID={`onetap-${key}-qty`}
               accessibilityLabel={`${seg.label} quantity in ${shares ? 'shares' : 'lots'}`}
               value={text}
+              ref={cursor.ref}
+              onFocus={cursor.onFocus}
               onChangeText={typed}
               onBlur={() => setText(String(usePrefs.getState().oneTapDefaults[seg.id].qty))}
               keyboardType="number-pad"
