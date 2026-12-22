@@ -1034,7 +1034,7 @@ Users install from GitHub, so the app checks the GitHub Releases API for this re
   - Hermes bytes cost APK size and a little cold start. The section 12 cold start (≤ 3.5 s) stays the real gate, measured at the 0.2.0 device test.
   - The 5% growth rule per PR and the milestone rebaselines are unchanged.
 - **Hermes limit raised to 7,500,000 bytes** on Android and iOS (2026-12-22, 0.6.0).
-  - 0.6.0 restyles every screen to the v3 design and adds the fit and readability work behind it (JS-sized text, the depth ladder's fit, the account pages' rows and icons). The Android bundle is 7,068,280 B (0.5.1's baseline 6,894,127 B, +2.5%), over 7,000,000; iOS is 6,965,721 B.
+  - 0.6.0 restyles every screen to the v3 design and adds the fit and readability work behind it (JS-sized text, the depth ladder's fit, the account pages' rows and icons). At the release commit the Android bundle is 7,074,597 B (0.5.1's baseline 6,894,127 B, +2.6%), over 7,000,000; iOS is 6,971,974 B.
   - No new dependency. The DOM pages read the v3 tokens (`src/dom/chart/theme.ts`, `src/dom/tools/seed.ts`), so the chart DOM page grew 311 B and each tool page 302 B; the chart runtime is unchanged (1,576,465 B).
   - The section 12 cold start (≤ 3.5 s) stays the real gate, checked on the owner's phone with 0.6.0 against 0.5.1.
   - The 5% growth rule per PR and the milestone rebaselines are unchanged.
