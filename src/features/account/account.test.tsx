@@ -1062,10 +1062,11 @@ describe('Account rows', () => {
     const out = await screen.findByTestId('device-sign-out')
     expect(within(out).getByText('Sign out of this device')).toHaveStyle({ color: c.destructive })
     expect(screen.queryByTestId('device-sign-out-chevron')).toBeNull()
-    // a hairline above it as well as below: apart from the lines over it
+    // a rule above it as well as below: apart from the lines over it (the v3 MobileSection's
+    // 1 dp rules, see SignInGroup.tsx)
     expect(StyleSheet.flatten(out.props.style)).toMatchObject({
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
     })
     expect(out).toHaveProp('accessibilityHint', 'Asks before signing out')
     await userEvent.press(out)
