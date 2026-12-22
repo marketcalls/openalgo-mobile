@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
 import { StyleSheet } from 'react-native'
 import type { z } from 'zod'
 import { profileStorage } from '~/core/config/storage'
@@ -11,6 +11,8 @@ import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { TradingProvider } from '~/market/trading'
+import * as themeModule from '~/ui/theme'
+import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { IndexStrip } from './components/IndexStrip'
@@ -241,5 +243,71 @@ describe('IndexStrip', () => {
     await settle()
     expect(screen.getByTestId('index-panel')).toBeTruthy()
     expect(h.funded()).toBe(0)
+  })
+})
+
+// Paper "OpenAlgo Mobile v3" IndexStrip skin: literal values pinned for both looks (Foundations).
+describe.each([
+  [
+    'light',
+    {
+      canvas: '#f5f5f5',
+      line: '#e3e3e3',
+      muted: '#6e6e6e',
+      secondary: '#525252',
+      profit: '#007a34',
+      loss: '#cd1622',
+    },
+  ],
+  [
+    'dark',
+    {
+      canvas: '#040404',
+      line: '#1e1e1e',
+      muted: '#828282',
+      secondary: '#ababab',
+      profit: '#3ddf7d',
+      loss: '#ff5e5e',
+    },
+  ],
+] as const)('IndexStrip v3 skin, %s look', (scheme, want) => {
+  let spy: jest.SpyInstance
+  beforeEach(() => {
+    spy = jest.spyOn(themeModule, 'useTheme').mockImplementation(() => buildTheme(scheme))
+  })
+  afterEach(() => {
+    spy.mockRestore()
+  })
+
+  test('the strip sits on the canvas ground, with its divider line', async () => {
+    await setup()
+    await settle()
+    const wrap = screen.getByTestId('index-chips').parent?.parent
+    expect(wrap).toBeTruthy()
+    expect(wrap).toHaveStyle({ backgroundColor: want.canvas, borderBottomColor: want.line })
+  })
+
+  test('a chip symbol and the expand chevron take the look colours', async () => {
+    await setup()
+    await settle()
+    expect(screen.getByText('NIFTY')).toHaveStyle({ color: want.muted })
+    expect(screen.getByText('SENSEX')).toHaveStyle({ color: want.muted })
+  })
+
+  test('the collapsed ticker shows a rise in profit, a fall in loss and a flat day in the secondary colour', async () => {
+    const h = await setup()
+    await settle()
+    await fireEvent.press(screen.getByTestId('index-toggle'))
+    await settle()
+    const ticker = () => screen.getByTestId('index-ticker-NIFTY')
+
+    await act(async () => h.store.put(NIFTY, { ltp: 24500, close: 24400 }, 'ws'))
+    expect(within(ticker()).getByText(/^\+/)).toHaveStyle({ color: want.profit })
+
+    await act(async () => h.store.put(NIFTY, { ltp: 24300, close: 24400 }, 'ws'))
+    expect(within(ticker()).getByText(/^-\d/)).toHaveStyle({ color: want.loss })
+
+    await act(async () => h.store.put(NIFTY, { ltp: 24400, close: 24400 }, 'ws'))
+    expect(within(ticker()).getByText(/0\.00%/)).toHaveStyle({ color: want.secondary })
   })
 })

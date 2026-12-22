@@ -27,6 +27,7 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Price } from '~/ui/Price'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { ROW_HEIGHT } from '../rows'
 import { EditControls } from './EditControls'
 
@@ -178,14 +179,22 @@ function fmtHeld(n: number): string {
 
 /** The briefcase and the quantity held; a short position's is negative. */
 function Held({ id, quantity }: { id: string; quantity: number }) {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
   const text = fmtHeld(quantity)
   // the briefcase is decorative, so the label says what the number is
   const label = text.startsWith('-') ? `Short ${text.slice(1)}` : `Held ${text}`
+  // Paper "OpenAlgo Mobile v3" WatchRow: the held marker is the secondary text colour
+  const held = tokens.roles[scheme].text2
   return (
     <View style={styles.held}>
-      <Icon name={BRIEFCASE} size={11} color={c.mutedForeground} />
-      <Text testID={`watch-held-${id}`} accessibilityLabel={label} variant="caption" tone="muted">
+      <Icon name={BRIEFCASE} size={11} color={held} />
+      <Text
+        testID={`watch-held-${id}`}
+        accessibilityLabel={label}
+        variant="caption"
+        tone="muted"
+        style={{ color: held }}
+      >
         {text}
       </Text>
     </View>
@@ -197,7 +206,10 @@ function Held({ id, quantity }: { id: string; quantity: number }) {
  * gesture-handler: ruling 2). The row springs back either way; the screen's Undo brings it back.
  */
 function Swipe(p: { id: string; onRemove?: () => void; children: ReactNode }) {
-  const { c } = useTheme()
+  const { c, scheme } = useTheme()
+  // Paper "OpenAlgo Mobile v3" WatchRow: the divider is the grid line; the Remove label on the
+  // loss fill takes the on-fill text colour (white in light, the dark ground in dark).
+  const roles = tokens.roles[scheme]
   const [x] = useState(() => new Animated.Value(0))
   const onRemove = useRef(p.onRemove)
   useEffect(() => {
@@ -223,7 +235,7 @@ function Swipe(p: { id: string; onRemove?: () => void; children: ReactNode }) {
     <View style={styles.swipe}>
       {p.onRemove ? (
         <View style={[StyleSheet.absoluteFill, styles.hint, { backgroundColor: c.destructive }]}>
-          <Text style={styles.hintText}>Remove</Text>
+          <Text style={[styles.hintText, { color: roles.onFill }]}>Remove</Text>
         </View>
       ) : null}
       <Animated.View
@@ -233,7 +245,7 @@ function Swipe(p: { id: string; onRemove?: () => void; children: ReactNode }) {
           styles.row,
           {
             backgroundColor: c.background,
-            borderBottomColor: c.border,
+            borderBottomColor: roles.grid,
             transform: [{ translateX: x }],
           },
         ]}
@@ -280,7 +292,7 @@ function Flash({ id, ltp }: { id: string; ltp: number | undefined }) {
 const styles = StyleSheet.create({
   swipe: { height: ROW_HEIGHT, overflow: 'hidden' },
   hint: { alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: 16 },
-  hintText: { color: '#ffffff', fontWeight: '700' },
+  hintText: { fontWeight: '700' },
   row: {
     height: ROW_HEIGHT,
     flexDirection: 'row',

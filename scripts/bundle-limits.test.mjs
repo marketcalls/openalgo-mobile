@@ -1,4 +1,4 @@
-// The budgets themselves (design 17.6): the Hermes limit is 7,000,000 bytes on both platforms (raised before M4),
+// The budgets themselves (design 17.6): the Hermes limit is 7,500,000 bytes on both platforms (raised for 0.6.0's v3 redesign),
 // the DOM budgets are unchanged and growth past 5% per PR still fails.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -6,10 +6,11 @@ import { test } from 'node:test'
 
 const cfg = JSON.parse(readFileSync(new URL('../bundle-baseline.json', import.meta.url), 'utf8'))
 
-test('the Hermes limit is 7,000,000 bytes and the DOM limits stay; the Option tools, Strategy Builder and Vol Surface pages have their own, and the chart runtime files one', () => {
+test('the Hermes limit is 7,500,000 bytes and the DOM limits stay; the Option tools, Strategy Builder and Vol Surface pages have their own, and the chart runtime files one', () => {
   assert.deepEqual(cfg.limits, {
-    android: 7000000,
-    ios: 7000000,
+    // 0.6.0's v3 redesign (design 17.6, 2026-12-22): 7,068,280 B on Android; the cold start stays the gate
+    android: 7500000,
+    ios: 7500000,
     chartDom: 2330000,
     toolDom: 1900000,
     // chart sync's runtime files together (the controller's ruling, chart-sync-decisions 10):

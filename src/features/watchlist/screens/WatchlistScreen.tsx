@@ -424,7 +424,7 @@ export function WatchlistScreen() {
   const copy = naming ? namingCopy(naming, lists.length) : null
   const listNaming = naming?.kind === 'new' || naming?.kind === 'rename'
   return (
-    <View style={[styles.fill, { backgroundColor: c.background }]}>
+    <View testID="watchlist-screen" style={[styles.fill, { backgroundColor: c.background }]}>
       <IndexStrip />
       {loaded && list ? (
         <>

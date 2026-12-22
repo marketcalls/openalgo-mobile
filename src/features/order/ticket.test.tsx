@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { BackHandler, Linking, StyleSheet } from 'react-native'
+import { BackHandler, Linking, Platform, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import NewOrderRoute from '~/app/(app)/order/new'
 import type { DeviceScope } from '~/core/auth/contract'
@@ -28,6 +28,7 @@ import { BOOK_WAIT_MS } from '~/market/orders/useReviewBook'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import type { TicketParams } from '~/market/types'
+import { segmentedLook } from '~/ui/Segmented'
 import { ToastHost } from '~/ui/Toast'
 import { buildTheme } from '~/ui/theme'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
@@ -44,7 +45,7 @@ import { AUTH_OK, fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
 import { earlierOutcome, OTHER_OUT } from './components/ReviewStep'
-import { STILL_SENDING } from './screens/TicketScreen'
+import { STILL_SENDING, ticketLook } from './screens/TicketScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -470,14 +471,42 @@ describe('the head, the chips and Review', () => {
     (StyleSheet.flatten(screen.getByTestId(id).props.style) as { backgroundColor?: string })
       .backgroundColor
 
-  test("the head takes the side's colour and names the side", async () => {
+  test("the head carries the side's colour as a rule and names the side", async () => {
     await setup()
     await open(RELIANCE)
-    expect(bg('ticket-head')).toBe(trade.buy)
+    expect(bg('ticket-head-rule')).toBe(trade.buy)
+    expect(bg('ticket-head')).toBeUndefined()
     expect(text('ticket-head-side')).toBe('BUY')
     await press('ticket-side-sell')
-    expect(bg('ticket-head')).toBe(trade.sell)
+    expect(bg('ticket-head-rule')).toBe(trade.sell)
     expect(text('ticket-head-side')).toBe('SELL')
+  })
+
+  // The route asks for the system's grabber (sheetGrabberVisible, src/app/(app)/_layout.tsx),
+  // which only iOS draws: the ticket's own bar shows only on Android, so iOS never shows two.
+  test.each([
+    ['ios', false],
+    ['android', true],
+  ] as const)("%s: the sheet's own grabber only where the system draws none", async (os, own) => {
+    jest.replaceProperty(Platform, 'OS', os)
+    await setup()
+    await open(RELIANCE)
+    expect(screen.getByTestId('ticket-head')).toBeTruthy()
+    // any grabber-sized bar, testID or not
+    const bars = screen.container.queryAll((n) => {
+      const s = StyleSheet.flatten(n.props.style) ?? {}
+      return s.width === 36 && s.height === 4
+    })
+    expect(bars).toHaveLength(own ? 1 : 0)
+    if (!own) {
+      expect(screen.queryByTestId('ticket-grabber')).toBeNull()
+      return
+    }
+    expect(StyleSheet.flatten(screen.getByTestId('ticket-grabber').props.style)).toMatchObject({
+      width: 36,
+      height: 4,
+      backgroundColor: ticketLook('dark').lineStrong,
+    })
   })
 
   test('Review names the side, in its colour', async () => {
@@ -488,6 +517,35 @@ describe('the head, the chips and Review', () => {
     await press('ticket-side-sell')
     expect(text('ticket-review')).toBe('Review SELL')
     expect(bg('ticket-review')).toBe(trade.sell)
+  })
+
+  // At v0.5.1 the chosen product and type were filled and bold; the v3 board's white lift on the
+  // raised grey read 1.08:1, so MIS and CNC, MARKET and LIMIT barely differed.
+  test('the chosen product and type are unmistakable: the shared segmented look, the others bare', async () => {
+    await setup()
+    await open({ ...RELIANCE, pricetype: 'LIMIT' })
+    const { chosen, other } = segmentedLook('dark')
+    const seg = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    const word = (id: string, label: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(id)).getByText(label).props.style)
+    const expectInk = (id: string, label: string, on: boolean) => {
+      const ink = on ? chosen : other
+      expect([id, seg(id)]).toMatchObject([
+        id,
+        { backgroundColor: ink.fill, borderColor: ink.edge },
+      ])
+      expect([id, word(id, label)]).toMatchObject([id, { color: ink.text, fontWeight: ink.weight }])
+    }
+    expectInk('ticket-type-LIMIT', 'LIMIT', true)
+    expectInk('ticket-type-MARKET', 'MARKET', false)
+    expectInk('ticket-product-CNC', 'CNC', true)
+    expectInk('ticket-product-MIS', 'MIS', false)
+    await press('ticket-type-MARKET')
+    await press('ticket-product-MIS')
+    expectInk('ticket-type-MARKET', 'MARKET', true)
+    expectInk('ticket-type-LIMIT', 'LIMIT', false)
+    expectInk('ticket-product-MIS', 'MIS', true)
+    expectInk('ticket-product-CNC', 'CNC', false)
   })
 
   test('the close button leaves the ticket', async () => {
@@ -1921,5 +1979,37 @@ describe('order events', () => {
     await confirm()
     expect(screen.getByText('Order placed')).toBeTruthy()
     expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+// The v3 ticket's look, pinned to the Paper board "Order ticket / Live light" and "/ Live dark"
+// (file "OpenAlgo Mobile v3"). If the board changes, change both.
+describe('the v3 ticket look', () => {
+  test('Live dark', () => {
+    expect(ticketLook('dark')).toEqual({
+      canvas: '#040404',
+      sheet: '#171717',
+      line: '#1e1e1e',
+      lineStrong: '#3d3d3d',
+      text: '#f3f3f3',
+      text2: '#ababab',
+      text3: '#828282',
+      buy: '#5ea1ff',
+      sell: '#fe973b',
+    })
+  })
+
+  test('Live light', () => {
+    expect(ticketLook('light')).toEqual({
+      canvas: '#f5f5f5',
+      sheet: '#ffffff',
+      line: '#e3e3e3',
+      lineStrong: '#cacaca',
+      text: '#0f0f0f',
+      text2: '#525252',
+      text3: '#6e6e6e',
+      buy: '#1957d2',
+      sell: '#c14900',
+    })
   })
 })

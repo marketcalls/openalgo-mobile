@@ -8,9 +8,18 @@
 // from a poll while the tab is in front (the GTT book only on demand, design 12); while the broker
 // is blocked they show what was last read, dimmed. The broker banner is the tabs layout's
 // (ruling 9).
+// The v3 look is the board "Orders" (Paper file "OpenAlgo Mobile v3", page "PaM Orders", Live dark
+// and Live light): the body on the surface; the segments as the Tabs strip (44 high, a hairline
+// below, each tab its label's width with 12 at the sides, the current one in the text colour over
+// the accent underline, the rest in text 2); the statistics as BookStats (16 inset, raised 28 dp
+// chips 4 round, the word in text 2 and the count in the mono face, Buy blue and Sell orange,
+// ruled off below) with the view-only note and then Cancel all at the right under them.
+// Departures: Cancel all keeps the app Button's 48 dp target (the board's is 36); the chip's 5 dp
+// between word and count is the word's trailing space, so the chip still reads "Open 2"; and an
+// empty Open keeps its statistics (the board's empty Open has none), as they are the book's figures.
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, View } from 'react-native'
+import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { GttList, useGttWrites } from '~/features/gtt'
 import { type BookName, useBookPolling, useOrderbook, useTradebook } from '~/market/books/queries'
 import {
@@ -39,7 +48,7 @@ import { fmtQty } from '~/ui/format'
 import type { IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { OrderActions } from '../components/OrderActions'
 import { knownMeta, OrderRow, orderSummary, timeText } from '../components/OrderRow'
 import { TradeRow } from '../components/TradeRow'
@@ -61,14 +70,83 @@ const count = (n: number | undefined) => (n === undefined ? '--' : fmtQty(n))
 
 const EMPTY: IconName = { ios: 'tray', android: 'inbox' }
 
-/** The order book's statistics as chips: Buy and Sell in their sides' colours. */
-function StatChips({ stats: s }: { stats: OrderStats | undefined }) {
-  const { c, trade } = useTheme()
-  const chip = (id: string, label: string, n: number | undefined, color?: string) => (
-    <View key={id} style={[styles.chip, { backgroundColor: c.muted }]}>
-      <Text testID={`orders-stat-${id}`} variant="caption" style={{ color: color ?? c.foreground }}>
-        <Text variant="caption" tone="muted">{`${label} `}</Text>
-        {count(n)}
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The Orders tab's colours for one look: literal copies of the board's values. */
+export type OrdersLook = {
+  /** The body's ground under the tabs, the statistics and the book. */
+  surface: string
+  /** A statistic chip's ground. */
+  raised: string
+  /** The hairline under the tabs and under the statistics. */
+  line: string
+  /** The current tab's underline. */
+  accent: string
+  /** The current tab's label, and the Open, Completed and Rejected counts. */
+  text: string
+  /** The other tabs' labels, and a chip's word. */
+  text2: string
+  /** The Buy count. */
+  buy: string
+  /** The Sell count. */
+  sell: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": boards "Orders / Live dark" (a6ON; body a6OO.f,
+// tabs a6OR, statistics a6OS) and "Orders / Live light" (a6OW; body a6OX.f, tabs a6P2, statistics
+// a6P1), with the Tabs (Ca1J) and BookStats (CaEF) components.
+const ORDERS_DARK: OrdersLook = {
+  surface: '#0a0a0a',
+  raised: '#131313',
+  line: '#1e1e1e',
+  accent: '#f94ad3',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+}
+
+const ORDERS_LIGHT: OrdersLook = {
+  surface: '#ffffff',
+  raised: '#f6f6f6',
+  line: '#e3e3e3',
+  accent: '#c003a0',
+  text: '#0f0f0f',
+  text2: '#525252',
+  buy: '#1957d2',
+  sell: '#c14900',
+}
+
+/** The Orders tab's colours for one look (Live light or Live dark). */
+export function ordersLook(scheme: Scheme): OrdersLook {
+  return scheme === 'dark' ? ORDERS_DARK : ORDERS_LIGHT
+}
+
+/**
+ * The order book's statistics as chips (the board's BookStats): each word in text 2, its count in
+ * the mono face, Buy and Sell in their sides' colours.
+ */
+function StatChips({ stats: s, look }: { stats: OrderStats | undefined; look: OrdersLook }) {
+  const chip = (id: string, label: string, n: number | undefined, color = look.text) => (
+    <View
+      key={id}
+      testID={`orders-stat-${id}-chip`}
+      style={[styles.chip, { backgroundColor: look.raised }]}
+    >
+      <Text
+        testID={`orders-stat-${id}`}
+        variant="caption"
+        style={[styles.chipLabel, { color: look.text2 }]}
+      >
+        {`${label} `}
+        <Text
+          testID={`orders-stat-${id}-count`}
+          variant="caption"
+          style={[styles.chipCount, { color }]}
+        >
+          {count(n)}
+        </Text>
       </Text>
     </View>
   )
@@ -77,8 +155,8 @@ function StatChips({ stats: s }: { stats: OrderStats | undefined }) {
       {chip('open', 'Open', s?.total_open_orders)}
       {chip('completed', 'Completed', s?.total_completed_orders)}
       {chip('rejected', 'Rejected', s?.total_rejected_orders)}
-      {chip('buy', 'Buy', s?.total_buy_orders, trade.buy)}
-      {chip('sell', 'Sell', s?.total_sell_orders, trade.sell)}
+      {chip('buy', 'Buy', s?.total_buy_orders, look.buy)}
+      {chip('sell', 'Sell', s?.total_sell_orders, look.sell)}
     </View>
   )
 }
@@ -106,7 +184,8 @@ const tradeTime = (t: Trade) => {
 }
 
 export function OrdersScreen() {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
+  const look = ordersLook(scheme)
   const blocked = useBrokerBlocked()
   const viewOnly = useViewOnly()
   const [segment, setSegment] = useState<Segment>('open')
@@ -135,7 +214,7 @@ export function OrdersScreen() {
   const anyOrderOut = [...useScopesOut(useTrading())].some((x) => x.startsWith('order:'))
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.background }]} testID="orders-screen">
+    <View style={[styles.fill, { backgroundColor: look.surface }]} testID="orders-screen">
       {notices.liveSurprise !== null ? (
         <View style={styles.notice}>
           <LiveSurpriseNotice text={notices.liveSurprise} onDismiss={notices.dismissLiveSurprise} />
@@ -149,13 +228,18 @@ export function OrdersScreen() {
       {notices.outcome !== null ? (
         <OutcomeLine outcome={notices.outcome} onDismiss={notices.dismissOutcome} />
       ) : null}
-      <View style={styles.segments}>
+      <View
+        testID="orders-segments"
+        accessibilityRole="tablist"
+        style={[styles.segments, { borderBottomColor: look.line }]}
+      >
         {SEGMENTS.filter((s) => s.id !== 'gtt' || gttShown).map((s) => (
           <SegmentTab
             key={s.id}
             id={s.id}
             label={s.label}
             on={shown === s.id}
+            look={look}
             onPress={() => {
               setSegment(s.id)
               setExpanded(null)
@@ -164,21 +248,21 @@ export function OrdersScreen() {
         ))}
       </View>
       {shown === 'open' || shown === 'all' ? (
-        <View style={styles.header}>
-          <StatChips stats={book.data?.stats} />
+        <View testID="orders-header" style={[styles.header, { borderBottomColor: look.line }]}>
+          <StatChips stats={book.data?.stats} look={look} />
           {shown === 'open' && open > 0 ? (
-            <View style={styles.cancelAll}>
-              <View style={styles.fill}>
-                <ViewOnlyNote />
+            <>
+              <ViewOnlyNote />
+              <View style={styles.cancelAll}>
+                <Button
+                  testID="orders-cancel-all"
+                  title={`Cancel all (${open})`}
+                  variant="secondary"
+                  disabled={blocked || writes.busy || anyOrderOut || viewOnly}
+                  onPress={() => writes.cancelAll(open)}
+                />
               </View>
-              <Button
-                testID="orders-cancel-all"
-                title={`Cancel all (${open})`}
-                variant="secondary"
-                disabled={blocked || writes.busy || anyOrderOut || viewOnly}
-                onPress={() => writes.cancelAll(open)}
-              />
-            </View>
+            </>
           ) : null}
         </View>
       ) : null}
@@ -203,17 +287,29 @@ export function OrdersScreen() {
   )
 }
 
-function SegmentTab(p: { id: Segment; label: string; on: boolean; onPress: () => void }) {
-  const { c } = useTheme()
+/**
+ * One tab of the strip (the board's Tabs, size 44): the current one's label in the text colour over
+ * the 2 dp accent underline, which lies over the strip's hairline as on the board; the rest in text 2.
+ */
+function SegmentTab(p: {
+  id: Segment
+  label: string
+  on: boolean
+  look: OrdersLook
+  onPress: () => void
+}) {
   return (
     <Pressable
       testID={`orders-seg-${p.id}`}
       accessibilityRole="tab"
       accessibilityState={{ selected: p.on }}
       onPress={p.onPress}
-      style={[styles.segment, { borderBottomColor: p.on ? c.primary : 'transparent' }]}
+      style={[styles.segment, { borderBottomColor: p.on ? p.look.accent : 'transparent' }]}
     >
-      <Text tone={p.on ? 'default' : 'muted'} style={{ fontWeight: p.on ? '700' : '400' }}>
+      <Text
+        testID={`orders-seg-${p.id}-label`}
+        style={[styles.segmentLabel, { color: p.on ? p.look.text : p.look.text2 }]}
+      >
         {p.label}
       </Text>
     </Pressable>
@@ -373,16 +469,35 @@ function BookView<T>(p: {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   notice: { paddingHorizontal: 16, paddingTop: 8 },
-  segments: { flexDirection: 'row', paddingHorizontal: 8 },
+  // the board's strip: edge to edge, a 1 dp hairline below
+  segments: { flexDirection: 'row', borderBottomWidth: 1 },
+  // a tab: its label's width with 12 at the sides, at least 44 by 44 (the board's size 44); the
+  // 2 dp underline sits 1 dp into the strip's hairline (the board's bottom -1), so the strip stays
+  // 44 high overall; a tab may shrink (its label wraps) only at very large text sizes
   segment: {
-    flex: 1,
+    minWidth: 44,
     minHeight: 44,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 1,
     borderBottomWidth: 2,
+    marginBottom: -1,
   },
-  header: { gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  segmentLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500', textAlign: 'center' },
+  // the board's BookStats: 16 inset, 12 between the chips, the note and Cancel all; ruled off below
+  header: { gap: 12, padding: 16, borderBottomWidth: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  cancelAll: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // a chip: 28 high (grows with the OS font), 8 at the sides, 4 round
+  chip: { minHeight: 28, paddingHorizontal: 8, borderRadius: 4, justifyContent: 'center' },
+  chipLabel: { fontSize: 12, lineHeight: 16 },
+  chipCount: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  // Cancel all at the right, under the chips and any view-only note
+  cancelAll: { flexDirection: 'row', justifyContent: 'flex-end' },
 })

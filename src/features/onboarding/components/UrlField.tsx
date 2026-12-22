@@ -1,7 +1,10 @@
-import { StyleSheet, TextInput } from 'react-native'
+import { type StyleProp, StyleSheet, TextInput, type TextStyle } from 'react-native'
 import { useTheme } from '~/ui/theme'
 
-/** A server or live-feed address: no autocorrect, no capitals, the URL keyboard. */
+/**
+ * A server or live-feed address: no autocorrect, no capitals, the URL keyboard. `style` lays a
+ * screen's own look over the field (the v3 board's address field); it does not change behaviour.
+ */
 export function UrlField({
   value,
   onChangeText,
@@ -9,6 +12,7 @@ export function UrlField({
   label,
   editable = true,
   testID,
+  style,
 }: {
   value: string
   onChangeText: (text: string) => void
@@ -16,6 +20,7 @@ export function UrlField({
   label: string
   editable?: boolean
   testID: string
+  style?: StyleProp<TextStyle>
 }) {
   const { c } = useTheme()
   return (
@@ -32,7 +37,7 @@ export function UrlField({
       autoCapitalize="none"
       autoComplete="off"
       keyboardType="url"
-      style={[styles.input, { borderColor: c.input, color: c.foreground }]}
+      style={[styles.input, { borderColor: c.input, color: c.foreground }, style]}
     />
   )
 }

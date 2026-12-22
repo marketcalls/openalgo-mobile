@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native'
-import { Alert, type AlertButton, Linking, Pressable, StyleSheet } from 'react-native'
+import { Alert, type AlertButton, Dimensions, Linking, Pressable, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import PortfolioTab from '~/app/(app)/(tabs)/portfolio'
 import type { DeviceScope } from '~/core/auth/contract'
@@ -32,7 +32,12 @@ import { type Route, type ScriptedReply, scriptedFetch } from '../../../test/hel
 import { fakeSockets } from '../../../test/helpers/fakeSocket'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import { bearerOf, signedIn } from '../../../test/helpers/signedIn'
+import { freshInks, fundsLook, staleInks } from './components/FundsView'
+import { holdingRowLook } from './components/HoldingRow'
+import { closedInks, positionRowLook } from './components/PositionRow'
+import { rowSheetLook } from './components/RowSheets'
 import { CLOSE_ALL_OUT, CLOSE_OUT, usePositionWrites } from './index'
+import { portfolioLook, totalPnlSize } from './screens/PortfolioScreen'
 
 jest.mock('~/core/realtime/useScreenActive', () => ({ useScreenActive: () => true }))
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() }
@@ -392,6 +397,191 @@ describe('positions', () => {
     expect(screen.queryByTestId('pos-close-NSE-RELIANCE-CNC')).toBeNull()
     expect(screen.queryByTestId('pos-add-NSE-RELIANCE-CNC')).toBeNull()
     expect(screen.getByTestId('pos-chart-NSE-RELIANCE-CNC')).toBeTruthy()
+  })
+
+  test("a position's sheet draws the v3 look: figures in their box, P&L green or red, notes in text 2", async () => {
+    const look = rowSheetLook('dark')
+    await setup({
+      'POST /api/v1/positionbook': posBook([
+        pos(),
+        pos({
+          symbol: 'ITC',
+          product: 'MIS',
+          quantity: '-5',
+          average_price: '400',
+          ltp: '404',
+          pnl: '-20',
+        }),
+      ]),
+    })
+    await show()
+    await press('pos-row-NSE-RELIANCE-CNC')
+    expect(screen.getByTestId('pos-sheet-title')).toHaveStyle({ color: look.text })
+    expect(text('pos-sheet-subtitle')).toBe('NSE · CNC')
+    expect(screen.getByTestId('pos-sheet-subtitle')).toHaveStyle({ color: look.text2 })
+    expect(screen.getByTestId('sheet-figures')).toHaveStyle({
+      backgroundColor: look.canvas,
+      borderColor: look.line,
+    })
+    expect(screen.getByTestId('pos-sheet-qty')).toHaveStyle({ color: look.text })
+    expect(screen.getByTestId('pos-sheet-pnl')).toHaveStyle({ color: look.profit })
+    await dismissSheet('pos-sheet')
+    await press('pos-row-NSE-ITC-MIS')
+    expect(screen.getByTestId('pos-sheet-pnl')).toHaveStyle({ color: look.loss })
+    await dismissSheet('pos-sheet')
+    await press('pf-more')
+    expect(screen.getByTestId('pf-more-note')).toHaveStyle({ color: look.text2 })
+  })
+
+  test('a row draws the v3 look: P&L green or red, a closed row quieter but never faded', async () => {
+    const look = positionRowLook('dark')
+    await setup({
+      'POST /api/v1/positionbook': posBook([
+        pos(),
+        pos({
+          symbol: 'ITC',
+          product: 'MIS',
+          quantity: '-5',
+          average_price: '400',
+          ltp: '404',
+          pnl: '-20',
+        }),
+        pos({ symbol: 'YESBANK', product: 'MIS', quantity: '0', ltp: '17.2', pnl: '0' }),
+      ]),
+    })
+    await show()
+    expect(screen.getByTestId('pos-pnl-NSE-RELIANCE-CNC')).toHaveStyle({ color: look.profit })
+    expect(screen.getByTestId('pos-pnl-NSE-ITC-MIS')).toHaveStyle({ color: look.loss })
+    expect(screen.getByTestId('pos-qty-NSE-RELIANCE-CNC')).toHaveStyle({ color: look.text2 })
+    // a closed row keeps every text at 4.5:1: quieter colours, no 60% fade
+    const closed = closedInks(look)
+    expect(screen.getByTestId('pos-pnl-NSE-YESBANK-MIS')).toHaveStyle({ color: closed.flat })
+    expect(screen.getByTestId('pos-qty-NSE-YESBANK-MIS')).toHaveStyle({ color: closed.figure })
+    const row = StyleSheet.flatten(screen.getByTestId('pos-row-NSE-YESBANK-MIS').props.style) as {
+      opacity?: number
+    }
+    expect(row.opacity ?? 1).toBe(1)
+  })
+
+  // v3 board "Portfolio / Live dark": the body on the surface, the Tabs strip (the current tab over
+  // the accent underline, the rest in text 2, every tab a 44 dp target), and the summary on the
+  // canvas, ruled off below: the caption in text 3, the total green or red, the open count in
+  // text 2 under it, More a 44 dp target at the right.
+  test('the tab follows the board: the Tabs strip, the summary on the canvas, More at 44 dp', async () => {
+    const look = portfolioLook('dark')
+    await setup()
+    await show()
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('portfolio-screen').backgroundColor).toBe(look.surface)
+    expect(flat('pf-segments')).toMatchObject({
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+    })
+    expect(flat('pf-seg-positions')).toMatchObject({ borderBottomColor: look.accent })
+    expect(flat('pf-seg-holdings')).toMatchObject({ borderBottomColor: 'transparent' })
+    expect(flat('pf-seg-positions-label')).toMatchObject({ color: look.text, fontSize: 14 })
+    expect(flat('pf-seg-holdings-label')).toMatchObject({ color: look.text2, fontSize: 14 })
+    for (const id of ['positions', 'holdings', 'funds']) {
+      expect(flat(`pf-seg-${id}`).minHeight).toBeGreaterThanOrEqual(44)
+      expect(flat(`pf-seg-${id}`).minWidth).toBeGreaterThanOrEqual(44)
+    }
+    expect(flat('pf-summary')).toMatchObject({
+      backgroundColor: look.canvas,
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+    })
+    expect(flat('pf-total-caption')).toMatchObject({ color: look.text3 })
+    expect(flat('pf-total-pnl')).toMatchObject({ color: look.profit, fontSize: 30 })
+    expect(text('pf-open-count')).toBe('1 open')
+    expect(flat('pf-open-count')).toMatchObject({ color: look.text2 })
+    expect(flat('pf-more')).toMatchObject({ width: 44, height: 44 })
+    // a loss turns the total red
+    await tick('NSE:RELIANCE', 90)
+    expect(text('pf-total-pnl')).toBe('-₹100.00')
+    expect(flat('pf-total-pnl')).toMatchObject({ color: look.loss })
+  })
+
+  // The total P&L stays one line, whole, on a 360 dp phone at the OS font scale 1.0 and 1.3 (review
+  // 2026-12-21: the v3 total is 30 in the mono face, so a lakh-sized loss, -₹12,34,567.89, broke
+  // inside the figure at 1.3). It shrinks to fit, and no further than it still reads.
+  // React Native 0.88 runs only the new architecture, whose layout parses minimumFontScale but never
+  // reads it (review 2026-12-22): a total left to adjustsFontSizeToFit had no floor. So the tab
+  // reckons the total's size itself, and these tests read the size it passes.
+  // RNTL lays nothing out, so a text's width is reckoned from its glyphs' advances: every glyph of
+  // the mono face is 0.602 em (Menlo, measured with CoreText 2026-12-21; Android's monospace is
+  // 0.600 em); the rupee sign, which Menlo lacks, falls back to a narrower glyph (0.520 em, 0.553
+  // bold), so 0.602 bounds it. The tracking (-0.02 em) narrows the figure and is left out.
+  describe.each([1, 1.3])('the total P&L at 360 dp and font scale %s', (scale) => {
+    const MONO_EM = 0.602
+    const WIDTH = 360
+    /** The least the total is drawn at, in dp: the holdings' figures are 16. */
+    const FLOOR = 16
+    type Box = {
+      paddingLeft: number
+      paddingRight: number
+      gap: number
+      width: number
+      fontSize: number
+    }
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as Box
+    /** The room beside More: the line less the summary's padding, More's 44 and the gap between. */
+    const roomOf = () => {
+      const summary = flat('pf-summary')
+      return (
+        WIDTH - summary.paddingLeft - summary.paddingRight - flat('pf-more').width - summary.gap
+      )
+    }
+    const mockWindow = () =>
+      jest.spyOn(Dimensions, 'get').mockImplementation(() => ({
+        width: WIDTH,
+        height: 740,
+        scale: 3,
+        fontScale: scale,
+      }))
+    test.each([
+      ["the review's lakh-sized loss", '-1234567.89', '-₹12,34,567.89'],
+      ['a crore-sized loss', '-12345678.9', '-₹1,23,45,678.90'],
+      ['a hundred-crore profit', '1234567890.12', '+₹1,23,45,67,890.12'],
+    ])('%s, %s: one line, whole, shrunk no further than it reads', async (_, pnl, shown) => {
+      mockWindow()
+      await setup({ 'POST /api/v1/positionbook': posBook([pos({ pnl })]) })
+      await show()
+      expect(text('pf-total-pnl')).toBe(shown)
+      const total = screen.getByTestId('pf-total-pnl')
+      // one line, never broken inside the figure; the size is the tab's own (React Native's shrink
+      // to fit has no floor on the new architecture)
+      expect(total.props.numberOfLines).toBe(1)
+      expect(total.props.adjustsFontSizeToFit).toBeUndefined()
+      expect(total.props.minimumFontScale).toBeUndefined()
+      const room = roomOf()
+      // before the summary is laid out it reckons from the window, after from the stats' own width:
+      // the same here, and either way the whole figure fits at the size it is drawn at, which reads
+      for (const phase of ['window', 'laid out']) {
+        if (phase === 'laid out') {
+          await fireEvent(screen.getByTestId('pf-total-stats'), 'layout', {
+            nativeEvent: { layout: { x: 0, y: 0, width: room, height: 64 } },
+          })
+        }
+        const size = flat('pf-total-pnl').fontSize * scale
+        // at the size it is drawn at the whole figure fits: nothing of it is cut
+        expect([phase, shown, shown.length * MONO_EM * size <= room]).toEqual([phase, shown, true])
+        // and the size it shrinks to still reads: at least its floor, 0.6 of its 30 (18 dp at 1.0)
+        expect(size).toBeGreaterThanOrEqual(FLOOR)
+        expect(size).toBeGreaterThanOrEqual(30 * 0.6 * scale)
+        expect(flat('pf-total-pnl').fontSize).toBe(totalPnlSize(shown, room, scale))
+      }
+    })
+
+    test('a figure too long for the line takes the floor and stays one line', async () => {
+      mockWindow()
+      await setup({ 'POST /api/v1/positionbook': posBook([pos({ pnl: '-123456789012345.6' })]) })
+      await show()
+      const shown = text('pf-total-pnl')
+      expect(shown).toBe('-₹12,34,56,78,90,12,345.60')
+      expect(shown.length * MONO_EM * 30 * 0.6 * scale).toBeGreaterThan(roomOf())
+      expect(flat('pf-total-pnl').fontSize).toBeCloseTo(18, 6)
+      expect(screen.getByTestId('pf-total-pnl').props.numberOfLines).toBe(1)
+    })
   })
 
   test('a view-only phone: Close, Add and Close all are disabled, each with the reason', async () => {
@@ -1062,6 +1252,60 @@ describe('holdings', () => {
     expect(text('hold-stat-pnl')).toBe('+₹100.00')
   })
 
+  test('a row draws the v3 look: P&L and P&L % green or red, the figures in text 2', async () => {
+    const look = holdingRowLook('dark')
+    const mixed = {
+      ...holdings,
+      data: {
+        ...holdings.data,
+        holdings: [
+          { ...holdings.data.holdings[0], pnl: 100, pnlpercent: 10 },
+          holdings.data.holdings[2],
+        ],
+      },
+    }
+    await setup({ 'POST /api/v1/holdings': ok(mixed) })
+    await show()
+    await press('pf-seg-holdings')
+    expect(screen.getByTestId('hold-pnl-NSE-RELIANCE')).toHaveStyle({ color: look.profit })
+    expect(screen.getByTestId('hold-pct-NSE-RELIANCE')).toHaveStyle({ color: look.profit })
+    expect(screen.getByTestId('hold-pnl-NSE-CANBK')).toHaveStyle({ color: look.loss })
+    expect(screen.getByTestId('hold-pct-NSE-CANBK')).toHaveStyle({ color: look.loss })
+    expect(screen.getByTestId('hold-qty-NSE-CANBK')).toHaveStyle({ color: look.text2 })
+    expect(screen.getByTestId('hold-ltp-NSE-CANBK')).toHaveStyle({ color: look.text2 })
+    expect(screen.getByTestId('hold-row-NSE-CANBK')).toHaveStyle({
+      backgroundColor: look.surface,
+      borderBottomColor: look.grid,
+    })
+  })
+
+  // v3 board "Portfolio / Live dark / Holdings": the five figures on the canvas, ruled off below,
+  // two to a line, each its caption in text 3 over the figure: value and investment in the text
+  // colour, P&L and P&L % green or red, an unknown day's P&L flat.
+  test('the statistics follow the board: on the canvas, two to a line, green, red or flat', async () => {
+    const look = portfolioLook('dark')
+    await setup()
+    await show()
+    await press('pf-seg-holdings')
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+    expect(flat('pf-seg-holdings')).toMatchObject({ borderBottomColor: look.accent })
+    expect(flat('pf-seg-holdings-label')).toMatchObject({ color: look.text })
+    expect(flat('pf-seg-positions-label')).toMatchObject({ color: look.text2 })
+    expect(flat('hold-stats')).toMatchObject({
+      backgroundColor: look.canvas,
+      borderBottomColor: look.line,
+      borderBottomWidth: 1,
+    })
+    expect(text('hold-stat-value-label')).toBe('Current value')
+    expect(flat('hold-stat-value-label')).toMatchObject({ color: look.text3 })
+    expect(flat('hold-stat-value')).toMatchObject({ color: look.text, fontSize: 16 })
+    expect(flat('hold-stat-invested')).toMatchObject({ color: look.text })
+    expect(flat('hold-stat-pnl')).toMatchObject({ color: look.loss })
+    expect(flat('hold-stat-pct')).toMatchObject({ color: look.loss })
+    expect(text('hold-stat-day')).toBe('--')
+    expect(flat('hold-stat-day')).toMatchObject({ color: look.text })
+  })
+
   test("the day's P&L: each holding's quantity times its change on the day, once every one is known", async () => {
     await setup()
     await show()
@@ -1144,6 +1388,69 @@ describe('funds', () => {
     await press('pf-seg-funds')
     // T0 is 04:00 UTC: 09:30 IST; the read lands a moment after
     expect(text('funds-updated')).toMatch(/^Updated 09:30:\d\d$/)
+  })
+
+  test('the funds draw the v3 look: the headline on the canvas, M2M green or red', async () => {
+    const look = fundsLook('dark')
+    const fresh = freshInks(look)
+    await setup({
+      'POST /api/v1/funds': ok({ ...funds, data: { ...funds.data, m2mrealized: '418.75' } }),
+    })
+    await show()
+    await press('pf-seg-funds')
+    expect(screen.getByTestId('funds-headline')).toHaveStyle({
+      backgroundColor: look.canvas,
+      borderBottomColor: look.line,
+    })
+    expect(screen.getByTestId('funds-available')).toHaveStyle({ color: fresh.available })
+    expect(screen.getByTestId('funds-updated')).toHaveStyle({ color: fresh.caption })
+    expect(screen.getByTestId('funds-margin-used')).toHaveStyle({ color: fresh.figure })
+    expect(screen.getByTestId('funds-collateral')).toHaveStyle({ color: fresh.figure })
+    expect(screen.getByTestId('funds-m2m-unrealised')).toHaveStyle({ color: look.loss })
+    expect(screen.getByTestId('funds-m2m-realised')).toHaveStyle({ color: look.profit })
+    expect(screen.getByText('Used margin')).toHaveStyle({ color: fresh.label })
+    expect(screen.getByTestId('funds-row-margin-used')).toHaveStyle({
+      minHeight: 52,
+      borderBottomColor: look.grid,
+    })
+    // the last row is not ruled off
+    const last = StyleSheet.flatten(screen.getByTestId('funds-row-m2m-realised').props.style) as {
+      borderBottomWidth?: number
+    }
+    expect(last.borderBottomWidth ?? 0).toBe(0)
+  })
+
+  test('stale funds keep every figure, quieter but never faded, under the stale note', async () => {
+    const look = fundsLook('dark')
+    const stale = staleInks(look)
+    let loggedIn = true
+    await setup({
+      'POST /api/v1/funds': () =>
+        loggedIn
+          ? ok(funds)
+          : { status: 403, body: { status: 'error', message: 'Invalid openalgo apikey' } },
+    })
+    await show()
+    await press('pf-seg-funds')
+    expect(screen.queryByTestId('stale-note')).toBeNull()
+    loggedIn = false
+    await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
+    await pass(10)
+    expect(screen.getByTestId('stale-note')).toBeTruthy()
+    expect(screen.queryByTestId('funds-updated')).toBeNull()
+    // the same figures as before
+    expect(text('funds-available')).toBe('₹320.66')
+    expect(text('funds-margin-used')).toBe('₹679.34')
+    expect(text('funds-m2m-unrealised')).toBe('-₹7.88')
+    // quieter colours at full strength: every text keeps 4.5:1
+    expect(screen.getByTestId('funds-available')).toHaveStyle({ color: stale.available })
+    expect(screen.getByTestId('funds-margin-used')).toHaveStyle({ color: stale.figure })
+    expect(screen.getByTestId('funds-m2m-unrealised')).toHaveStyle({ color: look.loss })
+    expect(screen.getByText('Used margin')).toHaveStyle({ color: stale.label })
+    const body = StyleSheet.flatten(screen.getByTestId('funds-body').props.style) as {
+      opacity?: number
+    }
+    expect(body?.opacity ?? 1).toBe(1)
   })
 
   test('funds are refetched every 60 s while visible', async () => {

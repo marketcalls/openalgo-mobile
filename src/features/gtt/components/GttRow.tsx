@@ -58,9 +58,10 @@ export function GttRow(p: {
         style={[styles.row, { opacity: OVER.has(r.status) ? 0.6 : 1 }]}
       >
         <View style={styles.line}>
-          <Text style={styles.symbol} numberOfLines={1}>
-            {r.symbol}
-          </Text>
+          {/* No line limit: on one line a long option symbol was cut at its tail on a 360 dp phone,
+              hiding its strike and its CE or PE; it takes a second line instead. The sans face is
+              not one the mono estimate (src/ui/fitText) can size, so it does not shrink. */}
+          <Text style={styles.symbol}>{r.symbol}</Text>
           <Text variant="caption" tone="muted">
             {r.exchange}
           </Text>

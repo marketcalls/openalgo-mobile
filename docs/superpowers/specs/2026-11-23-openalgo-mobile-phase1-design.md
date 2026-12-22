@@ -1033,6 +1033,11 @@ Users install from GitHub, so the app checks the GitHub Releases API for this re
   - After M3 the Android bundle is 5,877,429 B, 122,571 B under 6,000,000. That is less than one 5% PR, while M4 and M5 still add native routes, the symbol master, Black-76, the Option Chain, baskets and Arbitrage.
   - Hermes bytes cost APK size and a little cold start. The section 12 cold start (≤ 3.5 s) stays the real gate, measured at the 0.2.0 device test.
   - The 5% growth rule per PR and the milestone rebaselines are unchanged.
+- **Hermes limit raised to 7,500,000 bytes** on Android and iOS (2026-12-22, 0.6.0).
+  - 0.6.0 restyles every screen to the v3 design and adds the fit and readability work behind it (JS-sized text, the depth ladder's fit, the account pages' rows and icons). At the release commit the Android bundle is 7,074,597 B (0.5.1's baseline 6,894,127 B, +2.6%), over 7,000,000; iOS is 6,971,974 B.
+  - No new dependency. The DOM pages read the v3 tokens (`src/dom/chart/theme.ts`, `src/dom/tools/seed.ts`), so the chart DOM page grew 311 B and each tool page 302 B; the chart runtime is unchanged (1,576,465 B).
+  - The section 12 cold start (≤ 3.5 s) stays the real gate, checked on the owner's phone with 0.6.0 against 0.5.1.
+  - The 5% growth rule per PR and the milestone rebaselines are unchanged.
 - **Strategy Builder gets its own tool DOM limit** (2026-11-27, M5). Its payoff chart (Plotly) and strategy chart (openalgo-charts) cannot fit 1,900,000 bytes, split or not.
   - Its limit is the M5 measurement plus 5%, at most 4,000,000 bytes (the cap was dropped on 2026-11-28, below).
   - Strategy Portfolio gets its own entry under 1,900,000. Every other tool DOM entry keeps 1,900,000, except the Plotly entries below.

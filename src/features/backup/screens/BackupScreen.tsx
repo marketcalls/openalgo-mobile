@@ -4,6 +4,46 @@
 // offered as a file of their own, in the backup's format (so Restore reads it back), and on a
 // profile whose chart follows OpenAlgo web the screen says a restored drawing lasts until the next
 // open. The backup itself is unchanged.
+// The v3 look: the boards "Back up and restore / Live dark" (a70L), "Back up and restore / Live
+// light" (a71L) and "Back up and restore / Live dark / File picked" (a71X) in the Paper file
+// "OpenAlgo Mobile v3" (page "PaO Account", drawn by the AccountPage component, CaEY, page "backup",
+// found on the File picked board), read from the file with its MobileScreen (CaE2), MobileHeader
+// (CaE1) and Button (CaS):
+// - The header is MobileHeader at size "screen" with back, as the account sub-screens' (the
+//   account feature's ScreenHeader.tsx, which a feature may not import): the canvas ground, Back's
+//   chevron and the 18 (600) title in the text colour.
+// - The body is on the surface, 16 dp in, its blocks 16 apart.
+// - The lead-in is the page's paragraph: 16 on a 24 dp line in the text colour.
+// - Create a backup is the primary Button, stretched: the on-ink word 14 (500) on 20 on the ink,
+//   radius 6. Restore from a file is the secondary Button: the raised plate inside a 1 dp line, its
+//   word in the text colour.
+// - A picked file's block sits under a 1 dp rule in the line colour, 16 dp below it, its parts 12
+//   apart: the summary 18 (600) on a 28 dp line in the text colour; each note the page's caption,
+//   12 on a 16 dp line in text 3; Replace my watchlists the danger Button (the loss fill, its word in
+//   the on-fill colour); Add to my watchlists the secondary Button.
+// The boards draw the screen at rest and with a file of lists picked. The rest follows the closest
+// component specs:
+// - The sync note and the note after a backup (what was left out) are the page's caption, as the
+//   board sets a picked file's note.
+// - "Chart setup from before OpenAlgo web sync" is the secondary Button, as Restore from a file.
+// - The restore of a file without lists (chart items, strategies) is the primary Button, as it was.
+// - A failure, and the restore that left lists out, are an InlineAlert in the loss tone (Ca14), as
+//   Sign out shows its failed backup: the loss's soft ground inside a 1 dp edge of the loss at 40%,
+//   radius 6, 12 dp in, the circled mark in the loss colour in a 16 by 20 lane, 8 dp from the
+//   words, 14 on 20 in the text colour.
+// Departures, each to keep what the screen already promised:
+// - The buttons are the app's Button (src/ui/Button), at least 48 dp where the board's are 44;
+//   while one works it shows the app's spinner alone, where the spec draws it beside the word.
+// - The header's 1 dp rule in the line colour is not drawn: a native header takes no border, and
+//   the stack's own shadow is not the board's rule. Its height (the board's 56) and Back (a 44 dp
+//   target or more) are the platform's; iOS centres the title, Android sets it at the start, as
+//   the board does.
+// - The alert's circled mark is the platform's glyph (src/ui/Icon), where InlineAlert draws the v3
+//   icon set's.
+// - The board's MobileFooter (the gesture inset under a pushed screen) is not drawn: the body keeps
+//   its 16 dp at the bottom, as the account sub-screens do.
+// - Paper sets Mona Sans, which the app does not bundle: the system face stands in.
+// If the boards differ, change this and BackupScreen.look.test.tsx.
 import Constants from 'expo-constants'
 import { Stack } from 'expo-router'
 import { useEffect, useState } from 'react'
@@ -19,9 +59,10 @@ import { useTrading, useWatchlists } from '~/market/trading'
 import { WATCHLIST_LIMITS, type Watchlists } from '~/market/watchlists/model'
 import { Button } from '~/ui/Button'
 import { confirm } from '~/ui/confirm'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme, withAlpha } from '~/ui/theme'
 import {
   applyRestore,
   backupFileName,
@@ -64,6 +105,109 @@ export const BACKUP_COPY = {
   syncNote: "Chart drawings restored here are replaced by OpenAlgo web's at the next open.",
 } as const
 
+/** The screen's title, as the header shows it. */
+export const BACKUP_TITLE = 'Back up and restore'
+
+/** The pushed-screen title (MobileHeader, size "screen"): 18, semibold. */
+export const HEADER_TITLE = { fontSize: 18, fontWeight: '600' } as const
+
+const FAILED: IconName = { ios: 'exclamationmark.circle', android: 'error' }
+
+/** Back up and restore's colours for one look: literal copies of the board's values. */
+export type BackupLook = {
+  /** The header's ground. */
+  canvas: string
+  /** The body's ground. */
+  surface: string
+  /** The secondary buttons' plate (src/ui/Button's secondary). */
+  raised: string
+  /** The rule over a picked file's block, and the secondary buttons' edge. */
+  line: string
+  /** The header's title and Back, the lead-in, the summary, the secondary words, the alert's words. */
+  text: string
+  /** The notes: a picked file's, the sync note, and what a backup left out. */
+  text3: string
+  /** Create a backup's fill (the primary Button). */
+  ink: string
+  /** Create a backup's word. */
+  onInk: string
+  /** Replace my watchlists' fill (the danger Button), and the alert's mark and edge. */
+  loss: string
+  /** Replace my watchlists' word. */
+  onFill: string
+  /** The alert's ground. */
+  lossSoft: string
+}
+
+// From the boards a70L, a71L and a71X and the components MobileHeader (CaE1), Button (CaS) and
+// InlineAlert (Ca14) of the Paper file "OpenAlgo Mobile v3", each look's roles of these names (the
+// Foundations page's colour tokens, src/ui/v3-tokens.ts).
+const BACKUP_DARK: BackupLook = {
+  canvas: '#040404',
+  surface: '#0a0a0a',
+  raised: '#131313',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  text3: '#828282',
+  ink: '#f3f3f3',
+  onInk: '#0a0a0a',
+  loss: '#ff5e5e',
+  onFill: '#0a0a0a',
+  lossSoft: '#491414',
+}
+
+const BACKUP_LIGHT: BackupLook = {
+  canvas: '#f5f5f5',
+  surface: '#ffffff',
+  raised: '#f6f6f6',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  text3: '#6e6e6e',
+  ink: '#0f0f0f',
+  onInk: '#fcfcfc',
+  loss: '#cd1622',
+  onFill: '#ffffff',
+  lossSoft: '#ffe7e5',
+}
+
+/** Back up and restore's colours for one look (Live light or Live dark). */
+export function backupLook(scheme: Scheme): BackupLook {
+  return scheme === 'dark' ? BACKUP_DARK : BACKUP_LIGHT
+}
+
+/** The failure alert's ground, edge, mark and words: InlineAlert in the loss tone. */
+export function failureInk(look: BackupLook): {
+  ground: string
+  edge: string
+  icon: string
+  text: string
+} {
+  return {
+    ground: look.lossSoft,
+    edge: withAlpha(look.loss, 0.4),
+    icon: look.loss,
+    text: look.text,
+  }
+}
+
+/** The kit's InlineAlert in the loss tone: the soft ground inside its 40% edge, the mark, the words. */
+function FailureAlert({ testID, text, look }: { testID: string; text: string; look: BackupLook }) {
+  const ink = failureInk(look)
+  return (
+    <View
+      testID={testID}
+      style={[styles.alert, { backgroundColor: ink.ground, borderColor: ink.edge }]}
+    >
+      <View style={styles.alertIcon}>
+        <Icon testID={`${testID}-icon`} name={FAILED} size={16} color={ink.icon} />
+      </View>
+      <Text testID={`${testID}-text`} style={[styles.alertText, { color: ink.text }]}>
+        {text}
+      </Text>
+    </View>
+  )
+}
+
 /** No lists: a file of chart records alone restores those (parseBackup leaves an empty list out). */
 const NO_LISTS: Watchlists = { version: 2, lists: [] }
 
@@ -90,7 +234,8 @@ type Pending = {
 }
 
 export function BackupScreen() {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
+  const look = backupLook(scheme)
   const trading = useTrading()
   const store = trading.watchlists
   const { storage } = useServices()
@@ -261,18 +406,26 @@ export function BackupScreen() {
   const found = pending?.watchlists ?? null
   const chartItems = pending ? pending.chart.drawings.length + pending.chart.prefs.length : 0
   const strategyItems = pending?.strategies.length ?? 0
+  const caption = [styles.caption, { color: look.text3 }]
   return (
-    <ScrollView contentContainerStyle={styles.body} testID="backup-screen">
+    <ScrollView
+      style={{ backgroundColor: look.surface }}
+      contentContainerStyle={styles.body}
+      testID="backup-screen"
+    >
       <Stack.Screen
         options={{
           headerShown: true,
-          title: 'Back up and restore',
-          headerStyle: { backgroundColor: c.background },
-          headerTintColor: c.foreground,
+          title: BACKUP_TITLE,
+          headerStyle: { backgroundColor: look.canvas },
+          headerTintColor: look.text,
+          headerTitleStyle: { ...HEADER_TITLE, color: look.text },
           headerShadowVisible: false,
         }}
       />
-      <Text>{BACKUP_COPY.intro}</Text>
+      <Text testID="backup-intro" style={[styles.paragraph, { color: look.text }]}>
+        {BACKUP_COPY.intro}
+      </Text>
       <Button
         testID="backup-create"
         title="Create a backup"
@@ -287,7 +440,7 @@ export function BackupScreen() {
         onPress={() => void choose()}
       />
       {syncStatus === 'synced' || syncStatus === 'changed' ? (
-        <Text testID="backup-sync-note" variant="caption" tone="muted">
+        <Text testID="backup-sync-note" style={caption}>
           {BACKUP_COPY.syncNote}
         </Text>
       ) : null}
@@ -300,19 +453,15 @@ export function BackupScreen() {
           onPress={() => void shareCopy(beforeSync)}
         />
       ) : null}
-      {error ? (
-        <Text testID="backup-error" style={{ color: c.destructive }}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <FailureAlert testID="backup-error" text={error} look={look} /> : null}
       {dropped ? (
-        <Text testID="backup-dropped" variant="caption" tone="muted">
+        <Text testID="backup-dropped" style={caption}>
           {dropped}
         </Text>
       ) : null}
       {pending ? (
-        <View style={styles.group} testID="backup-found">
-          <Text variant="heading" testID="backup-summary">
+        <View style={[styles.found, { borderTopColor: look.line }]} testID="backup-found">
+          <Text testID="backup-summary" style={[styles.summary, { color: look.text }]}>
             {[
               found
                 ? BACKUP_COPY.summary(
@@ -327,7 +476,7 @@ export function BackupScreen() {
               .join(', ') || BACKUP_COPY.nothing}
           </Text>
           {pending.notes.map((n) => (
-            <Text key={n} variant="caption" tone="muted" testID="backup-note">
+            <Text key={n} testID="backup-note" style={caption}>
               {n}
             </Text>
           ))}
@@ -369,6 +518,25 @@ export function BackupScreen() {
 }
 
 const styles = StyleSheet.create({
+  // the body on the surface, 16 dp in, its blocks 16 apart
   body: { padding: 16, gap: 16 },
-  group: { gap: 12 },
+  // the page's paragraph: 16 on a 24 dp line
+  paragraph: { fontSize: 16, lineHeight: 24 },
+  // the page's caption: 12 on a 16 dp line
+  caption: { fontSize: 12, lineHeight: 16 },
+  // a picked file's block: under a 1 dp rule, 16 dp below it, its parts 12 apart
+  found: { gap: 12, paddingTop: 16, borderTopWidth: 1 },
+  // the summary: 18 on a 28 dp line, 600
+  summary: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  // InlineAlert: 12 dp in, radius 6, a 1 dp edge, the mark in a 16 by 20 lane 8 from the words
+  alert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  alertIcon: { minWidth: 16, minHeight: 20, alignItems: 'center', justifyContent: 'center' },
+  alertText: { flex: 1, fontSize: 14, lineHeight: 20 },
 })

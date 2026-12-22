@@ -1,10 +1,12 @@
 // The chart's floating bar (0.3.0 design 2.3, 8.8) and the overlay line over the plot: when the
-// bar is compact, what BUY and SELL send, when they show at all, and where the page puts the
-// legend so the overlay line does not cover it. BUY and SELL moved here from the chart page,
-// which drew them in 0.2.0 (dom/chart/trading/panel.ts): the guard, the bound and the first
-// count are that panel's, so an order from the bar is the order the page's BUY or SELL made.
+// bar is compact, what its symbol shows where it does not fit, what BUY and SELL send, when they
+// show at all, and where the page puts the legend so the overlay line does not cover it. BUY and
+// SELL moved here from the chart page, which drew them in 0.2.0 (dom/chart/trading/panel.ts): the
+// guard, the bound and the first count are that panel's, so an order from the bar is the order the
+// page's BUY or SELL made.
 import type { ChartMeta } from '~/dom/bridge/protocol'
 import { isQuoteOnly } from '~/market/instruments/exchanges'
+import { parseOptionSymbol } from '~/market/options/expiry'
 
 /** The web terminal's double-fire guard (terminal.ts:948): a tap inside it is the same tap. */
 export const ORDER_COOLDOWN_MS = 120
@@ -22,6 +24,32 @@ const LEGEND_MAX = 240
 /** Icons only on a narrow screen or a large font: BUY and SELL keep their words whatever the width. */
 export function barCompact(width: number, fontScale: number): boolean {
   return width < COMPACT_WIDTH || fontScale > 1
+}
+
+const ELLIPSIS = '…'
+
+/**
+ * What the bar's symbol text holds where `glyphs` glyphs of the mono face fit, the ellipsis one of
+ * them. An option (parse_option_symbol's form: underlying, DDMMMYY, strike, CE or PE) with no room
+ * for all of it is cut here, in the middle: its CE or PE is kept before anything, then its strike
+ * whole, then as much of its start as fits, as "BANK…52000CE". A strike shows whole or not at all,
+ * since part of one reads as another strike: "52000CE" where only the strike and the type fit,
+ * "BAN…CE" where the strike does not, the ellipsis alone where not even the type and it do.
+ * Android's middle ellipsis splits evenly, so it kept neither the strike nor, in four glyphs, the
+ * C or P of CE or PE ("BA…E"): a call read as its put beside BUY and SELL (review 2026-12-22). Else
+ * the whole symbol: where it does not fit, the text's own middle ellipsis cuts it evenly, where the
+ * platform measures its glyphs to run out ("REL…NCE").
+ */
+export function barSymbolText(symbol: string, glyphs: number): string {
+  if ([...symbol].length <= glyphs) return symbol
+  const option = parseOptionSymbol(symbol)
+  if (option === null) return symbol
+  // the strike and the type, as the symbol spells them
+  const end = symbol.slice(option.underlying.length + option.expiry.length)
+  if (glyphs > end.length) return `${symbol.slice(0, glyphs - 1 - end.length)}${ELLIPSIS}${end}`
+  if (glyphs === end.length) return end
+  if (glyphs >= 3) return `${symbol.slice(0, glyphs - 3)}${ELLIPSIS}${option.type}`
+  return glyphs === 2 ? option.type : ELLIPSIS
 }
 
 /**

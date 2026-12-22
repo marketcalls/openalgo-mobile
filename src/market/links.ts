@@ -124,7 +124,7 @@ export const ordersHref = (o: { segment?: OrdersSegment } = {}) =>
  */
 export const orderBookHref = (o: { segment?: OrdersSegment } = {}) =>
   o.segment === undefined ? '/orderbook' : `/orderbook?segment=${o.segment}`
-export const backupHref = () => '/account/backup'
+export const backupHref = (): '/account/backup' => '/account/backup'
 
 type Raw = Record<string, string | string[] | undefined>
 

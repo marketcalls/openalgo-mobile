@@ -123,6 +123,7 @@ module.exports = {
           `${SRC}dom/web/`,
           `${SRC}dom/bridge/protocol\\.ts$`,
           `${SRC}ui/tokens\\.ts$`,
+          `${SRC}ui/v3-tokens\\.ts$`,
           // a package's own src/ folder is not ours, nor is the frontend's (see
           // frontend-runtime-in-dom-tools)
           '(?:^|/)node_modules/',
@@ -156,7 +157,7 @@ module.exports = {
       comment:
         'DOM pages load the theme tokens too, so tokens.ts imports nothing at run time (an import ' +
         'type stays allowed).',
-      from: { path: `${SRC}ui/tokens\\.ts$` },
+      from: { path: `${SRC}ui/(?:tokens|v3-tokens)\\.ts$` },
       to: { dependencyTypesNot: ['type-only'] },
     },
     {

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactElement } from 'react'
-import { Alert, type AlertButton, BackHandler, Linking } from 'react-native'
+import { Alert, type AlertButton, BackHandler, Linking, StyleSheet } from 'react-native'
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import type { Capabilities } from '~/core/capabilities/gates'
 import { ChartSyncContext } from '~/core/chartsync/contract'
@@ -44,7 +44,7 @@ import { searchHref, ticketHref } from '~/market/links'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { TradingProvider } from '~/market/trading'
 import { ToastHost } from '~/ui/Toast'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
 import { type FakeChartSync, fakeChartSync, fakeSetup } from '../../../test/helpers/fakeChartSync'
@@ -60,6 +60,7 @@ import { ONE_TAP_BUSY } from './hooks/useOneTap'
 import {
   CHART_READY_TIMEOUT_MS,
   ChartScreen,
+  chartScreenLook,
   GONE_COPY,
   LINKS_OFF_COPY,
   POLLING_NOTE,
@@ -1843,6 +1844,77 @@ describe('the bar', () => {
     expect(within(polling).getByText('Polling').props.maxFontSizeMultiplier).toBe(1.3)
     // the bar is inside the strip, and the strip is the last thing in the safe area
     expect(within(screen.getByTestId('chart-bar-strip')).getByTestId('chart-bar')).toBeTruthy()
+  })
+
+  // v3 boards "Chart / Live dark" and "Chart / Live light": the status bar's strip and the bar's
+  // strip (with the gesture inset under it) on the canvas, the chart's area on the surface; the
+  // polling note is the ToolFrame's note (CaEW).
+  test('the screen wears the board: the canvas in the insets and under the bar, the chart on the surface', async () => {
+    const look = chartScreenLook('dark')
+    insets = { top: 24, bottom: 48, left: 0, right: 0 }
+    try {
+      await setup({}, { feedMode: 'polling' })
+      await open()
+      const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+      expect(flat('chart-screen')).toMatchObject({
+        backgroundColor: look.canvas,
+        paddingTop: 24,
+        paddingBottom: 48,
+      })
+      expect(flat('chart-area').backgroundColor).toBe(look.surface)
+      // the loading cover is the chart's own ground until the page is ready
+      expect(flat('chart-cover').backgroundColor).toBe(look.surface)
+      expect(flat('chart-bar-strip')).toMatchObject({
+        backgroundColor: look.canvas,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+      })
+      expect(flat('chart-polling-note')).toMatchObject({
+        color: look.text3,
+        fontSize: 12,
+        lineHeight: 16,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+      })
+      await load()
+      await ready()
+      expect(screen.queryByTestId('chart-cover')).toBeNull()
+      expect(flat('chart-area').backgroundColor).toBe(look.surface)
+    } finally {
+      insets = { top: 0, bottom: 0, left: 0, right: 0 }
+    }
+  })
+
+  test("a closed page's message is the ToolFrame's blank: the alert icon, the message, Reload", async () => {
+    const look = chartScreenLook('dark')
+    await setup()
+    await open()
+    await load()
+    await ready()
+    await gone()
+    const blank = screen.getByTestId('chart-blank')
+    expect(StyleSheet.flatten(blank.props.style)).toMatchObject({
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 16,
+    })
+    // the icon comes first (the test's symbol mock keeps only its testID; its tint, text 3, is
+    // pinned in ChartScreen.look.test)
+    const icon = screen.getByTestId('chart-blank-icon', { includeHiddenElements: true })
+    expect(blank.children[0]).toBe(icon)
+    const title = screen.getByTestId('chart-blank-title')
+    expect(textOf(title)).toBe(GONE_COPY)
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({
+      color: look.text,
+      fontSize: 16,
+      lineHeight: 24,
+      fontWeight: '500',
+      textAlign: 'center',
+    })
+    expect(within(blank).getByTestId('chart-reload')).toBeTruthy()
+    // Back stays over the blank
+    expect(screen.getByTestId('chart-back')).toBeTruthy()
   })
 })
 

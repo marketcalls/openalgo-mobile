@@ -9,6 +9,7 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Sheet } from '~/ui/Sheet'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 
 const MENU_ACTION = [{ name: 'longpress', label: 'Rename or delete' }]
 const MANAGE: IconName = { ios: 'list.bullet', android: 'list' }
@@ -20,7 +21,10 @@ export function ListTabs(p: {
   onMenu: (id: string) => void
   onManage: () => void
 }) {
-  const { c, ui } = useTheme()
+  const { c, scheme } = useTheme()
+  // The v3 board's WatchlistBar: the accent underline, the inactive names in text 2 and the
+  // manage control in text 2 (Watchlist / Live light and Live dark).
+  const v3 = tokens.roles[scheme]
   return (
     <View style={[styles.bar, { borderBottomColor: c.border }]}>
       <ScrollView
@@ -43,14 +47,11 @@ export function ListTabs(p: {
               }}
               onPress={() => p.onSelect(l.id)}
               onLongPress={() => p.onMenu(l.id)}
-              style={[
-                styles.tab,
-                { borderBottomColor: selected ? ui.tabIndicator : 'transparent' },
-              ]}
+              style={[styles.tab, { borderBottomColor: selected ? v3.accent : 'transparent' }]}
             >
               <Text
                 numberOfLines={1}
-                style={[styles.label, { color: selected ? c.foreground : c.mutedForeground }]}
+                style={[styles.label, { color: selected ? c.foreground : v3.text2 }]}
               >
                 {l.name}
               </Text>
@@ -66,7 +67,7 @@ export function ListTabs(p: {
         hitSlop={4}
         style={styles.manage}
       >
-        <Icon name={MANAGE} size={20} color={c.foreground} />
+        <Icon name={MANAGE} size={20} color={v3.text2} />
       </Pressable>
     </View>
   )
@@ -124,22 +125,27 @@ export function ListNameForm(p: NameProps & { onCancel: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  // Board: 44 high, 8 in from the left, a 1 px bottom line.
   bar: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    height: 44,
+    borderBottomWidth: 1,
   },
   scroll: { flexGrow: 1, flexShrink: 1 },
-  tabs: { alignItems: 'stretch', paddingHorizontal: 8 },
+  tabs: { alignItems: 'stretch', paddingLeft: 8 },
+  // Board: 12 either side of a 14 px medium name; the 2 px accent underline sits on the bar's line.
   tab: {
     minHeight: 44,
     maxWidth: 180,
     justifyContent: 'center',
     paddingHorizontal: 12,
     borderBottomWidth: 2,
+    marginBottom: -1,
   },
-  label: { fontWeight: '600' },
-  manage: { width: 48, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  // Board: a 44 wide cell for the manage control.
+  manage: { width: 44, alignItems: 'center', justifyContent: 'center' },
   sheet: { gap: 16 },
   input: { minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 16 },
   buttons: { flexDirection: 'row', gap: 12 },

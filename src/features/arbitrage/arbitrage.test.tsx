@@ -34,8 +34,11 @@ import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { LEGGING_RISK } from '~/market/orders/basket'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { buttonOffLook } from '~/ui/Button'
+import { contrastRatio } from '~/ui/contrast'
 import { ToastHost } from '~/ui/Toast'
-import { tokens } from '~/ui/tokens'
+import { withAlpha } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import margin from '../../../test/fixtures/openalgo-docs/margin.json'
 import { keepExpectedLogs } from '../../../test/helpers/consoleLogs'
@@ -1012,7 +1015,8 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     )
     // the legend's marks are the rows' own
     const mark = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
-    expect(mark('arb-legend-live')).toMatchObject({ backgroundColor: tokens.dark.foreground })
+    // the v3 board's live dot is profit green (it was the text colour)
+    expect(mark('arb-legend-live')).toMatchObject({ backgroundColor: tokens.trade.dark.profit })
     expect(mark('arb-legend-stale')).toMatchObject({
       borderWidth: 1.5,
       borderColor: tokens.dark.mutedForeground,
@@ -1026,6 +1030,96 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
     await act(async () => useConnection.getState().set({ transport: 'http' }))
     expect(screen.queryByTestId('arb-legend')).toBeNull()
     expect(status.getByTestId('badge-http')).toBeTruthy()
+  })
+
+  test('while the contract list downloads the header, on the canvas, draws its own rule (the filter bar, which draws it later, is away)', async () => {
+    const dark = tokens.roles.dark
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
+    let fail: (r: 'throw') => void = () => {}
+    const download = new Promise<'throw'>((r) => {
+      fail = r
+    })
+    await setup({ master: false, routes: { 'GET /api/v1/instruments': () => download } })
+    await render(tree(services as Services, <ArbitrageScreen />))
+    expect(screen.getByTestId('arb-skeleton')).toBeTruthy()
+    expect(screen.queryByTestId('arb-filter-bar')).toBeNull()
+    expect(style('arb-header')).toMatchObject({
+      backgroundColor: dark.canvas,
+      borderBottomWidth: 1,
+      borderBottomColor: dark.line,
+    })
+    expect(disabled('arb-refresh')).toBe(true)
+    await act(async () => fail('throw'))
+    await pass(50)
+    expect(screen.getByTestId('arb-no-master')).toBeTruthy()
+    expect(style('arb-header')).toMatchObject({ borderBottomWidth: 1 })
+  })
+
+  test('the screen draws its v3 look: the header on the canvas over one rule, which the filter bar draws; the 52 dp row; the status line in text 2; nothing faded; Back and Refresh 44 dp targets', async () => {
+    const dark = tokens.roles.dark
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
+    await setup()
+    await open()
+    expect(style('arb-screen')).toMatchObject({ backgroundColor: dark.surface })
+    // the filter bar is the header's last band: one rule under the two
+    expect(style('arb-header')).toMatchObject({ backgroundColor: dark.canvas })
+    expect(style('arb-header').borderBottomWidth).toBeUndefined()
+    expect(style('arb-filter-bar')).toMatchObject({
+      backgroundColor: dark.canvas,
+      borderBottomWidth: 1,
+      borderBottomColor: dark.line,
+    })
+    expect(style('arb-header-row')).toMatchObject({ minHeight: 52, gap: 6, paddingRight: 4 })
+    expect(screen.getByText('Arbitrage')).toHaveStyle({
+      fontSize: 18,
+      lineHeight: 28,
+      fontWeight: '600',
+      color: dark.text,
+    })
+    // LIVE red, as 0.5.1's ModeBadge and this screen's trade sheet and basket review draw it: the
+    // loss fill and edge, its word on-fill (review 2026-12-22: it was on the ink fill)
+    expect(style('arb-mode-plate')).toMatchObject({
+      backgroundColor: dark.loss,
+      borderColor: dark.loss,
+    })
+    expect(screen.getByTestId('arb-mode')).toHaveStyle({ color: dark.onFill })
+    expect(within(screen.getByTestId('arb-conn')).getByText('Feed: live')).toHaveStyle({
+      color: dark.text2,
+    })
+    expect(screen.getByTestId('arb-status-text')).toHaveStyle({ fontSize: 12, color: dark.text2 })
+    for (const word of ['Live', 'Stale']) {
+      expect(within(screen.getByTestId('arb-legend')).getByText(word)).toHaveStyle({
+        color: dark.text2,
+      })
+    }
+    expect(hitArea('arb-back')).toEqual({ width: 44, height: 44 })
+    expect(hitArea('arb-refresh')).toEqual({ width: 44, height: 44 })
+    expect(disabled('arb-refresh')).toBeFalsy()
+
+    // the G16 warnings, as tags: Not encrypted in the warning tone, Broker logged out in the loss
+    await act(async () =>
+      useConnection.getState().set({ transport: 'http', brokerSession: 'logged_out' }),
+    )
+    expect(style('badge-http')).toMatchObject({ backgroundColor: dark.warningSoft })
+    expect(within(screen.getByTestId('badge-http')).getByText('Not encrypted')).toHaveStyle({
+      color: dark.warning,
+    })
+    expect(style('badge-broker')).toMatchObject({ backgroundColor: dark.lossSoft })
+    expect(within(screen.getByTestId('badge-broker')).getByText('Broker logged out')).toHaveStyle({
+      color: dark.loss,
+    })
+
+    // every layer of the header is drawn at full strength
+    const styles: Record<string, unknown>[] = []
+    const walk = (n: unknown) => {
+      if (typeof n !== 'object' || n === null) return
+      const node = n as { props: { style?: unknown }; children?: unknown[] }
+      styles.push((StyleSheet.flatten(node.props.style as never) ?? {}) as Record<string, unknown>)
+      for (const c of node.children ?? []) walk(c)
+    }
+    walk(screen.getByTestId('arb-header'))
+    expect(styles.length).toBeGreaterThan(15)
+    for (const s of styles) expect(s.opacity ?? 1).toBe(1)
   })
 })
 
@@ -1081,8 +1175,42 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(screen.getByTestId('arb-near-price').props.value).toBe('26010')
     expect(screen.getByTestId('arb-far-price').props.value).toBe('26180.9')
     expect(text('arb-net')).toBe('Net -170.90 per unit · -0.66% of near mid')
-    // the chosen way is bordered, never filled green or red
-    expect(screen.getByTestId('arb-dir-long')).toHaveStyle({ backgroundColor: tokens.dark.muted })
+    // the chosen way is bordered, never filled green or red: 0.5.1's 2 dp border, in the shared
+    // selected look's accent edge, around the sheet's surface, its name in the accent at 600 (review
+    // 2026-12-22: it was the lift alone, the surface inside the line, 1.07:1 on the track); the
+    // other bare on the raised track
+    const r = tokens.roles.dark
+    expect(screen.getByTestId('arb-dir-long')).toHaveStyle({
+      backgroundColor: r.surface,
+      borderColor: r.accent,
+      borderWidth: 2,
+    })
+    expect(within(screen.getByTestId('arb-dir-long')).getByText('Long spread')).toHaveStyle({
+      color: r.accent,
+      fontWeight: '600',
+    })
+    expect(screen.getByTestId('arb-dir-short')).toHaveStyle({
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+    })
+    // the chosen way's marker, its edge, reaches 3:1 against the unchosen way (bare: the track
+    // shows through it) and against its own plate
+    const wayStyle = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
+    const track = StyleSheet.flatten(screen.getByTestId('arb-dir-long').parent?.props.style) ?? {}
+    expect(track.backgroundColor).toBe(r.raised)
+    const unchosen =
+      wayStyle('arb-dir-short').backgroundColor === 'transparent'
+        ? (track.backgroundColor as string)
+        : (wayStyle('arb-dir-short').backgroundColor as string)
+    const marker = wayStyle('arb-dir-long').borderColor as string
+    expect(contrastRatio(marker, unchosen)).toBeGreaterThanOrEqual(3)
+    expect(
+      contrastRatio(marker, wayStyle('arb-dir-long').backgroundColor as string),
+    ).toBeGreaterThanOrEqual(3)
+    const { profit, loss, buy, sell } = tokens.trade.dark
+    for (const fill of [profit, loss, buy, sell]) {
+      expect(screen.getByTestId('arb-dir-long')).not.toHaveStyle({ backgroundColor: fill })
+    }
 
     // a tapped ask becomes that leg's limit, at LIMIT
     await press('arb-market')
@@ -1161,6 +1289,53 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(disabled('arb-review')).toBe(true)
     expect(text('arb-near-bid')).toBe('No bids')
     expect(text('arb-near-ask')).toBe('No offers')
+  })
+
+  test('the sheet draws its v3 look: nothing on it is faded; a held Review and a dead step recede through quieter colours at full strength; an empty side of the book reads in the warning colour', async () => {
+    await setup()
+    await open()
+    await fireEvent.changeText(screen.getByTestId('arb-search'), SILENT)
+    await pass(20)
+    await press(`arb-row-NFO-${SILENT}-NEAR-NEXT`)
+    await press('arb-market')
+    expect(disabled('arb-review')).toBe(true)
+    expect(disabled('arb-lots-dec')).toBe(true)
+    const dark = tokens.roles.dark
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
+    // Review held: the shared Button's disabled look, the ink at 12% under its word in text 3, at
+    // full strength (it faded to half; review 2026-12-22: then it was drawn here, the raised plate
+    // inside the line)
+    const off = buttonOffLook('dark')
+    expect(style('arb-review')).toMatchObject({
+      backgroundColor: withAlpha(tokens.dark.primary, off.fillAlpha),
+      borderColor: 'transparent',
+    })
+    expect(off.label).toBe(dark.text3)
+    expect(screen.getByText('Review spread')).toHaveStyle({ color: dark.text3 })
+    // the step that cannot move: text 3 (it faded to 40%); the one that can, the text colour
+    expect(within(buttonOf('arb-lots-dec')).getByText('−')).toHaveStyle({ color: dark.text3 })
+    expect(within(buttonOf('arb-lots-inc')).getByText('+')).toHaveStyle({ color: dark.text })
+    // No bids and No offers in the warning colour, on the cells' raised plate
+    expect(text('arb-near-bid')).toBe('No bids')
+    for (const id of ['arb-near-bid', 'arb-near-ask']) {
+      expect(screen.getByTestId(id)).toHaveStyle({ color: dark.warning })
+      expect(StyleSheet.flatten(buttonOf(id).props.style)).toMatchObject({
+        backgroundColor: dark.raised,
+      })
+    }
+    // the refusal in loss red
+    expect(screen.getByTestId('arb-issue')).toHaveStyle({ color: tokens.trade.dark.loss })
+    // every layer on the sheet, its header, body and footer, is drawn at full strength
+    const styles: Record<string, unknown>[] = []
+    const walk = (n: unknown) => {
+      if (typeof n !== 'object' || n === null) return
+      const node = n as { props: { style?: unknown }; children?: unknown[] }
+      styles.push((StyleSheet.flatten(node.props.style as never) ?? {}) as Record<string, unknown>)
+      for (const c of node.children ?? []) walk(c)
+    }
+    walk(screen.getByTestId('arb-trade-sheet-panel'))
+    expect(styles.length).toBeGreaterThan(60)
+    for (const s of styles) expect(s.opacity ?? 1).toBe(1)
   })
 
   test('one press of Review with a price still focused reviews it, and sends it, on the tick (ARB-T1, ARB-T5)', async () => {

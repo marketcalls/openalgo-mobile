@@ -11,6 +11,7 @@ import { log } from '~/core/log/logger'
 import { Button } from '~/ui/Button'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { useOnboarding } from '../context'
 import { SIGNED_OUT_COPY, signedOutReason } from '../copy'
 import { useServerSubmit } from '../useServerSubmit'
@@ -19,7 +20,8 @@ export function SignedOutScreen() {
   const { deps, draft } = useOnboarding()
   const kit = useDeviceKit()
   const router = useRouter()
-  const { c } = useTheme()
+  const { c, scheme } = useTheme()
+  const roles = tokens.roles[scheme]
   const { busy, errors, submit } = useServerSubmit()
 
   const notice = draft.signedOut
@@ -39,12 +41,20 @@ export function SignedOutScreen() {
   }
 
   return (
-    <ScrollView testID="signedout-screen" contentContainerStyle={styles.body}>
-      <Text variant="heading" accessibilityRole="header">
+    <ScrollView
+      testID="signedout-screen"
+      style={{ backgroundColor: roles.surface }}
+      contentContainerStyle={styles.body}
+    >
+      {/* Paper "Signed out" (v3 board, Live dark a6N4, Live light a6NO): the OnboardingBody heading
+          18/28 semibold, the paragraph 16/24 in the look's text, the muted line 14/20 in text 2. */}
+      <Text variant="heading" accessibilityRole="header" style={styles.heading}>
         {SIGNED_OUT_COPY.title}
       </Text>
-      <Text testID="signedout-reason">{signedOutReason(notice.deviceName)}</Text>
-      <Text tone="muted">{SIGNED_OUT_COPY.kept}</Text>
+      <Text testID="signedout-reason" style={styles.reason}>
+        {signedOutReason(notice.deviceName)}
+      </Text>
+      <Text style={[styles.kept, { color: roles.text2 }]}>{SIGNED_OUT_COPY.kept}</Text>
       {errors.map((line) => (
         <Text key={line} style={{ color: c.destructive }}>
           {line}
@@ -62,7 +72,11 @@ export function SignedOutScreen() {
   )
 }
 
+// Paper "Signed out" body: 16 on every side and 16 between its blocks; the button column is 12 apart.
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 16 },
-  actions: { gap: 12, marginTop: 8 },
+  heading: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  reason: { fontSize: 16, lineHeight: 24 },
+  kept: { fontSize: 14, lineHeight: 20 },
+  actions: { gap: 12 },
 })

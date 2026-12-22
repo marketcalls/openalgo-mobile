@@ -11,9 +11,50 @@
 //   outcome shows as a toast.
 // - The page's next orders wait in the gateway, first in, first out; the sheet says how many
 //   (`tool-held-queue`) and shows the next once this one is done with, each with its own review.
+// The v3 look: no board draws this sheet (the boards of the Paper file "OpenAlgo Mobile v3", page
+// "PaA Tools", draw the Tools tab, Arbitrage and a hosted tool's frame), so it follows the closest
+// spec, the order ticket's review and result: the component "OrderTicket" (CaEO) at its review and
+// result stages on the boards "Order ticket / Live dark / Review" (a6UE) and "Order ticket / Live
+// dark / Placed" (a6UJ), with "Order ticket / Live light" (a6U4) for the light look, in a
+// "MobileSheet" (CaE6) whose footer holds the actions. A 4 dp rule in the side's colour (buy blue,
+// sell orange) heads the sheet; the head is the side in its colour and the symbol in the text
+// colour, the mono face 18 (600) on a 28 dp line, over the caption (exchange, product and the tool)
+// in mono 12 on 16 in text 3, with the mode 8 dp under it as the board's status chips row places
+// it (a6UH.r). The review's body is the order ticket's own (ReviewStep). An outcome sits in the board's result card:
+// the canvas ground inside a 1 dp line, radius 6, 16 dp padding and 6 between its lines, the line
+// in the sans face 14 on 20 in the text colour and the wait under it in text 2; the result's parts
+// 16 apart. The footer is the sheet's: a 1 dp line over it, 12 dp above its parts and 8 between
+// them, the queue line in the sans face 12 on 16 in text 2.
+// Departures, each to keep what the sheet already promised:
+// - The sheet's own frame (its ground, corners, grabber, scrim and shadow) stays the shared Sheet's
+//   (src/ui/Sheet), which every sheet in the app uses, so it draws on the surface rather than the
+//   board's overlay ground; every word keeps 4.5:1 on either.
+// - The shared Sheet pads its card by 16 dp and does not clip it, so the side's rule sits inside
+//   that padding, across the content's width, rather than at the card's top edge; the footer's
+//   line spans the content's width the same way.
+// - No close cross at the head's right: Cancel (and Done) stays the way out, with the backdrop and
+//   Android's back, and a cross beside them would be a second way to do the same thing.
+// - The mode is said once: ReviewStep's mode badge sits where the board's status chips row puts
+//   the plate, 8 dp under the head, and there is no Review heading with a second one beside it.
+//   The head has the sheet's whole width (review 2026-12-22: beside the badge, a long option's
+//   head was cut on a 360 dp phone).
+// - The side and the symbol are one line of text, the side in its colour, a space, then the symbol,
+//   rather than two boxes 8 dp apart: the mono space stands in for the gap, and the line still reads
+//   as the order ("SELL NIFTY…") to a screen reader. The head is the one place the review shows the
+//   contract, so the line is never cut: as the order ticket's symbol, it shrinks to fit the head's
+//   width, never under 13 dp drawn (reckoned here: React Native ignores minimumFontScale), and a
+//   line still too long takes a second line (heldHeadFit). Review 2026-12-22: held at 0.75 of the
+//   board's 18 and cut in the middle past it, a long option lost a digit of its expiry on a 320 dp
+//   phone at the OS font's 1.3.
+// - The result card has no tick and no "Order placed": the sheet shows an outcome being checked or
+//   not known, and keeps its own words.
+// - The buttons keep the shared Button's 48 dp target, where the board draws 44.
+// - Paper sets Mona Sans and Geist Mono, which the app does not bundle: the system face and the
+//   platform mono stand in.
 import { type Href, useRouter } from 'expo-router'
 import {
   type JSX,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -21,7 +62,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { BackHandler, Platform, ScrollView, StyleSheet, View } from 'react-native'
+import {
+  BackHandler,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useStore } from 'zustand'
 import { ApiError } from '~/core/http/errors'
@@ -58,13 +106,219 @@ import { useConfirmedReview } from '~/market/orders/useConfirmedReview'
 import { useFreshBook } from '~/market/orders/useFreshBook'
 import { useBrokerBlocked } from '~/market/session'
 import { useTrading } from '~/market/trading'
+import type { Side } from '~/market/types'
 import { Button } from '~/ui/Button'
-import { Sheet } from '~/ui/Sheet'
+import { drawnScale, fitMonoWhole } from '~/ui/fitText'
+import { SHEET_PAD, Sheet } from '~/ui/Sheet'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { type HeldOrder, heldQueueLine, readHeldOrder, toolOf, UNREADABLE_ORDER } from '../model'
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The held order sheet's colours for one look: literal copies of the spec's values. */
+export type HeldOrderLook = {
+  /**
+   * The spec's sheet ground, kept for reference: the shared Sheet draws its own (the surface), and
+   * every word on the sheet is checked against both.
+   */
+  overlay: string
+  /** The outcome card's ground. */
+  canvas: string
+  /** The outcome card's edge, and the line over the footer. */
+  line: string
+  /** The symbol, and the outcome's line. */
+  text: string
+  /** The outcome's wait, and the queue line. */
+  text2: string
+  /** The head's caption: the exchange, the product and the tool. */
+  text3: string
+  /** A BUY's rule and word. */
+  buy: string
+  /** A SELL's rule and word. */
+  sell: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": boards "Order ticket / Live dark / Review" (a6UE;
+// ticket a6UH.f, rule a6UH.g, head a6UH.j, review a6UH.S), "Order ticket / Live dark / Placed"
+// (a6UJ; result a6UM.ab, card a6UM.ac, its lines a6UM.ag and a6UM.ah) and "Order ticket / Live
+// light" (a6U4; ticket a6U7.f, rule a6U7.g, head a6U7.j), the components OrderTicket (CaEO) and
+// MobileSheet (CaE6; its footer).
+const HELD_ORDER_LIGHT: HeldOrderLook = {
+  overlay: '#ffffff',
+  canvas: '#f5f5f5',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  buy: '#1957d2',
+  sell: '#c14900',
+}
+
+const HELD_ORDER_DARK: HeldOrderLook = {
+  overlay: '#171717',
+  canvas: '#040404',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+}
+
+/** The held order sheet's colours for one look (Live light or Live dark). */
+export function heldOrderLook(scheme: Scheme): HeldOrderLook {
+  return scheme === 'dark' ? HELD_ORDER_DARK : HELD_ORDER_LIGHT
+}
+
+/** The side's colour: buy blue, sell orange. */
+export const heldSideInk = (side: Side, look: HeldOrderLook): string =>
+  side === 'BUY' ? look.buy : look.sell
+
+/** The 4 dp rule in the side's colour that heads the sheet. */
+export function HeldRule({ side }: { side: Side }) {
+  const { scheme } = useTheme()
+  const look = heldOrderLook(scheme)
+  return (
+    <View
+      testID="tool-held-rule"
+      style={[styles.rule, { backgroundColor: heldSideInk(side, look) }]}
+    />
+  )
+}
+
+/** The head's side and symbol: the board's mono 18 on a 28 line. */
+const HEAD_SIZE = 18
+const HEAD_LINE = 28
+/**
+ * The least the head is drawn at, in dp, as the order ticket's symbol: shrunk to fit down to here,
+ * and past it on a second line, never cut.
+ */
+const HEAD_LEAST_DP = 13
+
+/**
+ * The head's line `${side} ${symbol}` in `room` dp at the OS font scale `fontScale`: 18 when it
+ * fits, else as large as fits, never under 13 dp drawn; one that does not fit at 13 dp takes a
+ * second line (see fitMonoWhole). The size and line height are in sp, as the style takes them.
+ */
+export function heldHeadFit(side: Side, symbol: string, room: number, fontScale: number) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: `${side} ${symbol}`,
+    room,
+    base: HEAD_SIZE,
+    line: HEAD_LINE,
+    floor: HEAD_LEAST_DP / scale,
+    scale,
+  })
+}
+
+/**
+ * The order's head: the side in its colour and the symbol, over the caption (`meta`), or a
+ * skeleton while the contract is being read (`meta` null). The line shows whole, sized to the
+ * head's width (heldHeadFit): the sheet's, the window less its padding, until the head is laid out.
+ */
+export function HeldHead({
+  side,
+  symbol,
+  meta,
+}: {
+  side: Side
+  symbol: string
+  meta: string | null
+}) {
+  const { scheme } = useTheme()
+  const look = heldOrderLook(scheme)
+  const { width, fontScale } = useWindowDimensions()
+  const [laid, setLaid] = useState<number | null>(null)
+  const { size, lineHeight } = heldHeadFit(side, symbol, laid ?? width - 2 * SHEET_PAD, fontScale)
+  const fit = { fontSize: size, lineHeight }
+  return (
+    <View
+      testID="tool-held-head"
+      style={styles.head}
+      onLayout={(e) => setLaid(e.nativeEvent.layout.width)}
+    >
+      <Text testID="tool-held-headline" style={[styles.headline, fit, { color: look.text }]}>
+        <Text
+          testID="tool-held-side"
+          style={[styles.headline, fit, { color: heldSideInk(side, look) }]}
+        >
+          {side}
+        </Text>
+        {` ${symbol}`}
+      </Text>
+      {meta === null ? (
+        <Skeleton rows={1} />
+      ) : (
+        <Text
+          testID="tool-held-meta"
+          style={[styles.meta, { color: look.text3 }]}
+          numberOfLines={1}
+        >
+          {meta}
+        </Text>
+      )}
+    </View>
+  )
+}
+
+/** An outcome in the board's result card: its line, and how long it may take when known. */
+export function HeldOutcome({ line, wait }: { line: string; wait: string | null }) {
+  const { scheme } = useTheme()
+  const look = heldOrderLook(scheme)
+  return (
+    <View
+      testID="tool-held-outcome"
+      style={[styles.outcome, { backgroundColor: look.canvas, borderColor: look.line }]}
+    >
+      <Text testID="tool-held-result" style={[styles.outcomeLine, { color: look.text }]}>
+        {line}
+      </Text>
+      {wait !== null ? (
+        <Text testID="tool-held-result-wait" style={[styles.outcomeLine, { color: look.text2 }]}>
+          {wait}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
+/** The sheet's fixed footer: the line over it, the queue line when orders wait, then the actions. */
+export function HeldFooter({
+  more,
+  bottom,
+  children,
+}: {
+  /** The held orders behind this one. */
+  more: number
+  /** The bottom inset the footer keeps clear. */
+  bottom: number
+  children: ReactNode
+}) {
+  const { scheme } = useTheme()
+  const look = heldOrderLook(scheme)
+  return (
+    <View
+      testID="tool-held-footer"
+      style={[styles.footer, { paddingBottom: bottom, borderTopColor: look.line }]}
+    >
+      {more > 0 ? (
+        <Text
+          testID="tool-held-queue"
+          style={[styles.queue, { color: look.text2 }]}
+          numberOfLines={1}
+        >
+          {heldQueueLine(more)}
+        </Text>
+      ) : null}
+      {children}
+    </View>
+  )
+}
 
 /** The toast when the tool goes while its order is on its way. */
 export const STILL_SENDING = 'Your order is still being sent. Its outcome will show here.'
@@ -190,7 +444,6 @@ function HeldReview({
   const trading = useTrading()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { trade } = useTheme()
   const blocked = useBrokerBlocked()
   const isEvented = useIsEvented()
   const inst = useInstrument(order.exchange, order.symbol)
@@ -438,7 +691,6 @@ function HeldReview({
   }
 
   const title = toolOf(write.page)?.title ?? write.page
-  const sideColor = order.action === 'BUY' ? trade.buy : trade.sell
   const reviewing = step.kind === 'review' || step.kind === 'sending'
   const mode = step.kind === 'review' || step.kind === 'sending' ? step.mode : null
   const ready =
@@ -453,26 +705,23 @@ function HeldReview({
     })
 
   const head = (
-    <View testID="tool-held-head" style={styles.head}>
-      <Text style={styles.headline} numberOfLines={1}>
-        <Text style={[styles.headline, { color: sideColor }]}>{order.action}</Text>
-        {` ${order.symbol}`}
-      </Text>
-      {inst.loading ? (
-        <Skeleton rows={1} />
-      ) : (
-        <Text tone="muted" style={styles.meta} numberOfLines={1}>
-          {inst.unknown
+    <HeldHead
+      side={order.action}
+      symbol={order.symbol}
+      meta={
+        inst.loading
+          ? null
+          : inst.unknown
             ? `${order.exchange} · Expired or unknown`
-            : `${order.exchange} · ${order.product} · from ${title}`}
-        </Text>
-      )}
-    </View>
+            : `${order.exchange} · ${order.product} · from ${title}`
+      }
+    />
   )
 
   return (
     <Sheet visible={!hidden} onClose={close} dismissible={!sending}>
       <View testID="tool-held-sheet" style={styles.sheet}>
+        <HeldRule side={order.action} />
         <ScrollView testID="tool-held-scroll" contentContainerStyle={styles.body}>
           {reviewing ? (
             <ReviewStep
@@ -485,6 +734,7 @@ function HeldReview({
                 wait: 'tool-held-wait',
               }}
               title={head}
+              modeUnderTitle
               summary={orderTerms(order, inst.meta)}
               split={null}
               side={order.action}
@@ -512,23 +762,16 @@ function HeldReview({
           ) : (
             <View style={styles.result}>
               {head}
-              <Text testID="tool-held-result">
-                {step.check === null ? CHECKING : reconcileText(step.check)}
-              </Text>
-              {step.check === null && step.waitSec !== undefined ? (
-                <Text variant="caption" tone="muted">
-                  {waitText(step.waitSec)}
-                </Text>
-              ) : null}
+              <HeldOutcome
+                line={step.check === null ? CHECKING : reconcileText(step.check)}
+                wait={
+                  step.check === null && step.waitSec !== undefined ? waitText(step.waitSec) : null
+                }
+              />
             </View>
           )}
         </ScrollView>
-        <View testID="tool-held-footer" style={[styles.footer, { paddingBottom: insets.bottom }]}>
-          {more > 0 ? (
-            <Text testID="tool-held-queue" variant="caption" tone="muted" numberOfLines={1}>
-              {heldQueueLine(more)}
-            </Text>
-          ) : null}
+        <HeldFooter more={more} bottom={insets.bottom}>
           {reviewing ? (
             <>
               <Button
@@ -562,7 +805,7 @@ function HeldReview({
               <Button testID="tool-held-done" title="Done" onPress={close} />
             </>
           )}
-        </View>
+        </HeldFooter>
       </View>
     </Sheet>
   )
@@ -570,10 +813,25 @@ function HeldReview({
 
 const styles = StyleSheet.create({
   sheet: { flexShrink: 1 },
+  // the board's rule, 16 dp over the head (inside the shared Sheet's padding)
+  rule: { height: 4, marginBottom: 16 },
+  // the board's review and result: their parts 16 apart
   body: { gap: 16, paddingBottom: 16 },
   head: { flex: 1, minWidth: 0, gap: 2 },
-  headline: { fontSize: 18, fontWeight: '700' },
-  meta: { fontSize: 13 },
-  result: { gap: 12 },
-  footer: { gap: 12, paddingTop: 8 },
+  // its size and line are heldHeadFit's (18 on 28 when it fits)
+  headline: { fontFamily: MONO_FONT, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  meta: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  result: { gap: 16 },
+  // the board's result card: a 6 dp radius, a 1 dp line, 16 dp padding and 6 dp between its lines
+  outcome: {
+    padding: 16,
+    gap: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderStyle: 'solid',
+  },
+  outcomeLine: { fontSize: 14, lineHeight: 20 },
+  // the sheet's footer: a 1 dp line over it, 12 dp above its parts and 8 between them
+  footer: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderStyle: 'solid' },
+  queue: { fontSize: 12, lineHeight: 16 },
 })

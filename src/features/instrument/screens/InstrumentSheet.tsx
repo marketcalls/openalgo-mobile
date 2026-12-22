@@ -34,7 +34,7 @@ import { Button } from '~/ui/Button'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { HeldLine } from '../components/HeldLine'
 import { QuoteDetails } from '../components/QuoteDetails'
 import { SheetHeader } from '../components/SheetHeader'
@@ -45,6 +45,43 @@ const CHART: IconName = { ios: 'chart.xyaxis.line', android: 'show_chart' }
 const CHAIN: IconName = { ios: 'list.bullet.rectangle', android: 'view_list' }
 const GTT: IconName = { ios: 'clock', android: 'schedule' }
 const DEPTH: IconName = { ios: 'chart.bar.xaxis', android: 'stacked_bar_chart' }
+
+/**
+ * The instrument sheet's colours for one look (Paper "Instrument sheet / Live light" a6XO and
+ * "Instrument sheet / Live dark" a6W7, file "OpenAlgo Mobile v3"): the sheet on the overlay, the
+ * action tiles and the footer's rule on the line, the icons in text and the labels in text 2. Buy is
+ * blue and sell orange; profit and loss stay green and red. Literal values, pinned by a test.
+ */
+const LOOK = {
+  light: {
+    overlay: '#ffffff',
+    line: '#e3e3e3',
+    lineStrong: '#cacaca',
+    text: '#0f0f0f',
+    text2: '#525252',
+    text3: '#6e6e6e',
+    profit: '#007a34',
+    loss: '#cd1622',
+    buy: '#1957d2',
+    sell: '#c14900',
+  },
+  dark: {
+    overlay: '#171717',
+    line: '#1e1e1e',
+    lineStrong: '#3d3d3d',
+    text: '#f3f3f3',
+    text2: '#ababab',
+    text3: '#828282',
+    profit: '#3ddf7d',
+    loss: '#ff5e5e',
+    buy: '#5ea1ff',
+    sell: '#fe973b',
+  },
+} as const
+
+export function instrumentLook(scheme: Scheme) {
+  return LOOK[scheme]
+}
 
 /** The action labels grow with the OS font only this far, so four share one row (ux-bar G9). */
 const MAX_SCALE = 1.3
@@ -194,12 +231,12 @@ function IndexQuote({ exchange, symbol }: Key) {
  * (its banner says why) or the phone is view only (the reason shows over them).
  */
 function Trade({ exchange, symbol, go }: Key & { go: (href: string) => void }) {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
   const blocked = useBrokerBlocked()
   const viewOnly = useViewOnly()
   const trade = (action: Side) => go(ticketHref({ exchange, symbol, action }))
   return (
-    <View style={[styles.footer, { borderTopColor: c.border }]}>
+    <View style={[styles.footer, { borderTopColor: instrumentLook(scheme).line }]}>
       <ViewOnlyNote />
       <View style={styles.pair}>
         <View style={styles.fill}>
@@ -233,7 +270,8 @@ function Action(p: {
   disabled?: boolean
   onPress: () => void
 }) {
-  const { c } = useTheme()
+  const { scheme } = useTheme()
+  const v = instrumentLook(scheme)
   return (
     <Pressable
       testID={p.testID}
@@ -242,14 +280,14 @@ function Action(p: {
       accessibilityState={{ disabled: p.disabled === true }}
       disabled={p.disabled}
       onPress={p.onPress}
-      style={[styles.action, { borderColor: c.border }, p.disabled && styles.off]}
+      style={[styles.action, { borderColor: v.line }, p.disabled && styles.off]}
     >
-      <Icon name={p.icon} size={20} color={c.primary} />
+      <Icon name={p.icon} size={20} color={v.text} />
       <Text
         variant="caption"
         numberOfLines={2}
         maxFontSizeMultiplier={MAX_SCALE}
-        style={[styles.actionLabel, { color: c.primary }]}
+        style={[styles.actionLabel, { color: v.text2 }]}
       >
         {p.title}
       </Text>
@@ -267,21 +305,21 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  pair: { flexDirection: 'row', gap: 12 },
+  pair: { flexDirection: 'row', gap: 8 },
   fill: { flex: 1 },
-  // one row whatever the count: each action takes an equal share
+  // one row whatever the count: each action takes an equal share; a tile is the board's 68 dp
   actions: { flexDirection: 'row', gap: 8 },
   action: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 68,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 6,
     paddingHorizontal: 4,
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 6,
   },
-  actionLabel: { fontWeight: '600', textAlign: 'center' },
+  actionLabel: { fontWeight: '500', textAlign: 'center' },
   off: { opacity: 0.5 },
 })

@@ -11,7 +11,7 @@
 // order ticket's too (`useConfirmedReview`).
 import { type Href, useRouter } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
 import { qk } from '~/core/query/keys'
@@ -50,8 +50,11 @@ import { openServerPage, useBrokerBlocked } from '~/market/session'
 import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
+import { drawnScale, fitMonoWhole } from '~/ui/fitText'
 import { Skeleton } from '~/ui/Skeleton'
+import { drawsOwnGrabber } from '~/ui/sheetGrabber'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { GttForm } from '../components/GttForm'
 import { GttHead } from '../components/GttHead'
 import {
@@ -62,6 +65,56 @@ import {
   placementLine,
 } from '../components/GttResultView'
 import { GttReview } from '../components/GttReview'
+
+// The sheet's own look (design 17.3, the Paper board "GTT ticket / Live dark" a6UO and "/ Live light"
+// a6UT in file "OpenAlgo Mobile v3"): the sheet's ground, the grabber (off iOS, which draws its
+// own; the board's gesture bar is the system's own everywhere), the contract's symbol and its
+// line. Literal copies of the board's tokens, pinned in GttTicketScreen.look.test.tsx. The fields
+// and the review keep their own looks.
+export function gttScreenLook(scheme: Scheme) {
+  return scheme === 'dark'
+    ? {
+        overlay: '#171717',
+        lineStrong: '#3d3d3d',
+        text: '#f3f3f3',
+        text3: '#828282',
+      }
+    : {
+        overlay: '#ffffff',
+        lineStrong: '#cacaca',
+        text: '#0f0f0f',
+        text3: '#6e6e6e',
+      }
+}
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+/** The contract's symbol: mono 18 on a 28 line, 16 in from each side of the sheet. */
+const SYMBOL_SIZE = 18
+const SYMBOL_LINE = 28
+const CONTRACT_INSET = 16
+/**
+ * The least a long symbol is drawn at, in dp: shrunk to fit down to here, and past it on a second
+ * line, never cut, as on the order ticket.
+ */
+const SYMBOL_LEAST_DP = 13
+
+/**
+ * The contract's symbol on a line `lineWidth` dp wide at the OS font scale `fontScale`: 18 when it
+ * fits, else as large as fits, never under 13 dp drawn; one that does not fit at 13 dp takes a
+ * second line (see fitMonoWhole). In sp, as the style takes them.
+ */
+export function gttSymbolFit(symbol: string, lineWidth: number, fontScale: number) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: symbol,
+    room: lineWidth,
+    base: SYMBOL_SIZE,
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
+}
 
 type Step =
   | { kind: 'edit'; error?: string; semiAuto?: string }
@@ -126,8 +179,19 @@ export function GttTicketScreen({
   mode: { kind: 'new'; params: GttParams } | { kind: 'modify'; triggerId: string }
 }) {
   const router = useRouter()
+  const { scheme } = useTheme()
+  const v = gttScreenLook(scheme)
   return (
-    <View style={styles.fill} testID="gtt-screen">
+    <View style={[styles.fill, { backgroundColor: v.overlay }]} testID="gtt-screen">
+      {/* The grabber's room stays on iOS, which draws the sheet's own grabber (drawsOwnGrabber). */}
+      <View style={styles.grabber}>
+        {drawsOwnGrabber() ? (
+          <View
+            testID="gtt-grabber"
+            style={[styles.grabberBar, { backgroundColor: v.lineStrong }]}
+          />
+        ) : null}
+      </View>
       <GttHead
         title={mode.kind === 'new' ? 'Create GTT' : 'Modify GTT'}
         onClose={() => router.back()}
@@ -245,20 +309,44 @@ function Listed({
 /** Why there is no GTT to fill in, under the contract's name when there is one. */
 function Refused({ at, text }: { at?: { exchange: string; symbol: string }; text: string }) {
   return (
-    <View style={styles.body}>
-      {at ? <Title exchange={at.exchange} symbol={at.symbol} /> : null}
+    <View style={styles.section}>
+      {at ? <ContractTitle exchange={at.exchange} symbol={at.symbol} /> : null}
       <Text testID="gtt-refused">{text}</Text>
     </View>
   )
 }
 
-function Title({ exchange, symbol, name }: { exchange: string; symbol: string; name?: string }) {
+/**
+ * The contract, as the board shows it: the symbol in mono, the name and exchange under it. The
+ * symbol is in the mono face, as the board and the order ticket's head set it, and shows whole
+ * (gttSymbolFit): on one line at 18 a long option symbol was cut at its tail at the OS font's 1.3,
+ * hiding the strike and the CE or PE (review 2026-12-22).
+ */
+export function ContractTitle({
+  exchange,
+  symbol,
+  name,
+}: {
+  exchange: string
+  symbol: string
+  name?: string
+}) {
+  const { scheme } = useTheme()
+  const v = gttScreenLook(scheme)
+  // the line's width once laid out; before, the window's less the sheet's 16s (the sheet spans the
+  // phone)
+  const win = useWindowDimensions()
+  const [lineWidth, setLineWidth] = useState<number | null>(null)
+  const fit = gttSymbolFit(symbol, lineWidth ?? win.width - 2 * CONTRACT_INSET, win.fontScale)
   return (
-    <View style={styles.title}>
-      <Text variant="heading" numberOfLines={1}>
+    <View onLayout={(e) => setLineWidth(e.nativeEvent.layout.width)} style={styles.title}>
+      <Text
+        variant="mono"
+        style={[styles.symbol, { color: v.text, fontSize: fit.size, lineHeight: fit.lineHeight }]}
+      >
         {symbol}
       </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1}>
+      <Text variant="mono" numberOfLines={1} style={[styles.subline, { color: v.text3 }]}>
         {name && name !== symbol ? `${name} · ${exchange}` : exchange}
       </Text>
     </View>
@@ -527,19 +615,36 @@ function Gtt({
   }
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.body, { paddingBottom: 16 + insets.bottom }]}
-    >
-      <Title exchange={exchange} symbol={symbol} name={meta.name} />
-      {body()}
-    </ScrollView>
+    <View style={styles.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
+        <View style={styles.contract}>
+          <ContractTitle exchange={exchange} symbol={symbol} name={meta.name} />
+        </View>
+        <View style={styles.section}>{body()}</View>
+      </ScrollView>
+      {/* The room for the system's own home indicator or navigation bar: the board's gesture bar
+      is the system's, so the sheet draws none of its own there. */}
+      <View testID="gtt-gesture-inset" style={{ paddingBottom: insets.bottom }} />
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  body: { padding: 16, gap: 16 },
+  fill: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
+  // 8 over the 4 dp bar, kept when the system draws the grabber.
+  grabber: { height: 12, alignItems: 'center', paddingTop: 8 },
+  grabberBar: { width: 36, height: 4, borderRadius: 2 },
+  section: { padding: 16, gap: 16 },
+  contract: { paddingHorizontal: CONTRACT_INSET, paddingTop: 12 },
   title: { gap: 2 },
-  chips: { paddingHorizontal: 16, paddingTop: 10 },
+  // its size and line are gttSymbolFit's (18 on 28 when it fits)
+  symbol: {
+    fontFamily: MONO_FONT,
+    fontSize: SYMBOL_SIZE,
+    fontWeight: '600',
+    lineHeight: SYMBOL_LINE,
+  },
+  subline: { fontSize: 12, lineHeight: 16 },
+  chips: { paddingHorizontal: 16, paddingTop: 12 },
+  body: { flex: 1 },
 })

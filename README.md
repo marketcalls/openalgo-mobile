@@ -28,13 +28,13 @@ entered.
 | `dev/mock-server/` | A local OpenAlgo-compatible server (REST and WebSocket) for development and tests |
 | `scripts/` | Build helpers: theme token generation, openalgo sync, bundle budgets, pre-commit check |
 | `test/` | Test helpers, fixtures, `compat` tests (against the mock) and `real` tests (against a real server) |
-| `openalgo.ref` | The pinned `marketcalls/openalgo` commit the theme tokens come from |
+| `openalgo.ref` | The pinned `marketcalls/openalgo` commit whose frontend the tool pages run, and from which `src/ui/tokens.ts` is generated (the app's colours are `src/ui/v3-tokens.ts`) |
 | `spike/` | The earlier performance spike, kept for reference; it has its own README |
 | `docs/superpowers/` | The design and plans |
 
 ## Setup
 
-What the server and the phone need (`docs/releases/v0.5.1.md` gives the same steps for users):
+What the server and the phone need (`docs/releases/v0.6.0.md` gives the same steps for users):
 
 - **OpenAlgo 2.0.3.7 or later**, and **2.0.3.8** recommended: it closes a sign-in gap over HTTPS
   and shows device sign-in events on OpenAlgo web's Diagnostics.
@@ -50,8 +50,9 @@ What the server and the phone need (`docs/releases/v0.5.1.md` gives the same ste
   port, so prices refresh every few seconds instead of streaming.
 - **The app**: `openalgo-mobile-<version>.apk` from GitHub Releases (Verify your download, below).
   From 0.4.0 there is a Google Play build too: CI builds it as an AAB next to the APK (artifact
-  `android-aab`), without the GitHub update check. 0.4.0's AAB was the first Play upload, and
-  0.5.0 went live on Google Play on 8 December 2026; `docs/play/README.md` has the state.
+  `android-aab`), without the GitHub update check. 0.4.0's AAB was the first Play upload; 0.5.1
+  went live on Google Play on 8 December 2026 and is the Play version, and 0.6.0 is on GitHub
+  Releases. `docs/play/README.md` has the state.
 
 ## Signing in
 
@@ -79,10 +80,13 @@ Key page): signed-in devices use it on the server and never see it.
   included (a lost phone); changing the OpenAlgo password signs out every device. A phone the
   server signed out says so and offers **Sign in again**.
 
-## Features (0.5.1)
+## Features (0.6.0)
 
-- **Watchlist**: Kite-style list tabs, a Search & add bar with the list's count, sort (as added,
-  A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
+- **The v3 design**: every screen in OpenAlgo's v3 look, Live light and Live dark
+  (`src/ui/v3-tokens.ts`). BUY is blue and SELL orange wherever a side is shown; profit is green
+  and loss red, the chart's candles included; LIVE is red and ANALYZE takes the accent colour.
+- **Watchlist**: list tabs, a Search & add bar with the list's count, sort (as added,
+  A to Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
   index strip above it collapses.
 - **Instrument sheet**: a draggable sheet with BUY and SELL, View chart, Option chain, Create GTT,
   inline market depth and the quote details.
@@ -134,7 +138,72 @@ Key page): signed-in devices use it on the server and never see it.
   every file, database and setting out of cloud backup and device-to-device transfer
   (`plugins/withNoBackup.js`).
 
-## What changed since 0.5.0
+## What changed since 0.5.1
+
+- **The v3 design, the look only** (`src/ui/v3-tokens.ts`, from the design file "OpenAlgo Mobile
+  v3"): onboarding and sign-in, the watchlist, search, the chart's bars and sheets, the option
+  chain, market depth and the instrument sheet, the order and GTT tickets with their review and
+  result, Orders, Positions, Holdings and Funds, the Tools tab and the tool headers, Arbitrage,
+  the Account tab and its pages (server settings, one-tap, lost phone, sign out, diagnostics,
+  update) and Backup. `src/ui/theme.tsx` reads the v3 tokens under the old tokens' names, so the
+  features, what every order sends, the stores and the routes are unchanged; the e2e flows run
+  as they were, and the tool pages stay OpenAlgo web's own.
+- **Colours** (owner, 21 December 2026): BUY blue and SELL orange (`trade.buy`, `trade.sell`) on
+  the BUY and SELL buttons, the tickets, depth's bids and asks, the orders list and the chart's
+  order and position lines (`src/dom/chart/trading/lines.ts`). Profit green and loss red on P&L,
+  the day's change and the chart's candles, wicks and last-price tag (`src/dom/chart/theme.ts`).
+  LIVE in the Badge's danger tone (the loss fill) on StatusBadges, every review's ModeBadge, the
+  chart overlay, the option chain header, the tool header and Arbitrage's header; ANALYZE on the accent. A chosen
+  segment takes one selected look (`segmentInk`, `src/ui/Segmented.tsx`: accent soft, accent edge,
+  accent word); a chosen side fills in its own colour. Most screens set figures in the platform's
+  monospaced face (Menlo on iOS, `monospace` on Android) and the rest in tabular digits, since
+  the design's Mona Sans and Geist Mono are not bundled.
+- **Readability and fit**: text held to 4.5:1 in both looks (`src/ui/contrast.ts` in the look
+  tests), a disabled control's label at 3:1 or more, and 44 dp targets. Market depth fits its
+  columns to the phone (`src/features/depth/components/ladderFit.ts`) and always draws 0.5.1's
+  columns, Orders included, each level's accessibility label 0.5.1's "Sell at <price>" or "Buy at
+  <price>": the heads give way to 9 dp, then the figures to 11 dp in the board's spacing; then the
+  spacing narrows (8 dp between the sides, 2 dp insets, columns 4 apart) and the figures may go
+  down to 9 dp, never under. On a narrow phone a very wide level can give a figure a second line
+  rather than lose a digit: on 320 dp a crore-deep quantity, or a six-figure price or five-figure
+  orders in a busy book; on 360 dp rarer still, such as a 12-crore quantity beside five-figure
+  orders; none of the books swept wraps at 411 dp (`Ladder.fit.test.tsx`). A column only widens,
+  per instrument and level count, so a tick never narrows the ladder (it holds still unless a
+  wider figure arrives), and the day's totals sit as far apart as the ladder's two sides (12 dp,
+  or 8 when the ladder narrows). The option chain's ATM strike sits in accent soft inside an
+  accent edge and the in-the-money halves on the warning soft fill. Text that must fit takes a
+  size worked out in JS (`src/ui/fitText.ts`), as the new architecture ignores
+  `minimumFontScale`:
+  - The Portfolio total shrinks to stay on one line.
+  - The chart's top line, the order, modify and GTT tickets and the orders and trades rows shrink
+    a long symbol to a floor (12 dp drawn on the chart's line), then give it a second line, never
+    cutting it. A tool's held order does the same with its head, the side and the symbol as one
+    line (`heldHeadFit`), never under 13 dp drawn.
+  - The chart's bottom bar shrinks its symbol beside the interval, down to 11 dp, and past that
+    cuts it, never at its end. The bar cuts an option itself (`barSymbolText`,
+    `src/features/chart/model/bar.ts`), keeping its CE or PE first, then its strike whole or none of it,
+    then as much of its start as fits, so a call and its put never look alike wherever any of it
+    shows; any other symbol takes Android's even middle cut. The bar names the symbol whole to a
+    screen reader, as in 0.5.1. Beside BUY and SELL, on 360 dp it still cuts an 8-letter symbol, and on 320 dp it has
+    room only for "…", as 0.5.1 had.
+  - Arbitrage's trade sheet moves a leg's bid and ask under its head when the head or the contract
+    would not fit beside them (`legsStack`), and there the contract wraps rather than being cut.
+    The scanner rows size both legs' mids to show whole (`midsFit`, `SpreadRow.tsx`): a row
+    widens its mids into the underlying's spare room, or, where it has none, shrinks them, never
+    under 12 dp drawn, and past that gives them a second line. The header puts the "Feed: …" tag
+    on its own line under the row (`arb-conn-line`) where the row cannot hold the widest feed tag
+    beside the title and the plate (320 dp with a LIVE or ANALYZE plate; 360 dp with ANALYZE at a font
+    scale over about 1.45, so Android's 1.5, 1.8 and 2.0); the choice ignores the feed's state, so the header does not move as the feed
+    changes.
+  - React Native on Android rounds a text's size up to whole pixels (`TextAttributeProps.kt`: 12
+    sp is drawn at 32 px, not 31.5, at a 2.625 density), so a zone sized exactly to its glyphs can
+    overflow by a pixel; `fitText`'s spare (3% plus 2 dp) covers that at common densities.
+- **A rejected order** shows an error mark in the loss colour on the result card, never the
+  success tick (`src/features/order/components/ResultView.tsx`).
+- **Over a 0.5.1, 0.5.0 or 0.4.0 install**: 0.6.0 installs over it (same package and
+  certificate), stays signed in, and keeps the watchlists, the chart drawings and the settings.
+
+## What changed in 0.5.1
 
 - **Tool charts keep a zoom** (`src/dom/tools/plotlyPinch.ts` keepZoom): the pinch, pan and zoom
   buttons zoom through `Plotly.relayout`, which Plotly never records for `uirevision`, so a page
@@ -286,12 +355,12 @@ interval favourites and the drawings. The phone follows the first chart of the w
 Each release has `openalgo-mobile-<version>.apk` and `openalgo-mobile-<version>.apk.sha256`.
 
 - **The APK's SHA-256**: with both files in one folder,
-  `shasum -a 256 -c openalgo-mobile-0.5.1.apk.sha256` (macOS) or
-  `sha256sum -c openalgo-mobile-0.5.1.apk.sha256` (Linux). GitHub also shows the digest beside
+  `shasum -a 256 -c openalgo-mobile-0.6.0.apk.sha256` (macOS) or
+  `sha256sum -c openalgo-mobile-0.6.0.apk.sha256` (Linux). GitHub also shows the digest beside
   the APK.
 - **The signing certificate's SHA-256**, the same for every release since 0.1.0:
   `FB:E5:0D:99:DA:AF:51:9C:A4:D6:68:60:98:A6:70:89:1D:3E:CE:51:2E:13:44:12:27:30:F3:B8:0E:10:63:55`.
-  `apksigner verify --print-certs openalgo-mobile-0.5.1.apk` prints it in lower case without the
+  `apksigner verify --print-certs openalgo-mobile-0.6.0.apk` prints it in lower case without the
   colons. An APK signed with another certificate is not a release, and it does not install over
   one.
 
@@ -344,13 +413,14 @@ any script does.
 | `npm run test:scripts` | Tests for `scripts/` and `dev/` (node test runner) |
 | `npm run test:compat` | App services against the mock server |
 | `npm run boundaries` | Import boundaries (dependency-cruiser) |
-| `npm run tokens:check` | Generated theme tokens match the pinned openalgo web source |
+| `npm run tokens:check` | The generated `src/ui/tokens.ts` matches the pinned openalgo web source |
 | `npm run export` then `npm run bundles` | Production bundles build and stay inside the size budgets |
 
 CI also runs `expo install --check`, `expo-doctor`, gitleaks (git history and the
 exported bundles) and `scripts/check-bundle-keys.mjs`, which fails on any 64-hex run in the
 Hermes bundles (gitleaks cannot see a key there). `.githooks` runs a fast subset before each
-commit.
+commit. `expo.install.exclude` in `package.json` holds 0.6.0 at the Expo SDK 58 versions 0.5.1
+shipped and was tested with; Expo published newer patches since, and 0.6.1 takes them.
 
 ## CI and artifacts
 
@@ -378,7 +448,7 @@ job gates the builds. Open the run under the **Actions** tab and download from
 Before a release, `node scripts/release-check.mjs <apk> --version <x.y.z> --min-version-code <n>`
 checks the release APK with the newest `$ANDROID_HOME/build-tools`: the release certificate (one
 signer), the package `in.openalgo.mobile`, the versionName and a versionCode above `<n>`, the last
-release's (v0.5.0's is 51). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
+release's (v0.5.1's is 54). Only then does it write `dist-release/openalgo-mobile-<x.y.z>.apk` and
 its `.sha256`, in the release asset's format; it exits 1 on any mismatch. Given an `.aab` and
 `--bundletool <bundletool-all jar>`, it checks the Play build the same way, with Play's target SDK
 and distribution play, and writes `openalgo-mobile-<x.y.z>.aab` and its `.sha256`.
@@ -410,8 +480,11 @@ The builder never handles the key. Do this once, on your own machine:
 
 ## Bumping the openalgo ref
 
-The theme tokens are generated from the OpenAlgo web frontend at the commit in
-`openalgo.ref`, and the tool pages run that frontend's source. To move to a newer commit:
+The tool pages run the OpenAlgo web frontend's source at the commit in `openalgo.ref`, and
+`npm run tokens` generates `src/ui/tokens.ts` from that frontend's CSS. Since 0.6.0 the app's
+colours come from `src/ui/v3-tokens.ts`, written by hand from the v3 design, and nothing in the
+app reads the generated `tokens.ts`: a new ref changes the tool pages, not the app's colours, and
+`tokens:check` only keeps the generated file in step. To move to a newer commit:
 
 1. Put the new commit SHA in `openalgo.ref`.
 2. Run `npm run sync-openalgo -- --extract` (finds the commit in your local `../openalgo`

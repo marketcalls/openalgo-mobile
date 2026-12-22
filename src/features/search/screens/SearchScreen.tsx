@@ -9,6 +9,7 @@ import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   type ScrollViewInstance,
@@ -24,10 +25,12 @@ import { useTrading, useWatchlists } from '~/market/trading'
 import { addItem, removeItem, WATCHLIST_LIMITS, type Watchlists } from '~/market/watchlists/model'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { TOAST_MS } from '~/ui/Toast'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { MAX_QUERY, MAX_RESULTS, useSymbolSearch } from '../api'
 import {
   CATEGORY_LABEL,
@@ -44,6 +47,9 @@ const currentOf = (w: Watchlists) => w.lists.find((l) => l.id === w.activeId) ??
 const FULL_COPY = 'This list is full'
 /** The strip's faded edge, in dp (Android). */
 const TAB_FADE = 24
+/** The mono face (the board's Geist Mono; the app does not bundle it, as Tag). */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+const SEARCH_ICON: IconName = { ios: 'magnifyingglass', android: 'search' }
 const ADD_RESULT = {
   duplicate: 'Already in this list',
   full: `${FULL_COPY} (${WATCHLIST_LIMITS.items})`,
@@ -51,7 +57,8 @@ const ADD_RESULT = {
 } as const
 
 export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string }) {
-  const { c, ui } = useTheme()
+  const { scheme } = useTheme()
+  const r = tokens.roles[scheme]
   const router = useRouter()
   const { watchlists } = useTrading()
   const [text, setText] = useState('')
@@ -172,11 +179,16 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
 
   const body = () => {
     if (!search.ready) {
-      if (recents.rows.length === 0) return <EmptyState title="Type at least 2 letters" />
+      if (recents.rows.length === 0)
+        return (
+          <View style={styles.emptyTop}>
+            <EmptyState title="Type at least 2 letters" />
+          </View>
+        )
       return (
         <View testID="search-recents" style={styles.fill}>
           <View style={styles.recentsHead}>
-            <Text variant="caption" tone="muted" style={styles.recentsTitle}>
+            <Text variant="caption" tone="muted" style={[styles.recentsTitle, { color: r.text3 }]}>
               Recent searches
             </Text>
             <Pressable
@@ -186,7 +198,7 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
               onPress={recents.clear}
               style={styles.clear}
             >
-              <Text style={styles.clearLabel}>Clear</Text>
+              <Text style={[styles.clearLabel, { color: r.text2 }]}>Clear</Text>
             </Pressable>
           </View>
           <FlatList
@@ -202,13 +214,17 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
     if (search.error) return <ErrorState error={search.error} onRetry={search.retry} />
     if (search.all.length === 0) {
       if (search.loading) return <Skeleton />
-      return <EmptyState title="No matching symbols" />
+      return (
+        <View style={styles.emptyTop}>
+          <EmptyState title="No matching symbols" />
+        </View>
+      )
     }
     if (shown.length === 0) {
       if (search.loading) return <Skeleton />
       return (
         <View style={styles.tabEmpty}>
-          <Text testID="search-tab-empty" tone="muted" style={styles.center}>
+          <Text testID="search-tab-empty" tone="muted" style={[styles.center, { color: r.text2 }]}>
             {`No ${CATEGORY_NOUN[tab]} in these results. Type more of the name.`}
           </Text>
         </View>
@@ -227,66 +243,83 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
   }
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.background }]}>
-      <TextInput
-        testID="search-input"
-        autoFocus
-        autoCapitalize="characters"
-        autoCorrect={false}
-        placeholder="Search symbols"
-        placeholderTextColor={c.mutedForeground}
-        maxLength={MAX_QUERY}
-        value={text}
-        onChangeText={setText}
-        style={[styles.input, { color: c.foreground, borderColor: c.border }]}
-      />
-      <ScrollView
-        ref={strip}
-        testID="search-tabs"
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        accessibilityRole="tablist"
-        fadingEdgeLength={TAB_FADE}
-        style={[styles.tabs, { borderBottomColor: c.border }]}
-        contentContainerStyle={styles.tabsRow}
-      >
-        {SEARCH_CATEGORIES.map((cat) => {
-          const on = tab === cat
-          return (
-            <Pressable
-              key={cat}
-              testID={`search-tab-${cat}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              onPress={() => choose(cat)}
-              onLayout={(e) => tabX.current.set(cat, e.nativeEvent.layout.x)}
-              style={[styles.tab, { borderBottomColor: on ? ui.tabIndicator : 'transparent' }]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.tabLabel, { color: on ? c.foreground : c.mutedForeground }]}
-              >
-                {CATEGORY_LABEL[cat]}
-              </Text>
-            </Pressable>
-          )
-        })}
-      </ScrollView>
-      {full ? (
-        <Text testID="search-full" variant="caption" tone="muted" style={styles.full}>
-          {FULL_COPY}
-        </Text>
-      ) : null}
+    <View style={[styles.fill, { backgroundColor: r.surface }]}>
+      <View style={[styles.field, { backgroundColor: r.canvas }]}>
+        <View style={[styles.inputBox, { backgroundColor: r.raised, borderColor: r.edge }]}>
+          <Icon name={SEARCH_ICON} size={16} color={r.text3} />
+          <TextInput
+            testID="search-input"
+            autoFocus
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="Search symbols"
+            placeholderTextColor={r.text3}
+            maxLength={MAX_QUERY}
+            value={text}
+            onChangeText={setText}
+            style={[
+              styles.input,
+              { color: r.text },
+              text !== '' ? { fontFamily: MONO_FONT } : null,
+            ]}
+          />
+        </View>
+        <View style={[styles.stripRule, { borderBottomColor: r.line }]}>
+          <ScrollView
+            ref={strip}
+            testID="search-tabs"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            accessibilityRole="tablist"
+            fadingEdgeLength={TAB_FADE}
+            style={styles.tabs}
+            contentContainerStyle={styles.tabsRow}
+          >
+            {SEARCH_CATEGORIES.map((cat) => {
+              const on = tab === cat
+              return (
+                <Pressable
+                  key={cat}
+                  testID={`search-tab-${cat}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  hitSlop={{ top: 2, bottom: 2 }}
+                  onPress={() => choose(cat)}
+                  onLayout={(e) => tabX.current.set(cat, e.nativeEvent.layout.x)}
+                  style={[styles.tab, { borderBottomColor: on ? r.accent : 'transparent' }]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.tabLabel, { color: on ? r.text : r.text2 }]}
+                  >
+                    {CATEGORY_LABEL[cat]}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        </View>
+        {full ? (
+          <Text
+            testID="search-full"
+            variant="caption"
+            style={[styles.full, { color: r.text2, borderBottomColor: r.line }]}
+          >
+            {FULL_COPY}
+          </Text>
+        ) : null}
+      </View>
+
       {body()}
       {status !== null && (
         <View pointerEvents="none" style={styles.statusWrap}>
           <View
             testID="search-status"
             accessibilityLiveRegion="polite"
-            style={[styles.status, { backgroundColor: c.foreground }]}
+            style={[styles.status, { backgroundColor: r.ink }]}
           >
-            <Text numberOfLines={1} style={{ color: c.background }}>
+            <Text numberOfLines={1} style={[styles.statusText, { color: r.canvas }]}>
               {status}
             </Text>
           </View>
@@ -298,37 +331,57 @@ export function SearchScreen({ addTo, pick }: { addTo?: string; pick?: string })
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  input: {
-    margin: 16,
-    marginBottom: 4,
-    minHeight: 44,
+  // the field band: the ground under the box and the tabs, one step off the list's surface
+  field: { paddingTop: 8, paddingHorizontal: 16, paddingBottom: 4 },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 11,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    fontSize: 16,
+    borderRadius: 6,
   },
+  input: { flex: 1, minWidth: 0, height: 44, padding: 0, fontSize: 14 },
   statusWrap: { position: 'absolute', left: 16, right: 16, bottom: 48, alignItems: 'center' },
   status: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, maxWidth: '100%' },
+  statusText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  // the rule under the tabs; the strip inside it keeps its own height
+  stripRule: { borderBottomWidth: 1 },
   // never shrunk by a long list under it: that cut the selected tab's underline off
-  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth },
-  tabsRow: { paddingHorizontal: 8 },
+  tabs: { flexGrow: 0, flexShrink: 0, height: 40 },
+  tabsRow: { paddingLeft: 4 },
   tab: {
-    minHeight: 44,
+    height: 40,
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     borderBottomWidth: 2,
   },
-  tabLabel: { fontSize: 14, fontWeight: '600' },
-  full: { paddingHorizontal: 16, paddingTop: 8 },
-  tabEmpty: { padding: 24 },
-  recentsHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 4 },
+  tabLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  full: {
+    paddingLeft: 16,
+    paddingTop: 8,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+  },
+  emptyTop: { paddingTop: 24 },
+  tabEmpty: { paddingTop: 48, paddingHorizontal: 32 },
+  recentsHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingLeft: 16,
+    paddingRight: 8,
+  },
   recentsTitle: {
     flex: 1,
-    fontWeight: '600',
-    letterSpacing: 0.5,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
     textTransform: 'uppercase',
   },
-  clear: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, justifyContent: 'center' },
-  clearLabel: { fontWeight: '600' },
-  center: { textAlign: 'center' },
+  clear: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' },
+  clearLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  center: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
 })

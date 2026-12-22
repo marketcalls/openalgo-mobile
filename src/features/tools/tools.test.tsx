@@ -58,7 +58,7 @@ import { TOOLS } from '~/market/tools/registry'
 import { type Trading, TradingProvider, useTrading } from '~/market/trading'
 import { SHEET_CLOSE_MS } from '~/ui/sheetMath'
 import { ToastHost } from '~/ui/Toast'
-import { tokens } from '~/ui/tokens'
+import { tokens } from '~/ui/v3-tokens'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import margin from '../../../test/fixtures/openalgo-docs/margin.json'
 import { expectLog, keepExpectedLogs } from '../../../test/helpers/consoleLogs'
@@ -623,7 +623,7 @@ describe('the Tools tab', () => {
     expect(text('tool-tile-note-PORTFOLIO-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SIP-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SECTOR-ROTATION')).toBe('Needs OpenAlgo 2.0.3.0')
-    // the open ones show their line, the title and initials in the web colour
+    // the open ones show their line, the title and initials (on the raised mark: ToolTile.look.test)
     expect(screen.queryByTestId('tool-tile-note-MAXPAIN')).toBeNull()
     const maxpain = within(screen.getByTestId('tool-tile-MAXPAIN'))
     expect(maxpain.getByText('Max Pain')).toBeTruthy()
@@ -2234,6 +2234,106 @@ describe('held order review', () => {
     ).toBeTruthy()
     expect(screen.queryByTestId('ticket-confirm')).toBeNull()
     expect(screen.queryByTestId('review-mode-badge')).toBeNull()
+  })
+
+  // The head is the one place the review shows the contract (review 2026-12-22: 'SELL <symbol>'
+  // was one line cut at its end, beside the mode badge, so on a 360 dp phone a long option lost
+  // its strike and CE or PE; then it was held at 0.75 of the board's 18 and cut in the middle
+  // past that, so on a 320 dp phone at 1.3 the expiry day lost a digit). On a 360 dp phone at
+  // font scale 1.0 and 1.3 and a 320 dp one at 1.3 and 2.0, LIVE or ANALYZE, the head has the
+  // sheet's whole width, nothing beside it, and the side and the contract read whole, never cut:
+  // never under 13 dp drawn, and past that on a second line (HeldOrderSheet.fit.test.tsx). RNTL
+  // lays nothing out, so the line's width is reckoned from the mono face's advance: 0.602 em
+  // (Menlo regular and bold, CoreText; Android's monospace, Droid Sans Mono, is 0.600 em by its
+  // metrics).
+  describe.each([
+    [360, 1],
+    [360, 1.3],
+    [320, 1.3],
+    [320, 2],
+  ])('at %s dp and font scale %s', (windowWidth, fontScale) => {
+    const MONO_EM = 0.602
+    type Node = { type: string; props: Record<string, unknown>; parent: Node | null }
+    /** A host node's own horizontal insets: its padding, margin and border, left and right. */
+    const insetsOf = (n: Node) => {
+      const st = (StyleSheet.flatten(n.props.style as never) ?? {}) as Record<string, number>
+      const side = (k: 'padding' | 'margin', end: 'Left' | 'Right', logical: 'Start' | 'End') =>
+        st[`${k}${end}`] ?? st[`${k}${logical}`] ?? st[`${k}Horizontal`] ?? st[k] ?? 0
+      const edge = (end: 'Left' | 'Right') => st[`border${end}Width`] ?? st.borderWidth ?? 0
+      return (
+        side('padding', 'Left', 'Start') +
+        side('padding', 'Right', 'End') +
+        side('margin', 'Left', 'Start') +
+        side('margin', 'Right', 'End') +
+        edge('Left') +
+        edge('Right')
+      )
+    }
+    /** The host children of a node that take room: texts and views, not strings. */
+    const hostKids = (n: Node) =>
+      ((n as unknown as { children: (Node | string)[] }).children ?? []).filter(
+        (c): c is Node => typeof c !== 'string',
+      )
+
+    test.each([
+      ['BANKNIFTY30DEC2658000PE', 'live', 'LIVE'],
+      ['BANKNIFTY30DEC2658000PE', 'analyze', 'ANALYZE'],
+      ['NIFTY30DEC2626000CE', 'analyze', 'ANALYZE'],
+      ['MIDCPNIFTY30DEC2613000CE', 'analyze', 'ANALYZE'],
+      ['ULTRACEMCO30DEC2612000CE', 'live', 'LIVE'],
+    ] as const)(
+      '%s in %s: the head reads whole, never cut at its end',
+      async (symbol, mode, word) => {
+        jest
+          .spyOn(Dimensions, 'get')
+          .mockImplementation(() => ({ width: windowWidth, height: 780, scale: 3, fontScale }))
+        await setup({ 'POST /api/v1/analyzer': analyzer(mode) })
+        await openReady()
+        await placeorder({ ...ORDER, symbol })
+        await pass(200)
+        // the words stay: the side, the contract, the caption and the mode
+        expect(textOf(screen.getByTestId('tool-held-headline'))).toBe(`SELL ${symbol}`)
+        expect(text('tool-held-meta')).toBe('NFO · NRML · from Max Pain')
+        expect(text('tool-held-mode')).toBe(word)
+
+        // from the line up to the sheet's card: nothing sits beside the head, and the room is the
+        // window's less every inset on the way
+        const line = screen.getByTestId('tool-held-headline') as unknown as Node
+        let room = windowWidth
+        let n: Node | null = line.parent
+        let from: Node = line
+        while (n !== null) {
+          const st = (StyleSheet.flatten(n.props.style as never) ?? {}) as {
+            flexDirection?: string
+          }
+          if (st.flexDirection === 'row' || st.flexDirection === 'row-reverse') {
+            const beside = hostKids(n).filter((k) => k !== from)
+            expect([n.props.testID ?? n.type, beside.length]).toEqual([n.props.testID ?? n.type, 0])
+          }
+          room -= insetsOf(n)
+          if (n.props.testID === 'sheet-card') break
+          from = n
+          n = n.parent
+        }
+        expect(n?.props.testID).toBe('sheet-card')
+        expect(room).toBe(windowWidth - 32)
+
+        // never cut, and here on one line, at a size that shows it whole and no less than 13 dp
+        const props = screen.getByTestId('tool-held-headline').props
+        expect([props.numberOfLines, props.ellipsizeMode]).toEqual([undefined, undefined])
+        const size = (StyleSheet.flatten(props.style) as { fontSize: number }).fontSize
+        const sideSize = (
+          StyleSheet.flatten(screen.getByTestId('tool-held-side').props.style) as {
+            fontSize: number
+          }
+        ).fontSize
+        expect(sideSize).toBe(size)
+        expect(size).toBeLessThanOrEqual(18)
+        expect(size * fontScale).toBeGreaterThanOrEqual(13)
+        const width = `SELL ${symbol}`.length * MONO_EM * size * fontScale
+        expect([symbol, width <= room]).toEqual([symbol, true])
+      },
+    )
   })
 
   test('held placeorder: confirm sends once with the mode re-read; a tap or back press during the send is ignored', async () => {

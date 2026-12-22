@@ -2,7 +2,9 @@
 // the sandbox answered; one the server took LIVE after an ANALYZE review leads with the danger
 // notice; queued points to the web Action Center; an unknown outcome says what the GTT book shows.
 // Nothing here sends the GTT again: the way on is the GTT list.
-import { StyleSheet, View } from 'react-native'
+// The placed result is the v3 board's card (Paper file "OpenAlgo Mobile v3", board a6V8, the Result
+// stage of GttTicket): a canvas ground with a hairline, a profit tick, the heading and the mono id.
+import { Platform, StyleSheet, View } from 'react-native'
 import { LiveSurpriseNotice } from '~/market/components/LiveSurpriseNotice'
 import { QUEUED_COPY } from '~/market/components/SessionBanners'
 import type { GttChange } from '~/market/gtt/reconcile'
@@ -11,8 +13,37 @@ import { CHECKING, sandboxed } from '~/market/orders/outcome'
 import type { Reconciled } from '~/market/orders/reconcile'
 import { liveSurpriseText } from '~/market/orders/submit'
 import { Button } from '~/ui/Button'
+import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
+import { type Scheme, useTheme } from '~/ui/theme'
+
+const CIRCLE_CHECK: IconName = { ios: 'checkmark.circle.fill', android: 'check_circle' }
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+// The placed result's colours, literal copies of the v3 palette (v3-tokens.ts): the card's canvas
+// ground, its hairline, the text and the profit tick.
+const RESULT_DARK = {
+  canvas: '#040404',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  profit: '#3ddf7d',
+} as const
+const RESULT_LIGHT = {
+  canvas: '#f5f5f5',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  profit: '#007a34',
+} as const
+
+/**
+ * The placed result's colours for a look. Pinned to the Paper board "GTT ticket / Live dark /
+ * Placed" (a6V8), file "OpenAlgo Mobile v3"; the light values follow the Foundations tokens, as
+ * that file has no light placed board.
+ */
+export function gttResultLook(scheme: Scheme) {
+  return scheme === 'dark' ? RESULT_DARK : RESULT_LIGHT
+}
 
 /** `liveSurprise`: the review showed ANALYZE, but the server took it LIVE (`Outcome`). */
 export type GttResult =
@@ -75,6 +106,8 @@ export function GttResultView(p: {
   onOpenActionCenter: () => void
 }) {
   const { result: r } = p
+  const { scheme } = useTheme()
+  const look = gttResultLook(scheme)
   const list = (
     <Button
       testID="gtt-view-list"
@@ -83,41 +116,73 @@ export function GttResultView(p: {
       onPress={p.onViewList}
     />
   )
+  const action =
+    r.kind === 'queued' ? (
+      <Button
+        testID="open-action-center"
+        title="Open Action Center"
+        variant="secondary"
+        onPress={p.onOpenActionCenter}
+      />
+    ) : (
+      list
+    )
   return (
     <View style={styles.wrap}>
       {r.kind === 'ok' && r.liveSurprise ? (
         <LiveSurpriseNotice text={liveSurpriseText(p.modify ? 'gttModify' : 'gttPlace')} />
       ) : null}
       {r.kind === 'ok' ? (
-        <>
-          <Text variant="heading" testID="gtt-result">
-            {sandboxed(p.modify ? 'GTT modified' : 'GTT placed', r.analyze)}
-          </Text>
-          <Text variant="mono" testID="gtt-result-id">{`Trigger ID ${r.triggerId}`}</Text>
-          {list}
-        </>
+        <View style={[styles.card, { backgroundColor: look.canvas, borderColor: look.line }]}>
+          <View style={styles.headRow}>
+            <Icon name={CIRCLE_CHECK} size={20} color={look.profit} />
+            <Text
+              variant="heading"
+              testID="gtt-result"
+              style={[styles.heading, { color: look.text }]}
+            >
+              {sandboxed(p.modify ? 'GTT modified' : 'GTT placed', r.analyze)}
+            </Text>
+          </View>
+          <Text
+            variant="mono"
+            testID="gtt-result-id"
+            style={[styles.mono, { color: look.text }]}
+          >{`Trigger ID ${r.triggerId}`}</Text>
+        </View>
       ) : r.kind === 'queued' ? (
-        <>
-          <Text variant="heading">{QUEUED_COPY}</Text>
-          <Button
-            testID="open-action-center"
-            title="Open Action Center"
-            variant="secondary"
-            onPress={p.onOpenActionCenter}
-          />
-        </>
+        <Text variant="heading" style={[styles.heading, { color: look.text }]}>
+          {QUEUED_COPY}
+        </Text>
       ) : (
         <>
-          <Text variant="heading">{CHECKING}</Text>
+          <Text variant="heading" style={[styles.heading, { color: look.text }]}>
+            {CHECKING}
+          </Text>
           {r.line === null ? <Skeleton rows={1} /> : <Text>{r.line}</Text>}
-          {list}
         </>
       )}
-      <Button testID="gtt-done" title="Done" onPress={p.onDone} />
+      <View style={styles.actions}>
+        {action}
+        <Button testID="gtt-done" title="Done" onPress={p.onDone} />
+      </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 14 },
+  // The board's Result stage: 16 px between the card and the buttons, 8 px between the buttons.
+  wrap: { gap: 16 },
+  // The board's card: a 6 px radius, a hairline, 16 px padding and 6 px between its lines.
+  card: {
+    padding: 16,
+    gap: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderStyle: 'solid',
+  },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  heading: { lineHeight: 28 },
+  mono: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20 },
+  actions: { gap: 8 },
 })

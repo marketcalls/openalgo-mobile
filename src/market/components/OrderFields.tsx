@@ -85,7 +85,6 @@ export function Input(p: React.ComponentProps<typeof TextInput>) {
     <TextInput
       accessibilityLabel={label}
       {...p}
-      selectTextOnFocus
       placeholderTextColor={c.mutedForeground}
       style={[styles.input, { color: c.foreground, borderColor: c.border }]}
     />

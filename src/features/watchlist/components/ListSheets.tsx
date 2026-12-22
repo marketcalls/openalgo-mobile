@@ -7,6 +7,7 @@ import { Icon, type IconName } from '~/ui/Icon'
 import { Sheet } from '~/ui/Sheet'
 import { Text } from '~/ui/Text'
 import { useTheme } from '~/ui/theme'
+import { tokens } from '~/ui/v3-tokens'
 import { DOWN, EditButton, UP } from './EditControls'
 import { ListNameForm } from './ListTabs'
 
@@ -27,6 +28,9 @@ export function ManageListsSheet(p: {
   onClose: () => void
 }) {
   const last = p.lists.length - 1
+  // v3 board (MobileListRow): hairline rows in the grid colour, none under the last one
+  const { scheme } = useTheme()
+  const roles = tokens.roles[scheme]
   return (
     <Sheet visible onClose={p.onClose}>
       {p.naming ? (
@@ -42,7 +46,15 @@ export function ManageListsSheet(p: {
           <Text variant="heading">Watchlists</Text>
           <ScrollView style={styles.scroll}>
             {p.lists.map((l, i) => (
-              <View key={l.id} testID={`wl-list-${i}`} style={styles.row}>
+              <View
+                key={l.id}
+                testID={`wl-list-${i}`}
+                style={[
+                  styles.row,
+                  { borderBottomColor: roles.grid },
+                  i === last && styles.lastRow,
+                ]}
+              >
                 <Text numberOfLines={1} style={styles.name}>
                   {l.name}
                 </Text>
@@ -78,7 +90,7 @@ export function ManageListsSheet(p: {
               </View>
             ))}
           </ScrollView>
-          <View style={styles.buttons}>
+          <View style={[styles.buttons, { borderTopColor: roles.line }]}>
             <View style={styles.button}>
               <Button testID="wl-new" title="New watchlist" variant="secondary" onPress={p.onNew} />
             </View>
@@ -161,14 +173,15 @@ export function MoveToGroupSheet(p: {
 }
 
 function Choice(p: { testID: string; label: string; checked: boolean; onPress: () => void }) {
-  const { c } = useTheme()
+  const { c, scheme } = useTheme()
+  const roles = tokens.roles[scheme]
   return (
     <Pressable
       testID={p.testID}
       accessibilityRole="radio"
       accessibilityState={{ checked: p.checked }}
       onPress={p.onPress}
-      style={[styles.choice, { borderBottomColor: c.border }]}
+      style={[styles.choice, { borderBottomColor: roles.grid }]}
     >
       <Text style={styles.name} numberOfLines={1}>
         {p.label}
@@ -182,14 +195,27 @@ const styles = StyleSheet.create({
   // shrinks with the sheet, so a long list scrolls inside it
   body: { gap: 12, flexShrink: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  name: { flex: 1 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  lastRow: { borderBottomWidth: 0 },
+  // v3 MobileListRow title: 16 px medium
+  name: { flex: 1, fontSize: 16, lineHeight: 24, fontWeight: '500' },
   choice: {
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  buttons: { flexDirection: 'row', gap: 12 },
+  // v3 MobileSheet footer: a hairline above, the two actions 8 apart
+  buttons: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   button: { flex: 1 },
 })

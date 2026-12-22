@@ -11,7 +11,7 @@ import { Price } from './Price'
 import { StatusBadges } from './StatusBadges'
 import { Text } from './Text'
 import { buildTheme, resolveScheme, useTheme } from './theme'
-import { tokens } from './tokens'
+import { tokens } from './v3-tokens'
 
 jest.mock('~/core/platform/haptics', () => ({ tapLight: jest.fn() }))
 
@@ -112,17 +112,64 @@ describe('Button', () => {
       expect(
         contrastRatio(t.c.mutedForeground, off.backgroundColor as string, t.c.card),
       ).toBeGreaterThanOrEqual(3)
+      // the dim is the component's: the fill is the live colour at alpha 0x1f (12%), and the
+      // label is the muted text colour
+      expect(off.backgroundColor).toBe(`${(live as string).slice(0, 7)}1f`)
       expect(screen.getByTestId('off')).toBeDisabled()
       await unmount()
     }
   })
 
-  test('light: a disabled button keeps half opacity over its own colours', async () => {
+  test('light: a disabled button dims its fill and its label as dark does, with no half opacity', async () => {
     mockedTheme.mockReturnValue(buildTheme('light'))
     await render(<Button title="Buy" variant="buy" disabled onPress={() => {}} testID="b" />)
     const style = StyleSheet.flatten(screen.getByTestId('b').props.style)
-    expect(style).toMatchObject({ backgroundColor: tokens.trade.light.buy, opacity: 0.5 })
+    expect(style).toMatchObject({ backgroundColor: `${tokens.trade.light.buy}1f` })
+    expect(style.opacity).toBeUndefined()
+    expect(colorOf(screen.getByText('Buy'))).toBe(tokens.light.mutedForeground)
   })
+
+  // 0.5.1 held a disabled label to 3:1 on its dimmed fill. The v3 palette's darker muted text
+  // took a disabled Review BUY or SELL in dark to 2.85-3.0:1 on a sheet (the overlay) and a
+  // disabled primary to 2.2:1; light's half opacity left white on a half blue at 2.3:1. Measured
+  // over every ground a button sits on, in both looks, for every variant.
+  test.each(['light', 'dark'] as const)(
+    '%s: every disabled variant keeps its label legible (3:1) over every ground, and plainly unlike the live button',
+    async (scheme) => {
+      mockedTheme.mockReturnValue(buildTheme(scheme))
+      const roles = tokens.roles[scheme]
+      const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)
+      for (const variant of ['primary', 'secondary', 'destructive', 'buy', 'sell'] as const) {
+        const { unmount } = await render(
+          <>
+            <Button title="On" variant={variant} onPress={() => {}} testID="on" />
+            <Button title="Off" variant={variant} disabled onPress={() => {}} testID="off" />
+          </>,
+        )
+        const on = style('on').backgroundColor as string
+        const off = style('off')
+        const fill = off.backgroundColor as string
+        // the colours themselves are dim: no opacity over the label
+        expect([variant, off.opacity]).toEqual([variant, undefined])
+        const label = colorOf(screen.getByText('Off')) as string
+        const live = colorOf(screen.getByText('On')) as string
+        for (const ground of ['canvas', 'surface', 'raised', 'overlay'] as const) {
+          const behind = roles[ground]
+          const legible = contrastRatio(label, fill, behind)
+          expect([variant, ground, legible >= 3]).toEqual([variant, ground, true])
+          // a solid fill all but merges into the ground: under a third of the live one's contrast
+          if (variant !== 'secondary') {
+            const dim = contrastRatio(fill, behind) < contrastRatio(on, behind) / 3
+            expect([variant, ground, dim]).toEqual([variant, ground, true])
+          }
+        }
+        // the label is plainly not the live one's: 3:1 apart at least
+        expect([variant, contrastRatio(label, live) >= 3]).toEqual([variant, true])
+        expect(screen.getByTestId('off')).toBeDisabled()
+        await unmount()
+      }
+    },
+  )
 
   test('a loading button ignores presses', async () => {
     const onPress = jest.fn()
