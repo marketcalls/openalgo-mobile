@@ -6,6 +6,7 @@ import { useConnection } from '~/core/services/connection'
 import type { SurfaceMode } from '~/dom/bridge/protocol'
 import { toneColors } from '~/ui/Badge'
 import { contrastRatio } from '~/ui/contrast'
+import { segmentInk } from '~/ui/Segmented'
 import { buildTheme, ThemeProvider } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import type { ToolStatus } from '../hooks/useToolGateway'
@@ -14,8 +15,6 @@ import {
   lineInk,
   ROW_HEIGHT,
   SURFACE_SLOP,
-  SurfaceSwitch,
-  surfaceSegment,
   ToolHeader,
   toolHeaderLook,
   toolModePlate,
@@ -51,9 +50,7 @@ async function show(
         status={status(o.st)}
         onBack={() => {}}
         onTitle={() => {}}
-        accessory={
-          o.surface === undefined ? null : <SurfaceSwitch mode={o.surface} onChange={() => {}} />
-        }
+        surface={o.surface === undefined ? undefined : { mode: o.surface, onChange: () => {} }}
       />
     </ThemeProvider>,
   )
@@ -75,13 +72,56 @@ describe('the tool header stays readable', () => {
       const m = toolModePlate(mode, look)
       expect([mode, contrastRatio(m.ink, m.plate) >= 4.5]).toEqual([mode, true])
     }
-    // Map | 3D: the picked word on its raised segment, the other on the surface track
-    const on = surfaceSegment(true, look)
-    expect(contrastRatio(on.ink, on.plate)).toBeGreaterThanOrEqual(4.5)
-    const off = surfaceSegment(false, look)
-    expect(off.plate).toBe('transparent')
-    expect(contrastRatio(off.ink, look.surface)).toBeGreaterThanOrEqual(4.5)
+    // Map | 3D: the picked word on its segment's accent soft, the other on the surface track
+    const on = segmentInk(scheme, true)
+    expect(contrastRatio(on.text, on.fill)).toBeGreaterThanOrEqual(4.5)
+    const off = segmentInk(scheme, false)
+    expect(off.fill).toBe('transparent')
+    expect(contrastRatio(off.text, look.surface)).toBeGreaterThanOrEqual(4.5)
   })
+
+  // Review 2026-12-22: the picked segment, a raised plate inside the line, read 1.08:1 (the plate)
+  // and 1.28:1 (its edge) on the surface track in Live light, so Map and 3D barely differed. It
+  // takes the app's shared selected look: its accent edge 3:1 on the track, and so beside the other
+  // segment, bare on the track; its word 4.5:1 on its accent soft. The figures, so a change shows.
+  test.each([
+    ['light', 5.58, 4.76],
+    ['dark', 6.55, 5.17],
+  ] as const)(
+    'Live %s: the picked Map | 3D segment stands out: its edge %s:1 on the track and beside the other, its word %s:1',
+    async (scheme, edge, word) => {
+      const look = toolHeaderLook(scheme)
+      const on = segmentInk(scheme, true)
+      const off = segmentInk(scheme, false)
+      // the other segment is bare: the track is what the picked one's edge is seen against
+      expect(off).toMatchObject({ fill: 'transparent', edge: 'transparent' })
+      expect(contrastRatio(on.edge, look.surface)).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(on.edge, look.surface)).toBeCloseTo(edge, 2)
+      expect(contrastRatio(on.text, on.fill)).toBeCloseTo(word, 2)
+      expect(contrastRatio(off.text, look.surface)).toBeGreaterThanOrEqual(4.5)
+      // and the switch draws it so, on the surface track, whichever is picked
+      for (const picked of ['map', '3d'] as const) {
+        await show(scheme, { surface: picked })
+        expect(flat('tool-vs').backgroundColor).toBe(look.surface)
+        for (const [id, label, mode] of [
+          ['tool-vs-map', 'Map', 'map'],
+          ['tool-vs-3d', '3D', '3d'],
+        ] as const) {
+          const ink = segmentInk(scheme, mode === picked)
+          expect([picked, id, flat(id)]).toMatchObject([
+            picked,
+            id,
+            { backgroundColor: ink.fill, borderColor: ink.edge, borderWidth: 1 },
+          ])
+          expect([
+            picked,
+            label,
+            StyleSheet.flatten(screen.getByText(label).props.style),
+          ]).toMatchObject([picked, label, { color: ink.text, fontWeight: ink.weight }])
+        }
+      }
+    },
+  )
 
   // the figures, so a change to the danger tone shows here: 5.62:1 in Live light, 6.61:1 in Live
   // dark (the white word the danger tone had read 2.99:1 on the dark red)
@@ -123,6 +163,22 @@ describe('the tool header stays readable', () => {
       expect(slop).toEqual(SURFACE_SLOP)
       expect((seg.minHeight as number) + slop.top + slop.bottom).toBeGreaterThanOrEqual(44)
       expect(seg.minWidth).toBeGreaterThanOrEqual(44)
+    }
+    // Review 2026-12-22: a slop counts only inside the segment's parent, and the switch was 36 dp
+    // high, so each segment answered to 36. The switch itself is 44 high, each segment sits right
+    // in it, and its own height and the slop the switch's inset holds make 44.
+    const sw = flat('tool-vs')
+    expect(sw.minHeight).toBeGreaterThanOrEqual(44)
+    const top = (sw.paddingTop ?? sw.paddingVertical ?? sw.padding ?? 0) as number
+    const bottom = (sw.paddingBottom ?? sw.paddingVertical ?? sw.padding ?? 0) as number
+    for (const id of ['tool-vs-map', 'tool-vs-3d']) {
+      const target = screen.getByTestId(id)
+      expect([id, target.parent?.props.testID]).toEqual([id, 'tool-vs'])
+      const seg = flat(id)
+      const slop = target.props.hitSlop
+      const reach =
+        (seg.minHeight as number) + Math.min(slop.top, top) + Math.min(slop.bottom, bottom)
+      expect([id, reach >= 44, reach <= (sw.minHeight as number)]).toEqual([id, true, true])
     }
     // the row holds a 44 dp target, the line a 12 sp line at 1.3
     expect(ROW_HEIGHT).toBeGreaterThanOrEqual(44)
@@ -240,7 +296,7 @@ describe('the tool header draws the board', () => {
     const look = toolHeaderLook(scheme)
     await show(scheme, { surface: 'map' })
     expect(flat('tool-vs')).toMatchObject({
-      minHeight: 36,
+      minHeight: 44,
       padding: 2,
       borderRadius: 6,
       backgroundColor: look.surface,
@@ -249,8 +305,8 @@ describe('the tool header draws the board', () => {
       paddingHorizontal: 11,
       borderRadius: 4,
       borderWidth: 1,
-      backgroundColor: look.raised,
-      borderColor: look.line,
+      backgroundColor: look.accentSoft,
+      borderColor: look.accent,
     })
     expect(flat('tool-vs-3d')).toMatchObject({
       backgroundColor: 'transparent',
@@ -259,10 +315,30 @@ describe('the tool header draws the board', () => {
     expect(StyleSheet.flatten(screen.getByText('Map').props.style)).toMatchObject({
       fontSize: 14,
       lineHeight: 20,
-      fontWeight: '500',
-      color: look.text,
+      fontWeight: '600',
+      color: look.accent,
     })
-    expect(StyleSheet.flatten(screen.getByText('3D').props.style).color).toBe(look.text2)
+    expect(StyleSheet.flatten(screen.getByText('3D').props.style)).toMatchObject({
+      fontWeight: '500',
+      color: look.text2,
+    })
+  })
+
+  // Review 2026-12-22: at 360 dp and the OS font's 1.3, 'Vol Surface' beside Map | 3D and ANALYZE
+  // was cut. The title grows with the OS font to 1.3, as the line does; the mode's word and the
+  // Map | 3D words, beside it in the row, to 1.15 (ToolHeader.fit.test.tsx holds the fit).
+  test('the title grows with the OS font to 1.3; the mode and the Map | 3D words to 1.15', async () => {
+    await show('dark', { analyzer: 'analyze', surface: 'map' })
+    const title = screen.getByText('Max Pain')
+    expect([title.props.maxFontSizeMultiplier, title.props.numberOfLines]).toEqual([1.3, 1])
+    expect(screen.getByTestId('tool-subtitle-text').props.maxFontSizeMultiplier).toBe(1.3)
+    for (const words of [
+      screen.getByTestId('tool-mode'),
+      screen.getByText('Map'),
+      screen.getByText('3D'),
+    ]) {
+      expect(words.props.maxFontSizeMultiplier).toBe(1.15)
+    }
   })
 })
 
@@ -275,7 +351,6 @@ describe('the v3 tool header look', () => {
     expect(toolHeaderLook('dark')).toEqual({
       canvas: '#040404',
       surface: '#0a0a0a',
-      raised: '#131313',
       line: '#1e1e1e',
       text: '#f3f3f3',
       text2: '#ababab',
@@ -291,7 +366,6 @@ describe('the v3 tool header look', () => {
     expect(toolHeaderLook('light')).toEqual({
       canvas: '#f5f5f5',
       surface: '#ffffff',
-      raised: '#f6f6f6',
       line: '#e3e3e3',
       text: '#0f0f0f',
       text2: '#525252',
@@ -320,15 +394,18 @@ describe('the v3 tool header look', () => {
       edgeStyle: 'solid',
       ink: look.onFill,
     })
-    expect(surfaceSegment(true, look)).toEqual({
-      plate: look.raised,
-      edge: look.line,
-      ink: look.text,
+    // Map | 3D: the app's shared selected look (src/ui/Segmented), in the header's own roles
+    expect(segmentInk(scheme, true)).toEqual({
+      fill: look.accentSoft,
+      edge: look.accent,
+      text: look.accent,
+      weight: '600',
     })
-    expect(surfaceSegment(false, look)).toEqual({
-      plate: 'transparent',
+    expect(segmentInk(scheme, false)).toEqual({
+      fill: 'transparent',
       edge: 'transparent',
-      ink: look.text2,
+      text: look.text2,
+      weight: '500',
     })
   })
 })

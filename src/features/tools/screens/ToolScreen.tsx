@@ -101,7 +101,7 @@ import { useReduceMotion } from '~/ui/useReduceMotion'
 import { tokens } from '~/ui/v3-tokens'
 import { HeldBasketSheet } from '../components/HeldBasketSheet'
 import { HeldOrderSheet } from '../components/HeldOrderSheet'
-import { SurfaceSwitch, ToolHeader } from '../components/ToolHeader'
+import { ToolHeader } from '../components/ToolHeader'
 import { ToolSkeleton } from '../components/ToolSkeleton'
 import { TOOL_ENTRY } from '../entries'
 import { type NetCount, useToolGateway } from '../hooks/useToolGateway'
@@ -729,13 +729,13 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
         onTitle={() => {
           if (phaseRef.current.kind === 'ready') post(TOOL_PUSH_TOPICS.top, null)
         }}
-        accessory={
-          page === 'volsurface' ? (
-            <SurfaceSwitch
-              mode={surfaceMode}
-              onChange={(m) => usePrefs.getState().setPrefs({ volSurfaceMode: m })}
-            />
-          ) : null
+        surface={
+          page === 'volsurface'
+            ? {
+                mode: surfaceMode,
+                onChange: (m) => usePrefs.getState().setPrefs({ volSurfaceMode: m }),
+              }
+            : undefined
         }
       />
       {TOOL_BUILD[shown]?.simulation ? <SimNotice testID="tool-sim-notice" look={look} /> : null}
