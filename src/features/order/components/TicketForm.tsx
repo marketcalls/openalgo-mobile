@@ -26,6 +26,7 @@ import { priceAtLtp, type TicketIssue, type TicketState, ticketUnits } from '~/m
 import { useViewOnly } from '~/market/tradeAccess'
 import { PRICE_TYPES, type PriceType } from '~/market/types'
 import { Button } from '~/ui/Button'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
@@ -159,8 +160,10 @@ function Choices({
 function V3Input({
   label,
   prefix = false,
+  onFocus,
   ...rest
 }: TextInputProps & { label: string; prefix?: boolean }) {
+  const cursor = useCursorAtEnd(rest.value, onFocus)
   const { scheme } = useTheme()
   const v = ticketFormLook(scheme)
   return (
@@ -173,6 +176,8 @@ function V3Input({
       <TextInput
         accessibilityLabel={label}
         {...rest}
+        ref={cursor.ref}
+        onFocus={cursor.onFocus}
         placeholderTextColor={v.text3}
         style={[styles.input, { color: v.text }]}
       />

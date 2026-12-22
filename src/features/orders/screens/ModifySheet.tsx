@@ -78,6 +78,7 @@ import { useTrading } from '~/market/trading'
 import { PRICE_TYPES, type PriceType, type Product, type Side } from '~/market/types'
 import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
 import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
@@ -769,8 +770,10 @@ function V3Field({ label, children }: { label: string; children: ReactNode }) {
 function V3Input({
   label,
   prefix = false,
+  onFocus,
   ...rest
 }: TextInputProps & { label: string; prefix?: boolean }) {
+  const cursor = useCursorAtEnd(rest.value, onFocus)
   const look = useLook()
   return (
     <View style={[styles.inputBox, { backgroundColor: look.raised, borderColor: look.edge }]}>
@@ -786,6 +789,8 @@ function V3Input({
       <TextInput
         accessibilityLabel={label}
         {...rest}
+        ref={cursor.ref}
+        onFocus={cursor.onFocus}
         placeholderTextColor={look.text3}
         style={[styles.mono, styles.input, { color: look.text }]}
       />
