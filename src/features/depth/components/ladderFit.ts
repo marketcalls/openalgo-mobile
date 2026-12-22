@@ -7,9 +7,12 @@
 //   board's spacing: 12 dp between the sides, a level inset 6 dp at each end, its columns 6 apart.
 // - If a level does not fit so, the spacing narrows (8 between the sides, 2 at each end, 4 between
 //   columns) and the figures are drawn as large as fit there, down to 9 dp, never under.
-// - If a level does not fit even then (a 320 dp phone and a crore-deep level), its widest columns
-//   narrow until it does and their figures take a second line, never cut (the way the tickets give
-//   a long symbol a second line past its floor; 0.5.1's ladder wrapped too).
+// - If a level does not fit even then, its widest columns narrow until it does and their figures
+//   take a second line, never cut (the way the tickets give a long symbol a second line past its
+//   floor; 0.5.1's ladder wrapped too). That takes a rare, very wide level on a narrow phone: on
+//   320 dp a crore-deep quantity, or a six-figure price or five-figure orders in a busy book; on
+//   360 dp rarer still, such as a 12-crore quantity beside five-figure orders; on 411 dp none met
+//   (Ladder.fit.test.tsx: DEEP and WIDE).
 // - A head is never larger beside its figures than the board draws it (12 over 13).
 // Both sides share one fit, so the columns line up across the ladder; the Ladder fits the widest
 // figures it has seen for the instrument at its level count (widen), so a tick never resizes it.

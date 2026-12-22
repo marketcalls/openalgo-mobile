@@ -148,8 +148,9 @@ describe.each([
     },
   )
 
-  // the extreme: a crore-deep level on a 320 dp phone does not fit one line even at 9 dp in the
+  // one extreme: a crore-deep level on a 320 dp phone does not fit one line even at 9 dp in the
   // narrowest spacing, so its quantity takes a second line rather than lose a digit or a column
+  // (other rare wide levels do too: Ladder.fit.test.tsx's WIDE)
   test.each(Object.entries(DEEP))(
     '%s: one line from 360 dp; at 320 dp two lines at most, never cut',
     (_, b) => {

@@ -61,6 +61,34 @@ const DEEP: [string, LadderRow[]][] = [
   ['no orders', [level(99999.95, undefined, 12500000), level(99999.9, undefined, 12500)]],
 ]
 
+/**
+ * Rarer wide levels past the crore-deep ones, each with the widest phone where a figure of it takes
+ * a second line (review 2026-12-22: a crore-deep level on a 320 dp phone is one case of a second
+ * line, not the only one). At 9 dp in the narrowest spacing, on a 320 dp phone a level has 136 dp
+ * for its three figures and their two gaps, the heads over the price and orders taking 77 of it.
+ */
+const WIDE: [string, LadderRow[], number][] = [
+  // a six-figure price (as MRF or MCX silver quote) in a far busier book than theirs: the price
+  // wraps at 320
+  [
+    'a 1,23,456.75 price beside 1,234 orders and a 1,23,450 quantity',
+    [level(123456.75, 1234, 123450), level(123456.7, 56, 75)],
+    320,
+  ],
+  // five-figure orders beside a 10-lakh quantity: the price and quantity wrap at 320
+  [
+    'a 24,567.85 price beside 12,345 orders and a 10,00,000 quantity',
+    [level(24567.85, 12345, 1000000), level(24567.8, 56, 75)],
+    320,
+  ],
+  // a 12-crore quantity beside five-figure orders: the quantity wraps at 320 and 360
+  [
+    'a 12,50,00,000 quantity beside 12,345 orders at 24,567.85',
+    [level(24567.85, 12345, 125000000), level(24567.8, 56, 75)],
+    360,
+  ],
+]
+
 const CASES = [...DEEP, ...COMMON]
 
 const mockWindow = (width: number, fontScale: number) =>
@@ -220,7 +248,7 @@ describe.each([
     },
   )
 
-  // the extreme: a crore-deep level on a 320 dp phone fits no line even at 9 dp in the narrowest
+  // one extreme: a crore-deep level on a 320 dp phone fits no line even at 9 dp in the narrowest
   // spacing, so its quantity takes a second line rather than lose a digit or a column
   test.each(DEEP)(
     '%s: every figure and head in full; two lines at most, and only at 320 dp',
@@ -228,6 +256,16 @@ describe.each([
       await render(ladder(rows))
       await layOut(LADDER)
       expect(expectWhole(LADDER, scale, [rows, rows])).toBeLessThanOrEqual(phone === 320 ? 2 : 1)
+    },
+  )
+
+  // rarer wide levels: a second line on a phone up to the one named, never a cut or a lost column
+  test.each(WIDE)(
+    '%s: every figure and head in full; a second line only up to %s dp',
+    async (_, rows, widest) => {
+      await render(ladder(rows))
+      await layOut(LADDER)
+      expect(expectWhole(LADDER, scale, [rows, rows])).toBe(phone <= widest ? 2 : 1)
     },
   )
 
@@ -270,8 +308,9 @@ describe.each([
   })
 })
 
-// The one case that fits no line: a crore-deep level on a 320 dp phone, at 9 dp in the narrowest
-// spacing. Its quantity takes a second line, never cut, and every other text keeps one.
+// A level that fits no line: a crore-deep level on a 320 dp phone, at 9 dp in the narrowest
+// spacing (WIDE holds rarer ones). Its quantity takes a second line, never cut, and every other
+// text keeps one.
 test.each([1, 1.3, 2])(
   'a crore-deep level on a 320 dp phone at font scale %s: the quantity on two lines, whole',
   async (scale) => {

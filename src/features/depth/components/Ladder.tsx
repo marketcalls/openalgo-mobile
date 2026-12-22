@@ -13,10 +13,10 @@
 //   (13 sp) and the heads (12 sp) are drawn as large as fit the phone at the OS font scale: the
 //   heads give way first, down to 9 dp, then the figures, down to 11 dp; past that the spacing
 //   narrows (8 dp between the sides where the board has 12, a level inset 2 dp where it has 6)
-//   and the figures may go under 11 dp, never under 9; a level that fits no line even so (a
-//   crore-deep level on a 320 dp phone) gives its widest figures a second line, never cut
-//   (ladderFit). Every level keeps 0.5.1's Orders column and label. A tick never resizes the
-//   ladder back and forth.
+//   and the figures may go under 11 dp, never under 9; a level that fits no line even so (a rare,
+//   very wide level on a narrow phone, such as a crore-deep one at 320 dp) gives its widest figures
+//   a second line, never cut (ladderFit). Every level keeps 0.5.1's Orders column and label. A
+//   tick never resizes the ladder back and forth.
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
