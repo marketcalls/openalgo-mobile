@@ -1379,6 +1379,7 @@ setup line where chart sync applies.
 
 **Acceptance.**
 - A chart type posts and closes More; the mark follows the page.
+- More opens at 60% of the screen; its handle takes it to full height and back.
 - Settings, Objects and Go to date close More, then open their panels.
 - Market depth opens depth, or goes back to the depth the chart was opened from.
 - With chart sync off there is no setup row (`MOB-CS-04`).

@@ -86,7 +86,7 @@ Feature: Chart
 
   @MOB-CH-06 @e2e:chart-controls.yaml @unit:src/features/chart/more.test.tsx
   Scenario: More holds the chart types and panels
-    When the trader opens More and picks Heikin Ashi
+    When the trader opens More, takes it to full height by its handle and picks Heikin Ashi
     Then the chart type changes and More marks Heikin Ashi
     And More offers Settings, Objects, Go to date, Bar replay and Market depth
     And the chart setup line is More's last row where chart sync applies
