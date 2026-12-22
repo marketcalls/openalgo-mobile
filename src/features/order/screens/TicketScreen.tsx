@@ -6,7 +6,14 @@
 // fills the ticket in but cannot review it; the reason shows over Review.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { hasEndpoint } from '~/core/capabilities/gates'
 import { ENDPOINTS } from '~/core/http/endpoints'
@@ -49,6 +56,7 @@ import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import type { Side, Strategy, TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
+import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
 import { fmtQty } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
@@ -93,6 +101,45 @@ const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 const CLOSE: IconName = { ios: 'xmark', android: 'close' }
 
+/** The head's side and symbol: mono 18 on a 28 line, 8 apart. */
+const SYMBOL_SIZE = 18
+const SYMBOL_LINE = 28
+const SIDE_GAP = 8
+/**
+ * The least a long symbol is drawn at, in dp: shrunk to fit beside the side down to here, and past
+ * it on a second line. It is never cut: the strike and the CE or PE are what the trader confirms.
+ */
+const SYMBOL_LEAST_DP = 13
+/** The head beside its line: 16 at the left, 4 at the right, the close button and the 8 before it. */
+const HEAD_LEFT = 16
+const HEAD_RIGHT = 4
+const HEAD_GAP = 8
+const CLOSE_SIZE = 44
+
+/**
+ * The head's symbol, on a line `lineWidth` dp wide beside the close button, after the side when
+ * there is one, at the OS font scale `fontScale`: 18 when it fits, else as large as fits, never
+ * under 13 dp drawn; one that does not fit at 13 dp takes a second line (see fitMonoWhole). The
+ * size and line height are in sp, as the style takes them.
+ */
+export function ticketSymbolFit(
+  symbol: string,
+  side: Side | undefined,
+  lineWidth: number,
+  fontScale: number,
+) {
+  const scale = drawnScale(fontScale)
+  const room = side ? lineWidth - monoWidth(side, SYMBOL_SIZE * scale) - SIDE_GAP : lineWidth
+  return fitMonoWhole({
+    text: symbol,
+    room,
+    base: SYMBOL_SIZE,
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
+}
+
 /**
  * The v3 order ticket's colours for one look (Paper "Order ticket / Live light" and "/ Live
  * dark"): the sheet on the overlay over the canvas, the side's 4 px rule (the head is not filled
@@ -133,9 +180,11 @@ export function TicketScreen({ params }: { params: TicketParams }) {
 /**
  * The head of the v3 ticket: a 4 px rule in the side's colour (none for a ticket that cannot
  * trade), the grabber (off iOS; iOS draws its own), the side and the symbol with the name and
- * exchange under them, and the close button.
+ * exchange under them, and the close button. The symbol shows whole (ticketSymbolFit): at 18 on
+ * one line it cut a long option symbol at its tail on a 360 dp phone, so the strike and the CE or
+ * PE went out of view on the screen where the order is confirmed (review 2026-12-22).
  */
-function OrderHead(p: {
+export function OrderHead(p: {
   side?: Side
   exchange: string
   symbol: string
@@ -146,6 +195,16 @@ function OrderHead(p: {
   const v = ticketLook(scheme)
   const sideColor = p.side === 'BUY' ? v.buy : p.side === 'SELL' ? v.sell : undefined
   const sub = p.name && p.name !== p.symbol ? `${p.name} · ${p.exchange}` : p.exchange
+  // the line's width once laid out; before, the window's less the head's insets (the form sheet
+  // spans the phone)
+  const win = useWindowDimensions()
+  const [lineWidth, setLineWidth] = useState<number | null>(null)
+  const fit = ticketSymbolFit(
+    p.symbol,
+    p.side,
+    lineWidth ?? win.width - HEAD_LEFT - HEAD_RIGHT - HEAD_GAP - CLOSE_SIZE,
+    win.fontScale,
+  )
   return (
     <View>
       {sideColor ? (
@@ -159,7 +218,7 @@ function OrderHead(p: {
       </View>
       <View testID="ticket-head" style={styles.head}>
         <View style={styles.headText}>
-          <View style={styles.headLine}>
+          <View onLayout={(e) => setLineWidth(e.nativeEvent.layout.width)} style={styles.headLine}>
             {p.side ? (
               <Text
                 testID="ticket-head-side"
@@ -168,7 +227,13 @@ function OrderHead(p: {
                 {p.side}
               </Text>
             ) : null}
-            <Text numberOfLines={1} style={[styles.mono, styles.symbol, { color: v.text }]}>
+            <Text
+              style={[
+                styles.mono,
+                styles.symbol,
+                { color: v.text, fontSize: fit.size, lineHeight: fit.lineHeight },
+              ]}
+            >
               {p.symbol}
             </Text>
           </View>
@@ -561,18 +626,19 @@ const styles = StyleSheet.create({
   head: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    paddingLeft: 16,
-    paddingRight: 4,
+    gap: HEAD_GAP,
+    paddingLeft: HEAD_LEFT,
+    paddingRight: HEAD_RIGHT,
     paddingTop: 4,
   },
   headText: { flex: 1, minWidth: 0, gap: 2, paddingTop: 6 },
-  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: SIDE_GAP },
   mono: { fontFamily: MONO_FONT },
-  side: { flexShrink: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
-  symbol: { flexShrink: 1, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  side: { flexShrink: 0, fontSize: SYMBOL_SIZE, lineHeight: SYMBOL_LINE, fontWeight: '600' },
+  // its size and line are ticketSymbolFit's (18 on 28 when it fits)
+  symbol: { flexShrink: 1, fontSize: SYMBOL_SIZE, lineHeight: SYMBOL_LINE, fontWeight: '600' },
   caption: { fontSize: 12, lineHeight: 16 },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  close: { width: CLOSE_SIZE, height: CLOSE_SIZE, alignItems: 'center', justifyContent: 'center' },
   chips: {
     paddingHorizontal: 16,
     paddingTop: 8,

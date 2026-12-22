@@ -5,13 +5,15 @@
 // dark / Trades" and "Orders / Live light / Trades" (Paper file "OpenAlgo Mobile v3", page "PaM
 // Orders"): every figure in the mono face, the symbol 14 over a 12 line, the row on the surface
 // ruled off in the grid colour, buy blue and sell orange, the quantity and price in the text
-// colour and the exchange, product, value and time muted.
+// colour and the exchange, product, value and time muted. A long symbol shows whole, as on the
+// order row (RowName): on one line it was cut at its tail at the OS font's 1.3 (review 2026-12-22).
 import { Platform, StyleSheet, View } from 'react-native'
 import type { TradeRow as Row } from '~/market/books/schemas'
 import type { InstrumentMeta } from '~/market/instruments/meta'
+import { monoWidth } from '~/ui/fitText'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
-import { pxText, qtyText, timeText } from './OrderRow'
+import { pxText, qtyText, RowName, timeText } from './OrderRow'
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
@@ -67,13 +69,12 @@ export function TradeRow({ row: r, meta }: { row: Row; meta: InstrumentMeta | un
       style={[styles.row, { backgroundColor: look.surface, borderBottomColor: look.grid }]}
     >
       <View style={[styles.line, styles.head]}>
-        <Text style={[styles.symbol, { color: look.text }]} numberOfLines={1}>
-          {r.symbol}
-        </Text>
-        <Text variant="caption" style={muted}>
-          {r.exchange}
-        </Text>
-        <View style={styles.spacer} />
+        <RowName
+          symbol={r.symbol}
+          exchange={r.exchange}
+          ink={look}
+          aside={(scale) => monoWidth(timeText(r.timestamp), 12 * scale)}
+        />
         <Text variant="caption" style={muted}>
           {timeText(r.timestamp)}
         </Text>
@@ -117,14 +118,6 @@ const styles = StyleSheet.create({
   head: { alignItems: 'center' },
   // the second line's figures share one baseline
   figures: { alignItems: 'baseline' },
-  symbol: {
-    fontFamily: MONO_FONT,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
-    flexShrink: 1,
-    minWidth: 0,
-  },
   figure: {
     fontFamily: MONO_FONT,
     fontSize: 12,

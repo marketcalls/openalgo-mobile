@@ -36,6 +36,7 @@ import {
   StyleSheet,
   TextInput,
   type TextInputProps,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -79,6 +80,7 @@ import { Banner } from '~/ui/Banner'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
+import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
 import { fmtQty } from '~/ui/format'
 import { segmentInk } from '~/ui/Segmented'
 import { Skeleton } from '~/ui/Skeleton'
@@ -90,6 +92,34 @@ import { earlierChange, MODIFIED, NOT_READ, ORDER_OUT } from '../hooks/useOrderW
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The head's side and symbol, as the order ticket's: mono 18 on a 28 line, 8 apart, 16 in. */
+const SYMBOL_SIZE = 18
+const SYMBOL_LINE = 28
+const SIDE_GAP = 8
+const HEAD_INSET = 16
+/**
+ * The least a long symbol is drawn at, in dp: shrunk to fit beside the side down to here, and past
+ * it on a second line, never cut, as on the order ticket.
+ */
+const SYMBOL_LEAST_DP = 13
+
+/**
+ * The head's symbol after the side `side`, on a line `lineWidth` dp wide at the OS font scale
+ * `fontScale`: 18 when it fits, else as large as fits, never under 13 dp drawn; one that does not
+ * fit at 13 dp takes a second line (see fitMonoWhole). In sp, as the style takes them.
+ */
+export function modifySymbolFit(symbol: string, side: Side, lineWidth: number, fontScale: number) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: symbol,
+    room: lineWidth - monoWidth(side, SYMBOL_SIZE * scale) - SIDE_GAP,
+    base: SYMBOL_SIZE,
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
+}
 
 /** The modify sheet's colours for one look: literal copies of the board's values. */
 export type ModifySheetLook = {
@@ -354,7 +384,7 @@ function Instrument({ row, me, preset, source }: { row: OrderRow; me: object } &
     const ticket = ticketOf(row, { pricetype: 'MARKET', qty: 1 })
     return (
       <>
-        <Title row={row} />
+        <ModifyHead row={row} />
         <View style={styles.body}>
           <Text testID="modify-refused">
             {issueText('unknown_instrument', { ticket, meta: 'unknown' })}
@@ -606,7 +636,7 @@ function ModifyForm({
 
   return (
     <>
-      <Title row={row} />
+      <ModifyHead row={row} />
       <View style={[styles.titleRow, { borderBottomColor: look.line }]}>
         <Text style={[styles.titleText, { color: look.text }]}>Modify order</Text>
         {mode.now ? <ModeBadge mode={mode.now} testID="modify-mode-badge" /> : null}
@@ -676,19 +706,39 @@ function ModifyForm({
   )
 }
 
-/** The head: the side in its colour beside the symbol, in mono, over the exchange, product and id. */
-function Title({ row }: { row: OrderRow }) {
+/**
+ * The head: the side in its colour beside the symbol, in mono, over the exchange, product and id.
+ * The symbol shows whole (modifySymbolFit): at 18 on one line a long option symbol was cut at its
+ * tail at the OS font's 1.3, hiding the strike and the CE or PE (review 2026-12-22).
+ */
+export function ModifyHead({ row }: { row: OrderRow }) {
   const look = useLook()
+  // the line's width once laid out; before, the window's less the head's 16s (the sheet spans the
+  // phone)
+  const win = useWindowDimensions()
+  const [lineWidth, setLineWidth] = useState<number | null>(null)
+  const fit = modifySymbolFit(
+    row.symbol,
+    row.action,
+    lineWidth ?? win.width - 2 * HEAD_INSET,
+    win.fontScale,
+  )
   return (
     <View testID="modify-head" style={styles.head}>
-      <View style={styles.headLine}>
+      <View onLayout={(e) => setLineWidth(e.nativeEvent.layout.width)} style={styles.headLine}>
         <Text
           testID="modify-head-side"
           style={[styles.mono, styles.side, { color: row.action === 'BUY' ? look.buy : look.sell }]}
         >
           {row.action}
         </Text>
-        <Text numberOfLines={1} style={[styles.mono, styles.symbol, { color: look.text }]}>
+        <Text
+          style={[
+            styles.mono,
+            styles.symbol,
+            { color: look.text, fontSize: fit.size, lineHeight: fit.lineHeight },
+          ]}
+        >
           {row.symbol}
         </Text>
       </View>
@@ -899,11 +949,12 @@ const styles = StyleSheet.create({
   grabber: { height: 10, alignItems: 'center', paddingTop: 6 },
   grabberBar: { width: 36, height: 4, borderRadius: 2 },
   // Paper head: 16 in, 4 then 6 from the grabber (no close button, so 16 on the right too).
-  head: { paddingHorizontal: 16, paddingTop: 10, gap: 2 },
-  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  head: { paddingHorizontal: HEAD_INSET, paddingTop: 10, gap: 2 },
+  headLine: { flexDirection: 'row', alignItems: 'baseline', gap: SIDE_GAP },
   mono: { fontFamily: MONO_FONT },
-  side: { flexShrink: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
-  symbol: { flexShrink: 1, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  side: { flexShrink: 0, fontSize: SYMBOL_SIZE, lineHeight: SYMBOL_LINE, fontWeight: '600' },
+  // its size and line are modifySymbolFit's (18 on 28 when it fits)
+  symbol: { flexShrink: 1, fontSize: SYMBOL_SIZE, lineHeight: SYMBOL_LINE, fontWeight: '600' },
   caption: { fontSize: 12, lineHeight: 16 },
   // Paper status row: 8 over, 12 under, 16 in, over a hairline.
   titleRow: {

@@ -1,6 +1,6 @@
 // The one-line mono text's size, reckoned in JS (React Native 0.88's layout never reads
 // minimumFontScale, so a text with adjustsFontSizeToFit shrinks without a floor and is never cut).
-import { drawnScale, fitMonoSize, MONO_EM, monoWidth } from './fitText'
+import { drawnScale, fitMonoSize, fitMonoWhole, MONO_EM, monoWidth } from './fitText'
 
 /** The mono face's widest glyph: Menlo 0.602 em (CoreText); Android's monospace is 0.600. */
 const MENLO_EM = 0.602
@@ -58,6 +58,33 @@ describe('fitMonoSize', () => {
         const sp = fitMonoSize({ ...base, text: '-₹12,34,56,78,90,12,345.60', room, scale })
         expect([scale, room, sp]).toEqual([scale, room, 18])
       }
+    }
+  })
+
+  test('a text that must show whole: one line while it fits, else its floor and more lines', () => {
+    const at = (room: number, scale: number) =>
+      fitMonoWhole({
+        text: 'BANKNIFTY30DEC2658000PE',
+        room,
+        base: 18,
+        floor: 13 / scale,
+        line: 28,
+        scale,
+      })
+    // fits at its size, and shrunk to fit: one line, its own line height
+    expect(at(400, 1)).toEqual({ size: 18, oneLine: true, lineHeight: 28 })
+    for (const scale of [1, 1.3]) {
+      const fit = at(220, scale)
+      expect(fit.oneLine).toBe(true)
+      expect(fit.lineHeight).toBe(28)
+      expect(monoWidth('BANKNIFTY30DEC2658000PE', fit.size * scale)).toBeCloseTo(220, 6)
+    }
+    // past the floor: the floor, and lines as tall for 13 as 28 is for 18
+    for (const scale of [1, 1.3]) {
+      const fit = at(150, scale)
+      expect(fit.size * scale).toBeCloseTo(13, 9)
+      expect(fit.oneLine).toBe(false)
+      expect(fit.lineHeight).toBe(Math.round((fit.size * 28) / 18))
     }
   })
 

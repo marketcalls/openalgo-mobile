@@ -3,7 +3,9 @@
 // far as it must (to about 4 pt) and is never ellipsized (review 2026-12-22). So a text that must
 // stay on one line takes its size from here, from the width it has and an estimate of its glyphs
 // that errs wide, with its floor applied here too; past the floor, the text's own numberOfLines
-// and ellipsizeMode cut it.
+// and ellipsizeMode cut it. A text that must show whole, as the symbol an order is confirmed by,
+// takes its size from fitMonoWhole instead and sets no numberOfLines: past the floor it takes a
+// second line, never cut.
 // Only the mono face is estimated: the texts sized here are drawn in it, where every glyph has the
 // same advance.
 
@@ -50,4 +52,22 @@ export function fitMonoSize(p: {
   const n = glyphs(p.text)
   const fits = n === 0 ? p.base : (p.room - SPARE_DP) / (n * MONO_EM * (1 + SPARE_RATIO) * p.scale)
   return Math.max(Math.min(p.base, fits), Math.min(p.floor, p.base))
+}
+
+/**
+ * A mono text that must show whole: its size as fitMonoSize reckons it, whether by the estimate it
+ * fits one line there, and its line height. On one line it keeps `line`, its line height at
+ * `base`, so the line it sits in does not move as it shrinks; one that does not fit (it is at its
+ * floor) takes more lines, each as tall for its size as `line` is for `base`. Such a text sets no
+ * numberOfLines.
+ */
+export function fitMonoWhole(p: Parameters<typeof fitMonoSize>[0] & { line: number }): {
+  size: number
+  lineHeight: number
+  oneLine: boolean
+} {
+  const size = fitMonoSize(p)
+  // the size that fills the room is reckoned from it, so a hair's rounding is let through
+  const oneLine = monoWidth(p.text, size * p.scale) <= p.room + 1e-6
+  return { size, oneLine, lineHeight: oneLine ? p.line : Math.round((size * p.line) / p.base) }
 }

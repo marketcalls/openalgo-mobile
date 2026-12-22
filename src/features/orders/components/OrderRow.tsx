@@ -7,18 +7,35 @@
 // "PaM Orders"): every figure in the mono face, the symbol 14 over a 12 line, the row ruled off in
 // the grid colour, an expanded row on the raised ground, buy blue and sell orange, and the status
 // a raised pill whose dot carries its colour (working grey, complete green, rejected red).
-import type { ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+// A long symbol shows whole (RowName): on one line beside the exchange and the pill it was cut at
+// its tail on a 360 dp phone, so an option lost its strike and its CE or PE (review 2026-12-22).
+import { type ReactNode, useState } from 'react'
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { isWorking, type OrderRow as Row } from '~/market/books/schemas'
 import type { InstrumentCache } from '~/market/instruments/cache'
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
+import { drawnScale, fitMonoWhole, monoWidth } from '~/ui/fitText'
 import { fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The row's symbol (mono 14 on a 20 line) and figures (mono 12), 8 apart, 16 in from each side. */
+const SYMBOL_SIZE = 14
+const SYMBOL_LINE = 20
+const FIGURE_SIZE = 12
+const GAP = 8
+const ROW_INSET = 16
+/**
+ * The least a long symbol is drawn at, in dp: the size of the figures under it. Shrunk to fit down
+ * to here, and past it on a second line, never cut.
+ */
+const SYMBOL_LEAST_DP = 12
+/** The status pill beside its word: 8 at each side, its 1 dp line, the dot and the 6 after it. */
+const PILL_CHROME = 2 * 8 + 2 * 1 + 6 + 6
 
 /** The order row's colours for one look: literal copies of the board's values. */
 export type OrderRowLook = {
@@ -134,6 +151,70 @@ export function timeText(ts: string): string {
 const statusLabel = (s: string) => (s ? `${s[0]?.toUpperCase()}${s.slice(1)}` : '--')
 
 /**
+ * A row's symbol in a name `nameWidth` dp wide (the symbol, the exchange after it, and the gap that
+ * keeps the exchange 16 dp off what follows, as the spacer did), at the OS font scale `fontScale`:
+ * 14 when it fits, else as large as fits, never under 12 dp drawn; one that does not fit at 12 dp
+ * takes a second line (see fitMonoWhole). In sp, as the style takes them.
+ */
+export function rowSymbolFit(
+  symbol: string,
+  exchange: string,
+  nameWidth: number,
+  fontScale: number,
+) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: symbol,
+    room: nameWidth - 2 * GAP - monoWidth(exchange, FIGURE_SIZE * scale),
+    base: SYMBOL_SIZE,
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
+}
+
+/**
+ * The row's name: the symbol, whole (rowSymbolFit), and the exchange after it, in the room the line
+ * leaves beside what follows it (the pill, or a trade's time). Before the row is laid out, that
+ * room is the window's less the row's 16s, the gap and `aside`, what follows, in dp at the drawn
+ * font scale.
+ */
+export function RowName(p: {
+  symbol: string
+  exchange: string
+  ink: { text: string; text3: string }
+  aside: (scale: number) => number
+}) {
+  const win = useWindowDimensions()
+  const [width, setWidth] = useState<number | null>(null)
+  const fit = rowSymbolFit(
+    p.symbol,
+    p.exchange,
+    width ?? win.width - 2 * ROW_INSET - GAP - p.aside(drawnScale(win.fontScale)),
+    win.fontScale,
+  )
+  return (
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[styles.line, styles.head, styles.name]}
+    >
+      <Text
+        style={[
+          styles.symbol,
+          { color: p.ink.text, fontSize: fit.size, lineHeight: fit.lineHeight },
+        ]}
+      >
+        {p.symbol}
+      </Text>
+      <Text variant="caption" style={[styles.figure, { color: p.ink.text3 }]}>
+        {p.exchange}
+      </Text>
+      <View style={styles.spacer} />
+    </View>
+  )
+}
+
+/**
  * The board's status tones (StatusPill): working (open, pending, trigger pending), done
  * (complete), failed (rejected), off (cancelled, expired) and unknown (any other word).
  */
@@ -217,13 +298,12 @@ export function OrderRow(p: {
         style={styles.row}
       >
         <View style={[styles.line, styles.head]}>
-          <Text style={[styles.symbol, { color: look.text }]} numberOfLines={1}>
-            {r.symbol}
-          </Text>
-          <Text variant="caption" style={muted}>
-            {r.exchange}
-          </Text>
-          <View style={styles.spacer} />
+          <RowName
+            symbol={r.symbol}
+            exchange={r.exchange}
+            ink={look}
+            aside={(scale) => PILL_CHROME + monoWidth(statusLabel(r.status), FIGURE_SIZE * scale)}
+          />
           <StatusPill row={r} testID={`order-status-${id}`} />
         </View>
         <View style={[styles.line, styles.figures]}>
@@ -265,22 +345,25 @@ const styles = StyleSheet.create({
   // the board's 1 dp rule in the grid colour under each row
   wrap: { borderBottomWidth: 1 },
   // 12 dp above and below, 16 at the sides, 6 between the two lines; at least a 56 dp target
-  row: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, gap: 6 },
-  line: { flexDirection: 'row', gap: 8 },
+  row: { minHeight: 56, paddingHorizontal: ROW_INSET, paddingVertical: 12, gap: 6 },
+  line: { flexDirection: 'row', gap: GAP },
   head: { alignItems: 'center' },
+  // the symbol and the exchange, in all the line leaves beside the pill or the time
+  name: { flex: 1, minWidth: 0 },
   // the second line's figures share one baseline
   figures: { alignItems: 'baseline' },
+  // its size and line are rowSymbolFit's (14 on 20 when it fits)
   symbol: {
     fontFamily: MONO_FONT,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: SYMBOL_SIZE,
+    lineHeight: SYMBOL_LINE,
     fontWeight: '600',
     flexShrink: 1,
     minWidth: 0,
   },
   figure: {
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: FIGURE_SIZE,
     lineHeight: 16,
     fontVariant: ['tabular-nums'],
   },
