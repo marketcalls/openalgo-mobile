@@ -6,9 +6,9 @@
 // screen or a large font Draw, Indicators and More are icons with their names; BUY and SELL keep
 // their words, the symbol shrinks and past its least size is cut in the middle, and nothing
 // scrolls sideways. A control whose handler is absent is text (the symbol, the interval) or left
-// out (Draw, More). The symbol and the interval read as they show (a flow matches the interval's
-// words), Draw, Indicators and More by name. The symbol opens symbol search for this chart, whose
-// pick the chart shows in place (design 8.5).
+// out (Draw, More). The symbol reads whole, however it is cut, and the interval as it shows (a
+// flow matches the interval's words), Draw, Indicators and More by name. The symbol opens symbol
+// search for this chart, whose pick the chart shows in place (design 8.5).
 // The v3 look is the component "MobileChartBar" (CaE9) on the boards "Chart / Live dark" and
 // "Chart / Live light" (Paper file "OpenAlgo Mobile v3", page "PaL Chart"): a 52 dp bar on the
 // overlay ground inside a 1 dp line, radius 8, with the board's drop shadow; the symbol 13 in the
@@ -23,11 +23,14 @@
 // - The divider keeps 4 dp either side on top of the 2 dp gap (the board has the gap only), so a
 //   tap meant for Indicators does not land on BUY (anti-goal 1).
 // - The board draws the symbol whole at 13. Here it shrinks to fit beside the interval, down to 11
-//   dp drawn, and only past that is it cut, in the middle, never at its tail, so an option keeps
-//   its CE or PE in view (the overlay line above shows the whole symbol). At 13 on one line with
-//   the default ellipsis, the bar drew "RELIAN… 15m" on a 411 dp phone at font 1.0 (emulator,
-//   2026-12-22). The bar reckons the size itself (barSymbolSize): React Native 0.88's layout never
-//   reads minimumFontScale, so adjustsFontSizeToFit could not be given a floor (src/ui/fitText.ts).
+//   dp drawn, and only past that is it cut, in the middle, never at its tail (the overlay line
+//   above shows the whole symbol). At 13 on one line with the default ellipsis, the bar drew
+//   "RELIAN… 15m" on a 411 dp phone at font 1.0 (emulator, 2026-12-22). The bar reckons the size
+//   itself (barSymbolSize): React Native 0.88's layout never reads minimumFontScale, so
+//   adjustsFontSizeToFit could not be given a floor (src/ui/fitText.ts). An option is cut by the
+//   bar (barSymbolDrawn), keeping its CE or PE wherever two glyphs fit and its strike whole or
+//   none of it; any other symbol by the platform's middle ellipsis. Either way the symbol is named
+//   whole, as it read at v0.5.1.
 // - The board draws no disabled control. Before the page is ready a control's word or icon takes
 //   the edge grey at full strength on the raised plate (the chart sheets' disabled plate), tools
 //   out or not, and a word drops to 400. 0.3.0 faded the whole control to 40%; text 3, held to
@@ -36,11 +39,11 @@
 import { type JSX, useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
-import { drawnScale, fitMonoSize, monoWidth } from '~/ui/fitText'
+import { drawnScale, fitMonoSize, monoGlyphs, monoWidth } from '~/ui/fitText'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
-import { barCompact, ORDER_COOLDOWN_MS } from '../model/bar'
+import { barCompact, barSymbolText, ORDER_COOLDOWN_MS } from '../model/bar'
 
 /** The bar's words grow with the OS font only this far (ux-bar G9). */
 const MAX_SCALE = 1.3
@@ -69,7 +72,7 @@ const INTERVAL_SIZE = 12
  * The least the symbol is drawn at, in dp, whatever the OS font scale: 11, the least the depth
  * ladder draws a figure at. At 11 dp an eight-letter NSE symbol shows whole beside a three-letter
  * interval on a 411 dp phone at font 1.0 (Draw, Indicators and More as words). Past it the symbol
- * is cut in the middle.
+ * is cut in the middle (barSymbolDrawn).
  */
 const SYMBOL_LEAST_DP = 11
 /** Draw, Indicators and More: at least 40 wide, a plate 6 in at each side, an icon or a word. */
@@ -119,10 +122,15 @@ export function barTitleWidth(width: number, fontScale: number, shown: BarShown)
   return bar - parts.reduce((sum, w) => sum + w, 0) - BAR_GAP * parts.length
 }
 
+/** The symbol's room, in dp: the title less the 6 before it and the interval's target after it. */
+function symbolRoom(interval: string, titleWidth: number, scale: number): number {
+  return titleWidth - TITLE_INDENT - 2 * INTERVAL_PAD - monoWidth(interval, INTERVAL_SIZE * scale)
+}
+
 /**
  * The symbol's size, in sp as the style takes it, in a title `titleWidth` dp wide at the OS font
  * scale `fontScale`, beside the interval as it reads (`interval`): 13 when it fits, else as large
- * as fits, never under 11 dp drawn; past that it is cut in the middle (see SYMBOL_LEAST_DP).
+ * as fits, never under 11 dp drawn; past that it is cut in the middle (see barSymbolDrawn).
  */
 export function barSymbolSize(
   symbol: string,
@@ -131,15 +139,30 @@ export function barSymbolSize(
   fontScale: number,
 ): number {
   const scale = drawnScale(fontScale, MAX_SCALE)
-  const room =
-    titleWidth - TITLE_INDENT - 2 * INTERVAL_PAD - monoWidth(interval, INTERVAL_SIZE * scale)
   return fitMonoSize({
     text: symbol,
-    room,
+    room: symbolRoom(interval, titleWidth, scale),
     base: SYMBOL_SIZE,
     floor: SYMBOL_LEAST_DP / scale,
     scale,
   })
+}
+
+/**
+ * What the symbol's text holds, as barSymbolSize sizes it: the whole symbol where it fits; past
+ * the floor an option is cut to the glyphs that surely fit its room, keeping its CE or PE and its
+ * strike whole or none of it (barSymbolText), and anything else stays whole for the platform's
+ * middle ellipsis, which measures its glyphs exactly.
+ */
+export function barSymbolDrawn(
+  symbol: string,
+  interval: string,
+  titleWidth: number,
+  fontScale: number,
+): string {
+  const scale = drawnScale(fontScale, MAX_SCALE)
+  const size = barSymbolSize(symbol, interval, titleWidth, fontScale)
+  return barSymbolText(symbol, monoGlyphs(symbolRoom(interval, titleWidth, scale), size * scale))
 }
 
 const DRAW: IconName = { ios: 'pencil.and.outline', android: 'draw' }
@@ -277,16 +300,20 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
   const titleWidth =
     laidOut?.parts === parts ? laidOut.width : barTitleWidth(width, fontScale, shown)
   const symbolSize = barSymbolSize(p.symbol, interval, titleWidth, fontScale)
+  const symbolShown = barSymbolDrawn(p.symbol, interval, titleWidth, fontScale)
 
+  // named whole however it is cut, as at v0.5.1; the middle ellipsis is the platform's own cut of
+  // any symbol but an option, and a backstop for an option's, which surely fits
   const symbolText = (
     <Text
       testID={p.onSymbol ? undefined : 'chart-bar-symbol'}
+      accessibilityLabel={p.symbol}
       numberOfLines={1}
       ellipsizeMode="middle"
       maxFontSizeMultiplier={MAX_SCALE}
       style={[styles.symbol, { color: look.text, fontSize: symbolSize }]}
     >
-      {p.symbol}
+      {symbolShown}
     </Text>
   )
   const intervalText = (
@@ -316,6 +343,7 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
           <Pressable
             testID="chart-bar-symbol"
             accessibilityRole="button"
+            accessibilityLabel={p.symbol}
             accessibilityHint={SYMBOL_HINT}
             hitSlop={SLOP}
             onPress={p.onSymbol}
