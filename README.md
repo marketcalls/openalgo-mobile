@@ -153,7 +153,7 @@ Key page): signed-in devices use it on the server and never see it.
   order and position lines (`src/dom/chart/trading/lines.ts`). Profit green and loss red on P&L,
   the day's change and the chart's candles, wicks and last-price tag (`src/dom/chart/theme.ts`).
   LIVE in the Badge's danger tone (the loss fill) on StatusBadges, every review's ModeBadge, the
-  chart overlay, the option chain header and the tool header; ANALYZE on the accent. A chosen
+  chart overlay, the option chain header, the tool header and Arbitrage's header; ANALYZE on the accent. A chosen
   segment takes one selected look (`segmentInk`, `src/ui/Segmented.tsx`: accent soft, accent edge,
   accent word); a chosen side fills in its own colour. Most screens set figures in the platform's
   monospaced face (Menlo on iOS, `monospace` on Android) and the rest in tabular digits, since
@@ -167,7 +167,9 @@ Key page): signed-in devices use it on the server and never see it.
   in-the-money halves on the warning soft fill. The chart symbol and the Portfolio total take a
   size worked out in JS (`src/ui/fitText.ts`), as the new architecture ignores
   `minimumFontScale`; a long option symbol on the chart shrinks and, past its floor, is cut in the
-  middle, never at its strike or CE/PE.
+  middle, never at its strike or CE/PE. The order, modify and GTT tickets, the orders and trades
+  rows, a tool's held order and Arbitrage's trade sheet shrink a long symbol to a floor, then give
+  it a second line, never cutting it.
 - **A rejected order** shows an error mark in the loss colour on the result card, never the
   success tick (`src/features/order/components/ResultView.tsx`).
 - **Over a 0.5.1, 0.5.0 or 0.4.0 install**: 0.6.0 installs over it (same package and
