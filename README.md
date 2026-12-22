@@ -28,7 +28,7 @@ entered.
 | `dev/mock-server/` | A local OpenAlgo-compatible server (REST and WebSocket) for development and tests |
 | `scripts/` | Build helpers: theme token generation, openalgo sync, bundle budgets, pre-commit check |
 | `test/` | Test helpers, fixtures, `compat` tests (against the mock) and `real` tests (against a real server) |
-| `openalgo.ref` | The pinned `marketcalls/openalgo` commit the theme tokens come from |
+| `openalgo.ref` | The pinned `marketcalls/openalgo` commit whose frontend the tool pages run, and from which `src/ui/tokens.ts` is generated (the app's colours are `src/ui/v3-tokens.ts`) |
 | `spike/` | The earlier performance spike, kept for reference; it has its own README |
 | `docs/superpowers/` | The design and plans |
 
@@ -160,16 +160,44 @@ Key page): signed-in devices use it on the server and never see it.
   the design's Mona Sans and Geist Mono are not bundled.
 - **Readability and fit**: text held to 4.5:1 in both looks (`src/ui/contrast.ts` in the look
   tests), a disabled control's label at 3:1 or more, and 44 dp targets. Market depth fits its
-  columns to the phone (`src/features/depth/components/ladderFit.ts`): the heads give way to 9 dp,
-  then the figures to 11 dp, then the Orders column (each level's accessibility label then says
-  its orders), and a column only widens, per instrument and level count, so a tick never resizes
-  the ladder. The option chain's ATM strike sits in accent soft inside an accent edge and the
-  in-the-money halves on the warning soft fill. The chart symbol and the Portfolio total take a
+  columns to the phone (`src/features/depth/components/ladderFit.ts`) and always draws 0.5.1's
+  columns, Orders included, each level's accessibility label 0.5.1's "Sell at <price>" or "Buy at
+  <price>": the heads give way to 9 dp, then the figures to 11 dp in the board's spacing; then the
+  spacing narrows (8 dp between the sides, 2 dp insets, columns 4 apart) and the figures may go
+  down to 9 dp, never under. On a narrow phone a very wide level can give a figure a second line
+  rather than lose a digit: on 320 dp a crore-deep quantity, or a six-figure price or five-figure
+  orders in a busy book; on 360 dp rarer still, such as a 12-crore quantity beside five-figure
+  orders; none of the books swept wraps at 411 dp (`Ladder.fit.test.tsx`). A column only widens,
+  per instrument and level count, so a tick never narrows the ladder (it holds still unless a
+  wider figure arrives), and the day's totals sit as far apart as the ladder's two sides (12 dp,
+  or 8 when the ladder narrows). The option chain's ATM strike sits in accent soft inside an
+  accent edge and the in-the-money halves on the warning soft fill. Text that must fit takes a
   size worked out in JS (`src/ui/fitText.ts`), as the new architecture ignores
-  `minimumFontScale`; a long option symbol on the chart shrinks and, past its floor, is cut in the
-  middle, never at its strike or CE/PE. The order, modify and GTT tickets, the orders and trades
-  rows, a tool's held order and Arbitrage's trade sheet shrink a long symbol to a floor, then give
-  it a second line, never cutting it.
+  `minimumFontScale`:
+  - The Portfolio total shrinks to stay on one line.
+  - The chart's top line, the order, modify and GTT tickets and the orders and trades rows shrink
+    a long symbol to a floor (12 dp drawn on the chart's line), then give it a second line, never
+    cutting it. A tool's held order does the same with its head, the side and the symbol as one
+    line (`heldHeadFit`), never under 13 dp drawn.
+  - The chart's bottom bar shrinks its symbol beside the interval, down to 11 dp, and past that
+    cuts it in the middle, never at its end. An option is cut by the bar (`barSymbolText`,
+    `src/features/chart/model/bar.ts`): its CE or PE first, then its strike whole or none of it,
+    then as much of its start as fits, so a call and its put never look alike wherever any of it
+    shows; any other symbol takes Android's even middle cut. The bar names the symbol whole to a
+    screen reader, as in 0.5.1. On 360 dp it still cuts an 8-letter symbol, and on 320 dp it has
+    room only for "…", as 0.5.1 had.
+  - Arbitrage's trade sheet moves a leg's bid and ask under its head when the head or the contract
+    would not fit beside them (`legsStack`), and there the contract wraps rather than being cut.
+    The scanner rows size both legs' mids to show whole (`midsFit`, `SpreadRow.tsx`): a row
+    widens its mids into the underlying's spare room, or, where it has none, shrinks them, never
+    under 12 dp drawn, and past that gives them a second line. The header puts the "Feed: …" tag
+    on its own line under the row (`arb-conn-line`) where the row cannot hold the widest feed tag
+    beside the title and the plate (320 dp with a LIVE or ANALYZE plate, 360 dp at font 2.0 with
+    ANALYZE); the choice ignores the feed's state, so the header does not move as the feed
+    changes.
+  - React Native on Android rounds a text's size up to whole pixels (`TextAttributeProps.kt`: 12
+    sp is drawn at 32 px, not 31.5, at a 2.625 density), so a zone sized exactly to its glyphs can
+    overflow by a pixel; `fitText`'s spare (3% plus 2 dp) covers that at common densities.
 - **A rejected order** shows an error mark in the loss colour on the result card, never the
   success tick (`src/features/order/components/ResultView.tsx`).
 - **Over a 0.5.1, 0.5.0 or 0.4.0 install**: 0.6.0 installs over it (same package and
@@ -385,7 +413,7 @@ any script does.
 | `npm run test:scripts` | Tests for `scripts/` and `dev/` (node test runner) |
 | `npm run test:compat` | App services against the mock server |
 | `npm run boundaries` | Import boundaries (dependency-cruiser) |
-| `npm run tokens:check` | Generated theme tokens match the pinned openalgo web source |
+| `npm run tokens:check` | The generated `src/ui/tokens.ts` matches the pinned openalgo web source |
 | `npm run export` then `npm run bundles` | Production bundles build and stay inside the size budgets |
 
 CI also runs `expo install --check`, `expo-doctor`, gitleaks (git history and the
@@ -452,8 +480,11 @@ The builder never handles the key. Do this once, on your own machine:
 
 ## Bumping the openalgo ref
 
-The theme tokens are generated from the OpenAlgo web frontend at the commit in
-`openalgo.ref`, and the tool pages run that frontend's source. To move to a newer commit:
+The tool pages run the OpenAlgo web frontend's source at the commit in `openalgo.ref`, and
+`npm run tokens` generates `src/ui/tokens.ts` from that frontend's CSS. Since 0.6.0 the app's
+colours come from `src/ui/v3-tokens.ts`, written by hand from the v3 design, and nothing in the
+app reads the generated `tokens.ts`: a new ref changes the tool pages, not the app's colours, and
+`tokens:check` only keeps the generated file in step. To move to a newer commit:
 
 1. Put the new commit SHA in `openalgo.ref`.
 2. Run `npm run sync-openalgo -- --extract` (finds the commit in your local `../openalgo`
