@@ -96,6 +96,8 @@ export function DepthPanel({ exchange, symbol, onLevel, onLadderTop }: Props) {
         >
           {d.hasBook ? (
             <Ladder
+              instrument={`${exchange}:${symbol}`}
+              levels={d.levels}
               bids={d.rows.bids}
               asks={d.rows.asks}
               disabled={d.blocked || viewOnly}
