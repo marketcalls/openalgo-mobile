@@ -2,7 +2,8 @@
 
 The owner asked on 3 Dec 2026 "can we now publish openalgo mobile app in google console?" and
 answered Claude's split of the work with "yes, start your part now". This folder is Claude's part
-of the paperwork. The listing is not published.
+of the paperwork. The listing is published: the app has been live on Google Play since 4 Dec 2026
+(0.4.0), and 0.5.1 since 8 Dec 2026.
 
 The owner's decisions of 4 Dec 2026:
 

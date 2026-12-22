@@ -30,6 +30,7 @@ entered.
 | `test/` | Test helpers, fixtures, `compat` tests (against the mock) and `real` tests (against a real server) |
 | `openalgo.ref` | The pinned `marketcalls/openalgo` commit whose frontend the tool pages run, and from which `src/ui/tokens.ts` is generated (the app's colours are `src/ui/v3-tokens.ts`) |
 | `spike/` | The earlier performance spike, kept for reference; it has its own README |
+| `docs/` | The docs index, `docs/README.md`: the PRD, the BDD specification, release notes, Play and design docs |
 | `docs/superpowers/` | The design and plans |
 
 ## Setup
