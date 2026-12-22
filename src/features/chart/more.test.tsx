@@ -90,3 +90,17 @@ test('Settings, Objects and Go to date always; Market depth only when asked; the
   expect(b.calls.onSetupLine).toHaveBeenCalledTimes(1)
   expect(b.calls.onClose).toHaveBeenCalledTimes(2)
 })
+
+// The e2e flow chart-controls takes the sheet to full height before it scrolls to a type: at its
+// first snap the list starts at the screen's middle, where a centred row sits under the header
+// (runs 51007278260, 51034928349). The sheet opens at that first snap, its handle a button.
+test('the sheet opens at its first snap and its handle takes it to full height', async () => {
+  const { ui, calls } = sheet()
+  await render(ui)
+  const handle = () => screen.getByTestId('chart-more-sheet-handle')
+  expect(handle()).toHaveAccessibleName('Expand')
+  await fireEvent.press(handle())
+  expect(handle()).toHaveAccessibleName('Collapse')
+  expect(calls.onClose).not.toHaveBeenCalled()
+  expect(screen.getByTestId('chart-more-type-HEIKIN-ASHI')).toBeOnTheScreen()
+})
