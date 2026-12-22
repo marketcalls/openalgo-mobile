@@ -50,3 +50,21 @@ export function headWidth(word: string, dp: number): number {
   if (ems === undefined) throw new Error(`no advance measured for the head "${word}"`)
   return ems * dp
 }
+
+/**
+ * The lines `s` takes drawn at `dp` in a column `room` dp wide, broken between any two glyphs: how
+ * Android and iOS wrap a figure, which has no space to break at, too wide for its column.
+ */
+export function linesOf(s: string, dp: number, room: number): number {
+  let lines = 1
+  let used = 0
+  for (const ch of s) {
+    const w = figureWidth(ch, dp)
+    if (used > 0 && used + w > room) {
+      lines += 1
+      used = 0
+    }
+    used += w
+  }
+  return lines
+}

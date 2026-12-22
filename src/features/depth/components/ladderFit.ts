@@ -1,10 +1,15 @@
-// How large the depth ladder draws its figures and heads, and how wide its columns are, so every
-// figure and head shows in full on the phone at the OS font scale (reviews 2026-12-21 and -22).
+// How large the depth ladder draws its figures and heads, how wide its columns are and how far
+// apart, so every figure and head shows in full on the phone at the OS font scale (reviews
+// 2026-12-21 and -22). The ladder always draws 0.5.1's columns, Bid or Offer, Orders and Qty, with
+// every level's price, orders and quantity.
 // - The figures aim at the board's 13 sp and the heads at its 12 sp, times the OS font scale.
-// - The heads give way first, down to 9 dp; past that the figures shrink, down to 11 dp.
-// - If a level does not fit with its heads at 9 dp and its figures at 11 dp, the Orders column
-//   goes (its head and both sides' orders: each level's label says them instead), and the ladder
-//   is fitted again; only then may the figures go under 11 dp, and never under 9.
+// - The heads give way first, down to 9 dp; past that the figures shrink, down to 11 dp, in the
+//   board's spacing: 12 dp between the sides, a level inset 6 dp at each end, its columns 6 apart.
+// - If a level does not fit so, the spacing narrows (8 between the sides, 2 at each end, 4 between
+//   columns) and the figures are drawn as large as fit there, down to 9 dp, never under.
+// - If a level does not fit even then (a 320 dp phone and a crore-deep level), its widest columns
+//   narrow until it does and their figures take a second line, never cut (the way the tickets give
+//   a long symbol a second line past its floor; 0.5.1's ladder wrapped too).
 // - A head is never larger beside its figures than the board draws it (12 over 13).
 // Both sides share one fit, so the columns line up across the ladder; the Ladder fits the widest
 // figures it has seen for the instrument at its level count (widen), so a tick never resizes it.
@@ -15,16 +20,17 @@ export const HEAD_SIZE = 12
 export const HEAD_TRACKING = 0.06
 /** The least a head is drawn at (dp), whatever the font scale. */
 const HEAD_FLOOR = 9
-/** The least a figure is drawn at (dp) while its level shows its orders, and the least at all. */
+/** The least a figure is drawn at (dp) in the board's spacing, and the least at all. */
 const FIGURE_FLOOR = 11
 const FIGURE_LEAST = 9
 /**
- * The space between the two sides (the board's 12), a level's inset at each end, and the least
- * space between two of its columns: Ladder.tsx draws with these.
+ * The space between the two sides, a level's inset at each end, and the least space between two of
+ * its columns (dp): the board's (12, and its levels' 6 and 6), and the narrowest the ladder takes
+ * where those leave its figures under 11 dp (0.5.1's 8 between the sides).
  */
-export const SIDE_GAP = 12
-export const CELL_PAD = 6
-const COLUMN_GAP = 6
+type Spacing = { side: number; pad: number; gap: number }
+const BOARD: Spacing = { side: 12, pad: 6, gap: 6 }
+const TIGHT: Spacing = { side: 8, pad: 2, gap: 4 }
 /** The sizes tried, in dp: the board's, then each quarter dp under it. */
 const STEP = 0.25
 
@@ -77,19 +83,28 @@ export function widen(seen: LadderFigures, figures: LadderFigures): LadderFigure
   return grew ? next : seen
 }
 
-/** The ladder's type sizes (sp, before the OS font scale) and its columns' widths (dp). */
+/** The ladder's columns, each level's and the heads'. */
+type Column = 'price' | 'orders' | 'qty'
+
+/** The ladder's type sizes (sp, before the OS font scale), spacing and columns' widths (dp). */
 export type LadderFit = {
   figure: number
   head: number
-  /** False once a level cannot fit its orders: no Orders head, no orders figures. */
-  showOrders: boolean
-  /** A level's columns, spread across it with what is left between them (orders 0 if dropped). */
+  /** The space between the two sides, and a level's (and the heads') inset at each end. */
+  sideGap: number
+  pad: number
+  /** A level's columns, spread across it with what is left between them. */
   price: number
   orders: number
   qty: number
   /** The heads' columns: the orders head ends where the orders end, reaching left if wider. */
   priceHead: number
   ordersHead: number
+  /**
+   * The columns narrower than their widest figure, as only a level too wide at 9 dp in the
+   * narrowest spacing has: there a figure takes a second line rather than be cut.
+   */
+  wraps: Record<Column, boolean>
 }
 
 /** A size to try: in sp, as the style takes it, and in dp, as it is drawn. */
@@ -116,58 +131,89 @@ function sizes(sp: number, floor: number, fontScale: number): Size[] {
 }
 
 /**
- * The sizes and columns that keep every figure and head of the book in full in a ladder `width` dp
- * wide at the OS font scale (see the top of this file).
+ * The sizes, spacing and columns that keep every figure and head of the book in full in a ladder
+ * `width` dp wide at the OS font scale (see the top of this file).
  */
 export function ladderFit(width: number, fontScale: number, figures: LadderFigures): LadderFit {
-  const inner = (width - SIDE_GAP) / 2 - 2 * CELL_PAD
-  const P = widestEms(figures.price)
-  const O = widestEms(figures.orders)
-  const Q = widestEms(figures.qty)
-  const dp = (ems: number, s: Size) => Math.ceil(ems * s.sp * fontScale)
+  const ems: Record<Column, number> = {
+    price: widestEms(figures.price),
+    orders: widestEms(figures.orders),
+    qty: widestEms(figures.qty),
+  }
+  const dp = (e: number, s: Size) => Math.ceil(e * s.sp * fontScale)
 
-  const layout = (orders: boolean, f: Size, h: Size) => {
-    const o = orders ? dp(O, f) : 0
-    const qty = Math.max(dp(Q, f), dp(HEAD_EMS.Qty, h))
-    const ordersHead = orders ? Math.max(o, dp(HEAD_EMS.Orders, h)) : 0
+  /**
+   * A level's columns in `spacing` with its figures at `f` and its heads at `h`, no figure column
+   * wider than `cap` dp (its figures wrap past it), and whether they fit the level.
+   */
+  const layout = (spacing: Spacing, f: Size, h: Size, cap = Number.POSITIVE_INFINITY) => {
+    const need = { price: dp(ems.price, f), orders: dp(ems.orders, f), qty: dp(ems.qty, f) }
+    const o = Math.min(need.orders, cap)
+    const qty = Math.max(Math.min(need.qty, cap), dp(HEAD_EMS.Qty, h))
+    const ordersHead = Math.max(o, dp(HEAD_EMS.Orders, h))
     // the price as wide as its widest figure, or as the heads over it and the orders need, so the
     // heads' columns add up to the levels' and the orders head ends where the orders end; the
     // levels and heads spread their columns, so what is left lies evenly between them
-    const price = Math.max(dp(P, f), dp(Math.max(HEAD_EMS.Bid, HEAD_EMS.Offer), h) + ordersHead - o)
-    const used = price + o + qty + (orders ? 2 : 1) * COLUMN_GAP
-    return { price, orders: o, qty, priceHead: price + o - ordersHead, ordersHead, used }
+    const price = Math.max(
+      Math.min(need.price, cap),
+      dp(Math.max(HEAD_EMS.Bid, HEAD_EMS.Offer), h) + ordersHead - o,
+    )
+    const used = price + o + qty + 2 * spacing.gap
+    const inner = (width - spacing.side) / 2 - 2 * spacing.pad
+    return {
+      price,
+      orders: o,
+      qty,
+      priceHead: price + o - ordersHead,
+      ordersHead,
+      fits: used <= inner,
+      wraps: { price: need.price > price, orders: need.orders > o, qty: need.qty > qty },
+    }
   }
-  const fits = (orders: boolean, f: Size, h: Size) => layout(orders, f, h).used <= inner
 
   const heads = sizes(HEAD_SIZE, HEAD_FLOOR, fontScale)
   const headLeast = heads[heads.length - 1] as Size
-  /** The figures as large as fit with the heads at their floor, then the heads as large as fit. */
-  const plan = (orders: boolean, floor: number) => {
-    const figure = sizes(FIGURE_SIZE, floor, fontScale).find((f) => fits(orders, f, headLeast))
+  /**
+   * In `spacing`, the figures as large as fit, down to `floor` dp, with the heads at their floor;
+   * then the heads as large as fit beside them.
+   */
+  const plan = (spacing: Spacing, floor: number) => {
+    const figure = sizes(FIGURE_SIZE, floor, fontScale).find(
+      (f) => layout(spacing, f, headLeast).fits,
+    )
     if (!figure) return undefined
     const head =
       heads.find(
-        (h) => h.sp * FIGURE_SIZE <= figure.sp * HEAD_SIZE + 1e-9 && fits(orders, figure, h),
+        (h) =>
+          h.sp * FIGURE_SIZE <= figure.sp * HEAD_SIZE + 1e-9 && layout(spacing, figure, h).fits,
       ) ?? headLeast
-    return { orders, figure, head }
+    return { spacing, figure, head, cap: Number.POSITIVE_INFINITY }
   }
-  const least = sizes(FIGURE_SIZE, FIGURE_LEAST, fontScale)
-  // nothing fits even so: the least sizes, each figure still whole in its column
-  const chosen = plan(true, FIGURE_FLOOR) ??
-    plan(false, FIGURE_LEAST) ?? {
-      orders: false,
-      figure: least[least.length - 1] as Size,
-      head: headLeast,
-    }
-  const l = layout(chosen.orders, chosen.figure, chosen.head)
+  /**
+   * Nothing fits one line at 9 dp in the narrowest spacing: the widest figure columns narrow, a dp
+   * at a time, until the level fits, never under a digit's width, so a figure there takes a second
+   * line; every head keeps its own line.
+   */
+  const squeeze = () => {
+    const least = sizes(FIGURE_SIZE, FIGURE_LEAST, fontScale)
+    const figure = least[least.length - 1] as Size
+    const digit = dp(DIGIT_EM, figure)
+    let cap = Math.max(dp(ems.price, figure), dp(ems.orders, figure), dp(ems.qty, figure))
+    while (cap > digit && !layout(TIGHT, figure, headLeast, cap).fits) cap -= 1
+    return { spacing: TIGHT, figure, head: headLeast, cap }
+  }
+  const chosen = plan(BOARD, FIGURE_FLOOR) ?? plan(TIGHT, FIGURE_LEAST) ?? squeeze()
+  const l = layout(chosen.spacing, chosen.figure, chosen.head, chosen.cap)
   return {
     figure: chosen.figure.sp,
     head: chosen.head.sp,
-    showOrders: chosen.orders,
+    sideGap: chosen.spacing.side,
+    pad: chosen.spacing.pad,
     price: l.price,
     orders: l.orders,
     qty: l.qty,
     priceHead: l.priceHead,
     ordersHead: l.ordersHead,
+    wraps: l.wraps,
   }
 }

@@ -11,9 +11,12 @@
 //   Here each column is as wide as the widest figure the ladder has shown for the instrument at
 //   its level count (or its head), spread across the level as the board's are, and the figures
 //   (13 sp) and the heads (12 sp) are drawn as large as fit the phone at the OS font scale: the
-//   heads give way first, down to 9 dp, then the figures, down to 11 dp; past that the Orders
-//   column goes, each level's label saying its orders instead, and only then may the figures go
-//   under 11 dp, never under 9 (ladderFit). A tick never resizes the ladder back and forth.
+//   heads give way first, down to 9 dp, then the figures, down to 11 dp; past that the spacing
+//   narrows (8 dp between the sides where the board has 12, a level inset 2 dp where it has 6)
+//   and the figures may go under 11 dp, never under 9; a level that fits no line even so (a
+//   crore-deep level on a 320 dp phone) gives its widest figures a second line, never cut
+//   (ladderFit). Every level keeps 0.5.1's Orders column and label. A tick never resizes the
+//   ladder back and forth.
 import { useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
@@ -21,7 +24,6 @@ import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import type { LadderRow, LadderSide } from '../model'
 import {
-  CELL_PAD,
   FIGURE_SIZE,
   HEAD_SIZE,
   HEAD_TRACKING,
@@ -29,12 +31,13 @@ import {
   type LadderFit,
   ladderFit,
   NO_FIGURES,
-  SIDE_GAP,
   widen,
 } from './ladderFit'
 
 /** A level's least height: a 44 dp target (ux-bar G4). */
 const LEVEL_MIN = 44
+/** The figures' line height at the board's 13 sp. */
+const FIGURE_LINE = 20
 
 /** Before the ladder is laid out: both hosts, the depth page and the instrument sheet, keep 16 dp gutters. */
 const GUTTERS = 32
@@ -146,12 +149,15 @@ export function Ladder(p: Props) {
         if (w > 0) setWidth(w)
       }}
     >
-      <View testID="depth-head" style={[styles.row, styles.head, { borderBottomColor: look.line }]}>
+      <View
+        testID="depth-head"
+        style={[styles.row, styles.head, { gap: fit.sideGap, borderBottomColor: look.line }]}
+      >
         <Columns first="Bid" look={look} fit={fit} />
         <Columns first="Offer" look={look} fit={fit} />
       </View>
       {positions.map((i) => (
-        <View key={i} style={styles.row}>
+        <View key={i} style={[styles.row, { gap: fit.sideGap }]}>
           <Level
             side="bid"
             index={i}
@@ -183,7 +189,7 @@ function Columns({ first, look, fit }: { first: string; look: LadderLook; fit: L
     letterSpacing: HEAD_TRACKING * fit.head,
   }
   return (
-    <View style={styles.headCell}>
+    <View style={[styles.headCell, { paddingHorizontal: fit.pad }]}>
       <Text
         variant="caption"
         numberOfLines={1}
@@ -191,15 +197,13 @@ function Columns({ first, look, fit }: { first: string; look: LadderLook; fit: L
       >
         {first}
       </Text>
-      {fit.showOrders ? (
-        <Text
-          variant="caption"
-          numberOfLines={1}
-          style={[styles.headText, styles.column, styles.right, head, { width: fit.ordersHead }]}
-        >
-          Orders
-        </Text>
-      ) : null}
+      <Text
+        variant="caption"
+        numberOfLines={1}
+        style={[styles.headText, styles.column, styles.right, head, { width: fit.ordersHead }]}
+      >
+        Orders
+      </Text>
       <Text
         variant="caption"
         numberOfLines={1}
@@ -252,58 +256,63 @@ function Level(p: {
   fit: LadderFit
 }) {
   const { row, side, look, fit } = p
-  if (!row) return <View style={styles.cell} />
+  if (!row) return <View style={[styles.cell, { paddingHorizontal: fit.pad }]} />
   // a bid's price is buy blue and an offer's is sell orange (the v3 depth board)
   const colour = side === 'bid' ? look.buy : look.sell
   const size = { fontSize: fit.figure }
-  const label = `${side === 'bid' ? 'Sell' : 'Buy'} at ${fmtPrice(row.price)}`
+  // a column the fit narrows past its widest figure takes more lines, never cut, each as tall for
+  // its size as the board's 20 for 13 (as fitMonoWhole gives a ticket's symbol); the others one
+  const wrap = { lineHeight: Math.round((fit.figure * FIGURE_LINE) / FIGURE_SIZE) }
+  const lines = (column: keyof LadderFit['wraps']) => (fit.wraps[column] ? undefined : 1)
+  const wrapped = (column: keyof LadderFit['wraps']) => (fit.wraps[column] ? wrap : null)
   return (
     <Pressable
       testID={`depth-${side}-${p.index}`}
       accessibilityRole="button"
-      // once the Orders column is dropped, the level's label still says its orders
-      accessibilityLabel={
-        fit.showOrders || row.orders === undefined
-          ? label
-          : `${label}, ${fmtQty(row.orders)} ${row.orders === 1 ? 'order' : 'orders'}`
-      }
+      accessibilityLabel={`${side === 'bid' ? 'Sell' : 'Buy'} at ${fmtPrice(row.price)}`}
       accessibilityState={{ disabled: p.disabled }}
       disabled={p.disabled}
       onPress={() => p.onLevel(side, row.price)}
-      style={[styles.cell, { borderBottomColor: look.grid }]}
+      style={[styles.cell, { paddingHorizontal: fit.pad, borderBottomColor: look.grid }]}
     >
       <DepthBar side={side} share={row.share} testID={`depth-bar-${side}-${p.index}`} look={look} />
       <Text
         testID={`depth-${side}-price-${p.index}`}
         variant="mono"
-        numberOfLines={1}
-        style={[styles.column, styles.figure, size, { color: colour, width: fit.price }]}
+        numberOfLines={lines('price')}
+        style={[
+          styles.column,
+          styles.figure,
+          size,
+          wrapped('price'),
+          { color: colour, width: fit.price },
+        ]}
       >
         {fmtPrice(row.price)}
       </Text>
-      {fit.showOrders ? (
-        <Text
-          variant="mono"
-          numberOfLines={1}
-          style={[
-            styles.column,
-            styles.right,
-            styles.figure,
-            size,
-            { color: look.text3, width: fit.orders },
-          ]}
-        >
-          {row.orders === undefined ? '' : fmtQty(row.orders)}
-        </Text>
-      ) : null}
       <Text
         variant="mono"
-        numberOfLines={1}
+        numberOfLines={lines('orders')}
         style={[
           styles.column,
           styles.right,
           styles.figure,
           size,
+          wrapped('orders'),
+          { color: look.text3, width: fit.orders },
+        ]}
+      >
+        {row.orders === undefined ? '' : fmtQty(row.orders)}
+      </Text>
+      <Text
+        variant="mono"
+        numberOfLines={lines('qty')}
+        style={[
+          styles.column,
+          styles.right,
+          styles.figure,
+          size,
+          wrapped('qty'),
           { color: look.text, width: fit.qty },
         ]}
       >
@@ -313,8 +322,10 @@ function Level(p: {
   )
 }
 
+// the space between the sides and a level's insets come from ladderFit: the board's 12 and 6, or
+// narrower where a level needs the room
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: SIDE_GAP },
+  row: { flexDirection: 'row' },
   head: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
   // a 44 px target (ux-bar G4); the numbers sit centred over the level's rule
   cell: {
@@ -323,7 +334,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: CELL_PAD,
     paddingBottom: 4,
     overflow: 'hidden',
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -334,7 +344,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: CELL_PAD,
   },
   // a strip along the level's foot, never behind the numbers: a sell price on the board's soft
   // fill is 4.2:1 in Live light, under the 4.5:1 that 14 sp text needs
@@ -352,7 +361,7 @@ const styles = StyleSheet.create({
   // right-aligned, as on the board
   column: { flexShrink: 0 },
   right: { textAlign: 'right' },
-  figure: { fontSize: FIGURE_SIZE, lineHeight: 20 },
+  figure: { fontSize: FIGURE_SIZE, lineHeight: FIGURE_LINE },
   // the heads: the board's 12 dp caption, uppercase, tracked (ladderFit may draw them smaller)
   headText: {
     fontSize: HEAD_SIZE,
