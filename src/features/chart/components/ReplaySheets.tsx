@@ -414,7 +414,6 @@ export function ReplayJumpSheet(p: {
                 value={hhmm}
                 keyboardType="numbers-and-punctuation"
                 maxLength={5}
-                selectTextOnFocus
                 placeholderTextColor={look.text3}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}

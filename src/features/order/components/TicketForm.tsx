@@ -173,7 +173,6 @@ function V3Input({
       <TextInput
         accessibilityLabel={label}
         {...rest}
-        selectTextOnFocus
         placeholderTextColor={v.text3}
         style={[styles.input, { color: v.text }]}
       />

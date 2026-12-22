@@ -245,7 +245,6 @@ function V3Input({ label, prefix, ...p }: TextInputProps & { label: string; pref
         <TextInput
           accessibilityLabel={label}
           {...p}
-          selectTextOnFocus
           placeholderTextColor={v.text3}
           style={[styles.inputText, { color: v.text }]}
         />

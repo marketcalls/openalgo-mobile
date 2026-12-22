@@ -332,7 +332,6 @@ function SegmentDefaults({
               onChangeText={typed}
               onBlur={() => setText(String(usePrefs.getState().oneTapDefaults[seg.id].qty))}
               keyboardType="number-pad"
-              selectTextOnFocus
               maxLength={String(MAX_ONE_TAP_QTY).length}
               maxFontSizeMultiplier={MAX_SCALE}
               style={[styles.qtyInput, { color: look.text, borderColor: look.edge }]}
