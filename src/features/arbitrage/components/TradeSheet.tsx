@@ -22,11 +22,12 @@
 //   status row under it: 8 dp over them, 12 under, 16 in, over a 1 dp rule in the line colour.
 // - The form is the ticket's edit stage: 16 dp in and 16 between its parts.
 // - The two ways, the price type and the product are Segmented controls on the sheet's surface
-//   (the kit replaces the app's two-way button rows with them): a raised track, radius 6, 2 dp in;
-//   the chosen segment lifted onto the surface inside a 1 dp line, radius 4, its word in the text
-//   colour, the others bare in text 2. The price type's and the product's words are mono 14 (500)
-//   on 20; a way's name is 14 (500) on 20 over its legs, 12 on 16 in text 2, with Buy (600) in buy
-//   blue and Sell (600) in sell orange.
+//   (the kit replaces the app's two-way button rows with them): a raised track, radius 6, 2 dp in.
+//   The chosen price type and product take the app's one selected look (src/ui/Segmented's
+//   segmentedLook): the accent soft inside a 1 dp accent edge, radius 4, the word in the accent at
+//   600; the others bare in text 2 at 500. Their words are mono 14 on 20. A way's name is 14 on 20
+//   over its legs, 12 on 16 in text 2, with Buy (600) in buy blue and Sell (600) in sell orange;
+//   the chosen way is marked as the departure below says.
 // - Lots carries Field's calm label, 14 (500) on 20 in the text colour, beside Input's 44 dp number
 //   box with its steppers: the raised fill inside a 1 dp edge, radius 6, a 44 dp step at each end
 //   behind a 1 dp line, the lots between in mono 14 on 20, centred.
@@ -45,7 +46,9 @@
 //   the text colour, underlined, 4 dp in.
 // - The footer is MobileSheet's: 12 by 16 dp in under a 1 dp rule in the line colour, 8 dp between
 //   its parts. A refusal is the ticket's issue line, 14 on 20 in loss red. Review spread is the
-//   primary Button: the on-ink word 14 (500) on 20 on the ink, radius 6, 15 dp in.
+//   app's primary Button (src/ui/Button): the on-ink word 14 (500) on 20 on the ink, radius 6,
+//   15 dp in; held, the Button's disabled look (buttonOffLook: the ink at 12% under its word in
+//   text 3), as every held button in the app.
 // Departures, each to keep what the sheet already promised:
 // - The sheet's own frame (its ground, corners, grabber and scrim) stays the shared BottomSheet's
 //   (src/ui/BottomSheet), which every bottom sheet in the app uses, so it draws on the surface
@@ -56,12 +59,21 @@
 // - The chips are the app's ModeChips (the tabs header's StatusBadges), where the ticket draws a
 //   mode plate; the view-only reason (ViewOnlyNote) keeps its place over Review, where the ticket
 //   draws an InlineAlert.
-// - A disabled Review is the raised plate inside a 1 dp line with its word in text 3 at full
-//   strength, where the Button fades the whole button to half: the half-strength on-ink word on the
-//   half-strength ink is 3.56:1 in Live light, and the app's Button (src/ui/Button) dims it to text
-//   3 on a quarter of the ink in Live dark, 2.52:1. So Review is drawn here with the Button's
-//   metrics (48 dp, the app's, where the board draws 44; radius 6, 15 dp in, 14 (500)) and its light
-//   tap, not with src/ui/Button, as the chart's add interval sheet draws its Add.
+// - Review is the app's Button at its 48 dp, where the board draws 44. Held, its word reads 3.94:1
+//   on the sheet in either look (the Button holds it at 3:1 at least, as 0.5.1's did; a control
+//   that is off is not held to 4.5:1), where it was drawn here on the raised plate at 4.72:1
+//   (review 2026-12-22: every held button in the app takes the one look).
+// - The chosen way keeps the surface under its words, not the shared look's accent soft: Sell's
+//   orange reads 4.24:1 on the accent soft in Live light. It takes the shared look's accent edge at
+//   2 dp (0.5.1's border, 5.17:1 against the raised track the unchosen way shows in Live light,
+//   6.15:1 in Live dark) and its name in the accent at 600 (5.58:1 and 6.55:1 on the surface); the
+//   other way is bare on the track, its name in text 2 at 500. The surface lifted inside the line
+//   alone, 1.07 to 1.19:1 on the track, did not mark it.
+// - On a narrow phone or at a large font each leg's bid, ask and quantity go under its head, the
+//   cells the leg's whole width, rather than beside it (legsStack): beside it they take the room
+//   their figures need, and at 360 dp and 1.3 the head and the contract were left about 103 dp,
+//   the contract's expiry cut and "Near · 30 Dec" over three lines (review 2026-12-22). Under it,
+//   the contract may wrap rather than be cut.
 // - A step that cannot move (1 lot, or the most) takes text 3 at full strength, where it faded to
 //   40% (2.65:1 in Live light, 3.50:1 in Live dark); a live step is in the text colour, as on the
 //   option chain's leg sheet, where Input draws its glyphs in text 2. The steps keep their − and +
@@ -73,17 +85,18 @@
 //   or near-black (Live dark), the sheet's own ground: 1:1, unreadable.
 // - Each price type, product and step stays a 44 dp target: the Segmented's 2 dp inset runs inside
 //   the target, not around it. The price type's and the product's words keep 4 dp in, not the
-//   Segmented's 11, and a way's 8, so MARKET and "Sell near · Buy far" still fit one line on a
-//   360 dp phone at font 1.3. A way's segment is at least 52 dp high (56 with the track), where the
-//   Segmented is 44, for its two lines. The segments are drawn here with the Segmented's metrics:
-//   src/ui/Segmented takes no presses.
+//   Segmented's 11, and a way's 7 inside its 2 dp edge (9 in all), so MARKET and "Sell near · Buy
+//   far" still fit one line on a 360 dp phone at font 1.3. A way's segment is at least 52 dp high
+//   (56 with the track), where the Segmented is 44, for its two lines. The segments are drawn here
+//   with the Segmented's metrics and its look: src/ui/Segmented takes no presses.
 // - The legs' sides are drawn here with the solid Tag's metrics, not src/ui/Tag, so the side's
 //   testID stays on its word (the e2e contract and the tests read its colour), and it is at least
 //   20 dp high, not exactly, so it grows with the OS font up to 1.3 instead of clipping.
 // - The bid and ask cells keep 8 dp in (7 inside the 1 dp line), not the Button's 15, so a bid
-//   with its size keeps its room beside the leg's name on a 360 dp phone; their figures are mono 12,
-//   where the Button's word is 14, for the same reason. A moving price still flashes its own cell
-//   (ARB-L11): the move's colour at 18% under the figure, which keeps the text colour (G20).
+//   with its size keeps its room beside the leg's name on a 360 dp phone at font 1.0; their
+//   figures are mono 12, where the Button's word is 14, for the same reason. A moving price still
+//   flashes its own cell (ARB-L11): the move's colour at 18% under the figure, which keeps the text
+//   colour (G20).
 // - The limit price's field is the box itself (the sheet reads its place to bring it into view
 //   above the keyboard), so its focus is the accent edge alone, without Input's 2 dp ring outside it.
 // - The words stay the app's, as written: the leg's name and Lots keep Field's calm label, not its
@@ -101,6 +114,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
@@ -130,7 +144,9 @@ import type { BasketSpec } from '~/market/orders/basket'
 import { useViewOnly } from '~/market/tradeAccess'
 import type { Side } from '~/market/types'
 import { BottomSheet } from '~/ui/BottomSheet'
+import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
+import { segmentedLook, segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { useKeyboardPad } from '~/ui/useKeyboardPad'
@@ -146,39 +162,36 @@ export type TradeSheetLook = {
    * (the surface), and every bare word on the sheet is checked against both.
    */
   overlay: string
-  /** The shared sheet's ground; a chosen segment's plate. */
+  /** The shared sheet's ground; a chosen way's plate. */
   surface: string
   /** The nets' box. */
   canvas: string
-  /**
-   * The Segmented tracks; the lots and price boxes; the bid and ask cells; a disabled Review's
-   * plate.
-   */
+  /** The Segmented tracks; the lots and price boxes; the bid and ask cells. */
   raised: string
   /**
-   * The rules (under the chips, over each leg, over the footer); a chosen segment's edge; the bid
-   * and ask cells' edge; the lines behind the steps; the nets' box edge; a disabled Review's edge.
+   * The rules (under the chips, over each leg, over the footer); the bid and ask cells' edge; the
+   * lines behind the steps; the nets' box edge.
    */
   line: string
   /** The lots and price boxes' edge. */
   edge: string
   /**
-   * The title; a chosen segment's word; Lots, a leg's name, a live step, what is typed, a bid or
-   * ask; the net; Use live prices.
+   * The title; Lots, a leg's name, a live step, what is typed, a bid or ask; the net; Use live
+   * prices.
    */
   text: string
-  /** The expiry note; a segment's word at rest; a way's legs; a leg's contract; what your prices make. */
+  /** The expiry note; a way's name at rest; a way's legs; a leg's contract; what your prices make. */
   text2: string
-  /**
-   * The exchange and months; a dead step; the placeholders; a leg's quantity; a disabled Review's
-   * word.
-   */
+  /** The exchange and months; a dead step; the placeholders; a leg's quantity. */
   text3: string
-  /** The lots and price boxes' edge while one has focus. */
+  /**
+   * The lots and price boxes' edge while one has focus; the chosen way's edge and name (the shared
+   * selected look's).
+   */
   accent: string
-  /** Review's plate. */
+  /** Review's plate: the app's primary Button draws this ink. */
   ink: string
-  /** Review's word. */
+  /** Review's word: the primary Button's on-ink. */
   onInk: string
   /** A rising bid's or ask's flash. */
   profit: string
@@ -250,16 +263,29 @@ export function tradeSheetLook(scheme: Scheme): TradeSheetLook {
 /** A plate, its edge and its word. */
 export type Ink = { plate: string; edge: string; ink: string }
 
+/** A way's plate, its edge, its name's colour and weight. */
+export type WayInk = { plate: string; edge: string; name: string; weight: '500' | '600' }
+
+/** The chosen way's edge, in dp: 0.5.1's border. */
+const WAY_EDGE = 2
+
 /**
- * A segment (a way, a price type, a product). The Segmented's on the surface: the chosen one lifted
- * onto the surface inside the line, its word in the text colour; the others bare on the raised
- * track, in text 2. Never a trade colour: green and red mean profit and loss, blue and orange the
- * sides.
+ * A way (Short spread, Long spread), on the raised track. The chosen one keeps the surface under
+ * its words (Sell's orange reads 4.24:1 on the accent soft in Live light) inside the shared
+ * selected look's accent edge, its name in the accent at 600; the other is bare on the track, as
+ * the shared look's other segments. Never a trade colour: green and red mean profit and loss, blue
+ * and orange the sides. A price type or a product takes the shared look itself (segmentInk).
  */
-export function segmentInk(look: TradeSheetLook, on: boolean): Ink {
+export function wayInk(scheme: Scheme, on: boolean): WayInk {
+  const { chosen, other } = segmentedLook(scheme)
   return on
-    ? { plate: look.surface, edge: look.line, ink: look.text }
-    : { plate: 'transparent', edge: 'transparent', ink: look.text2 }
+    ? {
+        plate: tradeSheetLook(scheme).surface,
+        edge: chosen.edge,
+        name: chosen.text,
+        weight: chosen.weight,
+      }
+    : { plate: other.fill, edge: other.edge, name: other.text, weight: other.weight }
 }
 
 /** A side's own colour, for its word in a way's legs: buy blue, sell orange. */
@@ -284,16 +310,6 @@ export function stepInk(enabled: boolean, look: TradeSheetLook): string {
 /** A box's edge: the accent while it has focus, else the edge. */
 export function boxEdge(focused: boolean, look: TradeSheetLook): string {
   return focused ? look.accent : look.edge
-}
-
-/**
- * Review spread. The board's primary button: the on-ink word on the ink. Disabled (see the
- * departure above): the raised plate inside the line, its word in text 3, each at full strength.
- */
-export function reviewInk(enabled: boolean, look: TradeSheetLook): Ink {
-  return enabled
-    ? { plate: look.ink, edge: 'transparent', ink: look.onInk }
-    : { plate: look.raised, edge: look.line, ink: look.text3 }
 }
 
 function useLook(): TradeSheetLook {
@@ -379,6 +395,80 @@ function top(
 /** Lots as typed: a whole number, else NaN. */
 const lotsOf = (t: string): number => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : Number.NaN)
 
+/** A bid's or ask's words: `Bid 26,010.00 × 450`, the price alone without a size, else `none`. */
+function quoteText(q: { price?: number; qty?: number }, word: 'Bid' | 'Ask', none: string): string {
+  if (q.price === undefined) return none
+  return `${word} ${fmtPrice(q.price)}${q.qty !== undefined ? ` × ${fmtQty(q.qty)}` : ''}`
+}
+
+/** A leg's best bid's and ask's words. */
+const figuresOf = (tick: Quote | undefined, row: ArbQuote | undefined): [string, string] => [
+  quoteText(top(tick, row, 'buy'), 'Bid', 'No bids'),
+  quoteText(top(tick, row, 'sell'), 'Ask', 'No offers'),
+]
+
+/** A leg's quantity: `65 (1 × 65)`, with `--` for what does not read. */
+function qtyText(lots: number, lotsize: number | null | undefined): string {
+  const lot = lotsize ?? 0
+  const whole = Number.isInteger(lots) && lots >= 1
+  const qty = whole && lot > 0 ? fmtQty(lots * lot) : '--'
+  return `${qty} (${whole ? lots : '--'} × ${lot > 0 ? fmtQty(lot) : '--'})`
+}
+
+// The form's and a leg's metrics (dp), which the styles below use and legsStack reckons with.
+/** The form's inset: the ticket's edit stage. */
+const FORM_PAD = 16
+/** Between a leg's head and contract and its bid and ask beside them. */
+const LEG_GAP = 12
+/** Between a leg's side and its name. */
+const HEAD_GAP = 8
+/** A side tag's inset, inside its 1 dp edge. */
+const TAG_PAD = 6
+/** A bid or ask cell's inset, inside its 1 dp line. */
+const CELL_PAD = 7
+/** The quantity's inset at the right, in line with the cells' figures. */
+const QTY_PAD = 8
+/** Every mono word on a leg (its side, contract, bid, ask and quantity) is 12. */
+const LEG_MONO = 12
+/** A leg's name is Field's calm label, 14. */
+const LEG_NAME = 14
+/** Each glyph of the mono face, in em: Menlo's 0.602, "×" and "·" too (Android's is 0.600). */
+const MONO_EM = 0.602
+/**
+ * The widest leg name, "Near · 04 May", in the system face at 500, in em: SF Pro, measured with
+ * CoreText on 22 Dec 2026, is 6.60 at 14 dp and narrower as it grows; Roboto is narrower still.
+ */
+const NAME_EM = 6.61
+/** The widest side: SELL. */
+const SIDE_GLYPHS = 4
+/**
+ * The glyphs the bid and ask column is laid out for at the least, `Ask 26,012.80 × 9,999`, so a
+ * size that gains a digit does not move the cells.
+ */
+const QUOTE_GLYPHS = 21
+
+/**
+ * Whether the legs' bid, ask and quantity go under their heads rather than beside them (see the
+ * departure above): when a leg's head (the widest side and name) or its contract would not fit
+ * whole beside a column as wide as its widest figure, or QUOTE_GLYPHS if that is wider. Both legs
+ * go alike. `width` is the sheet's, in dp; the OS font scale counts to MAX_SCALE, as the words do.
+ */
+export function legsStack(p: {
+  width: number
+  fontScale: number
+  legs: readonly { symbol: string; figures: readonly string[]; qty: string }[]
+}): boolean {
+  const s = Math.min(p.fontScale, MAX_SCALE)
+  const glyph = MONO_EM * LEG_MONO * s
+  const room = p.width - 2 * FORM_PAD - LEG_GAP
+  const head = 2 * (TAG_PAD + 1) + SIDE_GLYPHS * glyph + HEAD_GAP + NAME_EM * LEG_NAME * s
+  return p.legs.some((l) => {
+    const figures = Math.max(QUOTE_GLYPHS, ...l.figures.map((f) => f.length))
+    const column = Math.max(figures * glyph + 2 * (CELL_PAD + 1), l.qty.length * glyph + QTY_PAD)
+    return Math.max(head, l.symbol.length * glyph) > room - column
+  })
+}
+
 /** The room kept between a price brought into view and the body's edge, in dp. */
 const REVEAL_MARGIN = 8
 
@@ -463,6 +553,32 @@ export function TradeSheet(p: {
   const built = spreadBasket({ pair, dir, lots, pricetype, product, nearPrice, farPrice })
   const credit = creditOf(dir, row?.near, row?.far)
   const issue = typeof built === 'string' ? built : credit === undefined ? NO_QUOTE : null
+
+  // Each leg's bid and ask go under its head where beside it they would squeeze it (legsStack).
+  // Once under, they stay so while the sheet is open: a size that gains and loses a digit never
+  // moves the cells to and fro under a finger.
+  const { width, fontScale } = useWindowDimensions()
+  const crowded = legsStack({
+    width,
+    fontScale,
+    legs: [
+      {
+        symbol: pair.near.symbol,
+        figures: figuresOf(nearTick, row?.near),
+        qty: qtyText(lots, pair.near.lotsize),
+      },
+      {
+        symbol: pair.far.symbol,
+        figures: figuresOf(farTick, row?.far),
+        qty: qtyText(lots, pair.far.lotsize),
+      },
+    ],
+  })
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    if (crowded) setStuck(true)
+  }, [crowded])
+  const stacked = crowded || stuck
 
   const changeDir = (d: Direction) => {
     tapLight()
@@ -573,7 +689,6 @@ export function TradeSheet(p: {
     setStep('review')
   }
   const canReview = !(issue !== null || viewOnly)
-  const go = reviewInk(canReview, look)
 
   if (step === 'review' && spec) {
     return (
@@ -610,6 +725,7 @@ export function TradeSheet(p: {
   const legProps = {
     lots,
     pricetype,
+    stacked,
     reduceMotion: p.reduceMotion,
     onPick: pick,
     onFocusPrice: (which: 'near' | 'far') => {
@@ -691,25 +807,12 @@ export function TradeSheet(p: {
                 {issue}
               </Text>
             ) : null}
-            <Pressable
+            <Button
               testID="arb-review"
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !canReview, busy: false }}
+              title="Review spread"
               disabled={!canReview}
-              onPress={() => {
-                if (!canReview) return
-                tapLight()
-                review()
-              }}
-              style={[styles.review, { backgroundColor: go.plate, borderColor: go.edge }]}
-            >
-              <Text
-                maxFontSizeMultiplier={MAX_SCALE}
-                style={[styles.reviewText, { color: go.ink }]}
-              >
-                Review spread
-              </Text>
-            </Pressable>
+              onPress={review}
+            />
           </View>
         }
       >
@@ -846,7 +949,8 @@ export function TradeSheet(p: {
 
 /** The two ways to trade the spread, each saying which leg it buys and which it sells (ARB-T4). */
 function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
-  const look = useLook()
+  const { scheme } = useTheme()
+  const look = tradeSheetLook(scheme)
   const ways: { dir: Direction; id: string; name: string; near: Side; far: Side }[] = [
     { dir: 'SHORT_SPREAD', id: 'arb-dir-short', name: 'Short spread', near: 'BUY', far: 'SELL' },
     { dir: 'LONG_SPREAD', id: 'arb-dir-long', name: 'Long spread', near: 'SELL', far: 'BUY' },
@@ -861,7 +965,7 @@ function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
     >
       {ways.map((w) => {
         const on = w.dir === p.dir
-        const ink = segmentInk(look, on)
+        const ink = wayInk(scheme, on)
         return (
           <Pressable
             key={w.id}
@@ -872,7 +976,10 @@ function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
             onPress={() => p.onChange(w.dir)}
             style={[styles.way, { backgroundColor: ink.plate, borderColor: ink.edge }]}
           >
-            <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.wayName, { color: ink.ink }]}>
+            <Text
+              maxFontSizeMultiplier={MAX_SCALE}
+              style={[styles.wayName, { color: ink.name, fontWeight: ink.weight }]}
+            >
               {w.name}
             </Text>
             <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.waySub, { color: look.text2 }]}>
@@ -889,18 +996,20 @@ function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
 }
 
 /**
- * One choice of two, side by side: a Segmented track with the chosen one lifted onto the surface,
- * never filled green or red. Each is a 44 dp target; the track's 2 dp inset runs inside it.
+ * One choice of two, side by side: a Segmented track with the chosen one in the app's shared
+ * selected look (src/ui/Segmented), never filled green or red. Each is a 44 dp target; the
+ * track's 2 dp inset runs inside it.
  */
 function Choice(p: {
   items: { id: string; label: string; on: boolean }[]
   onPick(id: string): void
 }) {
-  const look = useLook()
+  const { scheme } = useTheme()
+  const look = tradeSheetLook(scheme)
   return (
     <View style={[styles.choice, { backgroundColor: look.raised }]}>
       {p.items.map((it) => {
-        const ink = segmentInk(look, it.on)
+        const ink = segmentInk(scheme, it.on)
         return (
           <Pressable
             key={it.id}
@@ -911,12 +1020,12 @@ function Choice(p: {
             style={styles.choiceItem}
           >
             <View
-              style={[styles.choicePlate, { backgroundColor: ink.plate, borderColor: ink.edge }]}
+              style={[styles.choicePlate, { backgroundColor: ink.fill, borderColor: ink.edge }]}
             >
               <Text
                 maxFontSizeMultiplier={MAX_SCALE}
                 numberOfLines={1}
-                style={[styles.choiceText, { color: ink.ink }]}
+                style={[styles.choiceText, { color: ink.text, fontWeight: ink.weight }]}
               >
                 {it.label}
               </Text>
@@ -972,6 +1081,8 @@ function LegBlock(p: {
   row: ArbQuote | undefined
   lots: number
   pricetype: 'LIMIT' | 'MARKET'
+  /** The bid, ask and quantity go under the head, not beside it (legsStack). */
+  stacked: boolean
   reduceMotion: boolean
   price: string
   onPrice(text: string): void
@@ -997,21 +1108,14 @@ function LegBlock(p: {
     bid: useFlash(`${leg.exchange}:${leg.symbol}:bid`, bid.price, p.reduceMotion),
     ask: useFlash(`${leg.exchange}:${leg.symbol}:ask`, ask.price, p.reduceMotion),
   }
-  const lot = leg.lotsize ?? 0
-  const whole = Number.isInteger(p.lots) && p.lots >= 1
-  const qty = whole && lot > 0 ? fmtQty(p.lots * lot) : '--'
-  const side = (q: { price?: number; qty?: number }, word: 'Bid' | 'Ask', none: string) =>
-    q.price === undefined
-      ? none
-      : `${word} ${fmtPrice(q.price)}${q.qty !== undefined ? ` × ${fmtQty(q.qty)}` : ''}`
   return (
     <View
       testID={ids.leg}
       onLayout={(e) => p.onPlace(which, { legY: e.nativeEvent.layout.y })}
       style={[styles.leg, { borderTopColor: look.line }]}
     >
-      <View style={styles.legTop}>
-        <View style={styles.legLeft}>
+      <View style={p.stacked ? styles.legStacked : styles.legTop}>
+        <View style={p.stacked ? styles.legHeadStacked : styles.legLeft}>
           <View style={styles.legHead}>
             <View style={[styles.tag, { backgroundColor: tag.plate, borderColor: tag.edge }]}>
               <Text
@@ -1026,8 +1130,10 @@ function LegBlock(p: {
               {`${which === 'near' ? 'Near' : 'Far'} · ${dayMonth(leg.expiry)}`}
             </Text>
           </View>
+          {/* beside the cells legsStack keeps it room for the whole contract; under them it may
+              wrap, but is never cut */}
           <Text
-            numberOfLines={1}
+            numberOfLines={p.stacked ? undefined : 1}
             ellipsizeMode="middle"
             maxFontSizeMultiplier={MAX_SCALE}
             style={[styles.symbol, { color: look.text2 }]}
@@ -1058,7 +1164,7 @@ function LegBlock(p: {
                   maxFontSizeMultiplier={MAX_SCALE}
                   style={[styles.quote, { color: quoteInk(q.price !== undefined, look) }]}
                 >
-                  {side(q, word, none)}
+                  {quoteText(q, word, none)}
                 </Text>
               </View>
             </Pressable>
@@ -1069,7 +1175,7 @@ function LegBlock(p: {
             maxFontSizeMultiplier={MAX_SCALE}
             style={[styles.quote, styles.qty, { color: look.text3 }]}
           >
-            {`${qty} (${whole ? p.lots : '--'} × ${lot > 0 ? fmtQty(lot) : '--'})`}
+            {qtyText(p.lots, leg.lotsize)}
           </Text>
         </View>
       </View>
@@ -1157,7 +1263,7 @@ const styles = StyleSheet.create({
   // the ticket's status chips: 8 dp over, 12 under, 16 in, over a 1 dp rule
   chips: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, borderBottomWidth: 1 },
   // the ticket's edit stage: 16 dp in, 16 between its parts
-  form: { padding: 16, gap: 16 },
+  form: { padding: FORM_PAD, gap: 16 },
   // MobileSheet's footer: 12 by 16 under a 1 dp rule, 8 between its parts
   footer: {
     paddingHorizontal: 16,
@@ -1167,29 +1273,21 @@ const styles = StyleSheet.create({
   },
   // the ticket's issue line
   issue: { fontSize: 14, lineHeight: 20 },
-  // Button (primary): the app's 48 dp, radius 6, 15 dp in inside a 1 dp edge
-  review: {
-    minHeight: 48,
-    borderRadius: 6,
-    borderWidth: 1,
-    paddingHorizontal: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reviewText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
-  // a Segmented track, radius 6, 2 dp in; a way's segment is at least 52 dp for its two lines
+  // a Segmented track, radius 6, 2 dp in; a way's segment is at least 52 dp for its two lines,
+  // 7 by 5 dp in inside its 2 dp edge (each way has it, the other's clear, so a choice moves no
+  // word)
   ways: { flexDirection: 'row', padding: 2, borderRadius: 6 },
   way: {
     flex: 1,
     minWidth: 0,
     minHeight: 52,
     borderRadius: 4,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    borderWidth: WAY_EDGE,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     justifyContent: 'center',
   },
-  wayName: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  wayName: { fontSize: 14, lineHeight: 20 },
   waySub: { fontSize: 12, lineHeight: 16 },
   pairs: { flexDirection: 'row', gap: 8 },
   // Segmented at 44: radius 6, 2 dp in; the inset runs inside each 44 dp target
@@ -1209,7 +1307,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  choiceText: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  choiceText: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20 },
   lotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1217,7 +1315,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   // Field's calm label
-  label: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  label: { fontSize: LEG_NAME, lineHeight: 20, fontWeight: '500' },
   // Input at 44 with its steppers: one box inside a 1 dp edge, radius 6
   stepper: {
     flexDirection: 'row',
@@ -1244,37 +1342,42 @@ const styles = StyleSheet.create({
   },
   // a leg under a 1 dp rule, 12 dp below it, 8 between its rows
   leg: { borderTopWidth: 1, paddingTop: 12, gap: 8 },
-  legTop: { flexDirection: 'row', gap: 12 },
+  // its head and contract beside its bid, ask and quantity, 12 dp apart
+  legTop: { flexDirection: 'row', gap: LEG_GAP },
   legLeft: { flex: 1, minWidth: 0, gap: 4 },
-  legHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // or, where that would squeeze them (legsStack), the bid, ask and quantity under the head and
+  // contract, the leg's whole width, 8 dp under them as between the leg's rows
+  legStacked: { flexDirection: 'column', gap: 8 },
+  legHeadStacked: { gap: 4 },
+  legHead: { flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
   // Tag (solid): at least 20 high, 6 dp in, radius 4, a 1 dp edge
   tag: {
     minHeight: 20,
-    paddingHorizontal: 6,
+    paddingHorizontal: TAG_PAD,
     borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tagText: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  tagText: { fontFamily: MONO_FONT, fontSize: LEG_MONO, lineHeight: 16, fontWeight: '500' },
   // LegQuote's symbol line
-  symbol: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  symbol: { fontFamily: MONO_FONT, fontSize: LEG_MONO, lineHeight: 16, fontWeight: '500' },
   legRight: { alignItems: 'flex-end', gap: 4 },
-  quote: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  quote: { fontFamily: MONO_FONT, fontSize: LEG_MONO, lineHeight: 16 },
   // a secondary Button 44 dp high the column's width, its text at the right, 7 dp in
   quoteCell: {
     alignSelf: 'stretch',
     minHeight: 44,
     alignItems: 'flex-end',
     justifyContent: 'center',
-    paddingHorizontal: 7,
+    paddingHorizontal: CELL_PAD,
     borderRadius: 6,
     borderWidth: 1,
   },
   // the flash's tint reaches just past the text, as on the option chain's prices
   quoteBox: { borderRadius: 4, paddingHorizontal: 4, marginHorizontal: -4 },
   // in line with the cells' text above it (7 dp in and the 1 dp line)
-  qty: { paddingRight: 8 },
+  qty: { paddingRight: QTY_PAD },
   // Input at 44, number kind: a 1 dp edge, radius 6, 11 dp in, the price mono at the right
   priceInput: {
     minHeight: 44,
