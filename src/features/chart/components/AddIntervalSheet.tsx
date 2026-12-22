@@ -32,8 +32,11 @@
 //   text 3 on a quarter of the ink in Live dark, 2.53:1. So Add is drawn here with the Button's
 //   metrics (48 dp, radius 6, 15 dp in, 14 (500)) and its light tap, not with src/ui/Button.
 // - Each unit is a 44 dp target, as before: the board's 2 dp inset runs inside the target, not
-//   around it, and the units keep 4 dp in, not the board's 11, so six still fit one row on a
-//   360 dp phone.
+//   around it, and the units keep 4 dp in, not the board's 11. The units share one row where
+//   every word fits it on one line; where they do not (six on a 360 dp phone, or at the OS font
+//   scale 1.3), they go three to a row (five: three and two), each as wide as its neighbours, in
+//   the one raised track (unitsPerRow). Review 2026-12-22: six in a row left each word 44 dp at
+//   360 dp, and Month and Week broke mid-word at 1.3, Month at 320 dp even at 1.0.
 // - The words stay the app's: "Number" then "Unit", where the dialog has "Type" (a select of eight
 //   units) over "Interval", so the field the keyboard opens on comes first; the interval the
 //   number makes keeps its line, where the dialog's reason line is empty until a refusal, and the
@@ -51,6 +54,7 @@ import {
   StyleSheet,
   TextInput,
   type TextInputInstance,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
@@ -61,7 +65,7 @@ import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 
-/** Short, so six fit one row on a 360 dp phone; the preview spells the interval out. */
+/** Short, so the units take few rows; the preview spells the interval out. */
 const UNIT_WORDS: Readonly<Record<CustomIntervalUnit, string>> = {
   seconds: 'Sec',
   minutes: 'Min',
@@ -70,6 +74,62 @@ const UNIT_WORDS: Readonly<Record<CustomIntervalUnit, string>> = {
   weeks: 'Week',
   months: 'Month',
 }
+
+/** The unit words' size (sp), and the insets (dp) the styles below draw them with. */
+const UNIT_SIZE = 14
+const FORM_INSET = 16
+const TRACK_INSET = 2
+const PLATE_INSET = 4
+const PLATE_EDGE = 1
+
+/**
+ * Each unit word's width in ems of its size, rounded up: the widest of the system font, SF, at
+ * 500 to 800 and 14 pt (the chosen word is 600, iOS's Bold Text draws heavier, and SF tracks
+ * tighter as it grows), Roboto Bold and Noto Sans Bold, measured 2026-12-22 with CoreText and from
+ * the TTFs (AddIntervalSheet.fit.test.tsx holds the measures): Month is 3.250 em in SF Heavy, 3.072
+ * at 600, 2.899 in Roboto Bold and 3.302 in Noto Sans Bold.
+ */
+const UNIT_EMS: Readonly<Record<CustomIntervalUnit, number>> = {
+  seconds: 1.89,
+  minutes: 1.9,
+  hours: 2.52,
+  days: 1.95,
+  weeks: 2.8,
+  months: 3.31,
+}
+/** What the fit keeps spare: 3% of a word's width, and 2 dp for the layout's rounding. */
+const SPARE_RATIO = 0.03
+const SPARE_DP = 2
+
+/**
+ * How many of `units` share a row of the unit track on a `width` dp window at the OS font scale
+ * `fontScale`: all of them when every word fits one row on one line, else as few rows as fit, the
+ * units shared out evenly (six three to a row, five three and two), and one a row at the least.
+ * The sheet spans the window; the words take no maxFontSizeMultiplier, so they grow with the OS.
+ */
+export function unitsPerRow(
+  units: readonly CustomIntervalUnit[],
+  width: number,
+  fontScale: number,
+): number {
+  const n = units.length
+  const track = width - 2 * FORM_INSET - 2 * TRACK_INSET
+  const ems = Math.max(0, ...units.map((u) => UNIT_EMS[u]))
+  const need = ems * UNIT_SIZE * fontScale * (1 + SPARE_RATIO) + SPARE_DP
+  for (let rows = 1; rows < n; rows++) {
+    const perRow = Math.ceil(n / rows)
+    if (track / perRow - 2 * (PLATE_INSET + PLATE_EDGE) >= need) return perRow
+  }
+  return 1
+}
+
+/** `units` in rows of `perRow`, in order. */
+function rowsOf(units: readonly CustomIntervalUnit[], perRow: number): CustomIntervalUnit[][] {
+  const rows: CustomIntervalUnit[][] = []
+  for (let i = 0; i < units.length; i += perRow) rows.push(units.slice(i, i + perRow))
+  return rows
+}
+
 /** The web's words for a number it cannot use (TimeframeMenu.tsx CustomIntervalDialog). */
 export const COUNT_HINT = 'Enter a whole number between 1 and 100000.'
 
@@ -176,9 +236,11 @@ export function AddIntervalSheet(p: {
 }): JSX.Element {
   const { scheme } = useTheme()
   const look = addIntervalSheetLook(scheme)
+  const win = useWindowDimensions()
   const units = (Object.keys(UNIT_WORDS) as CustomIntervalUnit[]).filter(
     (u) => p.seconds || u !== 'seconds',
   )
+  const perRow = unitsPerRow(units, win.width, win.fontScale)
   const [count, setCount] = useState('')
   const [unit, setUnit] = useState<CustomIntervalUnit>('minutes')
   const [focused, setFocused] = useState(false)
@@ -261,33 +323,45 @@ export function AddIntervalSheet(p: {
                 accessibilityLabel="Unit"
                 style={[styles.track, { backgroundColor: look.raised }]}
               >
-                {units.map((u) => {
-                  const on = unit === u
-                  const ink = segmentInk(scheme, on)
-                  return (
-                    <Pressable
-                      key={u}
-                      testID={u}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: on, checked: on }}
-                      onPress={() => setUnit(u)}
-                      style={styles.unit}
-                    >
-                      <View
-                        style={[
-                          styles.unitPlate,
-                          { backgroundColor: ink.fill, borderColor: ink.edge },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.unitText, { color: ink.text, fontWeight: ink.weight }]}
+                {rowsOf(units, perRow).map((row) => (
+                  <View key={row.join(' ')} style={styles.unitRow}>
+                    {row.map((u) => {
+                      const on = unit === u
+                      const ink = segmentInk(scheme, on)
+                      return (
+                        <Pressable
+                          key={u}
+                          testID={u}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: on, checked: on }}
+                          onPress={() => setUnit(u)}
+                          style={styles.unit}
                         >
-                          {UNIT_WORDS[u]}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  )
-                })}
+                          <View
+                            style={[
+                              styles.unitPlate,
+                              { backgroundColor: ink.fill, borderColor: ink.edge },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.unitText, { color: ink.text, fontWeight: ink.weight }]}
+                            >
+                              {UNIT_WORDS[u]}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      )
+                    })}
+                    {/* a short last row keeps its units as wide as those above: the rest of
+                        the row stays empty track */}
+                    {row.length < perRow ? (
+                      <View
+                        pointerEvents="none"
+                        style={[styles.unitGap, { flex: perRow - row.length }]}
+                      />
+                    ) : null}
+                  </View>
+                ))}
               </View>
             </View>
           </View>
@@ -329,7 +403,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
   // the dialog's form: 8 dp under the header, 20 dp over the footer, 20 dp between the fields and
   // the reason line
-  form: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, gap: 20 },
+  form: { paddingHorizontal: FORM_INSET, paddingTop: 8, paddingBottom: 20, gap: 20 },
   fields: { gap: 12 },
   // Field's micro label, 4 dp over its control
   field: { gap: 4 },
@@ -369,23 +443,25 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderRadius: 8,
   },
-  // Segmented at 44: radius 6, 2 dp in; the inset runs inside each 44 dp target
+  // Segmented at 44: radius 6, 2 dp in; the inset runs inside each 44 dp target; a row of units
+  // each 44 dp, one row or more (unitsPerRow)
   track: {
-    flexDirection: 'row',
     minHeight: 44,
-    paddingHorizontal: 2,
+    paddingHorizontal: TRACK_INSET,
     borderRadius: 6,
   },
+  unitRow: { flexDirection: 'row' },
   unit: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 2 },
+  unitGap: { minWidth: 0 },
   unitPlate: {
     flex: 1,
-    paddingHorizontal: 4,
+    paddingHorizontal: PLATE_INSET,
     borderRadius: 4,
-    borderWidth: 1,
+    borderWidth: PLATE_EDGE,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unitText: { fontSize: 14, lineHeight: 20 },
+  unitText: { fontSize: UNIT_SIZE, lineHeight: 20 },
   // the dialog's reason line
   preview: { minHeight: 20, fontSize: 14, lineHeight: 20 },
   // MobileSheet's footer: 12 by 16 under a 1 dp line
