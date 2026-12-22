@@ -913,6 +913,30 @@ describe('on a 360 dp phone at font scale 1.3', () => {
     }
   })
 
+  // The board sets the day's totals as far apart as the ladder's two sides, so each total spans its
+  // side of the ladder. Review 2026-12-22: where a level needs the room, the ladder's sides close
+  // from the board's 12 dp to 8, and the totals kept 12, so each sat 2 dp inside its side.
+  test("the day's totals are as far apart as the ladder's sides, as the ladder's spacing changes", async () => {
+    const h = await open('NSE', 'RELIANCE')
+    const gaps = () => ({
+      ladder: styleOf(screen.getByTestId('depth-head')).gap,
+      totals: styleOf(viewAbove(viewAbove(screen.getByTestId('depth-total-buy')))).gap,
+    })
+    // an everyday book: the board's 12 dp
+    await h.tick({ depth: book(5), totalBuyQty: 5000, totalSellQty: 6000 })
+    expect(gaps()).toEqual({ ladder: 12, totals: 12 })
+    // an index future's book: the ladder's sides close to 8 dp to keep the Orders column
+    const future = (price: number) =>
+      Array.from({ length: 5 }, (_, i) => ({
+        price: price - i * 0.05,
+        quantity: 123450 - i,
+        orders: 1234,
+      }))
+    await h.tick({ depth: { buy: future(24567.85), sell: future(24568.85), levels: 5 } })
+    expect(screen.getByTestId('depth-bid-0')).toHaveTextContent(/24,567\.85\s*1,234\s*1,23,450/)
+    expect(gaps()).toEqual({ ladder: 8, totals: 8 })
+  })
+
   test('each quote figure and its label keep one line in their cell, two cells a row', async () => {
     const h = await open('NSE', 'RELIANCE')
     await h.tick({

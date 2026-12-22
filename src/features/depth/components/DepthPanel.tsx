@@ -4,12 +4,14 @@
 // phone is view only (its screen says why).
 // The v3 look is the board "Market depth" (Paper file "OpenAlgo Mobile v3", page "Instrument and
 // depth"): the level switch sits in a raised track with a bordered selected segment, the totals
-// sit on one row under the ladder, buy is blue and sell is orange. Departures: each level of the
-// switch is a 44 dp target around its 28 dp segment, so the switch's row is 44 high where the
-// board's track is 32; a total too long for its half wraps its figure under its label; the chosen
-// level takes the shared segmented look (src/ui/Segmented), the v3 rule for a selected choice,
-// where the board lifts it onto a lighter segment inside a line that read 1.08:1 (light) and
-// 1.28:1 (dark) on the track.
+// sit on one row under the ladder, as far apart as its sides, buy is blue and sell is orange.
+// Departures: each level of the switch is a 44 dp target around its 28 dp segment, so the switch's
+// row is 44 high where the board's track is 32; a total too long for its half wraps its figure
+// under its label; the chosen level takes the shared segmented look (src/ui/Segmented), the v3 rule
+// for a selected choice, where the board lifts it onto a lighter segment inside a line that read
+// 1.08:1 (light) and 1.28:1 (dark) on the track; where a level needs the room, the ladder's sides
+// close from the board's 12 dp to 8 and the totals follow them.
+import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { DepthLevels } from '~/core/realtime/protocol'
 import { useViewOnly } from '~/market/tradeAccess'
@@ -74,6 +76,8 @@ export function DepthPanel({ exchange, symbol, onLevel, onLadderTop }: Props) {
   const viewOnly = useViewOnly()
   const { scheme } = useTheme()
   const look = depthPanelLook(scheme)
+  // the space between the ladder's sides, as its fit last drew them: the totals sit as far apart
+  const [sideGap, setSideGap] = useState<number>()
   return (
     <View style={styles.panel}>
       {d.choices.length > 1 ? (
@@ -102,11 +106,14 @@ export function DepthPanel({ exchange, symbol, onLevel, onLadderTop }: Props) {
               asks={d.rows.asks}
               disabled={d.blocked || viewOnly}
               onLevel={(side, price) => onLevel(levelTicket(side, price, exchange, symbol))}
+              onSideGap={setSideGap}
             />
           ) : (
             <Skeleton rows={5} />
           )}
-          <View style={styles.totals}>
+          <View
+            style={[styles.totals, d.hasBook && sideGap !== undefined ? { gap: sideGap } : null]}
+          >
             <Total
               testID="depth-total-buy"
               label="Total buy qty"
@@ -193,6 +200,8 @@ function LevelSwitch(p: {
 
 const styles = StyleSheet.create({
   panel: { gap: 8 },
+  // as far apart as the ladder's sides, so each total spans its side: the board's 12 dp, or the
+  // ladder's own gap once it is drawn (8 where a level needs the room)
   totals: { flexDirection: 'row', gap: 12, paddingTop: 8 },
   // a half each, the label and its figure on one line where they fit: else the figure wraps under
   // the label, still at the right, so the two halves never run into each other (at 360 dp and font

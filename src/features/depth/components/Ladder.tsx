@@ -17,7 +17,7 @@
 //   crore-deep level on a 320 dp phone) gives its widest figures a second line, never cut
 //   (ladderFit). Every level keeps 0.5.1's Orders column and label. A tick never resizes the
 //   ladder back and forth.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
@@ -130,6 +130,11 @@ type Props = {
   /** The broker is blocked: levels open nothing. */
   disabled: boolean
   onLevel: (side: LadderSide, price: number) => void
+  /**
+   * The space between the ladder's two sides (dp), each time the fit changes it, so the totals
+   * under the ladder sit as far apart (the board's 12, or 8 where a level needs the room).
+   */
+  onSideGap?: (gap: number) => void
 }
 
 export function Ladder(p: Props) {
@@ -140,6 +145,10 @@ export function Ladder(p: Props) {
   const [width, setWidth] = useState<number>()
   const figures = useWidestFigures(`${p.instrument}|${p.levels}`, [...p.bids, ...p.asks])
   const fit = ladderFit(width ?? windowWidth - GUTTERS, fontScale, figures)
+  const { onSideGap } = p
+  useEffect(() => {
+    onSideGap?.(fit.sideGap)
+  }, [onSideGap, fit.sideGap])
   const positions = Array.from({ length: Math.max(p.bids.length, p.asks.length) }, (_, i) => i)
   return (
     <View
