@@ -8,11 +8,11 @@ import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { contrastRatio } from '~/ui/contrast'
+import { segmentInk } from '~/ui/Segmented'
 import { ThemeProvider } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import {
   CHOICE_MIN_HEIGHT,
-  choiceInk,
   ONE_TAP_SCREEN_COPY,
   OneTapScreen,
   oneTapLook,
@@ -107,11 +107,28 @@ describe('one-tap trading stays readable', () => {
     (scheme) => {
       const look = oneTapLook(scheme)
       for (const on of [true, false]) {
-        const ink = choiceInk(look, on)
+        const ink = segmentInk(scheme, on)
         // a bare segment shows the track through it
-        const plate = ink.plate === 'transparent' ? look.raised : ink.plate
-        expect([on, contrastRatio(ink.ink, plate) >= 4.5]).toEqual([on, true])
+        const plate = ink.fill === 'transparent' ? look.raised : ink.fill
+        expect([on, contrastRatio(ink.text, plate) >= 4.5]).toEqual([on, true])
       }
+    },
+  )
+
+  // review 2026-12-22: the chosen default product goes straight into a one-tap MARKET order, with
+  // no review, and the faint lift (a surface plate inside the line) read 1.07 to 1.28:1 on its track
+  test.each(SCHEMES)(
+    'Live %s: the chosen product is told apart at 3:1, its edge against the track and the bare segment beside it',
+    (scheme) => {
+      const look = oneTapLook(scheme)
+      const chosen = segmentInk(scheme, true)
+      const other = segmentInk(scheme, false)
+      // the bare segment beside it is the track itself
+      expect(other.fill).toBe('transparent')
+      expect(contrastRatio(chosen.edge, look.raised)).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(chosen.fill, look.raised)).toBeLessThan(3)
+      // and it is set in the heavier weight
+      expect([chosen.weight, other.weight]).toEqual(['600', '500'])
     },
   )
 
@@ -119,14 +136,16 @@ describe('one-tap trading stays readable', () => {
     "Live %s: the number and each step's mark reach 4.5:1 in the quantity, at its end too",
     (scheme) => {
       const look = oneTapLook(scheme)
-      expect(contrastRatio(look.text, look.raised)).toBeGreaterThanOrEqual(4.5)
+      // the three boxes are unfilled: the body's surface is behind the number and the marks
+      expect(contrastRatio(look.text, look.surface)).toBeGreaterThanOrEqual(4.5)
       for (const enabled of [true, false]) {
-        expect([enabled, contrastRatio(stepInk(look, enabled), look.raised) >= 4.5]).toEqual([
+        expect([enabled, contrastRatio(stepInk(look, enabled), look.surface) >= 4.5]).toEqual([
           enabled,
           true,
         ])
       }
-      // the quantity's edge is seen against the body and against its own fill (3:1, a boundary)
+      // each box's edge is seen against the body (3:1, a boundary), and against the raised track
+      // over it
       expect(contrastRatio(look.edge, look.surface)).toBeGreaterThanOrEqual(3)
       expect(contrastRatio(look.edge, look.raised)).toBeGreaterThanOrEqual(3)
     },
@@ -137,9 +156,12 @@ describe('one-tap trading stays readable', () => {
     (scheme) => {
       const look = oneTapLook(scheme)
       expect(stepInk(look, false)).toBe(look.text3)
-      expect(contrastRatio(stepInk(look, false), look.raised)).toBeLessThan(
-        contrastRatio(stepInk(look, true), look.raised),
+      expect(contrastRatio(stepInk(look, false), look.surface)).toBeLessThan(
+        contrastRatio(stepInk(look, true), look.surface),
       )
+      // review 2026-12-22: text 2 and text 3 were 1.53 to 1.67:1 apart, too close to tell a live
+      // step from a dead one; the text colour and text 3 are 3:1 apart at the least
+      expect(contrastRatio(stepInk(look, true), stepInk(look, false))).toBeGreaterThanOrEqual(3)
     },
   )
 
@@ -169,11 +191,10 @@ describe('one-tap trading stays readable', () => {
   })
 })
 
-// The screen's look. The boards "One-tap trading / Live dark" (a709) and "One-tap trading / Live
-// light" (a719) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3) could not be
-// read (see OneTapScreen.tsx): it is pinned to the components it follows, Segmented (Ca1I), Field
-// (Ca1O) and Input (Ca1E), with MobileSection (CaE8) and MobileListRow (CaE7) as the Account tab
-// reads them, in their Live dark and Live light tones. If the boards differ, change this too.
+// The screen's look: the boards "One-tap trading / Live dark" (a709) and "One-tap trading / Live
+// light" (a719) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), drawn by the
+// AccountPage component (CaEY, page "one-tap"), read 2026-12-22, in their Live dark and Live light
+// tones, with the departures OneTapScreen.tsx records. If the boards change, change this too.
 describe('the v3 one-tap look', () => {
   test('Live dark', () => {
     expect(oneTapLook('dark')).toEqual({
@@ -205,69 +226,95 @@ describe('the v3 one-tap look', () => {
     for (const [role, hex] of Object.entries(look)) expect([role, hex]).toEqual([role, roles[role]])
   })
 
-  test('a product: the chosen one on the surface inside the line, the other bare in text 2', () => {
-    expect(choiceInk(oneTapLook('dark'), true)).toEqual({
-      plate: '#0a0a0a',
-      edge: '#1e1e1e',
-      ink: '#f3f3f3',
+  test("a product: the chosen one in the app's selected-segment look (accent soft, accent edge and word, 600), the other bare in text 2", () => {
+    expect(segmentInk('dark', true)).toEqual({
+      fill: '#401035',
+      edge: '#f94ad3',
+      text: '#f94ad3',
+      weight: '600',
     })
-    expect(choiceInk(oneTapLook('light'), false)).toEqual({
-      plate: 'transparent',
+    expect(segmentInk('light', true)).toEqual({
+      fill: '#ffe6f7',
+      edge: '#c003a0',
+      text: '#c003a0',
+      weight: '600',
+    })
+    expect(segmentInk('light', false)).toEqual({
+      fill: 'transparent',
       edge: 'transparent',
-      ink: '#525252',
+      text: '#525252',
+      weight: '500',
     })
   })
 
-  test("a step's mark: text 2, and text 3 at its end", () => {
-    expect(stepInk(oneTapLook('dark'), true)).toBe('#ababab')
+  test("a step's mark: the text colour, and text 3 at its end", () => {
+    expect(stepInk(oneTapLook('dark'), true)).toBe('#f3f3f3')
     expect(stepInk(oneTapLook('dark'), false)).toBe('#828282')
-    expect(stepInk(oneTapLook('light'), true)).toBe('#525252')
+    expect(stepInk(oneTapLook('light'), true)).toBe('#0f0f0f')
     expect(stepInk(oneTapLook('light'), false)).toBe('#6e6e6e')
   })
 })
 
 describe('one-tap trading draws the specs', () => {
   test.each(SCHEMES)(
-    'Live %s: the body on the surface; the switch a list row with its line under it',
+    'Live %s: the body on the surface; the switch a plain row with its caption under it',
     async (scheme) => {
       const look = oneTapLook(scheme)
       await show(scheme)
       const page = screen.getByTestId('onetap-screen')
       expect(StyleSheet.flatten(page.props.style).backgroundColor).toBe(look.surface)
+      // AccountPage: 16 dp in, its blocks 16 apart
       expect(StyleSheet.flatten(page.props.contentContainerStyle)).toMatchObject({
         padding: 16,
-        gap: 20,
+        gap: 16,
       })
-      expect(flat('onetap-row')).toMatchObject({
+      // the switch's group: its row, its caption and the view-only reason 4 apart
+      expect(flat('onetap-switch-group')).toMatchObject({ gap: 4 })
+      // a plain row inside the page's padding: at least 48, the words and the switch 16 apart
+      const row = flat('onetap-row')
+      expect(row).toMatchObject({
         minHeight: ROW_MIN_HEIGHT,
-        marginHorizontal: -16,
-        paddingLeft: 16,
-        paddingRight: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 16,
       })
+      expect(ROW_MIN_HEIGHT).toBe(48)
+      for (const key of [
+        'marginHorizontal',
+        'marginLeft',
+        'marginRight',
+        'paddingLeft',
+        'paddingRight',
+      ] as const) {
+        expect([key, row[key]]).toEqual([key, undefined])
+      }
       expect(flat('onetap-row-title')).toMatchObject({
         fontSize: 16,
         lineHeight: 24,
-        fontWeight: '500',
+        fontWeight: '400',
         color: look.text,
       })
       expect(flat('pref-chart-onetap-caption')).toMatchObject({
         fontSize: 12,
         lineHeight: 16,
-        color: look.text2,
-      })
-      // "Defaults" is the section's micro label, its note under it
-      expect(flat('onetap-defaults-label')).toMatchObject({
-        fontSize: 12,
-        lineHeight: 16,
-        fontWeight: '500',
-        letterSpacing: 0.72,
-        textTransform: 'uppercase',
         color: look.text3,
       })
+      // "Defaults" is the page's heading, in sentence case, its caption 4 under it
+      expect(flat('onetap-defaults-group')).toMatchObject({ gap: 4 })
+      const heading = flat('onetap-defaults-label')
+      expect(heading).toMatchObject({
+        fontSize: 18,
+        lineHeight: 28,
+        fontWeight: '600',
+        paddingTop: 8,
+        color: look.text,
+      })
+      expect(heading.textTransform).toBeUndefined()
+      expect(heading.letterSpacing).toBeUndefined()
       expect(flat('onetap-defaults-caption')).toMatchObject({
-        fontSize: 14,
-        lineHeight: 20,
-        color: look.text2,
+        fontSize: 12,
+        lineHeight: 16,
+        color: look.text3,
       })
       // no word on the screen fades
       for (const id of ['onetap-row-title', 'pref-chart-onetap-caption', 'onetap-defaults-label']) {
@@ -277,21 +324,26 @@ describe('one-tap trading draws the specs', () => {
   )
 
   test.each(SCHEMES)(
-    "Live %s: each segment under the line's rule, its name a row title, its exchanges mono",
+    "Live %s: each segment under the line's rule, its name a 600 title, its exchanges in the sans face",
     async (scheme) => {
       const look = oneTapLook(scheme)
       await show(scheme)
       for (const key of ['EQUITY', 'FNO', 'CURRENCY', 'COMMODITY']) {
         expect([key, flat(`onetap-${key}`)]).toEqual([
           key,
-          expect.objectContaining({ borderTopWidth: 1, borderTopColor: look.line, paddingTop: 20 }),
+          expect.objectContaining({
+            borderTopWidth: 1,
+            borderTopColor: look.line,
+            paddingTop: 16,
+            gap: 12,
+          }),
         ])
         expect([key, flat(`onetap-${key}-label`)]).toEqual([
           key,
           expect.objectContaining({
             fontSize: 16,
             lineHeight: 24,
-            fontWeight: '500',
+            fontWeight: '600',
             color: look.text,
           }),
         ])
@@ -300,26 +352,24 @@ describe('one-tap trading draws the specs', () => {
           key,
           expect.objectContaining({ fontSize: 12, lineHeight: 16, color: look.text3 }),
         ])
-        expect(exchanges.fontFamily).toBeTruthy()
+        expect([key, exchanges.fontFamily]).toEqual([key, undefined])
       }
     },
   )
 
   test.each(SCHEMES)(
-    'Live %s: Product is a Segmented at 44 under its calm label, its legend the hint',
+    'Live %s: Product is a Segmented at 44 under its caption, its legend under it, 4 apart',
     async (scheme) => {
       const look = oneTapLook(scheme)
       await show(scheme)
-      expect(flat('onetap-EQUITY-product-label')).toMatchObject({
-        fontSize: 14,
-        lineHeight: 20,
-        fontWeight: '500',
-        color: look.text,
-      })
+      expect(flat('onetap-EQUITY-product')).toMatchObject({ gap: 4 })
+      const label = flat('onetap-EQUITY-product-label')
+      expect(label).toMatchObject({ fontSize: 12, lineHeight: 16, color: look.text3 })
+      expect(label.fontWeight).toBeUndefined()
       expect(flat('onetap-EQUITY-product-hint')).toMatchObject({
         fontSize: 12,
         lineHeight: 16,
-        color: look.text2,
+        color: look.text3,
       })
       expect(flat('onetap-EQUITY-products')).toMatchObject({
         backgroundColor: look.raised,
@@ -331,14 +381,14 @@ describe('one-tap trading draws the specs', () => {
         ['onetap-EQUITY-CNC', true],
         ['onetap-EQUITY-MIS', false],
       ] as const) {
-        const ink = choiceInk(look, on)
+        const ink = segmentInk(scheme, on)
         expect([id, flat(id).minHeight]).toEqual([id, CHOICE_MIN_HEIGHT])
         expect([id, flat(`${id}-plate`)]).toEqual([
           id,
           expect.objectContaining({
             borderRadius: 4,
             borderWidth: 1,
-            backgroundColor: ink.plate,
+            backgroundColor: ink.fill,
             borderColor: ink.edge,
           }),
         ])
@@ -347,67 +397,75 @@ describe('one-tap trading draws the specs', () => {
           expect.objectContaining({
             fontSize: 14,
             lineHeight: 20,
-            fontWeight: '500',
-            color: ink.ink,
+            fontWeight: ink.weight,
+            color: ink.text,
           }),
         ])
       }
-      // choosing moves the plate
+      // choosing moves the chosen look
       await userEvent.press(screen.getByTestId('onetap-EQUITY-MIS'))
-      expect(flat('onetap-EQUITY-MIS-plate').backgroundColor).toBe(look.surface)
+      expect(flat('onetap-EQUITY-MIS-plate')).toMatchObject({
+        backgroundColor: segmentInk(scheme, true).fill,
+        borderColor: segmentInk(scheme, true).edge,
+      })
+      expect(flat('onetap-EQUITY-MIS-text')).toMatchObject({
+        color: segmentInk(scheme, true).text,
+        fontWeight: '600',
+      })
       expect(flat('onetap-EQUITY-CNC-plate').backgroundColor).toBe('transparent')
     },
   )
 
   test.each(SCHEMES)(
-    'Live %s: the quantity is Input with its stepper, the unit after it',
+    'Live %s: the quantity is three unfilled boxes 8 apart, the unit 8 after them',
     async (scheme) => {
       const look = oneTapLook(scheme)
       await show(scheme)
-      expect(flat('onetap-FNO-quantity-label')).toMatchObject({
-        fontSize: 14,
-        lineHeight: 20,
-        fontWeight: '500',
-        color: look.text,
+      expect(flat('onetap-FNO-quantity')).toMatchObject({ gap: 4 })
+      const label = flat('onetap-FNO-quantity-label')
+      expect(label).toMatchObject({ fontSize: 12, lineHeight: 16, color: look.text3 })
+      expect(label.fontWeight).toBeUndefined()
+      expect(flat('onetap-FNO-qty-row')).toMatchObject({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
       })
-      expect(flat('onetap-FNO-qty-box')).toMatchObject({
-        backgroundColor: look.raised,
-        borderColor: look.edge,
-        borderWidth: 1,
-        borderRadius: 6,
-      })
-      expect(flat('onetap-FNO-qty')).toMatchObject({
+      const box = flat('onetap-FNO-qty-box')
+      expect(box).toMatchObject({ flexDirection: 'row', alignItems: 'center', gap: 8 })
+      expect([box.backgroundColor, box.borderWidth]).toEqual([undefined, undefined])
+      // each box its own 1 dp edge, radius 6, unfilled; the edge holds 3:1 (see above)
+      for (const id of ['onetap-FNO-dec', 'onetap-FNO-qty', 'onetap-FNO-inc']) {
+        expect([id, flat(id)]).toEqual([
+          id,
+          expect.objectContaining({ borderWidth: 1, borderColor: look.edge, borderRadius: 6 }),
+        ])
+        expect([id, flat(id).backgroundColor]).toEqual([id, undefined])
+      }
+      const qty = flat('onetap-FNO-qty')
+      expect(qty).toMatchObject({
         width: QTY_WIDTH,
         minHeight: QTY_MIN_HEIGHT,
         textAlign: 'center',
-        fontSize: 14,
-        lineHeight: 20,
+        fontSize: 16,
+        lineHeight: 24,
         color: look.text,
       })
-      expect(flat('onetap-FNO-dec')).toMatchObject({
-        width: STEP_SIZE,
-        height: STEP_SIZE,
-        borderRightWidth: 1,
-        borderRightColor: look.line,
-      })
-      expect(flat('onetap-FNO-inc')).toMatchObject({
-        width: STEP_SIZE,
-        height: STEP_SIZE,
-        borderLeftWidth: 1,
-        borderLeftColor: look.line,
-      })
-      // at 1, "−" cannot go further: its mark in text 3 at full strength; "+" in text 2
+      expect(qty.fontFamily).toBeTruthy()
+      expect(flat('onetap-FNO-dec')).toMatchObject({ width: STEP_SIZE, height: STEP_SIZE })
+      expect(flat('onetap-FNO-inc')).toMatchObject({ width: STEP_SIZE, height: STEP_SIZE })
+      // at 1, "−" cannot go further: its mark in text 3 at full strength; "+" in the text colour
       expect(screen.getByTestId('onetap-FNO-dec')).toBeDisabled()
       expect(flat('onetap-FNO-dec-mark').color).toBe(stepInk(look, false))
       expect(flat('onetap-FNO-inc-mark').color).toBe(stepInk(look, true))
+      expect(flat('onetap-FNO-inc-mark').color).toBe(look.text)
       for (const id of ['onetap-FNO-dec', 'onetap-FNO-inc', 'onetap-FNO-qty-box']) {
         expect([id, flat(id).opacity]).toEqual([id, undefined])
       }
-      expect(flat('onetap-FNO-unit')).toMatchObject({
-        fontSize: 14,
-        lineHeight: 20,
-        color: look.text3,
-      })
+      const unit = flat('onetap-FNO-unit')
+      expect(unit).toMatchObject({ fontSize: 14, lineHeight: 20, color: look.text2 })
+      expect(unit.fontFamily).toBeTruthy()
+      // the unit is still read at 4.5:1 or more on the body
+      expect(contrastRatio(unit.color as string, look.surface)).toBeGreaterThanOrEqual(4.5)
       await userEvent.press(screen.getByTestId('onetap-FNO-inc'))
       expect(screen.getByTestId('onetap-FNO-dec')).toBeEnabled()
       expect(flat('onetap-FNO-dec-mark').color).toBe(stepInk(look, true))
@@ -451,5 +509,89 @@ describe('one-tap trading draws the specs', () => {
       'accessibilityLabel',
       'Equity quantity in shares',
     )
+  })
+})
+
+// A 360 dp phone at the OS font scale 1.0 and 1.3 (ux-bar G9). RNTL lays nothing out, so a text's
+// width is reckoned from its glyphs' advances: every glyph of the mono face is 0.602 em (Menlo,
+// CoreText; Android's monospace is 0.600 em), and a sans word is bounded by that advance, which is
+// wider.
+describe.each([1, 1.3])('one-tap trading at 360 dp and font scale %s', (scale) => {
+  const MONO_EM = 0.602
+  const WIDTH = 360
+  const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+  /** The scale a text is drawn at: the OS's, up to its own cap. */
+  const at = (id: string) =>
+    Math.min(scale, screen.getByTestId(id).props.maxFontSizeMultiplier ?? Number.POSITIVE_INFINITY)
+
+  test('the stepper, the number and the unit hold on one line', async () => {
+    await show('dark')
+    const body = StyleSheet.flatten(screen.getByTestId('onetap-screen').props.contentContainerStyle)
+    const inner = WIDTH - 2 * num(body.padding)
+    for (const key of ['EQUITY', 'FNO']) {
+      const box = flat(`onetap-${key}-qty-box`)
+      const row = flat(`onetap-${key}-qty-row`)
+      const dec = flat(`onetap-${key}-dec`)
+      const inc = flat(`onetap-${key}-inc`)
+      const qty = flat(`onetap-${key}-qty`)
+      const unit = flat(`onetap-${key}-unit`)
+      // the longest unit a segment shows
+      const word = key === 'EQUITY' ? 'shares' : 'lots'
+      const unitWidth = word.length * MONO_EM * num(unit.fontSize) * at(`onetap-${key}-unit`)
+      const used =
+        num(dec.width) +
+        num(box.gap) +
+        num(qty.width) +
+        num(box.gap) +
+        num(inc.width) +
+        num(row.gap) +
+        unitWidth
+      expect([key, used <= inner]).toEqual([key, true])
+      // four digits inside the number's box, its padding and its edge
+      const digits =
+        4 * MONO_EM * num(qty.fontSize) * at(`onetap-${key}-qty`) +
+        2 * num(qty.paddingHorizontal) +
+        2 * num(qty.borderWidth)
+      expect([key, digits <= num(qty.width)]).toEqual([key, true])
+      // the number's line inside the box's height
+      expect([
+        key,
+        num(qty.lineHeight) * at(`onetap-${key}-qty`) + 2 * num(qty.borderWidth) <=
+          num(qty.minHeight),
+      ]).toEqual([key, true])
+    }
+  })
+
+  test("each segment's name and exchanges share one line, and each product code fits its segment", async () => {
+    await show('dark')
+    const body = StyleSheet.flatten(screen.getByTestId('onetap-screen').props.contentContainerStyle)
+    const inner = WIDTH - 2 * num(body.padding)
+    for (const [key, name, exchanges] of [
+      ['EQUITY', 'Equity', 'NSE · BSE'],
+      ['FNO', 'F&O', 'NFO · BFO'],
+      ['CURRENCY', 'Currency', 'CDS · BCD'],
+      ['COMMODITY', 'Commodity', 'MCX · NCO · NCDEX'],
+    ] as const) {
+      expect(screen.getByTestId(`onetap-${key}-exchanges`)).toHaveTextContent(exchanges)
+      const label = flat(`onetap-${key}-label`)
+      const ex = flat(`onetap-${key}-exchanges`)
+      // the name, the head's 8 dp gap, the exchanges
+      const width =
+        name.length * MONO_EM * num(label.fontSize) * at(`onetap-${key}-label`) +
+        8 +
+        exchanges.length * MONO_EM * num(ex.fontSize) * at(`onetap-${key}-exchanges`)
+      expect([key, width <= inner]).toEqual([key, true])
+    }
+    // two codes share the track: each gets half of it, less the track's inset
+    const track = flat('onetap-FNO-products')
+    const plate = flat('onetap-FNO-NRML-plate')
+    const text = flat('onetap-FNO-NRML-text')
+    const room =
+      (inner - 2 * num(track.paddingHorizontal)) / 2 -
+      2 * num(plate.paddingHorizontal) -
+      2 * num(plate.borderWidth)
+    expect(
+      'NRML'.length * MONO_EM * num(text.fontSize) * at('onetap-FNO-NRML-text'),
+    ).toBeLessThanOrEqual(room)
   })
 })

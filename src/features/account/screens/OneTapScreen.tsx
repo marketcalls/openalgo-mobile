@@ -7,51 +7,46 @@
 // never covers the quantity being typed (ux-bar T12-13, as Arbitrage's trade sheet, ARB-T1). A
 // view-only phone cannot place a one-tap order, so its switch is disabled, with the reason.
 // The v3 look: the boards "One-tap trading / Live dark" (a709) and "One-tap trading / Live light"
-// (a719) in the Paper file "OpenAlgo Mobile v3" (page "PaO Account", drawn by the AccountPage
-// component, CaEY, page "one-tap") could not be read when this was written: Paper did not answer
-// for the file (it answered for the TV v3 file, a clone of the same Components page). So the screen
-// follows the closest component specs, read from that Components page (Segmented Ca1I, Field Ca1O,
-// Input Ca1E), and the Account area's own reading of the mobile kit's MobileSection (CaE8) and
-// MobileListRow (CaE7), as the Account tab (AccountScreen.tsx) draws them:
+// (a719) in the Paper file "OpenAlgo Mobile v3" (page "PaO Account"), drawn by the AccountPage
+// component (CaEY, page "one-tap"), read 2026-12-22:
 // - The header is the account sub-screens' (ScreenHeader.tsx). The body is on the surface, 16 dp
-//   in, its blocks 20 apart.
-// - "One-tap chart trading" is a MobileListRow with a trailing switch, as the Account tab's switch
-//   rows: at least 52 dp, full bleed, 16 dp in at the left and 12 at the right, the title 16 (500)
-//   on a 24 dp line in the text colour, the app's v3 Switch (src/ui/Switch) in a 44 dp lane. Its
-//   caption is the row's line under it, 12 on a 16 dp line in text 2.
-// - "Defaults" is MobileSection's micro label: 12 (500) on a 16 dp line, tracked 0.06em, in
-//   capitals, in text 3, 8 dp over its note, 14 on a 20 dp line in text 2 (the Account tab's note).
-// - Each segment sits under a 1 dp rule in the line colour, 20 dp under it; its name is a row's
-//   title, 16 (500) on 24 in the text colour, its exchanges at the right in the mono face, 12 on 16
-//   in text 3 (the market's words are mono).
-// - "Product" and "Quantity (…)" are Field's calm label, 14 (500) on a 20 dp line in the text
-//   colour, 8 dp over the control; the product legend is Field's hint, 12 on 16 in text 2, 8 dp
-//   under it.
+//   in, its blocks 16 apart.
+// - "One-tap chart trading" is a plain row inside the page's padding: at least 48 dp, the words
+//   and the switch 16 apart, the title 16 (400) on a 24 dp line in the text colour, the app's v3
+//   Switch (src/ui/Switch) in a 44 dp lane. Its caption is 12 on a 16 dp line in text 3, 4 under it.
+// - "Defaults" is the page's heading: 18 (600) on a 28 dp line in the text colour, in sentence
+//   case, 8 dp over the rest of its row; its caption 12 on 16 in text 3, 4 under it.
+// - Each segment sits under a 1 dp rule in the line colour, 16 dp under it, its parts 12 apart; its
+//   name 16 (600) on 24 in the text colour, its exchanges at the right in the sans face, 12 on 16
+//   in text 3.
+// - "Product" and "Quantity (…)" are captions, 12 on 16 in text 3, 4 dp over the control; the
+//   product legend is the same caption, 4 dp under it.
 // - The product choice is a Segmented at size 44 on the surface, stretched: a raised track, radius
-//   6, 2 dp in; the chosen segment lifted onto the surface inside a 1 dp line, radius 4, its code in
-//   the text colour, the other bare in text 2, each code mono 14 (500) on a 20 dp line.
-// - The quantity is Input at size 44, a number with its stepper: the raised fill inside a 1 dp edge,
-//   radius 6, a 44 dp "−" at the left and "+" at the right, each cut off from the number by a 1 dp
-//   rule in the line colour, their marks in text 2; the number mono 14 on 20 in the text colour,
-//   centred. The unit is Input's suffix: mono 14 on 20 in text 3.
+//   6, 2 dp in, each code mono 14 on a 20 dp line.
+// - The quantity is three separate, unfilled boxes 8 apart, each inside a 1 dp edge, radius 6: a
+//   44 by 44 "−", the 88 by 44 number, mono 16 on 24 in the text colour, centred, and a 44 by 44
+//   "+". The unit is 8 after them, in the mono face.
 // Departures, each to keep what the screen already promised:
-// - The quantity's box is 46 dp, not Input's 44: each step and the number keep a full 44 dp target
-//   inside its 1 dp edge (ux-bar G4).
-// - The box holds its 88 dp number rather than filling the width, and the unit sits after the box
-//   rather than inside it as Input's suffix: four digits and the unit hold at font scale 1.3 (ux-bar
-//   G9), and the unit stays the row's last word (e2e/account-onetap.yaml).
+// - The chosen product takes the app's one selected-segment look (segmentInk in src/ui/Segmented:
+//   accent soft fill, accent edge and word, 600), where the board lifts it onto the surface inside
+//   the line, which read 1.07 to 1.28:1 on its track: the chosen product goes straight into a
+//   one-tap MARKET order, with no review, so it must be told apart at 3:1.
+// - The quantity's three boxes are edged in the edge colour, where the board draws the line
+//   colour (1.2 to 1.3:1 on the surface): a control's edge holds 3:1 against the body.
 // - A step that cannot go further ("−" at 1, "+" at 9,999) keeps its mark at full strength in text
-//   3, where Input's disabled state halves the whole control and the app dimmed the step to 40%:
-//   no mark fades under 4.5:1.
-// - The steps keep the app's "−" and "+" characters (20, 600), where Input draws its 16 minus and
-//   plus glyphs; no focus ring is drawn on the number, as on the other account fields.
+//   3, where the board halves the whole box to 40% (the app dimmed the step to 40% too): no mark
+//   fades under 4.5:1. A live step's mark is in the text colour, 3:1 or more from a dead one's.
+// - The steps keep the app's "−" and "+" characters (20, 600), where the board draws 18 dp minus
+//   and plus icons; no focus ring is drawn on the number, as on the other account fields.
+// - The unit keeps 14 on a 20 dp line, where the board sets 13: no word on the screen shrinks from
+//   what it was. Its colour is the board's text 2.
 // - Each product segment stays a 44 dp target: the Segmented's 2 dp inset runs inside the target,
 //   not around it, as the Account tab's choices do.
+// - The switch is the app's v3 Switch in a 44 dp lane, where the board draws a 28 by 16 track.
 // - The view-only reason is the app's ViewOnlyNote (src/market/components), the solid warning plate
 //   the order ticket shows too, whose words keep 4.5:1 in both looks.
-// - The switch row carries no rules, since its caption sits under it (as on the Account tab).
-// - The micro label's 90% width cannot be drawn in React Native, and Paper's Mona Sans and Geist
-//   Mono are not bundled: the system face and the platform mono stand in.
+// - Paper's Mona Sans and Geist Mono are not bundled: the system face and the platform mono stand
+//   in.
 // If the boards differ, change this and OneTapScreen.look.test.tsx.
 import { type ReactNode, useEffect, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
@@ -71,6 +66,7 @@ import {
 } from '~/market/orders/oneTap'
 import { useViewOnly } from '~/market/tradeAccess'
 import { confirm } from '~/ui/confirm'
+import { segmentInk } from '~/ui/Segmented'
 // the theme's switch: its off track is visible in dark (0.5.0)
 import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
@@ -103,37 +99,37 @@ const testKey = (seg: OneTapSegment) => seg.toUpperCase()
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
-/** The switch row's least height (MobileListRow's 52). */
-export const ROW_MIN_HEIGHT = 52
+/** The switch row's least height (the board's 48). */
+export const ROW_MIN_HEIGHT = 48
 /** A product segment's least height: the Segmented at size 44, its inset inside. */
 export const CHOICE_MIN_HEIGHT = 44
 /** A step's side: Input's 44 dp minus and plus targets. */
 export const STEP_SIZE = 44
-/** The number's least height, and its width: four digits fit at font scale 1.3. */
+/** The number's least height, and its width (the board's 88 by 44): four digits fit at font scale 1.3. */
 export const QTY_MIN_HEIGHT = 44
 export const QTY_WIDTH = 88
 
-/** One-tap trading's colours for one look: literal copies of the specs' values. */
+/** One-tap trading's colours for one look: literal copies of the board's values. */
 export type OneTapLook = {
-  /** The body's ground, and a chosen product's plate. */
+  /** The body's ground, behind the quantity's unfilled boxes. */
   surface: string
-  /** The product track, and the quantity's fill. */
+  /** The product track. */
   raised: string
-  /** The rule over each segment, a chosen product's edge, and the rules beside the number. */
+  /** The rule over each segment. */
   line: string
-  /** The quantity's edge. */
+  /** The edge of each of the quantity's three boxes. */
   edge: string
-  /** The switch's title, a segment's name, the fields' labels, a chosen product, the number. */
+  /** The switch's title, "Defaults", a segment's name, the number, a live step's mark. */
   text: string
-  /** The captions, the product legend, a product at rest, and a step's mark. */
+  /** The unit. */
   text2: string
-  /** The "Defaults" label, a segment's exchanges, the unit, and the mark of a step at its end. */
+  /** The captions, the fields' labels, the product legend, a segment's exchanges, and the mark of
+   * a step at its end. */
   text3: string
 }
 
-// From the components Segmented (Ca1I), Field (Ca1O) and Input (Ca1E) of the Paper file "OpenAlgo
-// Mobile v3", and MobileSection (CaE8) and MobileListRow (CaE7) as the Account tab reads them, each
-// look's roles of these names (the Foundations page's colour tokens, src/ui/v3-tokens.ts).
+// From the boards a709 and a719 (AccountPage, CaEY), each look's roles of these names (the
+// Foundations page's colour tokens, src/ui/v3-tokens.ts).
 const ONE_TAP_DARK: OneTapLook = {
   surface: '#0a0a0a',
   raised: '#131313',
@@ -160,21 +156,11 @@ export function oneTapLook(scheme: Scheme): OneTapLook {
 }
 
 /**
- * A product segment's plate, edge and code: the chosen one lifted onto the surface inside the
- * line, its code in the text colour; the other bare on the raised track, in text 2.
+ * A step's mark: the text colour, or text 3 at full strength once it cannot go further (no fade),
+ * 3:1 or more apart.
  */
-export function choiceInk(
-  look: OneTapLook,
-  on: boolean,
-): { plate: string; edge: string; ink: string } {
-  return on
-    ? { plate: look.surface, edge: look.line, ink: look.text }
-    : { plate: 'transparent', edge: 'transparent', ink: look.text2 }
-}
-
-/** A step's mark: text 2, or text 3 at full strength once it cannot go further (no fade). */
 export const stepInk = (look: OneTapLook, enabled: boolean): string =>
-  enabled ? look.text2 : look.text3
+  enabled ? look.text : look.text3
 
 export function OneTapScreen() {
   const s = useServices()
@@ -214,11 +200,11 @@ export function OneTapScreen() {
       automaticallyAdjustKeyboardInsets
     >
       <ScreenHeader title={ONE_TAP_SCREEN_COPY.title} />
-      <View style={styles.group}>
+      <View testID="onetap-switch-group" style={styles.group}>
         <View testID="onetap-row" style={styles.switchRow}>
           <Text
             testID="onetap-row-title"
-            style={[styles.rowTitle, styles.fill, { color: look.text }]}
+            style={[styles.switchTitle, styles.fill, { color: look.text }]}
           >
             {ONE_TAP_SCREEN_COPY.oneTap}
           </Text>
@@ -232,29 +218,37 @@ export function OneTapScreen() {
             />
           </View>
         </View>
-        <Text testID="pref-chart-onetap-caption" style={[styles.line, { color: look.text2 }]}>
+        <Text testID="pref-chart-onetap-caption" style={[styles.line, { color: look.text3 }]}>
           {ONE_TAP_SCREEN_COPY.oneTapCaption}
         </Text>
         <ViewOnlyNote />
       </View>
 
-      <View style={styles.group}>
-        <Text testID="onetap-defaults-label" style={[styles.label, { color: look.text3 }]}>
+      <View testID="onetap-defaults-group" style={styles.group}>
+        <Text testID="onetap-defaults-label" style={[styles.heading, { color: look.text }]}>
           {ONE_TAP_SCREEN_COPY.defaults}
         </Text>
-        <Text testID="onetap-defaults-caption" style={[styles.note, { color: look.text2 }]}>
+        <Text testID="onetap-defaults-caption" style={[styles.line, { color: look.text3 }]}>
           {ONE_TAP_SCREEN_COPY.defaultsCaption}
         </Text>
       </View>
       {segments.map((seg) => (
-        <SegmentDefaults key={seg.id} seg={seg} look={look} />
+        <SegmentDefaults key={seg.id} seg={seg} look={look} scheme={scheme} />
       ))}
     </ScrollView>
   )
 }
 
 /** One segment: its product, two choices, and its quantity, typed or stepped. */
-function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLook }) {
+function SegmentDefaults({
+  seg,
+  look,
+  scheme,
+}: {
+  seg: OneTapSegmentInfo
+  look: OneTapLook
+  scheme: Scheme
+}) {
   const mine = usePrefs((p) => p.oneTapDefaults[seg.id])
   const setPrefs = usePrefs((p) => p.setPrefs)
   const key = testKey(seg.id)
@@ -278,7 +272,7 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
         <Text
           testID={`onetap-${key}-label`}
           maxFontSizeMultiplier={MAX_SCALE}
-          style={[styles.rowTitle, styles.fill, { color: look.text }]}
+          style={[styles.segName, styles.fill, { color: look.text }]}
         >
           {seg.label}
         </Text>
@@ -300,6 +294,7 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
           testID={`onetap-${key}-products`}
           label="Product"
           look={look}
+          scheme={scheme}
           items={seg.products.map((product) => ({
             id: `onetap-${key}-${product}`,
             label: product,
@@ -320,17 +315,13 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
         label={shares ? 'Quantity (shares)' : 'Quantity (lots)'}
         look={look}
       >
-        <View style={styles.qtyRow}>
-          <View
-            testID={`onetap-${key}-qty-box`}
-            style={[styles.qtyBox, { backgroundColor: look.raised, borderColor: look.edge }]}
-          >
+        <View testID={`onetap-${key}-qty-row`} style={styles.qtyRow}>
+          <View testID={`onetap-${key}-qty-box`} style={styles.qtyBox}>
             <Step
               testID={`onetap-${key}-dec`}
               label="−"
               hint={shares ? 'One share less' : 'One lot less'}
               disabled={mine.qty <= 1}
-              rule="right"
               look={look}
               onPress={() => put(mine.qty - 1)}
             />
@@ -344,14 +335,13 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
               selectTextOnFocus
               maxLength={String(MAX_ONE_TAP_QTY).length}
               maxFontSizeMultiplier={MAX_SCALE}
-              style={[styles.qtyInput, { color: look.text }]}
+              style={[styles.qtyInput, { color: look.text, borderColor: look.edge }]}
             />
             <Step
               testID={`onetap-${key}-inc`}
               label="+"
               hint={shares ? 'One share more' : 'One lot more'}
               disabled={mine.qty >= MAX_ONE_TAP_QTY}
-              rule="left"
               look={look}
               onPress={() => put(mine.qty + 1)}
             />
@@ -360,7 +350,7 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
             testID={`onetap-${key}-unit`}
             maxFontSizeMultiplier={MAX_SCALE}
             numberOfLines={1}
-            style={[styles.unit, { color: look.text3 }]}
+            style={[styles.unit, { color: look.text2 }]}
           >
             {unit}
           </Text>
@@ -371,8 +361,8 @@ function SegmentDefaults({ seg, look }: { seg: OneTapSegmentInfo; look: OneTapLo
 }
 
 /**
- * Field with its calm label over the control (the label is not read out: the control carries its
- * own name), and its hint under it.
+ * A field: its caption over the control (the caption is not read out: the control carries its own
+ * name), and its legend under it, 4 apart.
  */
 function FieldBlock({
   testID,
@@ -388,17 +378,17 @@ function FieldBlock({
   children: ReactNode
 }) {
   return (
-    <View style={styles.field}>
+    <View testID={testID} style={styles.field}>
       <Text
         testID={`${testID}-label`}
         importantForAccessibility="no"
-        style={[styles.fieldLabel, { color: look.text }]}
+        style={[styles.line, { color: look.text3 }]}
       >
         {label}
       </Text>
       {children}
       {hint ? (
-        <Text testID={`${testID}-hint`} style={[styles.line, { color: look.text2 }]}>
+        <Text testID={`${testID}-hint`} style={[styles.line, { color: look.text3 }]}>
           {hint}
         </Text>
       ) : null}
@@ -409,18 +399,21 @@ function FieldBlock({
 type Choice = { id: string; label: string; on: boolean; onPress: () => void }
 
 /**
- * A stretched Segmented at size 44 whose segments take presses. A screen reader hears a radio
- * group named by `label`, each choice a radio, checked when chosen.
+ * A stretched Segmented at size 44 whose segments take presses, the chosen one in the app's
+ * selected-segment look (segmentInk). A screen reader hears a radio group named by `label`, each
+ * choice a radio, checked when chosen.
  */
 function Choices({
   testID,
   label,
   look,
+  scheme,
   items,
 }: {
   testID: string
   label: string
   look: OneTapLook
+  scheme: Scheme
   items: Choice[]
 }) {
   return (
@@ -431,7 +424,7 @@ function Choices({
       style={[styles.track, { backgroundColor: look.raised }]}
     >
       {items.map((s) => {
-        const ink = choiceInk(look, s.on)
+        const ink = segmentInk(scheme, s.on)
         return (
           <Pressable
             key={s.id}
@@ -443,9 +436,12 @@ function Choices({
           >
             <View
               testID={`${s.id}-plate`}
-              style={[styles.plate, { backgroundColor: ink.plate, borderColor: ink.edge }]}
+              style={[styles.plate, { backgroundColor: ink.fill, borderColor: ink.edge }]}
             >
-              <Text testID={`${s.id}-text`} style={[styles.choiceText, { color: ink.ink }]}>
+              <Text
+                testID={`${s.id}-text`}
+                style={[styles.choiceText, { color: ink.text, fontWeight: ink.weight }]}
+              >
                 {s.label}
               </Text>
             </View>
@@ -456,14 +452,12 @@ function Choices({
   )
 }
 
-/** Input's minus or plus: a 44 dp target inside the quantity's edge, ruled off from the number. */
+/** The minus or plus: its own unfilled 44 dp box inside a 1 dp edge, a 44 dp target. */
 function Step(p: {
   testID: string
   label: string
   hint: string
   disabled: boolean
-  /** The side the 1 dp rule to the number is on. */
-  rule: 'left' | 'right'
   look: OneTapLook
   onPress(): void
 }) {
@@ -475,12 +469,7 @@ function Step(p: {
       accessibilityState={{ disabled: p.disabled }}
       disabled={p.disabled}
       onPress={p.onPress}
-      style={[
-        styles.step,
-        p.rule === 'left'
-          ? { borderLeftWidth: 1, borderLeftColor: p.look.line }
-          : { borderRightWidth: 1, borderRightColor: p.look.line },
-      ]}
+      style={[styles.step, { borderColor: p.look.edge }]}
     >
       <Text
         testID={`${p.testID}-mark`}
@@ -494,47 +483,36 @@ function Step(p: {
 }
 
 const styles = StyleSheet.create({
-  // the body on the surface, 16 dp in, its blocks 20 apart
-  body: { padding: 16, gap: 20 },
-  // a block's lines 8 apart
-  group: { gap: 8 },
+  // the body on the surface, 16 dp in, its blocks 16 apart
+  body: { padding: 16, gap: 16 },
+  // a block's lines 4 apart
+  group: { gap: 4 },
   fill: { flex: 1 },
-  // MobileListRow with a trailing switch, full bleed and without rules (see the departure above)
+  // a plain row inside the page's padding: at least 48, the words and the switch 16 apart
   switchRow: {
     minHeight: ROW_MIN_HEIGHT,
-    marginHorizontal: -16,
-    paddingLeft: 16,
-    paddingRight: 12,
-    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    gap: 16,
   },
   // the switch's 44 dp lane (the platform's switch is wider than 44 on iOS: the lane grows to it)
   switchLane: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  // MobileListRow's title: 16 on a 24 dp line, 500
-  rowTitle: { fontSize: 16, lineHeight: 24, fontWeight: '500' },
-  // a row's line under its title, and Field's hint: 12 on a 16 dp line
+  // the switch row's title: 16 on a 24 dp line, 400
+  switchTitle: { fontSize: 16, lineHeight: 24, fontWeight: '400' },
+  // a caption, a field's label and its legend: 12 on a 16 dp line
   line: { fontSize: 12, lineHeight: 16 },
-  // MobileSection's micro label: 12 on a 16 dp line, 500, tracked 0.06em, in capitals
-  label: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
-    letterSpacing: 0.72,
-    textTransform: 'uppercase',
-  },
-  // the Account tab's note: 14 on a 20 dp line
-  note: { fontSize: 14, lineHeight: 20 },
-  // a segment: under a 1 dp rule, 20 dp below it, its head and fields 16 apart
-  segment: { gap: 16, paddingTop: 20, borderTopWidth: 1 },
+  // the page's heading: 18 on a 28 dp line, 600, 8 dp over the rest of its row
+  heading: { fontSize: 18, lineHeight: 28, fontWeight: '600', paddingTop: 8 },
+  // a segment: under a 1 dp rule, 16 dp below it, its head and fields 12 apart
+  segment: { gap: 12, paddingTop: 16, borderTopWidth: 1 },
   segHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  // the exchanges: mono 12 on a 16 dp line
-  exchanges: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
-  // Field (calm): the label 8 dp over the control, the hint 8 under it
-  field: { gap: 8 },
-  // Field's calm label: 14 on a 20 dp line, 500
-  fieldLabel: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  // a segment's name: 16 on a 24 dp line, 600
+  segName: { fontSize: 16, lineHeight: 24, fontWeight: '600' },
+  // the exchanges: the sans face, 12 on a 16 dp line
+  exchanges: { fontSize: 12, lineHeight: 16 },
+  // a field: its label 4 dp over the control, its legend 4 under it
+  field: { gap: 4 },
   // Segmented at 44, stretched: radius 6, 2 dp in; the inset runs inside each 44 dp target
   track: { flexDirection: 'row', paddingHorizontal: 2, borderRadius: 6 },
   choice: { flex: 1, minWidth: 0, minHeight: CHOICE_MIN_HEIGHT, paddingVertical: 2 },
@@ -546,19 +524,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  choiceText: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20, fontWeight: '500' },
-  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  // Input at 44 with its stepper: the raised fill inside a 1 dp edge, radius 6 (46 dp: see above)
-  qtyBox: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderWidth: 1,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
+  choiceText: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20 },
+  // the stepper's boxes, then the unit, 8 apart
+  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  qtyBox: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // each box unfilled inside a 1 dp edge, radius 6 (a 44 dp target, the edge inside it)
   step: {
     width: STEP_SIZE,
     height: STEP_SIZE,
+    borderWidth: 1,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -567,14 +542,16 @@ const styles = StyleSheet.create({
   qtyInput: {
     width: QTY_WIDTH,
     minHeight: QTY_MIN_HEIGHT,
+    borderWidth: 1,
+    borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 0,
     textAlign: 'center',
     fontFamily: MONO_FONT,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 24,
     fontVariant: ['tabular-nums'],
   },
-  // Input's suffix: mono 14 on a 20 dp line
+  // the unit: mono 14 on a 20 dp line (the board's 13: see above)
   unit: { flexShrink: 1, fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20 },
 })
