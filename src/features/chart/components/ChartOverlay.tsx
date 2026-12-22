@@ -72,8 +72,10 @@ const EXCHANGE_GAP = 8
 /**
  * The least a long symbol is drawn at, in dp, whatever the OS font scale: 12, the exchange's own
  * size at 1.0. Shrunk to fit beside the exchange down to here, and past it on a second line, never
- * cut. At 12 dp a 24-letter option symbol fits on one line beside its exchange on a 320 dp phone
- * at the OS font's 1.3.
+ * cut. At 12 dp a 23-letter index option symbol (BANKNIFTY30DEC2552000CE) fits on one line beside
+ * its exchange on a 320 dp phone at the OS font's 1.3, and a 24-letter one (the longest an NSE
+ * stock option's runs to) at 1.0; at 1.3 the estimate puts the 24-letter one on a second line,
+ * though a device draws it on one.
  */
 const SYMBOL_LEAST_DP = 12
 

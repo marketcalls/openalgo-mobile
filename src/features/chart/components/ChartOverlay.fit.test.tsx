@@ -179,6 +179,25 @@ test.each(['BANKNIFTY30DEC2552000CE', 'FINNIFTY30DEC2524000CE'])(
   },
 )
 
+// The longest an NSE stock option's symbol runs to (24 letters) on a 320 dp phone: on one line at
+// the OS font's 1.0; at 1.3 the estimate, which errs wide, puts it on a second line at 12 dp (a
+// device draws its 24 glyphs in about 176 of the 180 dp the row leaves it), never cut.
+test.each([
+  [1, true],
+  [1.3, false],
+] as const)(
+  'ULTRACEMCO30DEC2612000CE on a 320 dp phone at font scale %s: one line %s',
+  async (scale, one) => {
+    const [symbol, exchange] = CASES[5]
+    mockWindow(320, scale)
+    await show(symbol, exchange)
+    await layOut(320)
+    const { drawn, oneLine } = expectWhole(symbol, roomOf(320, scale, exchange), scale, symbol)
+    expect(oneLine).toBe(one)
+    if (!one) expect(drawn).toBeCloseTo(FLOOR, 6)
+  },
+)
+
 describe.each([1, 1.3])('the overlay line at font scale %s', (scale) => {
   test('the size follows the head row it is laid out in, not the window', async () => {
     const [symbol, exchange] = CASES[1]
