@@ -8,106 +8,57 @@
 //   level's foot, so every price keeps 4.5:1.
 // - The board's columns are fixed (price 72, orders 48, quantity 56): 188 dp a side with the
 //   level's insets, where a 360 dp phone gives a side 158, so a right-aligned "12,500" read "12,".
-//   Here each column is as wide as its widest figure in the book (or its head), spread across the
-//   level as the board's are, and the figures (13 sp) and the heads (12 sp) are drawn as large as
-//   fits the phone at the OS font scale, the heads giving way first down to 9 dp (ladderFit).
+//   Here each column is as wide as the widest figure the ladder has shown for the instrument at
+//   its level count (or its head), spread across the level as the board's are, and the figures
+//   (13 sp) and the heads (12 sp) are drawn as large as fit the phone at the OS font scale: the
+//   heads give way first, down to 9 dp, then the figures, down to 11 dp; past that the Orders
+//   column goes, each level's label saying its orders instead, and only then may the figures go
+//   under 11 dp, never under 9 (ladderFit). A tick never resizes the ladder back and forth.
 import { useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { fmtPrice, fmtQty } from '~/ui/format'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import type { LadderRow, LadderSide } from '../model'
+import {
+  CELL_PAD,
+  FIGURE_SIZE,
+  HEAD_SIZE,
+  HEAD_TRACKING,
+  type LadderFigures,
+  type LadderFit,
+  ladderFit,
+  NO_FIGURES,
+  SIDE_GAP,
+  widen,
+} from './ladderFit'
 
 /** A level's least height: a 44 dp target (ux-bar G4). */
 const LEVEL_MIN = 44
 
-/** The space between the two sides (the board's 12) and a level's inset at each end. */
-const SIDE_GAP = 12
-const CELL_PAD = 6
 /** Before the ladder is laid out: both hosts, the depth page and the instrument sheet, keep 16 dp gutters. */
 const GUTTERS = 32
-/** The least space between two columns. */
-const COLUMN_GAP = 6
-/** The board's sizes (sp): the figures 13 on a 20 line, the heads 12 on a 16 line, tracked 0.06 em. */
-const FIGURE_SIZE = 13
-const HEAD_SIZE = 12
-const HEAD_TRACKING = 0.06
-/** The least a head is drawn at (dp), whatever the font scale: past it the figures give way. */
-const HEAD_FLOOR = 9
-const STEP = 0.25
-// A text's width in ems of its size, a little over the wider of SF and Roboto (measured
-// 2026-12-21; Ladder.fit.test.tsx holds the measures): a tabular digit is 0.624 em in SF Text and
-// 0.561 in Roboto, a comma or a point 0.291 in SF. A head's whole word, 12 sp caps at 500 with its
-// tracking, is SF's (Roboto's is narrower).
-const DIGIT_EM = 0.63
-const MARK_EM = 0.3
-const HEAD_EMS = { Bid: 1.9, Offer: 3.55, Orders: 4.5, Qty: 2.3 } as const
-
-const figureEms = (s: string) => {
-  let n = 0
-  for (const ch of s) n += ch === ',' || ch === '.' ? MARK_EM : DIGIT_EM
-  return n
-}
-const widest = (texts: string[]) => Math.max(0, ...texts.map(figureEms))
-
-/** The ladder's type sizes (sp, before the OS font scale) and its columns' widths (dp). */
-export type LadderFit = {
-  figure: number
-  head: number
-  /** A level's columns, spread across it with what is left between them. */
-  price: number
-  orders: number
-  qty: number
-  /** The heads' columns: the orders head ends where the orders end, reaching left if wider. */
-  priceHead: number
-  ordersHead: number
-}
-
-/**
- * The sizes and columns that keep every figure and head of the book in full in a ladder `width` dp
- * wide at the OS font scale: the board's 13 and 12 sp where they fit; else the figures shrink until
- * the widest level fits, then the heads until they fit over its columns, and past the heads' 9 dp
- * the figures again. Both sides share them, so the columns line up across the ladder.
- */
-export function ladderFit(
-  width: number,
-  fontScale: number,
-  figures: { price: string[]; orders: string[]; qty: string[] },
-): LadderFit {
-  const inner = (width - SIDE_GAP) / 2 - 2 * CELL_PAD
-  const P = widest(figures.price)
-  const O = widest(figures.orders)
-  const Q = widest(figures.qty)
-  const dp = (ems: number, size: number) => Math.ceil(ems * size * fontScale)
-  let figure = FIGURE_SIZE
-  let head = HEAD_SIZE
-  const orders = () => dp(O, figure)
-  const qty = () => Math.max(dp(Q, figure), dp(HEAD_EMS.Qty, head))
-  const ordersHead = () => Math.max(orders(), dp(HEAD_EMS.Orders, head))
-  const priceHead = () => dp(Math.max(HEAD_EMS.Bid, HEAD_EMS.Offer), head)
-  const levelFits = () => dp(P, figure) + orders() + qty() + 2 * COLUMN_GAP <= inner
-  const headsFit = () => priceHead() + ordersHead() + qty() + 2 * COLUMN_GAP <= inner
-  while (!levelFits() && figure > STEP) figure -= STEP
-  while (!headsFit() && figure > STEP) {
-    if ((head - STEP) * fontScale >= HEAD_FLOOR) head -= STEP
-    else figure -= STEP
-  }
-  const o = orders()
-  const oh = ordersHead()
-  // the price as wide as its widest figure, or as the heads over it and the orders need, so the
-  // heads' columns add up to the levels' and the orders head ends where the orders end; the
-  // levels and heads spread their columns, so what is left lies evenly either side of the orders
-  const price = Math.max(dp(P, figure), priceHead() + oh - o)
-  return { figure, head, price, orders: o, qty: qty(), priceHead: price + o - oh, ordersHead: oh }
-}
 
 /** The texts each column shows, from both sides of the book. */
-function figuresOf(rows: LadderRow[]) {
+function figuresOf(rows: LadderRow[]): LadderFigures {
   return {
     price: rows.map((r) => fmtPrice(r.price)),
     orders: rows.flatMap((r) => (r.orders === undefined ? [] : [fmtQty(r.orders)])),
     qty: rows.map((r) => fmtQty(r.quantity)),
   }
+}
+
+/**
+ * The widest figures the ladder has shown for this instrument at this many levels, the book's
+ * included: a tick may widen a column but never narrows one, so the ladder holds still as prices
+ * and quantities move; another instrument or level count starts afresh (review 2026-12-22: the
+ * ladder resized whenever its widest figure gained or lost a digit or a comma).
+ */
+function useWidestFigures(key: string, rows: LadderRow[]): LadderFigures {
+  const [seen, setSeen] = useState(() => ({ key, figures: widen(NO_FIGURES, figuresOf(rows)) }))
+  const figures = widen(seen.key === key ? seen.figures : NO_FIGURES, figuresOf(rows))
+  if (seen.key !== key || figures !== seen.figures) setSeen({ key, figures })
+  return figures
 }
 
 /**
@@ -168,6 +119,9 @@ export function ladderLook(scheme: Scheme): LadderLook {
 }
 
 type Props = {
+  /** The instrument (exchange:symbol) and the levels asked for: either changing fits afresh. */
+  instrument: string
+  levels: number
   bids: LadderRow[]
   asks: LadderRow[]
   /** The broker is blocked: levels open nothing. */
@@ -181,11 +135,8 @@ export function Ladder(p: Props) {
   const { width: windowWidth, fontScale } = useWindowDimensions()
   // the ladder's own width once laid out; until then the window's inside the hosts' gutters
   const [width, setWidth] = useState<number>()
-  const fit = ladderFit(
-    width ?? windowWidth - GUTTERS,
-    fontScale,
-    figuresOf([...p.bids, ...p.asks]),
-  )
+  const figures = useWidestFigures(`${p.instrument}|${p.levels}`, [...p.bids, ...p.asks])
+  const fit = ladderFit(width ?? windowWidth - GUTTERS, fontScale, figures)
   const positions = Array.from({ length: Math.max(p.bids.length, p.asks.length) }, (_, i) => i)
   return (
     <View
@@ -235,18 +186,23 @@ function Columns({ first, look, fit }: { first: string; look: LadderLook; fit: L
     <View style={styles.headCell}>
       <Text
         variant="caption"
+        numberOfLines={1}
         style={[styles.headText, styles.column, head, { width: fit.priceHead }]}
       >
         {first}
       </Text>
+      {fit.showOrders ? (
+        <Text
+          variant="caption"
+          numberOfLines={1}
+          style={[styles.headText, styles.column, styles.right, head, { width: fit.ordersHead }]}
+        >
+          Orders
+        </Text>
+      ) : null}
       <Text
         variant="caption"
-        style={[styles.headText, styles.column, styles.right, head, { width: fit.ordersHead }]}
-      >
-        Orders
-      </Text>
-      <Text
-        variant="caption"
+        numberOfLines={1}
         style={[styles.headText, styles.column, styles.right, head, { width: fit.qty }]}
       >
         Qty
@@ -300,11 +256,17 @@ function Level(p: {
   // a bid's price is buy blue and an offer's is sell orange (the v3 depth board)
   const colour = side === 'bid' ? look.buy : look.sell
   const size = { fontSize: fit.figure }
+  const label = `${side === 'bid' ? 'Sell' : 'Buy'} at ${fmtPrice(row.price)}`
   return (
     <Pressable
       testID={`depth-${side}-${p.index}`}
       accessibilityRole="button"
-      accessibilityLabel={`${side === 'bid' ? 'Sell' : 'Buy'} at ${fmtPrice(row.price)}`}
+      // once the Orders column is dropped, the level's label still says its orders
+      accessibilityLabel={
+        fit.showOrders || row.orders === undefined
+          ? label
+          : `${label}, ${fmtQty(row.orders)} ${row.orders === 1 ? 'order' : 'orders'}`
+      }
       accessibilityState={{ disabled: p.disabled }}
       disabled={p.disabled}
       onPress={() => p.onLevel(side, row.price)}
@@ -314,24 +276,29 @@ function Level(p: {
       <Text
         testID={`depth-${side}-price-${p.index}`}
         variant="mono"
+        numberOfLines={1}
         style={[styles.column, styles.figure, size, { color: colour, width: fit.price }]}
       >
         {fmtPrice(row.price)}
       </Text>
+      {fit.showOrders ? (
+        <Text
+          variant="mono"
+          numberOfLines={1}
+          style={[
+            styles.column,
+            styles.right,
+            styles.figure,
+            size,
+            { color: look.text3, width: fit.orders },
+          ]}
+        >
+          {row.orders === undefined ? '' : fmtQty(row.orders)}
+        </Text>
+      ) : null}
       <Text
         variant="mono"
-        style={[
-          styles.column,
-          styles.right,
-          styles.figure,
-          size,
-          { color: look.text3, width: fit.orders },
-        ]}
-      >
-        {row.orders === undefined ? '' : fmtQty(row.orders)}
-      </Text>
-      <Text
-        variant="mono"
+        numberOfLines={1}
         style={[
           styles.column,
           styles.right,

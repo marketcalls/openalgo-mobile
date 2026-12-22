@@ -29,7 +29,8 @@
 //   screen's edges, so its inner heads end 8 dp short of the figures under them: a head always
 //   lines up with its figures. If the ladder's cells change, the heads follow them.
 // - The chips and the plate are at least 32 and 20 dp high rather than exactly, so a word grown by
-//   the OS font (to 1.3, G9) is not clipped; a chip's 6 dp slop keeps its 44 dp target.
+//   the OS font (to 1.3, G9) is not clipped; a chip's 6 dp slop keeps its 44 dp target, inside the
+//   expiry chips' scroll too, which fills the 48 dp row.
 // - LIVE is red, the app's danger tone (src/ui/Badge: the loss fill, its word on-fill), as
 //   StatusBadges, the leg sheet and the review draw it, where the board puts it on the ink fill: on
 //   a screen that places an order in a tap or two, LIVE reads as it does everywhere else (review
@@ -456,8 +457,11 @@ const styles = StyleSheet.create({
   badges: { paddingHorizontal: GUTTER, paddingBottom: 4 },
   note: { fontSize: 12, lineHeight: 16, paddingHorizontal: GUTTER, paddingBottom: 4 },
   row2: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: GUTTER },
-  fill: { flex: 1 },
-  chipRow: { alignItems: 'center', gap: 6, paddingLeft: GUTTER, paddingRight: 6 },
+  // the expiry chips' scroll fills the 48 dp row and its content is at least 44 high, the chips
+  // centred in it: a scroll clips what lies outside it, so a chip's 6 dp slop above and below must
+  // lie inside for its 44 dp target (review 2026-12-22: it was 32 high, as tall as a chip)
+  fill: { flex: 1, alignSelf: 'stretch' },
+  chipRow: { alignItems: 'center', minHeight: 44, gap: 6, paddingLeft: GUTTER, paddingRight: 6 },
   greekRow: { flexDirection: 'row', gap: 6, paddingHorizontal: GUTTER, paddingBottom: 8 },
   // the board's chip: 32 high (it grows with the OS font), 10 at the sides, fully round, a 1 dp edge
   chip: {

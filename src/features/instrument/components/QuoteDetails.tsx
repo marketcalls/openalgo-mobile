@@ -28,7 +28,9 @@ export function quoteLook(scheme: Scheme) {
  * A figure's cell: the board's 126 dp, wider at a larger OS font so the widest label (LOWER CIRCUIT,
  * 104 dp at 1.0) and figure (a 14-character volume or OI, 1,23,45,67,890: 104 dp at 1.0) keep one
  * line, as the depth page's do (the same 120 dp a scale). At 360 dp and font 1.3 a cell is 156 dp,
- * two to a row; the board's 126 held neither the label (136 dp) nor the volume (135).
+ * two to a row; the board's 126 held neither the label (136 dp) nor the volume (135). The cell
+ * style holds a cell to the grid (maxWidth 100%): at the largest OS font sizes (3.0 asks for 360
+ * dp, the sheet's body at 360 dp is 328) it takes the grid's width and its text wraps inside it.
  */
 const cellWidth = (fontScale: number) => Math.max(126, Math.ceil(120 * fontScale))
 
@@ -91,8 +93,9 @@ export function QuoteDetails({ exchange, symbol }: { exchange: string; symbol: s
   )
 }
 
-// The board's layout: a hairline above, three figures to a row at 126px (cellWidth), 12px between
-// rows; a label in the 12px caption (uppercase, 0.06em, medium) over its figure in 14px mono.
+// The board's layout: a hairline above, three figures to a row at 126px (cellWidth, never wider
+// than the grid), 12px between rows; a label in the 12px caption (uppercase, 0.06em, medium) over
+// its figure in 14px mono.
 const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
@@ -101,7 +104,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingTop: 12,
   },
-  cell: { flexShrink: 0, gap: 2 },
+  cell: { flexShrink: 0, maxWidth: '100%', gap: 2 },
   label: {
     fontSize: 12,
     lineHeight: 16,

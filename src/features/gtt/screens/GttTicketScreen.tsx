@@ -11,7 +11,7 @@
 // order ticket's too (`useConfirmedReview`).
 import { type Href, useRouter } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { notifyError, notifySuccess, notifyWarning } from '~/core/platform/haptics'
 import { qk } from '~/core/query/keys'
@@ -50,6 +50,7 @@ import { openServerPage, useBrokerBlocked } from '~/market/session'
 import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { ErrorState } from '~/ui/ErrorState'
+import { drawnScale, fitMonoWhole } from '~/ui/fitText'
 import { Skeleton } from '~/ui/Skeleton'
 import { drawsOwnGrabber } from '~/ui/sheetGrabber'
 import { Text } from '~/ui/Text'
@@ -84,6 +85,35 @@ export function gttScreenLook(scheme: Scheme) {
         text: '#0f0f0f',
         text3: '#6e6e6e',
       }
+}
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+/** The contract's symbol: mono 18 on a 28 line, 16 in from each side of the sheet. */
+const SYMBOL_SIZE = 18
+const SYMBOL_LINE = 28
+const CONTRACT_INSET = 16
+/**
+ * The least a long symbol is drawn at, in dp: shrunk to fit down to here, and past it on a second
+ * line, never cut, as on the order ticket.
+ */
+const SYMBOL_LEAST_DP = 13
+
+/**
+ * The contract's symbol on a line `lineWidth` dp wide at the OS font scale `fontScale`: 18 when it
+ * fits, else as large as fits, never under 13 dp drawn; one that does not fit at 13 dp takes a
+ * second line (see fitMonoWhole). In sp, as the style takes them.
+ */
+export function gttSymbolFit(symbol: string, lineWidth: number, fontScale: number) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: symbol,
+    room: lineWidth,
+    base: SYMBOL_SIZE,
+    line: SYMBOL_LINE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
 }
 
 type Step =
@@ -280,19 +310,40 @@ function Listed({
 function Refused({ at, text }: { at?: { exchange: string; symbol: string }; text: string }) {
   return (
     <View style={styles.section}>
-      {at ? <Title exchange={at.exchange} symbol={at.symbol} /> : null}
+      {at ? <ContractTitle exchange={at.exchange} symbol={at.symbol} /> : null}
       <Text testID="gtt-refused">{text}</Text>
     </View>
   )
 }
 
-/** The contract, as the board shows it: the symbol in mono, the name and exchange under it. */
-function Title({ exchange, symbol, name }: { exchange: string; symbol: string; name?: string }) {
+/**
+ * The contract, as the board shows it: the symbol in mono, the name and exchange under it. The
+ * symbol is in the mono face, as the board and the order ticket's head set it, and shows whole
+ * (gttSymbolFit): on one line at 18 a long option symbol was cut at its tail at the OS font's 1.3,
+ * hiding the strike and the CE or PE (review 2026-12-22).
+ */
+export function ContractTitle({
+  exchange,
+  symbol,
+  name,
+}: {
+  exchange: string
+  symbol: string
+  name?: string
+}) {
   const { scheme } = useTheme()
   const v = gttScreenLook(scheme)
+  // the line's width once laid out; before, the window's less the sheet's 16s (the sheet spans the
+  // phone)
+  const win = useWindowDimensions()
+  const [lineWidth, setLineWidth] = useState<number | null>(null)
+  const fit = gttSymbolFit(symbol, lineWidth ?? win.width - 2 * CONTRACT_INSET, win.fontScale)
   return (
-    <View style={styles.title}>
-      <Text variant="mono" numberOfLines={1} style={[styles.symbol, { color: v.text }]}>
+    <View onLayout={(e) => setLineWidth(e.nativeEvent.layout.width)} style={styles.title}>
+      <Text
+        variant="mono"
+        style={[styles.symbol, { color: v.text, fontSize: fit.size, lineHeight: fit.lineHeight }]}
+      >
         {symbol}
       </Text>
       <Text variant="mono" numberOfLines={1} style={[styles.subline, { color: v.text3 }]}>
@@ -567,7 +618,7 @@ function Gtt({
     <View style={styles.body}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
         <View style={styles.contract}>
-          <Title exchange={exchange} symbol={symbol} name={meta.name} />
+          <ContractTitle exchange={exchange} symbol={symbol} name={meta.name} />
         </View>
         <View style={styles.section}>{body()}</View>
       </ScrollView>
@@ -584,9 +635,15 @@ const styles = StyleSheet.create({
   grabber: { height: 12, alignItems: 'center', paddingTop: 8 },
   grabberBar: { width: 36, height: 4, borderRadius: 2 },
   section: { padding: 16, gap: 16 },
-  contract: { paddingHorizontal: 16, paddingTop: 12 },
+  contract: { paddingHorizontal: CONTRACT_INSET, paddingTop: 12 },
   title: { gap: 2 },
-  symbol: { fontSize: 18, fontWeight: '600', lineHeight: 28 },
+  // its size and line are gttSymbolFit's (18 on 28 when it fits)
+  symbol: {
+    fontFamily: MONO_FONT,
+    fontSize: SYMBOL_SIZE,
+    fontWeight: '600',
+    lineHeight: SYMBOL_LINE,
+  },
   subline: { fontSize: 12, lineHeight: 16 },
   chips: { paddingHorizontal: 16, paddingTop: 12 },
   body: { flex: 1 },

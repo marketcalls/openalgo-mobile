@@ -451,6 +451,55 @@ describe('the screen', () => {
     expect(StyleSheet.flatten(scroll?.props.contentContainerStyle).paddingLeft).toBe(12)
   })
 
+  // Review 2026-12-22: the expiry chips' scroll was as tall as a chip (32 dp) and clips what lies
+  // outside it, so their 6 dp slop above and below was cut and their targets were 32 dp high
+  test('every chip in the row of chips keeps a 44 dp target, its plate still drawn 32 high', async () => {
+    const h = setup()
+    await h.show()
+    const style = (n: { props: { style?: unknown } }) =>
+      StyleSheet.flatten(n.props.style as never) as Record<string, unknown>
+    let row = screen.getByTestId('oc-count').parent
+    while (row && style(row).height !== 48) row = row.parent
+    if (!row) throw new Error('no row of chips')
+    const rowHeight = style(row).height as number
+    /** A chip's plate as drawn at the OS font scale: its 32, unless its word's line outgrows it. */
+    const plateAt = (id: string, scale: number) => {
+      const chip = screen.getByTestId(id)
+      const word = within(chip).getByText(/./)
+      const drawn = Math.min(scale, word.props.maxFontSizeMultiplier as number)
+      const line = (style(word).lineHeight as number) * drawn
+      return Math.max(
+        style(chip).minHeight as number,
+        line + 2 * (style(chip).borderWidth as number),
+      )
+    }
+    for (const scale of [1, 1.3]) {
+      for (const id of ['oc-expiry-0', 'oc-expiry-1']) {
+        const chip = screen.getByTestId(id)
+        let scroll = chip.parent
+        while (scroll && !scroll.props.horizontal) scroll = scroll.parent
+        if (!scroll) throw new Error(`no scroll around ${id}`)
+        // the scroll fills the 48 dp row; its content is at least 44 high, the chips centred in it
+        expect(style(scroll).alignSelf).toBe('stretch')
+        const content = StyleSheet.flatten(scroll.props.contentContainerStyle)
+        expect(content.alignItems).toBe('center')
+        const inside = content.minHeight as number
+        expect(inside).toBeGreaterThanOrEqual(44)
+        expect(inside).toBeLessThanOrEqual(rowHeight)
+        // the plate is drawn 32 high; its slop makes the target 44, all of it inside the scroll
+        expect([id, scale, plateAt(id, scale)]).toEqual([id, scale, 32])
+        const target = plateAt(id, scale) + 2 * chip.props.hitSlop
+        expect([id, scale, target >= 44, target <= inside]).toEqual([id, scale, true, true])
+      }
+      // More, Greeks and the count sit in the 48 dp row itself, which holds their 44 dp targets
+      for (const id of ['oc-expiry', 'oc-greeks', 'oc-count']) {
+        expect([id, scale, plateAt(id, scale)]).toEqual([id, scale, 32])
+        const target = plateAt(id, scale) + 2 * screen.getByTestId(id).props.hitSlop
+        expect([id, scale, target >= 44, target <= rowHeight]).toEqual([id, scale, true, true])
+      }
+    }
+  })
+
   test('a cell reads as a sentence; OI bars are neutral and the largest OI is bold', async () => {
     const h = setup()
     await h.show()
@@ -1034,7 +1083,7 @@ describe('the screen', () => {
     expect(tintOf()).toBeNull()
   })
 
-  test('the v3 ladder: the money on the raised ground, OI at the edges, LTPs by the strike, the flash under the LTP alone', async () => {
+  test('the v3 ladder: the money on the warm fill, OI at the edges, LTPs by the strike, the flash under the LTP alone', async () => {
     jest.useFakeTimers({ now: NOW })
     const advance = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
     const h = setup()
@@ -1049,10 +1098,10 @@ describe('the screen', () => {
       borderBottomColor: look.grid,
       borderBottomWidth: 1,
     })
-    expect(style('oc-ce-ATM').backgroundColor).toBe(look.raised)
+    expect(style('oc-ce-ATM').backgroundColor).toBe(look.warningSoft)
     expect(style('oc-pe-ATM').backgroundColor).toBe('transparent')
     expect(style('oc-ce-24600').backgroundColor).toBe('transparent')
-    expect(style('oc-pe-24600').backgroundColor).toBe(look.raised)
+    expect(style('oc-pe-24600').backgroundColor).toBe(look.warningSoft)
     // the ATM row stands out by its strike: accent soft inside a 1 dp accent edge; the next
     // strike, like every other, sits on the row's surface with no edge
     const strikeCell = (strike: number, label: string) => {
@@ -1099,6 +1148,59 @@ describe('the screen', () => {
     expect(under).toBe(cell)
     expect(StyleSheet.flatten(cell.props.style).backgroundColor).toBeUndefined()
     await advance(400)
+  })
+
+  // Review 2026-12-22: text 3 reads under 4.5:1 on the warm in-the-money fill (light 4.41, dark
+  // 3.55), and text 2 under 4.5:1 on the theme's 14% flash over it in dark (3.92)
+  test('on the warm fill a flat change is in text 2 (text 3 out of the money), and a late LTP flashes at 8%', async () => {
+    jest.useFakeTimers({ now: NOW })
+    const advance = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
+    const h = setup()
+    await render(h.tree(<OptionChainScreen initial={null} />))
+    await advance(0)
+    const look = strikeRowLook('dark')
+    const { ui } = buildTheme('dark')
+    /** The change under the LTP `id`, in the LTP's cell. */
+    const changeUnder = (id: string) => {
+      let cell = screen.getByTestId(id).parent
+      while (cell && cell.type !== 'View') cell = cell.parent
+      cell = cell?.parent ?? null
+      while (cell && cell.type !== 'View') cell = cell.parent
+      if (!cell) throw new Error(`no LTP cell for ${id}`)
+      return within(cell).getByText(/%$|^--$/)
+    }
+    // the ATM call is in the money (on the warm fill), its put is not: each ticks to its close
+    const ce = legAt(chainOf(), ATM, 'ce')
+    const pe = legAt(chainOf(), ATM, 'pe')
+    expect(StyleSheet.flatten(screen.getByTestId('oc-ce-ATM').props.style).backgroundColor).toBe(
+      look.warningSoft,
+    )
+    expect(StyleSheet.flatten(screen.getByTestId('oc-pe-ATM').props.style).backgroundColor).toBe(
+      'transparent',
+    )
+    await h.tick(`NFO:${ce.symbol}`, { ltp: ce.prev_close })
+    await h.tick(`NFO:${pe.symbol}`, { ltp: pe.prev_close })
+    for (const id of [`oc-ce-ltp-${ATM}`, `oc-pe-ltp-${ATM}`]) {
+      expect(changeUnder(id).props.children).toBe('0.00%')
+    }
+    expect(StyleSheet.flatten(changeUnder(`oc-ce-ltp-${ATM}`).props.style).color).toBe(look.text2)
+    expect(StyleSheet.flatten(changeUnder(`oc-pe-ltp-${ATM}`).props.style).color).toBe(look.text3)
+    // a live tick flashes the theme's flash on either half
+    expect(cellTint(`oc-ce-ltp-${ATM}`)).toBe(ui.flash)
+    expect(cellTint(`oc-pe-ltp-${ATM}`)).toBe(ui.flash)
+    await advance(400)
+    // the feed goes late: the LTPs take text 2, and a tick in the money flashes the text colour at
+    // 8%, out of the money the theme's flash
+    await act(async () => h.store.setStale(true))
+    await h.tick(`NFO:${ce.symbol}`, { ltp: ce.prev_close + 1 })
+    await h.tick(`NFO:${pe.symbol}`, { ltp: pe.prev_close + 1 })
+    for (const id of [`oc-ce-ltp-${ATM}`, `oc-pe-ltp-${ATM}`]) {
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).color).toBe(look.text2)
+    }
+    expect(cellTint(`oc-ce-ltp-${ATM}`)).toBe(`${look.text}14`)
+    expect(cellTint(`oc-pe-ltp-${ATM}`)).toBe(ui.flash)
+    await advance(400)
+    expect(cellTint(`oc-ce-ltp-${ATM}`)).toBeNull()
   })
 
   test("the v3 screen: the surface under the ladder, the footer line on the canvas under its rule, Back to ATM as the Button's primary", async () => {

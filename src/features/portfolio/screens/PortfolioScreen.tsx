@@ -18,11 +18,12 @@
 // investment in the text colour, the rest green, red or flat).
 // Departures: the captions' 90% width cannot be drawn in React Native; Geist Mono is not bundled,
 // so the platform mono stands in; the total shrinks to stay one line when a large figure would not
-// fit beside More; and the open count shows "0 open" when nothing is open (the board drops the
-// count with More), as it is the book's own figure.
+// fit beside More (to a floor, the size reckoned in JS: see totalPnlSize); and the open count
+// shows "0 open" when nothing is open (the board drops the count with More), as it is the book's
+// own figure.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { FlatList, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { qk } from '~/core/query/keys'
 import { POLL_RATES } from '~/core/realtime/polling'
 import { quoteKey } from '~/core/realtime/protocol'
@@ -49,6 +50,7 @@ import { useTrading } from '~/market/trading'
 import { PRODUCTS, type Product, type Side } from '~/market/types'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
+import { drawnScale, fitMonoSize } from '~/ui/fitText'
 import { fmtPct, fmtQty, fmtRupee, fmtSignedRupee } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
@@ -105,11 +107,35 @@ const MORE: IconName = { ios: 'ellipsis', android: 'more_horiz' }
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+/** The total's size (sp): the board's 30. */
+const TOTAL_SIZE = 30
 /**
  * The least the total shrinks to, so a crore-sized figure stays one line beside More at 360 dp and
- * the OS font scale 1.3 (a hundred-crore one needs 0.63) and still reads (18 dp at 1.0).
+ * the OS font scale 1.3 (a hundred-crore one needs 0.605) and still reads (18 dp at 1.0). Past it
+ * the figure stays one line, cut at its end.
  */
 const TOTAL_MIN_SCALE = 0.6
+/** The summary's insets, More's box and the gap before it: the room the total has is the rest. */
+const SUMMARY_LEFT = 16
+const SUMMARY_RIGHT = 8
+const SUMMARY_GAP = 12
+const MORE_SIZE = 44
+
+/**
+ * The total's size, in sp as the style takes it, for a figure `text` in `room` dp at the OS font
+ * scale `fontScale`: 30 when it fits, else as large as fits, never under 0.6 of 30. The tab reckons
+ * it itself: React Native 0.88's layout never reads minimumFontScale, so adjustsFontSizeToFit had
+ * no floor (review 2026-12-22).
+ */
+export function totalPnlSize(text: string, room: number, fontScale: number): number {
+  return fitMonoSize({
+    text,
+    room,
+    base: TOTAL_SIZE,
+    floor: TOTAL_SIZE * TOTAL_MIN_SCALE,
+    scale: drawnScale(fontScale),
+  })
+}
 
 /** The Portfolio tab's colours for one look: literal copies of the board's values. */
 export type PortfolioLook = {
@@ -249,6 +275,17 @@ export function PortfolioScreen() {
   )
   const open = posLive.filter((p) => p.row.quantity !== 0).length
   const totalPnl = totals(posLive.map((p) => p.live))
+  const totalText = positions.data === undefined ? '--' : fmtSignedRupee(totalPnl)
+  // the total's room: the stats' width once laid out; before, the window's less the summary's
+  // insets, and More's box and the gap when it shows
+  const win = useWindowDimensions()
+  const [statsWidth, setStatsWidth] = useState<number | null>(null)
+  const totalSize = totalPnlSize(
+    totalText,
+    statsWidth ??
+      win.width - SUMMARY_LEFT - SUMMARY_RIGHT - (open > 0 ? MORE_SIZE + SUMMARY_GAP : 0),
+    win.fontScale,
+  )
   const shownPosition =
     sheet?.kind === 'position' ? posLive.find((p) => positionId(p.row) === sheet.id) : undefined
   const shownHolding =
@@ -311,18 +348,20 @@ export function PortfolioScreen() {
             testID="pf-summary"
             style={[styles.summary, { backgroundColor: look.canvas, borderBottomColor: look.line }]}
           >
-            <View style={styles.stats}>
+            <View
+              testID="pf-total-stats"
+              onLayout={(e) => setStatsWidth(e.nativeEvent.layout.width)}
+              style={styles.stats}
+            >
               <Text testID="pf-total-caption" style={[styles.caption, { color: look.text3 }]}>
                 Total P&L
               </Text>
               <Text
                 testID="pf-total-pnl"
                 numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={TOTAL_MIN_SCALE}
-                style={[styles.total, { color: signedInk(totalPnl, look) }]}
+                style={[styles.total, { color: signedInk(totalPnl, look), fontSize: totalSize }]}
               >
-                {positions.data === undefined ? '--' : fmtSignedRupee(totalPnl)}
+                {totalText}
               </Text>
               {positions.data === undefined ? null : (
                 <Text testID="pf-open-count" style={[styles.openCount, { color: look.text2 }]}>
@@ -607,10 +646,10 @@ const styles = StyleSheet.create({
   summary: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: SUMMARY_GAP,
     paddingVertical: 16,
-    paddingLeft: 16,
-    paddingRight: 8,
+    paddingLeft: SUMMARY_LEFT,
+    paddingRight: SUMMARY_RIGHT,
     borderBottomWidth: 1,
   },
   // the caption, the total and the open count, 4 between
@@ -624,16 +663,17 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   // the total: 30 in the mono face, medium, tracked -0.02 em; one line, shrunk to fit when it must
+  // (its size is totalPnlSize's); the line stays 36 high as it shrinks
   total: {
     fontFamily: MONO_FONT,
-    fontSize: 30,
+    fontSize: TOTAL_SIZE,
     lineHeight: 36,
     fontWeight: '500',
     letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
   },
   openCount: { fontSize: 12, lineHeight: 16 },
-  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  more: { width: MORE_SIZE, height: MORE_SIZE, alignItems: 'center', justifyContent: 'center' },
   // the board's PortfolioSummary, holdings: two figures to a line, 16 at the sides, 8 above and
   // below (and 8 more round each figure), ruled off below
   holdStats: {

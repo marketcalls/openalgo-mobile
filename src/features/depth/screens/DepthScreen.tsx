@@ -68,7 +68,9 @@ const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
  * A quote figure's cell: the board's 126 dp, wider at a larger OS font so the widest figure (a
  * 14-character volume, 1,23,45,67,890, in the mono face at 14 sp: 118 dp at 1.0) and the widest
  * label (LOWER CIRCUIT, 104 dp at 1.0) keep one line. At 360 dp and font 1.3 a cell is 156 dp, two
- * to a row; the board's 126 held neither the volume (153 dp) nor the label (136).
+ * to a row; the board's 126 held neither the volume (153 dp) nor the label (136). The stat style
+ * holds a cell to its row (maxWidth 100%): at the largest OS font sizes (3.0 asks for 360 dp, the
+ * page at 360 dp is 328) it takes the row's width and its caption and figure wrap inside it.
  */
 const statWidth = (fontScale: number) => Math.max(126, Math.ceil(120 * fontScale))
 
@@ -284,8 +286,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, paddingTop: 12, borderTopWidth: 1 },
-  // as wide as statWidth: the board's 126 at the default font size
-  stat: { flexShrink: 0, gap: 2 },
+  // as wide as statWidth (the board's 126 at the default font size), never wider than its row
+  stat: { flexShrink: 0, maxWidth: '100%', gap: 2 },
   statLabel: {
     fontSize: 12,
     lineHeight: 16,
