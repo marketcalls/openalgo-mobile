@@ -391,7 +391,8 @@ any script does.
 CI also runs `expo install --check`, `expo-doctor`, gitleaks (git history and the
 exported bundles) and `scripts/check-bundle-keys.mjs`, which fails on any 64-hex run in the
 Hermes bundles (gitleaks cannot see a key there). `.githooks` runs a fast subset before each
-commit.
+commit. `expo.install.exclude` in `package.json` holds 0.6.0 at the Expo SDK 58 versions 0.5.1
+shipped and was tested with; Expo published newer patches since, and 0.6.1 takes them.
 
 ## CI and artifacts
 
