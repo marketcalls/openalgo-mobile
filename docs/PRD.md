@@ -2894,12 +2894,22 @@ chosen, a cut symbol is read whole, and the lock cover hides what it covers.
 buttons tell a screen reader which one is chosen"); `src/ui/LockOverlay.test.tsx` ("what it covers is
 hidden from assistive technology").
 
-#### MOB-NFR-A11Y-06 Typed input is never lost
+#### MOB-NFR-A11Y-06 Typed input is never lost and never lands in front of a figure
 
 **Statement.** A field never selects its text when tapped, so the first digit typed into an empty
-price or quantity field is never dropped (fixed in 0.6.0).
+price or quantity field is never dropped (fixed in 0.6.0). A number field's cursor goes after its
+last character a frame after it takes focus (`src/ui/cursorAtEnd.ts`), so a digit typed is added at
+the end. The number fields are right-aligned or centred, and without this a tap left of the figure
+put the cursor at its start: 100 typed over a ticket's 1475.00 read 1001475.00 (caught by e2e before
+the 0.6.0 tag).
 
-**Tests.** `test/no-select-on-focus.test.ts`.
+**Acceptance criteria.**
+- No source file uses `selectTextOnFocus`.
+- Every `TextInput` with a number keyboard, or whose props come from a wrapper, uses the helper.
+- In e2e, a modified order's price reads 101.00 after a tap, an erase and 101 typed.
+
+**Tests.** `test/no-select-on-focus.test.ts`; `test/number-fields-cursor.test.ts`;
+`src/ui/cursorAtEnd.test.tsx`; `e2e/trading-analyzer.yaml` (the modify to 101.00).
 
 ### 6.3 Performance (`MOB-NFR-PERF`)
 
@@ -3306,8 +3316,8 @@ confirmed:
 
 Requirements with no automated test: `MOB-NFR-PERF-02`, `MOB-NFR-MKT-03`, `MOB-DIST-03`, `MOB-DIST-05`.
 
-The BDD specification in [`bdd/`](bdd/README.md) holds 214 scenarios in 19 feature files: 51 carry
-an `@e2e` tag, 206 an `@unit` tag, 4 a `@script` tag and 8 a `@manual` tag (a scenario can carry
+The BDD specification in [`bdd/`](bdd/README.md) holds 215 scenarios in 19 feature files: 52 carry
+an `@e2e` tag, 207 an `@unit` tag, 4 a `@script` tag and 8 a `@manual` tag (a scenario can carry
 several). Each of the 21 Maestro flows in `e2e/` is named by at least one scenario.
 
 The test base behind 0.6.0, for scale: 363 Jest test files under `src/` and `test/`. `npm test` runs

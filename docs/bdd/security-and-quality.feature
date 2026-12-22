@@ -103,6 +103,13 @@ Feature: Security, privacy, accessibility and release quality
     Then the field does not select its text
     And so Android never drops the first digit typed into it
 
+  @MOB-NFR-A11Y-06 @unit:src/ui/cursorAtEnd.test.tsx @unit:test/number-fields-cursor.test.ts @e2e:trading-analyzer.yaml
+  Scenario: A digit typed into a number field goes after the figure
+    Given an open order whose price field shows 100.00, right-aligned
+    When the trader taps the field left of the figure
+    Then the cursor goes after the last digit
+    And after erasing and typing 101 the order's price reads 101.00
+
   @MOB-NFR-PERF-01 @script:scripts/check-bundles.test.mjs @script:scripts/bundle-limits.test.mjs
   Scenario: Bundle budgets
     When CI exports the bundles
