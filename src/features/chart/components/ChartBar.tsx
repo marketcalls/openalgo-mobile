@@ -4,10 +4,11 @@
 // shared by both sides, and they show only on a ready page for an instrument that takes orders
 // (RF 3). The divider keeps them apart from the chart's own controls (anti-goal 1). On a narrow
 // screen or a large font Draw, Indicators and More are icons with their names; BUY and SELL keep
-// their words, the symbol truncates, and nothing scrolls sideways. A control whose handler is
-// absent is text (the symbol, the interval) or left out (Draw, More). The symbol and the interval
-// read as they show (a flow matches the interval's words), Draw, Indicators and More by name. The
-// symbol opens symbol search for this chart, whose pick the chart shows in place (design 8.5).
+// their words, the symbol shrinks and past its least size is cut in the middle, and nothing
+// scrolls sideways. A control whose handler is absent is text (the symbol, the interval) or left
+// out (Draw, More). The symbol and the interval read as they show (a flow matches the interval's
+// words), Draw, Indicators and More by name. The symbol opens symbol search for this chart, whose
+// pick the chart shows in place (design 8.5).
 // The v3 look is the component "MobileChartBar" (CaE9) on the boards "Chart / Live dark" and
 // "Chart / Live light" (Paper file "OpenAlgo Mobile v3", page "PaL Chart"): a 52 dp bar on the
 // overlay ground inside a 1 dp line, radius 8, with the board's drop shadow; the symbol 13 in the
@@ -21,14 +22,21 @@
 //   them as wide as their words, so the fill covers the whole target.
 // - The divider keeps 4 dp either side on top of the 2 dp gap (the board has the gap only), so a
 //   tap meant for Indicators does not land on BUY (anti-goal 1).
+// - The board draws the symbol whole at 13. Here it shrinks to fit beside the interval, down to 11
+//   dp drawn, and only past that is it cut, in the middle, never at its tail, so an option keeps
+//   its CE or PE in view (the overlay line above shows the whole symbol). At 13 on one line with
+//   the default ellipsis, the bar drew "RELIAN… 15m" on a 411 dp phone at font 1.0 (emulator,
+//   2026-12-22). The bar reckons the size itself (barSymbolSize): React Native 0.88's layout never
+//   reads minimumFontScale, so adjustsFontSizeToFit could not be given a floor (src/ui/fitText.ts).
 // - The board draws no disabled control. Before the page is ready a control's word or icon takes
 //   the edge grey at full strength on the raised plate (the chart sheets' disabled plate), tools
 //   out or not, and a word drops to 400. 0.3.0 faded the whole control to 40%; text 3, held to
 //   4.5:1, sat too near the live text 2 and read as live. A disabled word keeps 3:1, the app's rule
 //   for a disabled button's label (WCAG 1.4.3 exempts an inactive control).
-import { type JSX, useRef } from 'react'
+import { type JSX, useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
+import { drawnScale, fitMonoSize, monoWidth } from '~/ui/fitText'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -44,6 +52,95 @@ export const SYMBOL_HINT = 'Search for another symbol for this chart'
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The chart page holds the bar this far in from each side (its strip, ChartScreen's styles). */
+const STRIP_INSET = 8
+/** The bar's padding and its line at each side, and the space between its parts. */
+const BAR_PAD = 4
+const BAR_EDGE = 1
+const BAR_GAP = 2
+/** Before the symbol (the board's 6), and the interval's room at each side of it. */
+const TITLE_INDENT = 6
+const INTERVAL_PAD = 5
+/** The symbol (sp, on its 20 line) and the interval after it (on its 16), in the mono face. */
+const SYMBOL_SIZE = 13
+const INTERVAL_SIZE = 12
+/**
+ * The least the symbol is drawn at, in dp, whatever the OS font scale: 11, the least the depth
+ * ladder draws a figure at. At 11 dp an eight-letter NSE symbol shows whole beside a three-letter
+ * interval on a 411 dp phone at font 1.0 (Draw, Indicators and More as words). Past it the symbol
+ * is cut in the middle.
+ */
+const SYMBOL_LEAST_DP = 11
+/** Draw, Indicators and More: at least 40 wide, a plate 6 in at each side, an icon or a word. */
+const CONTROL_MIN = 40
+const PLATE_PAD = 6
+const ICON_SIZE = 20
+const WORD_SIZE = 13
+/** BUY and SELL: at least 56 wide, a plate 10 in at each side, the word in the mono face. */
+const SIDE_MIN = 56
+const SIDE_PAD = 10
+const SIDE_SIZE = 13
+/** The divider: 1 wide, 4 clear at each side. */
+const DIVIDER_WIDTH = 1
+const DIVIDER_MARGIN = 4
+/**
+ * Draw's, Indicators' and More's words at 500, in ems of their size: the wider of iOS's SF
+ * (CoreText, 2026-12-22: 2.453, 4.758 and 2.433) and Android's Roboto (the bar as the Android
+ * emulator laid it out at 411 dp, 2026-12-22: about 2.32, 4.6 and 2.44). Only the title's width
+ * before the bar is laid out is reckoned from them.
+ */
+const WORD_EMS = { Draw: 2.46, Indicators: 4.76, More: 2.44 } as const
+
+/** What the bar shows beside its title: Draw and More (when handled), and BUY and SELL. */
+export type BarShown = { draw: boolean; more: boolean; trade: boolean }
+
+/**
+ * The title's width (the 6 before the symbol, the symbol and the interval's target) before the bar
+ * is laid out, on a window `width` dp wide at the OS font scale `fontScale`: the bar's width, less
+ * its insets, its gaps and what else it shows, each as wide as the bar draws it (Draw, Indicators
+ * and More as words reckoned from WORD_EMS, so the title errs narrow).
+ */
+export function barTitleWidth(width: number, fontScale: number, shown: BarShown): number {
+  const scale = drawnScale(fontScale, MAX_SCALE)
+  const compact = barCompact(width, fontScale)
+  const control = (word: keyof typeof WORD_EMS) =>
+    Math.max(
+      CONTROL_MIN,
+      2 * PLATE_PAD + (compact ? ICON_SIZE : WORD_EMS[word] * WORD_SIZE * scale),
+    )
+  const side = (word: string) =>
+    Math.max(SIDE_MIN, 2 * SIDE_PAD + monoWidth(word, SIDE_SIZE * scale))
+  const parts = [control('Indicators')]
+  if (shown.draw) parts.push(control('Draw'))
+  if (shown.more) parts.push(control('More'))
+  if (shown.trade) parts.push(DIVIDER_WIDTH + 2 * DIVIDER_MARGIN, side('BUY'), side('SELL'))
+  const bar = width - 2 * STRIP_INSET - 2 * (BAR_PAD + BAR_EDGE)
+  return bar - parts.reduce((sum, w) => sum + w, 0) - BAR_GAP * parts.length
+}
+
+/**
+ * The symbol's size, in sp as the style takes it, in a title `titleWidth` dp wide at the OS font
+ * scale `fontScale`, beside the interval as it reads (`interval`): 13 when it fits, else as large
+ * as fits, never under 11 dp drawn; past that it is cut in the middle (see SYMBOL_LEAST_DP).
+ */
+export function barSymbolSize(
+  symbol: string,
+  interval: string,
+  titleWidth: number,
+  fontScale: number,
+): number {
+  const scale = drawnScale(fontScale, MAX_SCALE)
+  const room =
+    titleWidth - TITLE_INDENT - 2 * INTERVAL_PAD - monoWidth(interval, INTERVAL_SIZE * scale)
+  return fitMonoSize({
+    text: symbol,
+    room,
+    base: SYMBOL_SIZE,
+    floor: SYMBOL_LEAST_DP / scale,
+    scale,
+  })
+}
 
 const DRAW: IconName = { ios: 'pencil.and.outline', android: 'draw' }
 const INDICATORS: IconName = { ios: 'function', android: 'function' }
@@ -172,13 +269,22 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
   }
   const interval = p.interval === null ? NO_INTERVAL : intervalLabel(p.interval)
   const tradeShown = p.ready && p.trade
+  // the title's width once laid out for what the bar shows now; before that, or once it shows
+  // something else (BUY and SELL come in when the page is ready), the window's reckoning
+  const shown = { draw: p.onDraw !== undefined, more: p.onMore !== undefined, trade: tradeShown }
+  const parts = `${width}:${fontScale}:${shown.draw}:${shown.more}:${shown.trade}`
+  const [laidOut, setLaidOut] = useState<{ parts: string; width: number } | null>(null)
+  const titleWidth =
+    laidOut?.parts === parts ? laidOut.width : barTitleWidth(width, fontScale, shown)
+  const symbolSize = barSymbolSize(p.symbol, interval, titleWidth, fontScale)
 
   const symbolText = (
     <Text
       testID={p.onSymbol ? undefined : 'chart-bar-symbol'}
       numberOfLines={1}
+      ellipsizeMode="middle"
       maxFontSizeMultiplier={MAX_SCALE}
-      style={[styles.symbol, { color: look.text }]}
+      style={[styles.symbol, { color: look.text, fontSize: symbolSize }]}
     >
       {p.symbol}
     </Text>
@@ -202,7 +308,10 @@ export function ChartBar(p: ChartBarProps): JSX.Element {
         { backgroundColor: look.overlay, borderColor: look.line, boxShadow: look.shadow },
       ]}
     >
-      <View style={styles.title}>
+      <View
+        onLayout={(e) => setLaidOut({ parts, width: e.nativeEvent.layout.width })}
+        style={styles.title}
+      >
         {p.onSymbol ? (
           <Pressable
             testID="chart-bar-symbol"
@@ -337,7 +446,7 @@ function Control(p: {
     >
       <View style={[styles.plate, { backgroundColor: plate }]}>
         {p.compact ? (
-          <Icon name={p.icon} size={20} color={ink} />
+          <Icon name={p.icon} size={ICON_SIZE} color={ink} />
         ) : (
           <Text
             maxFontSizeMultiplier={MAX_SCALE}
@@ -358,46 +467,58 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: BAR_GAP,
     minHeight: 52,
-    paddingHorizontal: 4,
+    paddingHorizontal: BAR_PAD,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: BAR_EDGE,
   },
   // 6 before the symbol, as the board's symbol and interval group
-  title: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 6 },
+  title: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: TITLE_INDENT,
+  },
   titlePart: { flexShrink: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
   // the board's 5 between the symbol and the interval; 5 after it keeps the target as wide as before
-  intervalPart: { minHeight: 44, justifyContent: 'center', paddingLeft: 5, paddingRight: 5 },
-  symbol: { fontFamily: MONO_FONT, fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  intervalPart: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: INTERVAL_PAD,
+    paddingRight: INTERVAL_PAD,
+  },
+  // its size is barSymbolSize's (13 when it fits); the line stays 20 high as it shrinks
+  symbol: { fontFamily: MONO_FONT, fontSize: SYMBOL_SIZE, lineHeight: 20, fontWeight: '600' },
   interval: {
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: INTERVAL_SIZE,
     lineHeight: 16,
     fontWeight: '400',
     fontVariant: ['tabular-nums'],
   },
   // the target: at least 40 by 44, 44 by 48 with the slop (ux-bar G4); the plate fills its width
-  control: { minWidth: 40, minHeight: 44, justifyContent: 'center' },
+  control: { minWidth: CONTROL_MIN, minHeight: 44, justifyContent: 'center' },
   // the board's word plate: 36 high, 6 at the sides, radius 6
   plate: {
     minHeight: 36,
-    paddingHorizontal: 6,
+    paddingHorizontal: PLATE_PAD,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  word: { fontSize: 13, lineHeight: 20, fontWeight: '500' },
-  divider: { width: 1, height: 24, marginHorizontal: 4 },
+  word: { fontSize: WORD_SIZE, lineHeight: 20, fontWeight: '500' },
+  divider: { width: DIVIDER_WIDTH, height: 24, marginHorizontal: DIVIDER_MARGIN },
   // BUY's and SELL's targets, as before: at least 56 by 44; the plate fills their width
-  side: { minWidth: 56, minHeight: 44, justifyContent: 'center' },
+  side: { minWidth: SIDE_MIN, minHeight: 44, justifyContent: 'center' },
   // the board's BUY and SELL: 36 high, 10 at the sides, radius 6
   sidePlate: {
     minHeight: 36,
-    paddingHorizontal: 10,
+    paddingHorizontal: SIDE_PAD,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sideLabel: { fontFamily: MONO_FONT, fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  sideLabel: { fontFamily: MONO_FONT, fontSize: SIDE_SIZE, lineHeight: 20, fontWeight: '600' },
 })
