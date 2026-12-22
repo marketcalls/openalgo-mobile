@@ -950,6 +950,16 @@ test('chart-controls: the bar, a long press through the overlay, the interval sh
   stepAt(steps, ['- tapOn:', 'text: "Close"'], search)
   // More: the sheet, its shot, Heikin Ashi picked; reopened it is the selected type; Candlestick back.
   // Heikin Ashi is below the fold of the sheet's first snap point: scrolled to before each use.
+  // At that snap the sheet's list starts at the screen's middle, so a centred row sits under the
+  // header and a tap on it hits the title (runs 51007278260, 51034928349): each time the sheet
+  // opens, its handle takes it to full height before the scroll, and no scroll in it centres.
+  const fullHeight = (from) => {
+    const handle = stepAt(steps, ['- tapOn:', 'id: chart-more-sheet-handle'], from)
+    assert.equal(handle, from + 1, 'the handle is tapped as the sheet opens')
+    const full = stepAt(steps, ['id: chart-more-sheet-handle', 'text: "Collapse"'], handle)
+    assert.equal(full, handle + 1)
+    return full
+  }
   const more = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], search)
   const moreSheet = stepAt(steps, ['- assertVisible:', 'id: chart-more-sheet'], more)
   const moreShot = stepAt(steps, ['- takeScreenshot: chart-more'], moreSheet)
@@ -958,14 +968,19 @@ test('chart-controls: the bar, a long press through the overlay, the interval sh
     ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
     moreShot,
   )
+  assert.equal(fullHeight(moreShot) + 1, haScroll)
   const ha = stepAt(steps, ['- tapOn:', 'id: chart-more-type-HEIKIN-ASHI'], haScroll)
   assert.equal(haScroll + 1, ha)
-  const again = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], ha)
+  // picking a type closes the sheet
+  const closed = stepAt(steps, ['- extendedWaitUntil:', 'notVisible:', 'id: chart-more-sheet'], ha)
+  assert.equal(ha + 1, closed)
+  const again = stepAt(steps, ['- tapOn:', 'id: chart-bar-more'], closed)
   const selScroll = stepAt(
     steps,
     ['- scrollUntilVisible:', 'id: chart-more-type-HEIKIN-ASHI', 'timeout: 60000'],
     again,
   )
+  assert.equal(fullHeight(again) + 1, selScroll)
   const sel = stepAt(steps, ['id: chart-more-type-HEIKIN-ASHI', 'selected: true'], selScroll)
   assert.equal(selScroll + 1, sel)
   const backScroll = stepAt(
@@ -975,6 +990,11 @@ test('chart-controls: the bar, a long press through the overlay, the interval sh
   )
   const back = stepAt(steps, ['- tapOn:', 'id: chart-more-type-CANDLESTICK'], backScroll)
   assert.equal(backScroll + 1, back)
+  for (const s of steps.slice(more, back)) {
+    if (s.startsWith('- scrollUntilVisible:')) {
+      assert.ok(!s.includes('centerElement'), `no scroll in More centres: ${s.split('\n')[2]}`)
+    }
+  }
   stepAt(steps, ['- tapOn:', 'id: chart-back'], back)
   // three shots, as the phone pass names them
   const shots = steps.filter((s) => s.startsWith('- takeScreenshot:')).map((s) => s.split(': ')[1])
