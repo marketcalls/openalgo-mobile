@@ -34,7 +34,10 @@ import { createMemoryMasterDb } from '~/market/master/memoryDb'
 import { LEGGING_RISK } from '~/market/orders/basket'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { buttonOffLook } from '~/ui/Button'
+import { contrastRatio } from '~/ui/contrast'
 import { ToastHost } from '~/ui/Toast'
+import { withAlpha } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import margin from '../../../test/fixtures/openalgo-docs/margin.json'
@@ -1073,8 +1076,13 @@ describe('the list (ux-bar ARB-L1..L8)', () => {
       fontWeight: '600',
       color: dark.text,
     })
-    expect(style('arb-mode-plate')).toMatchObject({ backgroundColor: dark.ink })
-    expect(screen.getByTestId('arb-mode')).toHaveStyle({ color: dark.onInk })
+    // LIVE red, as 0.5.1's ModeBadge and this screen's trade sheet and basket review draw it: the
+    // loss fill and edge, its word on-fill (review 2026-12-22: it was on the ink fill)
+    expect(style('arb-mode-plate')).toMatchObject({
+      backgroundColor: dark.loss,
+      borderColor: dark.loss,
+    })
+    expect(screen.getByTestId('arb-mode')).toHaveStyle({ color: dark.onFill })
     expect(within(screen.getByTestId('arb-conn')).getByText('Feed: live')).toHaveStyle({
       color: dark.text2,
     })
@@ -1167,12 +1175,38 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(screen.getByTestId('arb-near-price').props.value).toBe('26010')
     expect(screen.getByTestId('arb-far-price').props.value).toBe('26180.9')
     expect(text('arb-net')).toBe('Net -170.90 per unit · -0.66% of near mid')
-    // the chosen way is bordered, never filled green or red: the v3 Segmented's chosen segment,
-    // lifted onto the sheet's surface inside the line (it was the muted fill, #131313)
+    // the chosen way is bordered, never filled green or red: 0.5.1's 2 dp border, in the shared
+    // selected look's accent edge, around the sheet's surface, its name in the accent at 600 (review
+    // 2026-12-22: it was the lift alone, the surface inside the line, 1.07:1 on the track); the
+    // other bare on the raised track
+    const r = tokens.roles.dark
     expect(screen.getByTestId('arb-dir-long')).toHaveStyle({
-      backgroundColor: tokens.roles.dark.surface,
-      borderColor: tokens.roles.dark.line,
+      backgroundColor: r.surface,
+      borderColor: r.accent,
+      borderWidth: 2,
     })
+    expect(within(screen.getByTestId('arb-dir-long')).getByText('Long spread')).toHaveStyle({
+      color: r.accent,
+      fontWeight: '600',
+    })
+    expect(screen.getByTestId('arb-dir-short')).toHaveStyle({
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+    })
+    // the chosen way's marker, its edge, reaches 3:1 against the unchosen way (bare: the track
+    // shows through it) and against its own plate
+    const wayStyle = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
+    const track = StyleSheet.flatten(screen.getByTestId('arb-dir-long').parent?.props.style) ?? {}
+    expect(track.backgroundColor).toBe(r.raised)
+    const unchosen =
+      wayStyle('arb-dir-short').backgroundColor === 'transparent'
+        ? (track.backgroundColor as string)
+        : (wayStyle('arb-dir-short').backgroundColor as string)
+    const marker = wayStyle('arb-dir-long').borderColor as string
+    expect(contrastRatio(marker, unchosen)).toBeGreaterThanOrEqual(3)
+    expect(
+      contrastRatio(marker, wayStyle('arb-dir-long').backgroundColor as string),
+    ).toBeGreaterThanOrEqual(3)
     const { profit, loss, buy, sell } = tokens.trade.dark
     for (const fill of [profit, loss, buy, sell]) {
       expect(screen.getByTestId('arb-dir-long')).not.toHaveStyle({ backgroundColor: fill })
@@ -1268,11 +1302,15 @@ describe('the trade sheet (ux-bar ARB-T1..T8)', () => {
     expect(disabled('arb-lots-dec')).toBe(true)
     const dark = tokens.roles.dark
     const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}
-    // Review held: the raised plate inside the line, its word in text 3 (it faded to half)
+    // Review held: the shared Button's disabled look, the ink at 12% under its word in text 3, at
+    // full strength (it faded to half; review 2026-12-22: then it was drawn here, the raised plate
+    // inside the line)
+    const off = buttonOffLook('dark')
     expect(style('arb-review')).toMatchObject({
-      backgroundColor: dark.raised,
-      borderColor: dark.line,
+      backgroundColor: withAlpha(tokens.dark.primary, off.fillAlpha),
+      borderColor: 'transparent',
     })
+    expect(off.label).toBe(dark.text3)
     expect(screen.getByText('Review spread')).toHaveStyle({ color: dark.text3 })
     // the step that cannot move: text 3 (it faded to 40%); the one that can, the text colour
     expect(within(buttonOf('arb-lots-dec')).getByText('−')).toHaveStyle({ color: dark.text3 })

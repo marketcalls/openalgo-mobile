@@ -1,11 +1,13 @@
 import { render, screen } from '@testing-library/react-native'
 import { StyleSheet } from 'react-native'
 import { usePrefs } from '~/core/config/prefs'
+import { toneColors } from '~/ui/Badge'
 import { contrastRatio } from '~/ui/contrast'
-import { ThemeProvider } from '~/ui/theme'
+import { buildTheme, ThemeProvider } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import { spreadRowLook } from '../components/SpreadRow'
 import {
+  ArbHeaderRow,
   type ArbitrageScreenLook,
   ArbSkeleton,
   arbitrageScreenLook,
@@ -125,6 +127,31 @@ describe('the scanner screen stays readable', () => {
     },
   )
 
+  // the figures, so a change to the danger tone shows here: 5.62:1 in Live light, 6.61:1 in Live
+  // dark (as the chart's and the option chain's LIVE plates, e9100a4)
+  test.each([
+    ['light', 5.62],
+    ['dark', 6.61],
+  ] as const)('Live %s: the LIVE word on its red plate reads %s:1', (scheme, ratio) => {
+    const m = modePlate('live', arbitrageScreenLook(scheme))
+    expect(contrastRatio(m.ink, m.plate)).toBeCloseTo(ratio, 2)
+  })
+
+  // Review 2026-12-22: Refresh live in text 2 beside Refresh held in text 3 read 1.53:1 (light) and
+  // 1.67:1 (dark) apart, so whether it would refresh was hard to tell. Live is the text colour now,
+  // 3:1 or more from the held glyph; the held one still reads 4.5:1 on the canvas behind it.
+  test.each(SCHEMES)(
+    'Live %s: Refresh live and Refresh held read clearly apart, and the held glyph still reads 4.5:1 on the canvas',
+    (scheme) => {
+      const look = arbitrageScreenLook(scheme)
+      const live = refreshInk(true, look)
+      const held = refreshInk(false, look)
+      expect(contrastRatio(live, held)).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(held, look.canvas)).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(live, look.canvas)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+
   test.each(SCHEMES)(
     "Live %s: the glyphs reach 3:1 on what is behind them: Back and Refresh (live or held) on the canvas, the banner's glyph and rule on its ground",
     (scheme) => {
@@ -184,7 +211,7 @@ describe('the scanner screen stays readable', () => {
 
 describe('the scanner screen draws the board', () => {
   test.each(SCHEMES)(
-    'Live %s: the mode plate: LIVE on the ink, ANALYZE in the accent on its soft plate inside a dashed edge',
+    'Live %s: the mode plate: LIVE red (the loss fill, its word on-fill), ANALYZE in the accent on its soft plate inside a dashed edge',
     async (scheme) => {
       const look = await draw(scheme)
       expect(flat('t-live-plate')).toMatchObject({
@@ -192,8 +219,8 @@ describe('the scanner screen draws the board', () => {
         paddingHorizontal: 6,
         borderRadius: 4,
         borderWidth: 1,
-        backgroundColor: look.ink,
-        borderColor: look.ink,
+        backgroundColor: look.loss,
+        borderColor: look.loss,
         borderStyle: 'solid',
       })
       expect(flat('t-live')).toMatchObject({
@@ -201,7 +228,7 @@ describe('the scanner screen draws the board', () => {
         lineHeight: 16,
         fontWeight: '500',
         letterSpacing: 0.72,
-        color: look.onInk,
+        color: look.onFill,
       })
       expect(screen.getByTestId('t-live').props.children).toBe('LIVE')
       expect(flat('t-analyze-plate')).toMatchObject({
@@ -213,6 +240,31 @@ describe('the scanner screen draws the board', () => {
       expect(screen.getByTestId('t-analyze').props.children).toBe('ANALYZE')
       // the plate's word in the mono face, the tags' in the sans
       expect(flat('t-live').fontFamily).toBeTruthy()
+    },
+  )
+
+  test.each(SCHEMES)(
+    'Live %s: Refresh is drawn in the text colour while it can refresh, and recedes to text 3 while there is nothing to refresh yet',
+    async (scheme) => {
+      usePrefs.setState({ theme: scheme })
+      const look = arbitrageScreenLook(scheme)
+      const row = (ready: boolean) => (
+        <ThemeProvider>
+          <ArbHeaderRow
+            look={look}
+            mode="live"
+            feed="live"
+            ready={ready}
+            onBack={() => {}}
+            onRefresh={() => {}}
+          />
+        </ThemeProvider>
+      )
+      await render(row(true))
+      expect(symbol('arb-refresh-icon')).toEqual({ tintColor: look.text, size: 18 })
+      expect(symbol('arb-back-icon')).toEqual({ tintColor: look.text, size: 22 })
+      await render(row(false))
+      expect(symbol('arb-refresh-icon')).toEqual({ tintColor: look.text3, size: 18 })
     },
   )
 
@@ -338,8 +390,6 @@ describe('the v3 scanner screen look', () => {
       text: '#f3f3f3',
       text2: '#ababab',
       text3: '#828282',
-      ink: '#f3f3f3',
-      onInk: '#0a0a0a',
       accent: '#f94ad3',
       accentSoft: '#401035',
       warning: '#f9c635',
@@ -361,8 +411,6 @@ describe('the v3 scanner screen look', () => {
       text: '#0f0f0f',
       text2: '#525252',
       text3: '#6e6e6e',
-      ink: '#0f0f0f',
-      onInk: '#fcfcfc',
       accent: '#c003a0',
       accentSoft: '#ffe6f7',
       warning: '#976200',
@@ -391,7 +439,7 @@ describe('the v3 scanner screen look', () => {
   )
 
   test.each(SCHEMES)(
-    "Live %s: the feed tag is the Tag's neutral soft plate; a loss its soft plate; a warning its soft or solid form; the mode plate the ModePlate's; Refresh text 2, held text 3",
+    "Live %s: the feed tag is the Tag's neutral soft plate; a loss its soft plate; a warning its soft or solid form; the mode plate the ModePlate's with LIVE red; Refresh the text colour, held text 3",
     (scheme) => {
       const look = arbitrageScreenLook(scheme)
       expect(tagColours('neutral', look)).toEqual({ plate: look.raised, ink: look.text2 })
@@ -401,11 +449,12 @@ describe('the v3 scanner screen look', () => {
           ? { plate: look.warning, ink: look.onFill }
           : { plate: look.warningSoft, ink: look.warning },
       )
+      // LIVE red: the loss fill, its word on-fill
       expect(modePlate('live', look)).toEqual({
-        plate: look.ink,
-        edge: look.ink,
+        plate: look.loss,
+        edge: look.loss,
         edgeStyle: 'solid',
-        ink: look.onInk,
+        ink: look.onFill,
       })
       expect(modePlate('analyze', look)).toEqual({
         plate: look.accentSoft,
@@ -413,8 +462,23 @@ describe('the v3 scanner screen look', () => {
         edgeStyle: 'dashed',
         ink: look.accent,
       })
-      expect(refreshInk(true, look)).toBe(look.text2)
+      expect(refreshInk(true, look)).toBe(look.text)
       expect(refreshInk(false, look)).toBe(look.text3)
+    },
+  )
+
+  // Review 2026-12-22: the redesign drew LIVE on the ink fill (black, or white in Live dark) here,
+  // where 0.5.1 drew it red (ModeBadge, the danger tone) and this screen's own trade sheet and
+  // basket review still do. LIVE is the danger tone of the app's Badge, as StatusBadges draws it.
+  test.each(SCHEMES)(
+    "Live %s: LIVE is drawn in exactly StatusBadges' LIVE colours, the Badge's danger tone",
+    (scheme) => {
+      const danger = toneColors('danger', buildTheme(scheme))
+      expect(modePlate('live', arbitrageScreenLook(scheme))).toMatchObject({
+        plate: danger.bg,
+        edge: danger.bg,
+        ink: danger.fg,
+      })
     },
   )
 })

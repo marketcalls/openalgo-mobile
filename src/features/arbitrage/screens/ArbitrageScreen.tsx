@@ -17,12 +17,13 @@
 // 6 dp between its parts and 4 at its end: Back a 44 dp square with the chevron (22) in the text
 // colour; the title 18 (600) on a 28 dp line in the text colour; the mode as the "ModePlate" (CaU)
 // at size 20 (LIVE on the ink fill, ANALYZE in the accent on the accent soft plate inside a dashed
-// accent edge, its word 12 mono (500) spaced 0.06 em); the feed as the "Tag" (CaT), neutral, soft,
-// in words (20 high, 6 dp at the sides, radius 4, its word 12 (500) on a 16 dp line in text 2 on
-// the raised plate inside a 1 dp edge that does not show); then Refresh, a 44 dp square with its
-// glyph (18) in text 2. The status line under it is 24 high, 16 dp in at the sides, 12 dp between
-// its parts: the words 12 on a 16 dp line in text 2, then the legend, each mark (the rows' own) 4 dp
-// before its word, 12 (sans) on a 16 dp line in text 2.
+// accent edge, its word 12 mono (500) spaced 0.06 em; LIVE is red here, see below); the feed as the
+// "Tag" (CaT), neutral, soft, in words (20 high, 6 dp at the sides, radius 4, its word 12 (500) on a
+// 16 dp line in text 2 on the raised plate inside a 1 dp edge that does not show); then Refresh, a
+// 44 dp square with its glyph (18) in text 2 (the text colour here, see below). The status line
+// under it is 24 high, 16 dp in at the sides, 12 dp between its parts: the words 12 on a 16 dp line
+// in text 2, then the legend, each mark (the rows' own) 4 dp before its word, 12 (sans) on a 16 dp
+// line in text 2.
 // What no board draws follows the closest specs:
 // - "Feed: polling", "Not encrypted" and "Broker logged out" are the same Tag in the warning and
 //   loss tones (the Tag's soft form: the tone's word on its soft plate), 6 dp apart, as the
@@ -37,7 +38,8 @@
 //   in text 2), 16 dp in, on the surface.
 // - The skeleton's rows are the spread row's frame (60 dp, 16 dp in, a 1 dp rule in the grid
 //   colour) with the "Skeleton" component's bars on a surface ground (12 high, 4 round, raised).
-// - Refresh, while there is nothing to refresh yet, recedes to text 3 (at full strength).
+// - Refresh, while there is nothing to refresh yet, recedes to text 3 (at full strength; 4.68:1
+//   on the canvas in Live light, 5.34:1 in Live dark).
 // - The empty states are the app's own (EmptyState and Button), as the option chain's are.
 // Departures, each to keep what the screen already promised:
 // - The status line keeps the platform sans (tabular figures), where the board sets it in the mono
@@ -51,6 +53,17 @@
 //   at the least.
 // - The plate, the tags and the header's two lines are at least as high as the board draws them
 //   rather than exactly, so a word grown by the OS font is not clipped.
+// - LIVE is red, the app's danger tone (src/ui/Badge: the loss fill and edge, its word on-fill), as
+//   0.5.1's ModeBadge drew it here and this screen's trade sheet and basket review still do, where
+//   the board puts it on the ink fill (review 2026-12-22). Its word reads 5.62:1 in Live light and
+//   6.61:1 in Live dark.
+// - Refresh's glyph is the text colour while it can refresh, where the board draws it in text 2:
+//   beside the held glyph in text 3, text 2 read only 1.53:1 (light) and 1.67:1 (dark) apart from
+//   it; the text colour is 3.76:1 and 3.46:1 apart (review 2026-12-22).
+// - The header row keeps its title whole on a 360 dp phone at the OS font's 1.0 and 1.3 beside
+//   either plate and each feed's tag (review 2026-12-22: at 1.3 beside ANALYZE the title was cut):
+//   the plate's and the tags' words grow with the OS font only to 1.15, and where the row is still
+//   too narrow its words shrink as headerFit says, the title first, none under 12 dp.
 // - The glyphs are the platform's (SF Symbols, Material Symbols) standing in for the kit's Lucide
 //   "chevron-left", "refresh-cw" and "triangle-alert"; Paper sets Mona Sans and Geist Mono, which
 //   the app does not bundle: the system face and the platform mono stand in.
@@ -131,6 +144,34 @@ export const RETRY_SLOP = { top: 4, bottom: 4 } as const
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+// The header row's measures (the board's): Back and Refresh 44 dp squares, 6 dp between the parts
+// and 4 at the end; the plate and the tags 6 dp at the sides inside a 1 dp edge, the plate's word
+// spaced 0.06 em of its 12; the title 18 sp, the plate's and the tags' words 12.
+const ICON_BUTTON = 44
+const HEAD_GAP = 6
+const HEAD_END = 4
+const CHIP_PAD = 6
+const CHIP_EDGE = 1
+const MODE_TRACKING = 0.72
+const TITLE_SIZE = 18
+const TAG_SIZE = 12
+/** The plate's and the tags' words grow with the OS font to this, the title to MAX_SCALE. */
+export const TAG_MAX_SCALE = 1.15
+/** The least the title shrinks to (dp) before the plate's and the tag's words give way. */
+const TITLE_LEAST = 16
+const STEP = 0.25
+// A word's width in ems of its size, a little over the wider of SF and Roboto (CoreText
+// 2026-12-22; ArbitrageScreen.fit.test.tsx holds the measures): "Arbitrage" at 600 is 4.64 em in
+// SF at 12 dp (it tracks narrower as it grows), each tag's word at 500 is SF's at 12 dp, the least a
+// tag is drawn at, and a glyph of the mono face is 0.602 em (Menlo).
+const TITLE_EM = 4.68
+const MONO_EM = 0.61
+const FEED_EMS = {
+  'Feed: live': 4.66,
+  'Feed: polling': 6.27,
+  'Feed: connecting': 8.44,
+} as const
+
 /** The scanner screen's own colours for one look: literal copies of the board's values. */
 export type ArbitrageScreenLook = {
   /** The header's ground, from the status bar to the rule under it. */
@@ -143,16 +184,12 @@ export type ArbitrageScreenLook = {
   line: string
   /** The rule under each skeleton row. */
   grid: string
-  /** Back's chevron, the title, the banner's words and its Retry. */
+  /** Back's chevron, the title, the banner's words and its Retry; Refresh's glyph (see above). */
   text: string
-  /** The status line's words, the legend's, the feed tag's, the closed and downloading lines; Refresh's glyph. */
+  /** The status line's words, the legend's, the feed tag's, the closed and downloading lines. */
   text2: string
   /** Refresh's glyph while there is nothing to refresh yet. */
   text3: string
-  /** The LIVE plate and its edge. */
-  ink: string
-  /** LIVE's word. */
-  onInk: string
   /** ANALYZE's word and its dashed edge. */
   accent: string
   /** ANALYZE's plate. */
@@ -161,9 +198,9 @@ export type ArbitrageScreenLook = {
   warning: string
   /** A warning tag's soft plate. */
   warningSoft: string
-  /** A solid tag's word. */
+  /** A solid tag's word; LIVE's word. */
   onFill: string
-  /** The broker tag's word. */
+  /** The broker tag's word; the LIVE plate and its edge (see above). */
   loss: string
   /** The broker tag's plate. */
   lossSoft: string
@@ -185,8 +222,6 @@ const ARBITRAGE_SCREEN_LIGHT: ArbitrageScreenLook = {
   text: '#0f0f0f',
   text2: '#525252',
   text3: '#6e6e6e',
-  ink: '#0f0f0f',
-  onInk: '#fcfcfc',
   accent: '#c003a0',
   accentSoft: '#ffe6f7',
   warning: '#976200',
@@ -207,8 +242,6 @@ const ARBITRAGE_SCREEN_DARK: ArbitrageScreenLook = {
   text: '#f3f3f3',
   text2: '#ababab',
   text3: '#828282',
-  ink: '#f3f3f3',
-  onInk: '#0a0a0a',
   accent: '#f94ad3',
   accentSoft: '#401035',
   warning: '#f9c635',
@@ -245,19 +278,64 @@ export function tagColours(
   return { plate: look.raised, ink: look.text2 }
 }
 
-/** The mode plate's colours: LIVE on the ink fill, ANALYZE on the accent soft plate. */
+/**
+ * The mode plate's colours: LIVE red (the loss fill, its word on-fill: the Badge's danger tone, as
+ * StatusBadges draws LIVE), ANALYZE on the accent soft plate.
+ */
 export function modePlate(
   mode: 'live' | 'analyze',
   look: ArbitrageScreenLook,
 ): { plate: string; edge: string; edgeStyle: 'solid' | 'dashed'; ink: string } {
   return mode === 'live'
-    ? { plate: look.ink, edge: look.ink, edgeStyle: 'solid', ink: look.onInk }
+    ? { plate: look.loss, edge: look.loss, edgeStyle: 'solid', ink: look.onFill }
     : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
 }
 
-/** Refresh's glyph: text 2, or text 3 while there is nothing to refresh yet. */
+/** Refresh's glyph: the text colour, or text 3 while there is nothing to refresh yet. */
 export const refreshInk = (ready: boolean, look: ArbitrageScreenLook): string =>
-  ready ? look.text2 : look.text3
+  ready ? look.text : look.text3
+
+/** The feed tag's words (connOf's), one per state of the feed. */
+type FeedLabel = keyof typeof FEED_EMS
+/** The header row's type sizes (sp, before the OS font scale): the title's; the plate's and the tag's words'. */
+export type HeaderFit = { title: number; tag: number }
+
+/**
+ * The sizes that keep the header row's words whole in `width` dp at the OS font scale: the board's
+ * 18 and 12 where they fit, grown by the OS font (the title to 1.3, the plate's and the tag's words
+ * to 1.15). Else the title shrinks to 16 dp, then the plate's and the tag's words to the board's 12
+ * dp, then the title to 12 dp, never smaller than they (ArbitrageScreen.fit.test.tsx). React Native
+ * draws no smaller text to fit on its own (it ignores minimumFontScale), so the sizes are reckoned
+ * here from the words' widths, a little over the wider of SF and Roboto.
+ */
+export function headerFit(
+  width: number,
+  fontScale: number,
+  mode: 'live' | 'analyze' | 'unknown',
+  feed: FeedLabel,
+): HeaderFit {
+  const titleScale = Math.min(fontScale, MAX_SCALE)
+  const tagScale = Math.min(fontScale, TAG_MAX_SCALE)
+  const plate = mode === 'unknown' ? null : MODE_LABEL[mode]
+  const parts = plate === null ? 4 : 5
+  const fixed = 2 * ICON_BUTTON + (parts - 1) * HEAD_GAP + HEAD_END
+  const chip = (words: number) => words + 2 * (CHIP_PAD + CHIP_EDGE)
+  const fits = (title: number, tag: number) =>
+    fixed +
+      TITLE_EM * title * titleScale +
+      (plate === null ? 0 : chip(plate.length * (MONO_EM * tag + MODE_TRACKING) * tagScale)) +
+      chip(FEED_EMS[feed] * tag * tagScale) <=
+    width
+  let title = TITLE_SIZE
+  let tag = TAG_SIZE
+  const titleLeast = TITLE_LEAST / titleScale
+  const tagLeast = TAG_SIZE / tagScale
+  const titleFloor = TAG_SIZE / titleScale
+  while (!fits(title, tag) && title > titleLeast) title = Math.max(titleLeast, title - STEP)
+  while (!fits(title, tag) && tag > tagLeast) tag = Math.max(tagLeast, tag - STEP)
+  while (!fits(title, tag) && title > titleFloor) title = Math.max(titleFloor, title - STEP)
+  return { title, tag }
+}
 
 type Sheet = { kind: 'filters' } | { kind: 'trade'; id: string }
 /** The list's order: the pair ids as last ranked, and the rows that membership was read from. */
@@ -282,7 +360,7 @@ const blank = (pair: ArbPair): SpreadRow => ({ pair, fresh: false, liquid: false
  * the feed, so beside the ANALYZE or LIVE badge it never reads as a second trading mode (UX
  * re-score 2026-12-07).
  */
-function connOf(feed: FeedState): { label: string; tone: HeaderTone } {
+function connOf(feed: FeedState): { label: FeedLabel; tone: HeaderTone } {
   if (feed === 'live') return { label: 'Feed: live', tone: 'neutral' }
   if (feed === 'polling') return { label: 'Feed: polling', tone: 'warning' }
   return { label: 'Feed: connecting', tone: 'neutral' }
@@ -528,7 +606,6 @@ export function ArbitrageScreen(): JSX.Element {
   }
 
   // --- The header and the status line -------------------------------------------------------
-  const conn = connOf(feedState)
   /** The exchanges of the rows listed: the closed line names those. */
   const shownExchanges = [...new Set(listed.map((id) => pairById.get(id)?.exchange ?? ''))]
   const anyData = listed.some((id) => rows.get(id)?.hasData)
@@ -560,47 +637,17 @@ export function ArbitrageScreen(): JSX.Element {
           ready ? null : [styles.headerRule, { borderBottomColor: look.line }],
         ]}
       >
-        <View testID="arb-header-row" style={styles.headRow}>
-          <Pressable
-            testID="arb-back"
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={() => router.back()}
-            style={styles.iconButton}
-          >
-            <Icon testID="arb-back-icon" name={BACK} size={22} color={look.text} />
-          </Pressable>
-          <Text
-            accessibilityRole="header"
-            numberOfLines={1}
-            maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.title, { color: look.text }]}
-          >
-            Arbitrage
-          </Text>
-          {analyzer === 'unknown' ? null : (
-            <ModePlate mode={analyzer} look={look} testID="arb-mode" />
-          )}
-          <HeaderTag testID="arb-conn" label={conn.label} tone={conn.tone} look={look} />
-          <Pressable
-            testID="arb-refresh"
-            accessibilityRole="button"
-            accessibilityLabel="Refresh prices"
-            disabled={!ready}
-            onPress={() => {
-              tapLight()
-              refresh()
-            }}
-            style={styles.iconButton}
-          >
-            <Icon
-              testID="arb-refresh-icon"
-              name={REFRESH}
-              size={18}
-              color={refreshInk(ready, look)}
-            />
-          </Pressable>
-        </View>
+        <ArbHeaderRow
+          look={look}
+          mode={analyzer}
+          feed={feedState}
+          ready={ready}
+          onBack={() => router.back()}
+          onRefresh={() => {
+            tapLight()
+            refresh()
+          }}
+        />
         <View testID="arb-status" style={styles.statusRow}>
           <Text
             testID="arb-status-text"
@@ -672,6 +719,56 @@ export function ArbitrageScreen(): JSX.Element {
   )
 }
 
+/** The header's row: Back, the title, the mode plate, the feed's tag and Refresh. */
+export function ArbHeaderRow(p: {
+  look: ArbitrageScreenLook
+  mode: 'live' | 'analyze' | 'unknown'
+  feed: FeedState
+  ready: boolean
+  onBack: () => void
+  onRefresh: () => void
+}) {
+  const { look, mode, ready } = p
+  const conn = connOf(p.feed)
+  const { width, fontScale } = useWindowDimensions()
+  const fit = headerFit(width, fontScale, mode, conn.label)
+  return (
+    <View testID="arb-header-row" style={styles.headRow}>
+      <Pressable
+        testID="arb-back"
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        onPress={p.onBack}
+        style={styles.iconButton}
+      >
+        <Icon testID="arb-back-icon" name={BACK} size={22} color={look.text} />
+      </Pressable>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        maxFontSizeMultiplier={MAX_SCALE}
+        style={[styles.title, { color: look.text, fontSize: fit.title }]}
+      >
+        Arbitrage
+      </Text>
+      {mode === 'unknown' ? null : (
+        <ModePlate mode={mode} look={look} testID="arb-mode" size={fit.tag} />
+      )}
+      <HeaderTag testID="arb-conn" label={conn.label} tone={conn.tone} look={look} size={fit.tag} />
+      <Pressable
+        testID="arb-refresh"
+        accessibilityRole="button"
+        accessibilityLabel="Refresh prices"
+        disabled={!ready}
+        onPress={p.onRefresh}
+        style={styles.iconButton}
+      >
+        <Icon testID="arb-refresh-icon" name={REFRESH} size={18} color={refreshInk(ready, look)} />
+      </Pressable>
+    </View>
+  )
+}
+
 /**
  * The marks' one legend, at the end of the status line (ux-bar ARB-L9). It gives way to the G16
  * warnings, which need the room at 360 dp; the line's text truncates before it does.
@@ -703,12 +800,14 @@ export function Legend({ look }: { look: ArbitrageScreenLook }) {
 
 /**
  * The mode as the board's plate, with its id on the label (so a flow reads the id and the text
- * from one node, as ModeBadge does).
+ * from one node, as ModeBadge does). Its word is `size` sp (the board's 12 unless the header row
+ * needs it smaller), grown by the OS font to 1.15 at most.
  */
 export function ModePlate(p: {
   mode: 'live' | 'analyze'
   look: ArbitrageScreenLook
   testID: string
+  size?: number
 }) {
   const m = modePlate(p.mode, p.look)
   return (
@@ -719,24 +818,38 @@ export function ModePlate(p: {
         { backgroundColor: m.plate, borderColor: m.edge, borderStyle: m.edgeStyle },
       ]}
     >
-      <Text testID={p.testID} style={[styles.modeLabel, { color: m.ink }]}>
+      <Text
+        testID={p.testID}
+        maxFontSizeMultiplier={TAG_MAX_SCALE}
+        style={[styles.modeLabel, { color: m.ink, fontSize: p.size ?? TAG_SIZE }]}
+      >
         {MODE_LABEL[p.mode]}
       </Text>
     </View>
   )
 }
 
-/** A tag in the header: the feed, or a connection warning (the Tag component, in words). */
+/**
+ * A tag in the header: the feed, or a connection warning (the Tag component, in words). Its word
+ * is `size` sp (the board's 12 unless the header row needs it smaller), grown by the OS font to
+ * 1.15 at most.
+ */
 export function HeaderTag(p: {
   label: string
   tone: HeaderTone
   look: ArbitrageScreenLook
   testID: string
+  size?: number
 }) {
   const k = tagColours(p.tone, p.look)
   return (
     <View testID={p.testID} style={[styles.tag, { backgroundColor: k.plate }]}>
-      <Text style={[styles.tagLabel, { color: k.ink }]}>{p.label}</Text>
+      <Text
+        maxFontSizeMultiplier={TAG_MAX_SCALE}
+        style={[styles.tagLabel, { color: k.ink, fontSize: p.size ?? TAG_SIZE }]}
+      >
+        {p.label}
+      </Text>
     </View>
   )
 }
@@ -810,40 +923,51 @@ const styles = StyleSheet.create({
   // the header's own rule, while the filter bar (which draws it) is away
   headerRule: { borderBottomWidth: 1 },
   // the board's row: 52 high (it grows with the OS font), 6 dp between its parts, 4 at its end
-  headRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 6, paddingRight: 4 },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  headRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
+    gap: HEAD_GAP,
+    paddingRight: HEAD_END,
+  },
+  iconButton: {
+    width: ICON_BUTTON,
+    height: ICON_BUTTON,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { flex: 1, minWidth: 0, fontSize: TITLE_SIZE, lineHeight: 28, fontWeight: '600' },
   // the ModePlate at size 20: 20 high (it grows with the OS font), 6 at the sides, radius 4, a 1 dp
   // edge; its word 12 mono (500) on a 16 dp line, spaced 0.06 em
   plate: {
     minHeight: 20,
-    paddingHorizontal: 6,
+    paddingHorizontal: CHIP_PAD,
     borderRadius: 4,
-    borderWidth: 1,
+    borderWidth: CHIP_EDGE,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   modeLabel: {
     fontFamily: MONO_FONT,
-    fontSize: 12,
+    fontSize: TAG_SIZE,
     lineHeight: 16,
     fontWeight: '500',
-    letterSpacing: 0.72,
+    letterSpacing: MODE_TRACKING,
   },
   // the Tag: 20 high (it grows with the OS font), 6 at the sides, radius 4, inside a 1 dp edge that
   // does not show; its word 12 (500) on a 16 dp line, in words (the sans face)
   tag: {
     minHeight: 20,
-    paddingHorizontal: 6,
+    paddingHorizontal: CHIP_PAD,
     borderRadius: 4,
-    borderWidth: 1,
+    borderWidth: CHIP_EDGE,
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  tagLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  tagLabel: { fontSize: TAG_SIZE, lineHeight: 16, fontWeight: '500' },
   // the board's status line: 24 high (it grows with the OS font), 16 dp in, 12 between its parts
   statusRow: {
     flexDirection: 'row',
