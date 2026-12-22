@@ -5,38 +5,36 @@
 // the list from another device (UX review 2026-12-07).
 // The v3 look: the boards "Lost phone / Live dark" (a703) and "Lost phone / Live light" (a713) in
 // the Paper file "OpenAlgo Mobile v3" (page "PaO Account", drawn by the AccountPage component,
-// CaEY, page "lost-phone") could not be read when this was written: Paper did not answer for the
-// file (it answered for the TV v3 file, a clone of the same Components page). So the screen
-// follows the closest component specs: Button (CaS), read from that Components page; the
-// "Setup help" boards' section (SetupHelpScreen.tsx read them: the Help & about board extends
-// SetupHelpBody, CaF2); and the Account area's own reading of the mobile kit's MobileSection (CaE8)
-// and MobileListRow (CaE7), as the Account tab (AccountScreen.tsx) draws them:
+// CaEY, page "lost-phone"), read 2026-12-22 (get_jsx and get_computed_styles of a706 and a716):
 // - The header is the account sub-screens' (ScreenHeader.tsx). The body is on the surface, 16 dp
-//   in, its blocks 20 apart (as One-tap trading's).
-// - The lead-in and the password note are a sheet body's note, 14 on a 20 dp line in text 2 (the
-//   Account tab's note, "ActionSheetBody" CaEK).
-// - The step is a Setup help section: its heading 18 (600) on a 28 dp line in the text colour,
-//   12 dp over the kit's paragraph, 16 on a 24 dp line in the text colour.
-// - "Open Connected devices" is a MobileListRow with a detail and a trailing external-link mark,
-//   in a MobileSection: full bleed between 1 dp rules above and below in the line colour, 16 dp in
-//   at the left and 12 at the right, 12 between its parts; the title 16 (500) on a 24 dp line in
-//   the text colour over the detail (the page's address), 12 on a 16 dp line in text 2, 2 dp apart
-//   (the tool row's, "ToolsBody" CaEM); the mark in text 3.
+//   in, its blocks 16 apart.
+// - The lead-in and the password note are 14 on a 20 dp line in text 2.
+// - The step's heading is 18 (600) on a 28 dp line in the text colour, in a frame 8 dp down; the
+//   paragraph, 16 on a 24 dp line in the text colour, is the body's next child, so the body's 16
+//   parts them.
+// - "Open Connected devices" is a full-bleed row between 1 dp rules above and below in the line
+//   colour: at least 60 dp, 16 dp in on both sides, 12 between its parts, its words centred; the
+//   title 16 (500) on a 24 dp line in the text colour over the address, the mono face 12 on a
+//   16 dp line in text 3, 2 dp apart; the external-link mark (18) in text 2.
 // - Copy device name is the kit's secondary Button (src/ui/Button): the raised plate inside a 1 dp
 //   line, radius 6, its word 14 (500) on a 20 dp line in the text colour.
 // Departures, each to keep what the screen already promised:
-// - A pressed row takes the raised ground (as it did), which the spec does not draw: every word and
+// - The step's heading and paragraph share one View, lost-step-1 (the step's testID, which
+//   e2e/README.md names and account.test.tsx reads both words from), 16 apart as the body's gap
+//   parts the boards' two children: the same layout, the testID kept as a native view.
+// - A pressed row takes the raised ground (as it did), which the boards do not draw: every word and
 //   the mark on the row keep 4.5:1 on it in both looks.
-// - The row is at least 56 dp (MOBILE-SPEC's two-line list row, and the app's row before) rather
-//   than exactly, so words grown by the OS font wrap instead of clipping; Copy device name is the
-//   app's 48 dp Button, where the spec's touch size is 44.
-// - The external-link mark (18) keeps the app's size and the platform's glyph; the row's marks
-//   could not be read from MobileListRow itself.
-// - Paper sets Mona Sans, which the app does not bundle: the system face stands in.
+// - The row is at least 60 dp rather than exactly, so words grown by the OS font wrap instead of
+//   clipping; its 8 dp above and below are the boards' own at 1.0 (42 dp of words centred in 58
+//   inside the rules) and keep grown words off the rules. Copy device name is the app's 48 dp
+//   Button, where the boards' plate is 44.
+// - The external-link mark keeps the platform's glyph (the boards draw an 18 dp outline).
+// - Paper sets Mona Sans and Geist Mono, which the app does not bundle: the system face and the
+//   platform's mono stand in.
 // If the boards differ, change this and LostPhoneScreen.look.test.tsx.
 import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useAuthState } from '~/core/auth/contract'
 import { log } from '~/core/log/logger'
 import { useServices } from '~/core/services/services'
@@ -65,8 +63,11 @@ export const devicesUrl = (origin: string) => `${origin.replace(/\/+$/, '')}/dev
 
 const EXTERNAL: IconName = { ios: 'arrow.up.right.square', android: 'open_in_new' }
 
-/** The Connected devices row's least height: a two-line list row (MOBILE-SPEC), at least 44. */
-export const ROW_MIN_HEIGHT = 56
+// The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in.
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The Connected devices row's least height: the boards' 60, at least 44. */
+export const ROW_MIN_HEIGHT = 60
 
 /** Lost phone's colours for one look: literal copies of the specs' values. */
 export type LostPhoneLook = {
@@ -78,15 +79,14 @@ export type LostPhoneLook = {
   line: string
   /** The step's heading and paragraph, the row's title, and Copy device name's word. */
   text: string
-  /** The lead-in, the password note, and the row's address. */
+  /** The lead-in, the password note, and the row's external-link mark. */
   text2: string
-  /** The row's external-link mark. */
+  /** The row's address. */
   text3: string
 }
 
-// From the components Button (CaS), MobileSection (CaE8), MobileListRow (CaE7), ToolsBody (CaEM),
-// ActionSheetBody (CaEK) and SetupHelpBody (CaF2) of the Paper file "OpenAlgo Mobile v3", each
-// look's roles of these names (the Foundations page's colour tokens, src/ui/v3-tokens.ts).
+// From the boards a703 (Live dark) and a713 (Live light) of the Paper file "OpenAlgo Mobile v3":
+// each look's roles of these names (the Foundations page's colour tokens, src/ui/v3-tokens.ts).
 const LOST_DARK: LostPhoneLook = {
   surface: '#0a0a0a',
   raised: '#131313',
@@ -170,11 +170,11 @@ export function LostPhoneScreen() {
           <Text testID="lost-open-devices-title" style={[styles.rowTitle, { color: look.text }]}>
             {LOST_DEVICE_COPY.open}
           </Text>
-          <Text testID="lost-open-devices-address" style={[styles.detail, { color: look.text2 }]}>
+          <Text testID="lost-open-devices-address" style={[styles.address, { color: look.text3 }]}>
             {devicesUrl(s.profile.get().restOrigin)}
           </Text>
         </View>
-        <Icon testID="lost-open-devices-external" name={EXTERNAL} size={18} color={look.text3} />
+        <Icon testID="lost-open-devices-external" name={EXTERNAL} size={18} color={look.text2} />
       </Pressable>
       {signIn.device ? (
         <Button
@@ -191,25 +191,27 @@ export function LostPhoneScreen() {
   )
 }
 
+const BODY_GAP = 16
+
 const styles = StyleSheet.create({
-  // the body on the surface, 16 dp in, its blocks 20 apart
-  body: { padding: 16, gap: 20 },
-  // a sheet body's note: 14 on a 20 dp line
+  // the body on the surface, 16 dp in, its blocks 16 apart
+  body: { padding: 16, gap: BODY_GAP },
+  // the boards' note: 14 on a 20 dp line
   note: { fontSize: 14, lineHeight: 20 },
-  // a Setup help section: the heading 12 dp over its paragraph
-  step: { gap: 12 },
-  // the section's heading: 18 on a 28 dp line, 600
-  heading: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  // the heading and the paragraph, parted as the body parts its blocks (see the departures)
+  step: { gap: BODY_GAP },
+  // the heading: 18 on a 28 dp line, 600, its frame 8 dp down
+  heading: { fontSize: 18, lineHeight: 28, fontWeight: '600', paddingTop: 8 },
   // the kit's paragraph: 16 on a 24 dp line
   paragraph: { fontSize: 16, lineHeight: 24 },
-  // MobileListRow in a MobileSection, full bleed (the screen pads 16; the row's own 16 sits at the
-  // edge, its text in line with the heading over it): at least 56 dp, 16 in at the left and 12 at
-  // the right, 12 between its parts, between the section's 1 dp rules
+  // the boards' row, full bleed (the screen pads 16; the row's own 16 sits at the edge, its text in
+  // line with the heading over it): at least 60 dp, 16 in on both sides, 8 above and below (the
+  // boards' centring at 1.0), 12 between its parts, between 1 dp rules
   row: {
     minHeight: ROW_MIN_HEIGHT,
     marginHorizontal: -16,
     paddingLeft: 16,
-    paddingRight: 12,
+    paddingRight: 16,
     paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -221,6 +223,6 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0, gap: 2 },
   // MobileListRow's title: 16 on a 24 dp line, 500
   rowTitle: { fontSize: 16, lineHeight: 24, fontWeight: '500' },
-  // a row's line under its title: 12 on a 16 dp line
-  detail: { fontSize: 12, lineHeight: 16 },
+  // the address under the title: the mono face, 12 on a 16 dp line
+  address: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
 })

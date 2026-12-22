@@ -1,5 +1,5 @@
 import { render, screen, userEvent, within } from '@testing-library/react-native'
-import { StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import {
   type AuthControl,
   AuthControlContext,
@@ -35,6 +35,9 @@ jest.mock('expo-symbols', () => {
 })
 
 const SCHEMES = ['light', 'dark'] as const
+
+// The boards set the address in Geist Mono, which the app does not bundle: the platform mono.
+const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 const ORIGIN = 'https://algo.example.com'
 
@@ -90,14 +93,34 @@ describe('lost phone stays readable', () => {
     (scheme) => {
       const look = lostPhoneLook(scheme)
       for (const ground of [look.surface, look.raised]) {
+        // text 3 is the row's address (the boards a703 and a713), a word: 4.5:1 too
         for (const [role, hex] of [
           ['text', look.text],
           ['text2', look.text2],
+          ['text3', look.text3],
         ] as const) {
           expect([role, ground, contrastRatio(hex, ground) >= 4.5]).toEqual([role, ground, true])
         }
-        // the external-link mark is a glyph: 3:1 at the least
-        expect(contrastRatio(look.text3, ground)).toBeGreaterThanOrEqual(3)
+        // the external-link mark (text 2 on the boards) is a glyph: 3:1 at the least
+        expect(contrastRatio(look.text2, ground)).toBeGreaterThanOrEqual(3)
+      }
+    },
+  )
+
+  test.each(SCHEMES)(
+    "Live %s: the row's words and mark, as drawn, against the row at rest and pressed",
+    async (scheme) => {
+      const look = lostPhoneLook(scheme)
+      await show(scheme)
+      const mark = screen.getByTestId('lost-open-devices-external', {
+        includeHiddenElements: true,
+      })
+      for (const ground of [rowGround(look, false), rowGround(look, true)]) {
+        for (const id of ['lost-open-devices-title', 'lost-open-devices-address']) {
+          const ratio = contrastRatio(flat(id).color as string, ground)
+          expect([id, ground, ratio >= 4.5]).toEqual([id, ground, true])
+        }
+        expect(contrastRatio(mark.props.tintColor, ground)).toBeGreaterThanOrEqual(3)
       }
     },
   )
@@ -128,11 +151,10 @@ describe('lost phone stays readable', () => {
   })
 })
 
-// The screen's look. The boards "Lost phone / Live dark" (a703) and "Lost phone / Live light"
-// (a713) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3) could not be read (see
-// LostPhoneScreen.tsx): it is pinned to the components it follows, Button (CaS), MobileSection
-// (CaE8), MobileListRow (CaE7), ToolsBody (CaEM), ActionSheetBody (CaEK) and SetupHelpBody (CaF2),
-// in their Live dark and Live light tones. If the boards differ, change this too.
+// The screen's look: the boards "Lost phone / Live dark" (a703) and "Lost phone / Live light"
+// (a713) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), drawn by AccountPage
+// (CaEY, page "lost-phone"), read 2026-12-22 (get_jsx and get_computed_styles, a706 and a716): the
+// colours are the v3 palette's roles of the same names. If the boards change, change this too.
 describe('the v3 lost phone look', () => {
   test('Live dark', () => {
     expect(lostPhoneLook('dark')).toEqual({
@@ -172,7 +194,7 @@ describe('the v3 lost phone look', () => {
 
 describe('lost phone draws the specs', () => {
   test.each(SCHEMES)(
-    'Live %s: the body on the surface, 16 dp in, its blocks 20 apart',
+    'Live %s: the body on the surface, 16 dp in, its blocks 16 apart',
     async (scheme) => {
       const look = lostPhoneLook(scheme)
       await show(scheme)
@@ -180,7 +202,7 @@ describe('lost phone draws the specs', () => {
       expect(StyleSheet.flatten(page.props.style).backgroundColor).toBe(look.surface)
       expect(StyleSheet.flatten(page.props.contentContainerStyle)).toMatchObject({
         padding: 16,
-        gap: 20,
+        gap: 16,
       })
     },
   )
@@ -200,16 +222,32 @@ describe('lost phone draws the specs', () => {
   )
 
   test.each(SCHEMES)(
-    "Live %s: the step is a Setup help section: its 18 (600) heading over the kit's paragraph",
+    "Live %s: the step: its 18 (600) heading 8 dp down, 16 over the kit's paragraph",
     async (scheme) => {
       const look = lostPhoneLook(scheme)
       await show(scheme)
-      expect(flat('lost-step-1')).toMatchObject({ gap: 12 })
+      // On the boards the heading (in its frame, 8 dp down) and the paragraph are each the body's
+      // children, so the body's gap parts them. lost-step-1 holds both (e2e/README.md names it), so
+      // it parts them by the body's own gap and adds nothing around them.
+      const body = StyleSheet.flatten(screen.getByTestId('lost-phone').props.contentContainerStyle)
+      const step = flat('lost-step-1')
+      expect(step).toMatchObject({ gap: 16 })
+      expect(step.gap).toBe(body.gap)
+      for (const edge of [
+        'padding',
+        'paddingTop',
+        'paddingBottom',
+        'margin',
+        'marginTop',
+      ] as const) {
+        expect([edge, step[edge]]).toEqual([edge, undefined])
+      }
       expect(flat('lost-step-title')).toMatchObject({
         fontSize: 18,
         lineHeight: 28,
         fontWeight: '600',
         color: look.text,
+        paddingTop: 8,
       })
       expect(flat('lost-step-body')).toMatchObject({
         fontSize: 16,
@@ -224,12 +262,15 @@ describe('lost phone draws the specs', () => {
     async (scheme) => {
       const look = lostPhoneLook(scheme)
       await show(scheme)
+      // the boards' row: at least 60 dp, 16 dp in on both sides
+      expect(ROW_MIN_HEIGHT).toBe(60)
       // Pressable's style is a function of its pressed state; the host gets the unpressed one
-      expect(flat('lost-open-devices')).toMatchObject({
+      const row = flat('lost-open-devices')
+      expect(row).toMatchObject({
         minHeight: ROW_MIN_HEIGHT,
         marginHorizontal: -16,
         paddingLeft: 16,
-        paddingRight: 12,
+        paddingRight: 16,
         gap: 12,
         borderTopWidth: 1,
         borderBottomWidth: 1,
@@ -237,21 +278,31 @@ describe('lost phone draws the specs', () => {
         borderBottomColor: look.line,
         backgroundColor: look.surface,
       })
+      // it grows with its words: a least height, never a set one
+      expect([row.height, row.maxHeight]).toEqual([undefined, undefined])
+      // the boards centre the 42 dp of words in the 60: 8 dp over and under, inside the rules, so
+      // 8 dp of padding draws the boards' row at 1.0 and keeps the words off the rules when grown
+      const words = 24 + 2 + 16
+      expect(row.paddingVertical).toBe(8)
+      expect(words + 2 * 8 + 2 * 1).toBe(ROW_MIN_HEIGHT)
       expect(flat('lost-open-devices-title')).toMatchObject({
         fontSize: 16,
         lineHeight: 24,
         fontWeight: '500',
         color: look.text,
       })
+      // the address: the mono face, 12 on a 16 dp line, in text 3
       expect(flat('lost-open-devices-address')).toMatchObject({
+        fontFamily: MONO,
         fontSize: 12,
         lineHeight: 16,
-        color: look.text2,
+        color: look.text3,
       })
+      // the external-link mark in text 2
       const mark = screen.getByTestId('lost-open-devices-external', {
         includeHiddenElements: true,
       })
-      expect([mark.props.tintColor, mark.props.size]).toEqual([look.text3, 18])
+      expect([mark.props.tintColor, mark.props.size]).toEqual([look.text2, 18])
     },
   )
 
