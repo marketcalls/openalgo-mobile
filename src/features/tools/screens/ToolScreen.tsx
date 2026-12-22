@@ -22,6 +22,29 @@
 //   and polls.
 // - A tool whose figures are a historical simulation, a backtest or a projected payoff
 //   (TOOL_BUILD `simulation`) carries SIM_NOTICE under the header (controller follow-up 3).
+// The v3 look is the component "ToolFrame" (CaEW) on the boards "Hosted tool / Live dark" (a6YX)
+// and "Hosted tool / Live light" (a6Z3), with "… / Loading" (a6ZF) and "… / Didn't load" (a6Z9)
+// (Paper file "OpenAlgo Mobile v3", page "PaA Tools"), inside a "MobileScreen" (CaE2) with no
+// header and no tab bar. The screen paints only grounds, its notes and its blank; the header is
+// ToolHeader's, the loading cover ToolSkeleton's, the held order and basket their sheets', and the
+// page is the hosted web page, which this look does not touch (nor the WebView's own ground,
+// TOOL_WEBVIEW, already the surface). What the screen draws:
+// - The screen on the surface ground (the MobileScreen's and the ToolFrame's), the gesture inset
+//   under it on the same ground (the board's footer draws nothing on a pushed screen).
+// - The simulation notice is the ToolFrame's note: 12 on a 16 dp line in text 3, 16 dp in from the
+//   sides and 8 above and below, over a 1 dp rule in the line colour.
+// - A page that did not load, or was closed, is the ToolFrame's blank: centred, 16 dp apart, 32 in
+//   from the sides and 80 up from the bottom; the alert icon (circle-alert) 32 in text 3, the
+//   message 16 on a 24 dp line (500) in the text colour, centred, then Reload the primary Button.
+// Departures and what the boards do not say:
+// - Strategy Portfolio's note is on no board: it takes the ToolFrame's note (the simulation notice's
+//   place and look, the same rule under it), and its × the header's icon button (a 44 dp square,
+//   the glyph 18 in text 2). The row ends 4 dp from the edge, so the glyph lines up with the 16 dp
+//   gutter; the words keep the note's 8 dp above and below and the row is never under 44.
+// - Reload is src/ui's Button, at its own 48 dp height (the board's Button is size 44).
+// - Paper sets Mona Sans, which the app does not bundle: the system face stands in.
+// - The probes Maestro waits on (tool-ready, tool-csp, tool-net, tool-layout) are 1 dp views no
+//   one reads, as before: they are not drawn on the boards and keep their near-zero opacity.
 
 import {
   type Href,
@@ -70,10 +93,9 @@ import { useViewOnly } from '~/market/tradeAccess'
 import { useTrading } from '~/market/trading'
 import { Button } from '~/ui/Button'
 import { confirm } from '~/ui/confirm'
-import { EmptyState } from '~/ui/EmptyState'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { useKeyboardPad } from '~/ui/useKeyboardPad'
 import { useReduceMotion } from '~/ui/useReduceMotion'
 import { tokens } from '~/ui/v3-tokens'
@@ -110,8 +132,110 @@ export const BACK_WAIT_MS = 150
 export const COVER_HOLD_MS = 3_000
 const FADE_MS = 150
 const CLOSE: IconName = { ios: 'xmark', android: 'close' }
+/** The ToolFrame blank's icon (Lucide circle-alert on the board). */
+const ALERT: IconName = { ios: 'exclamationmark.circle', android: 'error' }
+/** The notes under the header grow with the OS font to 1.3, as the header's line does. */
+const NOTE_MAX_SCALE = 1.3
 /** At most one line per 10 s for the errors a ready page reports. */
 const ERROR_LOG_EVERY_MS = 10_000
+
+/** The tool screen's colours for one look: literal copies of the board's values. */
+export type ToolScreenLook = {
+  /** The screen's ground: behind the notes, the page and the blank, and in the gesture inset. */
+  surface: string
+  /** The rule under the simulation notice and under Strategy Portfolio's note. */
+  line: string
+  /** The blank's message. */
+  text: string
+  /** The portfolio note's × (the header's icon button tone). */
+  text2: string
+  /** The notes' words; the blank's alert icon. */
+  text3: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3": board "Hosted tool / Live light" (a6Z3; screen
+// a6Z4, ToolFrame a6Z6) and "Hosted tool / Live dark" (a6YX; ToolFrame a6Z0), the blank on
+// "Hosted tool / Live dark / Didn't load" (a6Z9; ToolFrame a6ZC, blank a6ZC.a to a6ZC.d), and the
+// ToolFrame component's note and light tones (CaEW).
+const TOOL_SCREEN_LIGHT: ToolScreenLook = {
+  surface: '#ffffff',
+  line: '#e3e3e3',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+}
+
+const TOOL_SCREEN_DARK: ToolScreenLook = {
+  surface: '#0a0a0a',
+  line: '#1e1e1e',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+}
+
+/** The tool screen's colours for one look (Live light or Live dark). */
+export function toolScreenLook(scheme: Scheme): ToolScreenLook {
+  return scheme === 'dark' ? TOOL_SCREEN_DARK : TOOL_SCREEN_LIGHT
+}
+
+/**
+ * The simulation notice: the ToolFrame's note, one muted line under the header, in the column
+ * (never over the page); it wraps. The testID comes from the screen, so its column names it.
+ */
+export function SimNotice({ look, testID }: { look: ToolScreenLook; testID: string }) {
+  return (
+    <Text
+      testID={testID}
+      maxFontSizeMultiplier={NOTE_MAX_SCALE}
+      style={[styles.simText, { color: look.text3, borderBottomColor: look.line }]}
+    >
+      {SIM_NOTICE}
+    </Text>
+  )
+}
+
+/** Strategy Portfolio's note and its ×: the ToolFrame's note, with the header's icon button. */
+export function PortfolioNote({
+  look,
+  onDismiss,
+}: {
+  look: ToolScreenLook
+  onDismiss: () => void
+}) {
+  return (
+    <View testID="tool-note" style={[styles.note, { borderBottomColor: look.line }]}>
+      <Text
+        testID="tool-note-text"
+        maxFontSizeMultiplier={NOTE_MAX_SCALE}
+        style={[styles.noteText, { color: look.text3 }]}
+      >
+        {PORTFOLIO_NOTE}
+      </Text>
+      <Pressable
+        testID="tool-note-dismiss"
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss note"
+        onPress={onDismiss}
+        style={styles.noteDismiss}
+      >
+        <Icon name={CLOSE} size={18} color={look.text2} testID="tool-note-dismiss-icon" />
+      </Pressable>
+    </View>
+  )
+}
+
+/** A page that did not load, or was closed: the ToolFrame's blank, with Reload. */
+export function ToolBlank(p: { title: string; look: ToolScreenLook; onReload: () => void }) {
+  return (
+    <View testID="tool-blank" style={styles.blank}>
+      <Icon name={ALERT} size={32} color={p.look.text3} testID="tool-blank-icon" />
+      <Text testID="tool-blank-title" style={[styles.blankTitle, { color: p.look.text }]}>
+        {p.title}
+      </Text>
+      <Button testID="tool-reload" title="Reload" onPress={p.onReload} />
+    </View>
+  )
+}
 
 // The wrapper gives the WebView no size without a style, and a new object each render would
 // render the page again (DomHost): one constant per scheme, on the theme's background so the page
@@ -207,7 +331,8 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
   const router = useRouter()
   const navigation = useNavigation()
   const insets = useSafeAreaInsets()
-  const { scheme, c } = useTheme()
+  const { scheme } = useTheme()
+  const look = toolScreenLook(scheme)
   const active = useScreenActive()
   const reduceMotion = useReduceMotion()
   // read when the page loads: a sign-in changes on a new code, which opens the tool again
@@ -593,7 +718,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
   return (
     <View
       testID="tool-screen"
-      style={[styles.fill, { backgroundColor: c.background, paddingBottom: insets.bottom }]}
+      style={[styles.fill, { backgroundColor: look.surface, paddingBottom: insets.bottom }]}
     >
       <ToolHeader
         title={title}
@@ -613,37 +738,9 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
           ) : null
         }
       />
-      {TOOL_BUILD[shown]?.simulation ? (
-        // One muted line under the header, in the column (never over the page); it wraps.
-        <Text
-          testID="tool-sim-notice"
-          tone="muted"
-          maxFontSizeMultiplier={1.3}
-          style={styles.simText}
-        >
-          {SIM_NOTICE}
-        </Text>
-      ) : null}
+      {TOOL_BUILD[shown]?.simulation ? <SimNotice testID="tool-sim-notice" look={look} /> : null}
       {shown === 'strategybuilder-portfolio' && note.on ? (
-        <View testID="tool-note" style={styles.note}>
-          <Text
-            testID="tool-note-text"
-            tone="muted"
-            maxFontSizeMultiplier={1.3}
-            style={styles.noteText}
-          >
-            {PORTFOLIO_NOTE}
-          </Text>
-          <Pressable
-            testID="tool-note-dismiss"
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss note"
-            onPress={note.dismiss}
-            style={styles.noteDismiss}
-          >
-            <Icon name={CLOSE} size={16} color={c.mutedForeground} />
-          </Pressable>
-        </View>
+        <PortfolioNote look={look} onDismiss={note.dismiss} />
       ) : null}
       <BrokerBanner />
       <HeldOrderSheet held={held} />
@@ -653,10 +750,7 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
         style={[styles.fill, { paddingBottom: keyboardPad }]}
       >
         {phase.kind === 'failed' ? (
-          <EmptyState
-            title={phase.copy}
-            action={<Button testID="tool-reload" title="Reload" onPress={reload} />}
-          />
+          <ToolBlank title={phase.copy} look={look} onReload={reload} />
         ) : (
           <>
             <DomHost
@@ -710,10 +804,35 @@ export function ToolScreen({ page, search }: { page: ToolPageId; search?: string
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   cover: StyleSheet.absoluteFill,
-  note: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 4 },
-  noteText: { flex: 1, minWidth: 0, fontSize: 12 },
-  simText: { fontSize: 12, lineHeight: 16, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 6 },
+  // the ToolFrame's note: 12/16, 16 in from the sides, 8 above and below, a 1 dp rule under it
+  simText: {
+    fontSize: 12,
+    lineHeight: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  // the same note with the ×: the row ends 4 dp in, so the × glyph lines up with the 16 dp gutter
+  note: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 16,
+    paddingRight: 4,
+    borderBottomWidth: 1,
+  },
+  noteText: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, paddingVertical: 8 },
+  // the header's icon button: a 44 dp square
   noteDismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  // the ToolFrame's blank: centred, 16 apart, 32 in from the sides, 80 up from the bottom
+  blank: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    paddingHorizontal: 32,
+    paddingBottom: 80,
+  },
+  blankTitle: { fontSize: 16, lineHeight: 24, fontWeight: '500', textAlign: 'center' },
   probe: {
     position: 'absolute',
     top: 0,

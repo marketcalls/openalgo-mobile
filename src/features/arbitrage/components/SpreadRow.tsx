@@ -2,13 +2,43 @@
 // freshness mark over its exchange and months; the two mids, each with the side it is traded at;
 // the spread % over the net credit per unit. The row is the button (it opens the trade sheet), and
 // its values change in place, never its place in the list.
+// The v3 look is a spread row of the component "ArbitrageBody" (CaEV) on the boards "Arbitrage /
+// Live dark" (a6YN) and "Arbitrage / Live light" (a6YS), page "PaA Tools" of the Paper file
+// "OpenAlgo Mobile v3": the row on the surface, at least 60 dp, 16 dp in at the sides, ruled off by
+// 1 dp in the grid colour; every word and figure in the mono face. At the left the underlying 14
+// (600) on a 20 dp line in the text colour after its mark, 6 dp before it: live, an 8 dp dot in
+// profit green; stale, an 8 dp ring, 1.5 dp, in text 3; 2 dp under it the exchange and months 12 on
+// a 16 dp line in text 3. Then the legs, at the right of their zone: each 12 on an 18 dp line in
+// text 2, the letter of its side (600) in buy blue (B) or sell orange (S) and a space before the
+// mid. At the right the spread % 16 (600) on a 22 dp line, profit green above zero and loss red
+// below, over the net credit 12 on a 16 dp line in text 3.
+// What no board draws follows the closest specs:
+// - A spread % that is zero or unknown (`--`) is in text 3, the row's quietest ink, as it was.
+// - The bars that stand for figures not known yet are the "Skeleton" component (Ca10) on a surface
+//   ground: 12 high, 4 round, in the raised colour.
+// Departures, each to keep what the row already promised:
+// - A stale row recedes through quieter colours at full strength (staleInks), where the board
+//   fades its legs and spread to 60%: the mids step from text 2 to text 3; the side letters and the
+//   spread % keep their colours, as the funds' stale M2M does, and the net and a flat spread % are
+//   text 3 already. At 60% Live light's mids come to 2.92:1, its S 2.53:1, its green spread 2.61:1
+//   and its net 2.38:1; Live dark's mids 3.72:1 and its net 2.53:1, all under 4.5:1.
+// - The exchange and months start under the mark, where the board sets them 14 dp in (under the
+//   underlying): in the mono face the line is 13 characters (93.9 dp at 12 sp in Menlo), and with
+//   the 14 dp it would outgrow the underlying's least room (LEFT) at 412 dp and font 1.3, where
+//   the mids still show (ARB-L2).
+// - The zones stay 8 dp apart, where the board sets 12: at 12 the three zones no longer fit 412 dp
+//   at font 1.3, and the mids would drop there (ARB-L2).
+// - The spread zone stays 84 dp, where the board draws 76: '+999.99%' at 16 sp (600) needs up to
+//   81.9 dp at font 1 (ARB-L2). The board's legs take their own width; here they keep a fixed zone
+//   (MID) so the columns line up from row to row.
+// - Paper sets Geist Mono, which the app does not bundle: the platform mono stands in.
 import { memo } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { Direction, SpreadRow } from '~/market/arbitrage/spread'
 import type { ArbPair } from '~/market/arbitrage/universe'
 import { fmtPct, fmtPrice, fmtSigned } from '~/ui/format'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 
 /** Dense numeric rows stop growing with the OS font scale here (G9). */
 export const MAX_SCALE = 1.3
@@ -16,14 +46,118 @@ const SIDE = 16
 const GAP = 8
 /**
  * The zones' widths at font scale 1: the underlying's least, the mids, the spread. MID holds
- * 'B 1,32,456.00' (13 sp) and RIGHT '+999.99%' (16 sp 600) in SF, the wider of SF and Roboto
- * (Chrome measures 88.6 and 81.9 dp); at 412 dp and 1.3 the mids still fit (ARB-L2).
+ * 'B 1,32,456.00' (12 sp in Menlo, 93.9 dp; 13 sp in SF once, 88.6) and RIGHT '+999.99%' (16 sp
+ * 600: 77.1 dp in Menlo, 81.9 in SF, the wider of SF and Roboto as Chrome measures it); LEFT the
+ * exchange and months (93.9 dp in Menlo). At 412 dp and 1.3 the mids still fit (ARB-L2).
  */
 const LEFT = 100
-const MID = 92
+const MID = 95
 const RIGHT = 84
-/** A stale row's numbers (ux-bar ARB-L9). */
-const STALE_OPACITY = 0.6
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The spread row's colours for one look: literal copies of the board's values. */
+export type SpreadRowLook = {
+  /** The row's ground. */
+  surface: string
+  /** A bar standing for a figure not known yet (the Skeleton component on a surface ground). */
+  raised: string
+  /** The rule under each row. */
+  grid: string
+  /** The underlying. */
+  text: string
+  /** The mids. */
+  text2: string
+  /** The exchange and months, the net credit, a flat spread %, a stale row's mids; the stale ring. */
+  text3: string
+  /** A spread % above zero; the live dot. */
+  profit: string
+  /** A spread % below zero. */
+  loss: string
+  /** The B on the leg bought. */
+  buy: string
+  /** The S on the leg sold. */
+  sell: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), page "PaA Tools":
+// board "Arbitrage / Live light" (a6YS; body a6YV, list a6YV.C, rows a6YV.D, a live one
+// "NIFTY NFO · DEC→FEB" and a stale one "CRUDEOIL MCX · JAN→FEB") and "Arbitrage / Live dark"
+// (a6YN; the same layers under a6YQ), with the Skeleton component's tone on a surface ground (Ca10).
+const SPREAD_ROW_LIGHT: SpreadRowLook = {
+  surface: '#ffffff',
+  raised: '#f6f6f6',
+  grid: '#f0f0f0',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  profit: '#007a34',
+  loss: '#cd1622',
+  buy: '#1957d2',
+  sell: '#c14900',
+}
+
+const SPREAD_ROW_DARK: SpreadRowLook = {
+  surface: '#0a0a0a',
+  raised: '#131313',
+  grid: '#141414',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  profit: '#3ddf7d',
+  loss: '#ff5e5e',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+}
+
+/** The spread row's colours for one look (Live light or Live dark). */
+export function spreadRowLook(scheme: Scheme): SpreadRowLook {
+  return scheme === 'dark' ? SPREAD_ROW_DARK : SPREAD_ROW_LIGHT
+}
+
+/** Which colour each of the row's neutral texts takes. */
+export type SpreadInks = {
+  /** The underlying. */
+  name: string
+  /** The exchange and months. */
+  sub: string
+  /** The two mids. */
+  mid: string
+  /** The net credit per unit. */
+  net: string
+  /** A spread % that is zero or unknown. */
+  flat: string
+}
+
+/** A live row's inks: the board's. */
+export const freshInks = (look: SpreadRowLook): SpreadInks => ({
+  name: look.text,
+  sub: look.text3,
+  mid: look.text2,
+  net: look.text3,
+  flat: look.text3,
+})
+
+/**
+ * A stale row's inks: the mids one step quieter, at full strength, where the board fades the legs
+ * and the spread to 60% (see the departure above). The rest is text 3 already, or carries a side
+ * or a sign.
+ */
+export const staleInks = (look: SpreadRowLook): SpreadInks => ({
+  ...freshInks(look),
+  mid: look.text3,
+})
+
+/** The spread %'s colour: profit green above zero, loss red below, else the row's flat ink. */
+export function pctInk(pct: number | undefined, look: SpreadRowLook, ink: SpreadInks): string {
+  if (pct === undefined || pct === 0) return ink.flat
+  return pct > 0 ? look.profit : look.loss
+}
+
+/** A side letter's colour: buy blue on B, sell orange on S. */
+export const sideInk = (letter: 'B' | 'S', look: SpreadRowLook): string =>
+  letter === 'B' ? look.buy : look.sell
 
 /**
  * The row's zones at a width and font scale (at most 1.3): the mids show only when all three fit
@@ -81,31 +215,30 @@ export const SpreadRowView = memo(function SpreadRowView({
   columns,
   onPress,
 }: SpreadRowProps) {
-  const { c, trade } = useTheme()
+  const look = spreadRowLook(useTheme().scheme)
   const { pair } = row
   const id = rowId(pair)
   const l = letters(row.direction)
   const waiting = pending && !row.hasData
-  const dim = row.fresh || waiting ? null : styles.stale
+  const ink = row.fresh || waiting ? freshInks(look) : staleInks(look)
   const pct = row.spreadPct
-  const pctColor =
-    pct === undefined || pct === 0 ? c.mutedForeground : pct > 0 ? trade.profit : trade.loss
+  // one line, as the board's: the side's letter and a space, then the mid. Two texts, not one
+  // with a span: a nested text is no view on a phone, and e2e finds the mid by its testID.
   const mid = (letter: 'B' | 'S' | undefined, value: number | undefined, testID: string) => (
     <View style={styles.midLine}>
       {letter ? (
         <Text
           maxFontSizeMultiplier={MAX_SCALE}
-          style={[styles.letter, { color: letter === 'B' ? trade.buy : trade.sell }]}
+          style={[styles.mid, styles.letter, { color: sideInk(letter, look) }]}
         >
-          {letter}
+          {`${letter} `}
         </Text>
       ) : null}
       <Text
         testID={testID}
-        variant="mono"
         numberOfLines={1}
         maxFontSizeMultiplier={MAX_SCALE}
-        style={styles.midText}
+        style={[styles.mid, styles.midValue, { color: ink.mid }]}
       >
         {fmtPrice(value)}
       </Text>
@@ -118,7 +251,7 @@ export const SpreadRowView = memo(function SpreadRowView({
       accessibilityLabel={spoken(row)}
       accessibilityHint="Opens the spread's trade sheet"
       onPress={() => onPress(pair)}
-      style={[styles.row, { borderColor: c.border }]}
+      style={[styles.row, { backgroundColor: look.surface, borderBottomColor: look.grid }]}
     >
       <View style={styles.left}>
         <View style={styles.nameLine}>
@@ -127,18 +260,26 @@ export const SpreadRowView = memo(function SpreadRowView({
             fresh={row.fresh}
             label={row.fresh ? 'live' : 'stale'}
           />
-          <Text numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE} style={styles.name}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_SCALE}
+            style={[styles.name, { color: ink.name }]}
+          >
             {pair.underlying}
           </Text>
         </View>
-        <Text tone="muted" numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE} style={styles.sub}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={MAX_SCALE}
+          style={[styles.sub, { color: ink.sub }]}
+        >
           {`${pair.exchange} · ${monthOf(pair.near.expiry)}→${monthOf(pair.far.expiry)}`}
         </Text>
       </View>
       {columns.mids ? (
-        <View style={[styles.mids, { width: columns.mid }, dim]}>
+        <View style={[styles.mids, { width: columns.mid }]}>
           {waiting ? (
-            <Bars color={c.muted} />
+            <Bars color={look.raised} />
           ) : (
             <>
               {mid(l?.near, row.nearMid, `arb-row-near-${id}`)}
@@ -147,27 +288,24 @@ export const SpreadRowView = memo(function SpreadRowView({
           )}
         </View>
       ) : null}
-      <View style={[styles.right, { width: columns.right }, dim]}>
+      <View style={[styles.right, { width: columns.right }]}>
         {waiting ? (
-          <Bars color={c.muted} />
+          <Bars color={look.raised} />
         ) : (
           <>
             <Text
               testID={`arb-row-pct-${id}`}
-              variant="mono"
               numberOfLines={1}
               maxFontSizeMultiplier={MAX_SCALE}
-              style={[styles.pct, { color: pctColor }]}
+              style={[styles.pct, { color: pctInk(pct, look, ink) }]}
             >
               {fmtPct(pct)}
             </Text>
             <Text
               testID={`arb-row-net-${id}`}
-              variant="mono"
-              tone="muted"
               numberOfLines={1}
               maxFontSizeMultiplier={MAX_SCALE}
-              style={styles.net}
+              style={[styles.net, { color: ink.net }]}
             >
               {fmtSigned(row.bestCredit)}
             </Text>
@@ -180,19 +318,18 @@ export const SpreadRowView = memo(function SpreadRowView({
 
 /**
  * Freshness read by shape (ux-bar ARB-L9): a filled dot while live, a hollow ring when stale.
- * The rows and the status line's legend draw the same mark.
+ * The rows and the status line's legend draw the same mark: the board's dot in profit green, its
+ * ring 1.5 dp in text 3.
  */
 export function FreshMark(p: { fresh: boolean; testID?: string; label?: string }) {
-  const { c } = useTheme()
+  const look = spreadRowLook(useTheme().scheme)
   return (
     <View
       testID={p.testID}
       accessibilityLabel={p.label}
       style={[
         styles.mark,
-        p.fresh
-          ? { backgroundColor: c.foreground }
-          : { borderWidth: 1.5, borderColor: c.mutedForeground },
+        p.fresh ? { backgroundColor: look.profit } : { borderWidth: 1.5, borderColor: look.text3 },
       ]}
     />
   )
@@ -209,29 +346,45 @@ function Bars({ color }: { color: string }) {
 }
 
 const styles = StyleSheet.create({
+  // the board's row: 60 high (it grows with the OS font), 16 dp in at the sides, a 1 dp rule
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: GAP,
-    minHeight: 56,
+    minHeight: 60,
     paddingHorizontal: SIDE,
     paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
-  left: { flex: 1, gap: 2 },
+  left: { flex: 1, minWidth: 0, gap: 2 },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  mark: { width: 8, height: 8, borderRadius: 4 },
-  name: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  sub: { fontSize: 12 },
-  mids: { alignItems: 'flex-end', gap: 2 },
-  midLine: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
-  letter: { fontSize: 12, fontWeight: '700' },
-  midText: { fontSize: 13 },
-  right: { alignItems: 'flex-end', gap: 2 },
-  pct: { fontSize: 16, fontWeight: '600' },
-  net: { fontSize: 12 },
-  stale: { opacity: STALE_OPACITY },
+  mark: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  // every word and figure in the mono face, its digits tabular
+  name: {
+    fontFamily: MONO_FONT,
+    fontVariant: ['tabular-nums'],
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  sub: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 16 },
+  mids: { alignItems: 'flex-end' },
+  midLine: { flexDirection: 'row', alignItems: 'baseline' },
+  mid: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 18 },
+  letter: { fontWeight: '600' },
+  midValue: { flexShrink: 1 },
+  right: { alignItems: 'flex-end' },
+  pct: {
+    fontFamily: MONO_FONT,
+    fontVariant: ['tabular-nums'],
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  net: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 16 },
   bars: { alignItems: 'flex-end', gap: 6 },
-  bar: { width: 56, height: 10, borderRadius: 4 },
+  // the Skeleton component: 12 high, 4 round
+  bar: { width: 56, height: 12, borderRadius: 4 },
   barShort: { width: 40 },
 })

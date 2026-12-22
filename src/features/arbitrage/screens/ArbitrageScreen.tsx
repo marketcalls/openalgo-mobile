@@ -7,6 +7,53 @@
 // numbers). A row opens its trade sheet, which reviews and sends
 // the two-leg basket. Each state looks different: the master downloading, missing, the first
 // snapshot out, a failed one, no matches, the market closed.
+// The v3 look is the component "ArbitrageBody" (CaEV) in its "MobileScreen" (CaE2) on the boards
+// "Arbitrage / Live dark" (a6YN) and "Arbitrage / Live light" (a6YS), page "PaA Tools" of the Paper
+// file "OpenAlgo Mobile v3". The filter bar (ArbFilters), the rows (SpreadRow) and the trade sheet
+// wear their own parts of it; this screen wears the rest. The screen and the gesture inset are on
+// the surface ground. The header is on the canvas ground (the status bar's strip too) and closes
+// with a 1 dp rule in the line colour: the filter bar, its last band, draws that rule while it
+// shows; before the contract list is read the header draws it itself. The header's row is 52 high,
+// 6 dp between its parts and 4 at its end: Back a 44 dp square with the chevron (22) in the text
+// colour; the title 18 (600) on a 28 dp line in the text colour; the mode as the "ModePlate" (CaU)
+// at size 20 (LIVE on the ink fill, ANALYZE in the accent on the accent soft plate inside a dashed
+// accent edge, its word 12 mono (500) spaced 0.06 em); the feed as the "Tag" (CaT), neutral, soft,
+// in words (20 high, 6 dp at the sides, radius 4, its word 12 (500) on a 16 dp line in text 2 on
+// the raised plate inside a 1 dp edge that does not show); then Refresh, a 44 dp square with its
+// glyph (18) in text 2. The status line under it is 24 high, 16 dp in at the sides, 12 dp between
+// its parts: the words 12 on a 16 dp line in text 2, then the legend, each mark (the rows' own) 4 dp
+// before its word, 12 (sans) on a 16 dp line in text 2.
+// What no board draws follows the closest specs:
+// - "Feed: polling", "Not encrypted" and "Broker logged out" are the same Tag in the warning and
+//   loss tones (the Tag's soft form: the tone's word on its soft plate), 6 dp apart, as the
+//   connection badges are everywhere.
+// - A failed snapshot is the "ShellBanner" (CaF0) in the warning tone: the raised ground with a
+//   3 dp rule in the warning colour at its left and a 1 dp foot in the line colour, 12 dp from the
+//   top, 8 from the bottom, 13 in at the left (inside the rule) and 16 at the right; its glyph (18)
+//   in the warning colour 2 dp down, 12 dp before the words, 14 on a 20 dp line in the text colour,
+//   and 4 dp under them its one word button, Retry, 14 (600) on a 20 dp line in the text colour in
+//   a box 36 high.
+// - The closed line and the downloading line speak in the status line's voice (12 on a 16 dp line
+//   in text 2), 16 dp in, on the surface.
+// - The skeleton's rows are the spread row's frame (60 dp, 16 dp in, a 1 dp rule in the grid
+//   colour) with the "Skeleton" component's bars on a surface ground (12 high, 4 round, raised).
+// - Refresh, while there is nothing to refresh yet, recedes to text 3 (at full strength).
+// - The empty states are the app's own (EmptyState and Button), as the option chain's are.
+// Departures, each to keep what the screen already promised:
+// - The status line keeps the platform sans (tabular figures), where the board sets it in the mono
+//   face: "604 of 604 pairs · ranked 14:35:02" is 245.6 dp wide in a 12 sp mono (Menlo), and
+//   with the legend (about 86 dp) and the 12 dp between them it needs about 344 dp, more than a
+//   360 dp phone has inside its 16 dp sides (328): the time it was ranked would be cut off.
+// - In Live light a warning tag takes the Tag's solid form (the on-fill word on the warning fill,
+//   5.17:1): the warning word on its soft plate reads 4.47:1. Live dark keeps the soft form
+//   (8.54:1).
+// - Retry answers to a 44 dp target: 4 dp of slop above and below its 36 dp box, which is 44 wide
+//   at the least.
+// - The plate, the tags and the header's two lines are at least as high as the board draws them
+//   rather than exactly, so a word grown by the OS font is not clipped.
+// - The glyphs are the platform's (SF Symbols, Material Symbols) standing in for the kit's Lucide
+//   "chevron-left", "refresh-cw" and "triangle-alert"; Paper sets Mona Sans and Geist Mono, which
+//   the app does not bundle: the system face and the platform mono stand in.
 import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-list'
 import { useRouter } from 'expo-router'
 import {
@@ -22,6 +69,7 @@ import {
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -37,14 +85,12 @@ import { useScreenActive } from '~/core/realtime/useScreenActive'
 import { useConnection } from '~/core/services/connection'
 import { filterRows, rankRows, type SpreadRow } from '~/market/arbitrage/spread'
 import type { ArbPair } from '~/market/arbitrage/universe'
-import { ModeBadge } from '~/market/components/ModeBadge'
-import { Badge, type Tone } from '~/ui/Badge'
-import { Banner } from '~/ui/Banner'
+import { MODE_LABEL } from '~/market/orders/confirmWrite'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { useReduceMotion } from '~/ui/useReduceMotion'
 import {
   ArbFilterBar,
@@ -72,11 +118,146 @@ const NOTE_MS = 3000
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
 const NO_PAIRS: readonly ArbPair[] = []
 const NO_ROWS: ReadonlyMap<string, SpreadRow> = new Map()
-const BACK: IconName = { ios: 'chevron.left', android: 'arrow_back' }
+// the board's chevron on both platforms
+const BACK: IconName = { ios: 'chevron.left', android: 'chevron_left' }
 const REFRESH: IconName = { ios: 'arrow.clockwise', android: 'refresh' }
+const ALERT: IconName = { ios: 'exclamationmark.triangle', android: 'warning' }
 const VIEWABILITY = { itemVisiblePercentThreshold: 10 }
 /** Opening times (marketHours' windows), for the closed state. */
 const OPENS: Record<string, string> = { NFO: '09:15', MCX: '09:00' }
+/** Retry's slop: its 36 dp box answers to a 44 dp target. */
+export const RETRY_SLOP = { top: 4, bottom: 4 } as const
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The scanner screen's own colours for one look: literal copies of the board's values. */
+export type ArbitrageScreenLook = {
+  /** The header's ground, from the status bar to the rule under it. */
+  canvas: string
+  /** The screen's ground: under the list, the states, the closed line and the gesture inset. */
+  surface: string
+  /** The feed tag's plate; the failed snapshot's banner; the skeleton's bars. */
+  raised: string
+  /** The rule under the header while the filter bar is away; the banner's foot. */
+  line: string
+  /** The rule under each skeleton row. */
+  grid: string
+  /** Back's chevron, the title, the banner's words and its Retry. */
+  text: string
+  /** The status line's words, the legend's, the feed tag's, the closed and downloading lines; Refresh's glyph. */
+  text2: string
+  /** Refresh's glyph while there is nothing to refresh yet. */
+  text3: string
+  /** The LIVE plate and its edge. */
+  ink: string
+  /** LIVE's word. */
+  onInk: string
+  /** ANALYZE's word and its dashed edge. */
+  accent: string
+  /** ANALYZE's plate. */
+  accentSoft: string
+  /** A warning tag's word (soft) or its fill (solid); the banner's rule and glyph. */
+  warning: string
+  /** A warning tag's soft plate. */
+  warningSoft: string
+  /** A solid tag's word. */
+  onFill: string
+  /** The broker tag's word. */
+  loss: string
+  /** The broker tag's plate. */
+  lossSoft: string
+  /** The warning tag's form: soft where its word reads 4.5:1 on the soft plate, else solid. */
+  warningTag: 'soft' | 'solid'
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), page "PaA Tools":
+// board "Arbitrage / Live light" (a6YS; screen a6YT, body a6YT.f, header a6YV.d, row a6YV.e, back
+// a6YV.f, title a6YV.h, mode a6YV.i, feed a6YV.j, refresh a6YV.k, status a6YV.m, legend a6YV.o and
+// a6YV.r) and "Arbitrage / Live dark" (a6YN; the same layers under a6YO and a6YQ), with the
+// components ModePlate (CaU), Tag (CaT), ShellBanner (CaF0) and Skeleton (Ca10) in each look's tones.
+const ARBITRAGE_SCREEN_LIGHT: ArbitrageScreenLook = {
+  canvas: '#f5f5f5',
+  surface: '#ffffff',
+  raised: '#f6f6f6',
+  line: '#e3e3e3',
+  grid: '#f0f0f0',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  ink: '#0f0f0f',
+  onInk: '#fcfcfc',
+  accent: '#c003a0',
+  accentSoft: '#ffe6f7',
+  warning: '#976200',
+  warningSoft: '#fbeec9',
+  onFill: '#ffffff',
+  loss: '#cd1622',
+  lossSoft: '#ffe7e5',
+  // the soft form's word (#976200 on #fbeec9) reads 4.47:1
+  warningTag: 'solid',
+}
+
+const ARBITRAGE_SCREEN_DARK: ArbitrageScreenLook = {
+  canvas: '#040404',
+  surface: '#0a0a0a',
+  raised: '#131313',
+  line: '#1e1e1e',
+  grid: '#141414',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  ink: '#f3f3f3',
+  onInk: '#0a0a0a',
+  accent: '#f94ad3',
+  accentSoft: '#401035',
+  warning: '#f9c635',
+  warningSoft: '#3a2c01',
+  onFill: '#0a0a0a',
+  loss: '#ff5e5e',
+  lossSoft: '#491414',
+  warningTag: 'soft',
+}
+
+/** The scanner screen's own colours for one look (Live light or Live dark). */
+export function arbitrageScreenLook(scheme: Scheme): ArbitrageScreenLook {
+  return scheme === 'dark' ? ARBITRAGE_SCREEN_DARK : ARBITRAGE_SCREEN_LIGHT
+}
+
+/** A header tag's tone: the feed, or a connection warning (G16). */
+export type HeaderTone = 'neutral' | 'warning' | 'loss'
+
+/**
+ * A header tag's colours: neutral, text 2 on the raised plate; a loss, its word on its soft plate;
+ * a warning, its word on its soft plate, or the on-fill word on the warning fill where that look
+ * takes the solid form.
+ */
+export function tagColours(
+  tone: HeaderTone,
+  look: ArbitrageScreenLook,
+): { plate: string; ink: string } {
+  if (tone === 'warning') {
+    return look.warningTag === 'solid'
+      ? { plate: look.warning, ink: look.onFill }
+      : { plate: look.warningSoft, ink: look.warning }
+  }
+  if (tone === 'loss') return { plate: look.lossSoft, ink: look.loss }
+  return { plate: look.raised, ink: look.text2 }
+}
+
+/** The mode plate's colours: LIVE on the ink fill, ANALYZE on the accent soft plate. */
+export function modePlate(
+  mode: 'live' | 'analyze',
+  look: ArbitrageScreenLook,
+): { plate: string; edge: string; edgeStyle: 'solid' | 'dashed'; ink: string } {
+  return mode === 'live'
+    ? { plate: look.ink, edge: look.ink, edgeStyle: 'solid', ink: look.onInk }
+    : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
+}
+
+/** Refresh's glyph: text 2, or text 3 while there is nothing to refresh yet. */
+export const refreshInk = (ready: boolean, look: ArbitrageScreenLook): string =>
+  ready ? look.text2 : look.text3
 
 type Sheet = { kind: 'filters' } | { kind: 'trade'; id: string }
 /** The list's order: the pair ids as last ranked, and the rows that membership was read from. */
@@ -101,7 +282,7 @@ const blank = (pair: ArbPair): SpreadRow => ({ pair, fresh: false, liquid: false
  * the feed, so beside the ANALYZE or LIVE badge it never reads as a second trading mode (UX
  * re-score 2026-12-07).
  */
-function connOf(feed: FeedState): { label: string; tone: Tone } {
+function connOf(feed: FeedState): { label: string; tone: HeaderTone } {
   if (feed === 'live') return { label: 'Feed: live', tone: 'neutral' }
   if (feed === 'polling') return { label: 'Feed: polling', tone: 'warning' }
   return { label: 'Feed: connecting', tone: 'neutral' }
@@ -126,7 +307,7 @@ function closedLine(exchanges: readonly string[], now: number): string | null {
 
 export function ArbitrageScreen(): JSX.Element {
   const router = useRouter()
-  const { c } = useTheme()
+  const look = arbitrageScreenLook(useTheme().scheme)
   const insets = useContext(SafeAreaInsetsContext) ?? NO_INSETS
   const { width, fontScale } = useWindowDimensions()
   const active = useScreenActive()
@@ -276,21 +457,7 @@ export function ArbitrageScreen(): JSX.Element {
 
   let body: ReactNode
   if (uni.kind === 'loading') {
-    body = (
-      <View testID="arb-skeleton" accessibilityLabel="Loading" style={styles.skeleton}>
-        {uni.slow ? (
-          <Text testID="arb-downloading" tone="muted" style={styles.downloading}>
-            {DOWNLOADING}
-          </Text>
-        ) : null}
-        {['a', 'b', 'c', 'd', 'e', 'f'].map((k) => (
-          <View key={k} style={[styles.skeletonRow, { borderColor: c.border }]}>
-            <View style={[styles.skeletonName, { backgroundColor: c.muted }]} />
-            <View style={[styles.skeletonNum, { backgroundColor: c.muted }]} />
-          </View>
-        ))}
-      </View>
-    )
+    body = <ArbSkeleton slow={uni.slow} look={look} />
   } else if (uni.kind === 'none') {
     body = (
       <View testID="arb-no-master">
@@ -379,10 +546,21 @@ export function ArbitrageScreen(): JSX.Element {
     .filter((x) => x !== null)
     .join(' · ')
 
+  const ready = uni.kind === 'ready'
+  const warned = transport === 'http' || brokerSession === 'logged_out'
+
   return (
-    <View testID="arb-screen" style={[styles.fill, { backgroundColor: c.background }]}>
-      <View testID="arb-header" style={{ paddingTop: insets.top }}>
-        <View style={styles.headRow}>
+    <View testID="arb-screen" style={[styles.fill, { backgroundColor: look.surface }]}>
+      {/* the canvas from the status bar down; the filter bar, its last band, draws the rule
+          under it, so the header draws its own only while the bar is away */}
+      <View
+        testID="arb-header"
+        style={[
+          { paddingTop: insets.top, backgroundColor: look.canvas },
+          ready ? null : [styles.headerRule, { borderBottomColor: look.line }],
+        ]}
+      >
+        <View testID="arb-header-row" style={styles.headRow}>
           <Pressable
             testID="arb-back"
             accessibilityRole="button"
@@ -390,30 +568,37 @@ export function ArbitrageScreen(): JSX.Element {
             onPress={() => router.back()}
             style={styles.iconButton}
           >
-            <Icon name={BACK} size={22} color={c.foreground} />
+            <Icon testID="arb-back-icon" name={BACK} size={22} color={look.text} />
           </Pressable>
           <Text
             accessibilityRole="header"
             numberOfLines={1}
             maxFontSizeMultiplier={MAX_SCALE}
-            style={styles.title}
+            style={[styles.title, { color: look.text }]}
           >
             Arbitrage
           </Text>
-          {analyzer === 'unknown' ? null : <ModeBadge mode={analyzer} testID="arb-mode" />}
-          <Badge testID="arb-conn" label={conn.label} tone={conn.tone} />
+          {analyzer === 'unknown' ? null : (
+            <ModePlate mode={analyzer} look={look} testID="arb-mode" />
+          )}
+          <HeaderTag testID="arb-conn" label={conn.label} tone={conn.tone} look={look} />
           <Pressable
             testID="arb-refresh"
             accessibilityRole="button"
             accessibilityLabel="Refresh prices"
-            disabled={uni.kind !== 'ready'}
+            disabled={!ready}
             onPress={() => {
               tapLight()
               refresh()
             }}
             style={styles.iconButton}
           >
-            <Icon name={REFRESH} size={20} color={c.foreground} />
+            <Icon
+              testID="arb-refresh-icon"
+              name={REFRESH}
+              size={18}
+              color={refreshInk(ready, look)}
+            />
           </Pressable>
         </View>
         <View testID="arb-status" style={styles.statusRow}>
@@ -421,22 +606,29 @@ export function ArbitrageScreen(): JSX.Element {
             testID="arb-status-text"
             numberOfLines={1}
             maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.status, { color: c.mutedForeground }]}
+            style={[styles.status, { color: look.text2 }]}
           >
-            {uni.kind === 'ready' ? status : ''}
+            {ready ? status : ''}
           </Text>
-          {uni.kind === 'ready' && transport !== 'http' && brokerSession !== 'logged_out' ? (
-            <Legend />
-          ) : null}
-          {transport === 'http' ? (
-            <Badge testID="badge-http" label="Not encrypted" tone="warning" />
-          ) : null}
-          {brokerSession === 'logged_out' ? (
-            <Badge testID="badge-broker" label="Broker logged out" tone="danger" />
+          {ready && !warned ? <Legend look={look} /> : null}
+          {warned ? (
+            <View style={styles.warnings}>
+              {transport === 'http' ? (
+                <HeaderTag testID="badge-http" label="Not encrypted" tone="warning" look={look} />
+              ) : null}
+              {brokerSession === 'logged_out' ? (
+                <HeaderTag
+                  testID="badge-broker"
+                  label="Broker logged out"
+                  tone="loss"
+                  look={look}
+                />
+              ) : null}
+            </View>
           ) : null}
         </View>
       </View>
-      {uni.kind === 'ready' ? (
+      {ready ? (
         <ArbFilterBar
           value={filters}
           onChange={changeFilters}
@@ -445,19 +637,19 @@ export function ArbitrageScreen(): JSX.Element {
         />
       ) : null}
       {snapshot.error !== null && snapshot.error !== undefined ? (
-        <Banner
+        <SnapshotBanner
           testID="arb-snapshot-error"
-          tone="warning"
+          look={look}
           text={
             snapshot.error instanceof ApiError
               ? userMessage(snapshot.error)
               : "Couldn't read the prices."
           }
-          action={{ label: 'Retry', onPress: () => refresh() }}
+          onRetry={() => refresh()}
         />
       ) : null}
       {closed ? (
-        <Text testID="arb-closed" tone="muted" style={styles.closed}>
+        <Text testID="arb-closed" style={[styles.note, { color: look.text2 }]}>
           {closed}
         </Text>
       ) : null}
@@ -484,9 +676,8 @@ export function ArbitrageScreen(): JSX.Element {
  * The marks' one legend, at the end of the status line (ux-bar ARB-L9). It gives way to the G16
  * warnings, which need the room at 360 dp; the line's text truncates before it does.
  */
-function Legend() {
-  const { c } = useTheme()
-  const word = [styles.legendWord, { color: c.mutedForeground }]
+export function Legend({ look }: { look: ArbitrageScreenLook }) {
+  const word = [styles.legendWord, { color: look.text2 }]
   return (
     <View
       testID="arb-legend"
@@ -494,45 +685,208 @@ function Legend() {
       accessibilityLabel="A filled dot is a live price, a ring a stale one"
       style={styles.legend}
     >
-      <FreshMark testID="arb-legend-live" fresh />
-      <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
-        Live
+      <View style={styles.legendKey}>
+        <FreshMark testID="arb-legend-live" fresh />
+        <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
+          Live
+        </Text>
+      </View>
+      <View style={styles.legendKey}>
+        <FreshMark testID="arb-legend-stale" fresh={false} />
+        <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
+          Stale
+        </Text>
+      </View>
+    </View>
+  )
+}
+
+/**
+ * The mode as the board's plate, with its id on the label (so a flow reads the id and the text
+ * from one node, as ModeBadge does).
+ */
+export function ModePlate(p: {
+  mode: 'live' | 'analyze'
+  look: ArbitrageScreenLook
+  testID: string
+}) {
+  const m = modePlate(p.mode, p.look)
+  return (
+    <View
+      testID={`${p.testID}-plate`}
+      style={[
+        styles.plate,
+        { backgroundColor: m.plate, borderColor: m.edge, borderStyle: m.edgeStyle },
+      ]}
+    >
+      <Text testID={p.testID} style={[styles.modeLabel, { color: m.ink }]}>
+        {MODE_LABEL[p.mode]}
       </Text>
-      <FreshMark testID="arb-legend-stale" fresh={false} />
-      <Text maxFontSizeMultiplier={MAX_SCALE} style={word}>
-        Stale
-      </Text>
+    </View>
+  )
+}
+
+/** A tag in the header: the feed, or a connection warning (the Tag component, in words). */
+export function HeaderTag(p: {
+  label: string
+  tone: HeaderTone
+  look: ArbitrageScreenLook
+  testID: string
+}) {
+  const k = tagColours(p.tone, p.look)
+  return (
+    <View testID={p.testID} style={[styles.tag, { backgroundColor: k.plate }]}>
+      <Text style={[styles.tagLabel, { color: k.ink }]}>{p.label}</Text>
+    </View>
+  )
+}
+
+/** A snapshot that failed: the ShellBanner in the warning tone, with Retry. */
+export function SnapshotBanner(p: {
+  text: string
+  look: ArbitrageScreenLook
+  onRetry: () => void
+  testID: string
+}) {
+  const { look } = p
+  return (
+    <View
+      testID={p.testID}
+      style={[
+        styles.banner,
+        {
+          backgroundColor: look.raised,
+          borderLeftColor: look.warning,
+          borderBottomColor: look.line,
+        },
+      ]}
+    >
+      <View style={styles.bannerGlyph}>
+        <Icon testID={`${p.testID}-icon`} name={ALERT} size={18} color={look.warning} />
+      </View>
+      <View style={styles.bannerBody}>
+        <Text style={[styles.bannerText, { color: look.text }]}>{p.text}</Text>
+        <View style={styles.bannerActions}>
+          <Pressable
+            testID={`${p.testID}-retry`}
+            accessibilityRole="button"
+            hitSlop={RETRY_SLOP}
+            onPress={p.onRetry}
+            style={styles.bannerAction}
+          >
+            <Text style={[styles.bannerActionText, { color: look.text }]}>Retry</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  )
+}
+
+/** The contract list is out: the spread row's frame with bars, and after a second what it waits for. */
+export function ArbSkeleton({ slow, look }: { slow: boolean; look: ArbitrageScreenLook }) {
+  return (
+    <View testID="arb-skeleton" accessibilityLabel="Loading">
+      {slow ? (
+        <Text testID="arb-downloading" style={[styles.note, { color: look.text2 }]}>
+          {DOWNLOADING}
+        </Text>
+      ) : null}
+      {['a', 'b', 'c', 'd', 'e', 'f'].map((k) => (
+        <View
+          key={k}
+          testID={`arb-skeleton-row-${k}`}
+          style={[styles.skeletonRow, { borderBottomColor: look.grid }]}
+        >
+          <View style={[styles.skeletonName, { backgroundColor: look.raised }]} />
+          <View style={[styles.skeletonNum, { backgroundColor: look.raised }]} />
+        </View>
+      ))}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  headRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 8, paddingRight: 4 },
+  // the header's own rule, while the filter bar (which draws it) is away
+  headerRule: { borderBottomWidth: 1 },
+  // the board's row: 52 high (it grows with the OS font), 6 dp between its parts, 4 at its end
+  headRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 6, paddingRight: 4 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '600' },
+  title: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  // the ModePlate at size 20: 20 high (it grows with the OS font), 6 at the sides, radius 4, a 1 dp
+  // edge; its word 12 mono (500) on a 16 dp line, spaced 0.06 em
+  plate: {
+    minHeight: 20,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  modeLabel: {
+    fontFamily: MONO_FONT,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    letterSpacing: 0.72,
+  },
+  // the Tag: 20 high (it grows with the OS font), 6 at the sides, radius 4, inside a 1 dp edge that
+  // does not show; its word 12 (500) on a 16 dp line, in words (the sans face)
+  tag: {
+    minHeight: 20,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  tagLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  // the board's status line: 24 high (it grows with the OS font), 16 dp in, 12 between its parts
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 12,
     minHeight: 24,
     paddingHorizontal: 16,
-    paddingBottom: 4,
   },
-  status: { flex: 1, fontSize: 12, fontVariant: ['tabular-nums'] },
-  legend: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  legendWord: { fontSize: 12, marginRight: 4 },
-  closed: { fontSize: 12, paddingHorizontal: 16, paddingVertical: 6 },
-  skeleton: { paddingTop: 8 },
-  downloading: { paddingHorizontal: 16, paddingVertical: 8 },
+  status: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 0 },
+  legendKey: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendWord: { fontSize: 12, lineHeight: 16 },
+  warnings: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  // the closed and downloading lines: the status line's voice, 16 dp in
+  note: { fontSize: 12, lineHeight: 16, paddingHorizontal: 16, paddingVertical: 8 },
+  // the ShellBanner: 12 from the top, 8 from the bottom, 13 in at the left inside its 3 dp rule,
+  // 16 at the right, 12 between its glyph and its words; a 1 dp foot
+  banner: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingTop: 12,
+    paddingBottom: 8,
+    paddingLeft: 13,
+    paddingRight: 16,
+    borderLeftWidth: 3,
+    borderBottomWidth: 1,
+  },
+  bannerGlyph: { paddingTop: 2 },
+  bannerBody: { flex: 1, minWidth: 0, gap: 4 },
+  bannerText: { fontSize: 14, lineHeight: 20 },
+  bannerActions: { flexDirection: 'row', gap: 16 },
+  // a word button: 36 high, 44 wide at the least (its slop makes the target 44 high)
+  bannerAction: { minHeight: 36, minWidth: 44, justifyContent: 'center' },
+  bannerActionText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  // the spread row's frame: 60 high, 16 dp in, a 1 dp rule; the Skeleton's bars, 12 high, 4 round
   skeletonRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 56,
+    minHeight: 60,
     paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
-  skeletonName: { width: 96, height: 14, borderRadius: 4 },
-  skeletonNum: { width: 56, height: 14, borderRadius: 4 },
+  skeletonName: { width: 96, height: 12, borderRadius: 4 },
+  skeletonNum: { width: 56, height: 12, borderRadius: 4 },
 })

@@ -9,6 +9,87 @@
 // best bid and ask are 44 dp cells (a tap makes one the leg's limit) that flash as they move
 // (ARB-L11). Its header carries the mode chips (LIVE or ANALYZE, View only) the scrim hides, and a
 // view-only phone has Review disabled with the reason over it, as the order ticket does.
+// The v3 look: no board draws this sheet (the boards "Arbitrage / Live dark" (a6YN) and "Arbitrage
+// / Live light" (a6YS), page "PaA Tools" of the Paper file "OpenAlgo Mobile v3", draw the list
+// only: the component "ArbitrageBody" (CaEV) has no trade sheet), so it follows the closest spec,
+// the order ticket's edit stage: the component "OrderTicket" (CaEO) on the boards "Order ticket /
+// Live light" (a6U4) and "Order ticket / Live dark" (a6TZ), in the phone's sheet frame
+// "MobileSheet" (CaE6), with the kit's Segmented (Ca1I), Input (Ca1E), Field (Ca1O), Tag (CaT),
+// Button (CaS) and LegQuote (Ca73) parts.
+// - The head is the ticket's, 16 dp in: the title in MobileSheet's title face, 18 (600) on a 28 dp
+//   line in the text colour, over the exchange and months in the ticket's caption, mono 12 on 16 in
+//   text 3, 2 dp apart, and the expiry note, 12 on 16 in text 2. The chips sit in the ticket's
+//   status row under it: 8 dp over them, 12 under, 16 in, over a 1 dp rule in the line colour.
+// - The form is the ticket's edit stage: 16 dp in and 16 between its parts.
+// - The two ways, the price type and the product are Segmented controls on the sheet's surface
+//   (the kit replaces the app's two-way button rows with them): a raised track, radius 6, 2 dp in;
+//   the chosen segment lifted onto the surface inside a 1 dp line, radius 4, its word in the text
+//   colour, the others bare in text 2. The price type's and the product's words are mono 14 (500)
+//   on 20; a way's name is 14 (500) on 20 over its legs, 12 on 16 in text 2, with Buy (600) in buy
+//   blue and Sell (600) in sell orange.
+// - Lots carries Field's calm label, 14 (500) on 20 in the text colour, beside Input's 44 dp number
+//   box with its steppers: the raised fill inside a 1 dp edge, radius 6, a 44 dp step at each end
+//   behind a 1 dp line, the lots between in mono 14 on 20, centred.
+// - Each leg sits under a 1 dp rule in the line colour, 12 dp below it, 8 dp between its rows. Its
+//   side is a solid Tag: the on-fill word, mono 12 (500) on 16, on the buy blue or the sell orange,
+//   radius 4, 6 dp in. Its name is Field's calm label; its contract LegQuote's symbol line, mono 12
+//   (500) on 16 in text 2. The best bid and ask are the kit's secondary Button, the raised plate
+//   inside a 1 dp line, radius 6, their figures mono 12 on 16 in the text colour (an empty side, "No
+//   bids" or "No offers", in the warning colour); the quantity is the ticket's units line, mono 12
+//   on 16 in text 3. The limit price is Input's 44 dp number box: the raised fill inside a 1 dp edge,
+//   radius 6, 11 dp in, the price mono 14 on 20 at the right in the text colour, the placeholder in
+//   text 3, the edge in the accent while it has focus.
+// - The nets are the ticket's margin box: the canvas ground inside a 1 dp line, radius 6, 10 by
+//   12 dp in, 2 dp between its lines; the net mono 14 (500) on 20 in the text colour, what your
+//   prices make mono 12 on 16 in text 2. "Use live prices" is the Button's link: 14 (500) on 20 in
+//   the text colour, underlined, 4 dp in.
+// - The footer is MobileSheet's: 12 by 16 dp in under a 1 dp rule in the line colour, 8 dp between
+//   its parts. A refusal is the ticket's issue line, 14 on 20 in loss red. Review spread is the
+//   primary Button: the on-ink word 14 (500) on 20 on the ink, radius 6, 15 dp in.
+// Departures, each to keep what the sheet already promised:
+// - The sheet's own frame (its ground, corners, grabber and scrim) stays the shared BottomSheet's
+//   (src/ui/BottomSheet), which every bottom sheet in the app uses, so it draws on the surface
+//   rather than MobileSheet's overlay ground; every word keeps 4.5:1 on either, and the Segmented
+//   controls take their surface ground, the ground actually behind them. No close cross and no
+//   side rule: the sheet closes from its backdrop, a drag or the back gesture, as every bottom
+//   sheet in the app does, and a spread buys one leg and sells the other.
+// - The chips are the app's ModeChips (the tabs header's StatusBadges), where the ticket draws a
+//   mode plate; the view-only reason (ViewOnlyNote) keeps its place over Review, where the ticket
+//   draws an InlineAlert.
+// - A disabled Review is the raised plate inside a 1 dp line with its word in text 3 at full
+//   strength, where the Button fades the whole button to half: the half-strength on-ink word on the
+//   half-strength ink is 3.56:1 in Live light, and the app's Button (src/ui/Button) dims it to text
+//   3 on a quarter of the ink in Live dark, 2.52:1. So Review is drawn here with the Button's
+//   metrics (48 dp, the app's, where the board draws 44; radius 6, 15 dp in, 14 (500)) and its light
+//   tap, not with src/ui/Button, as the chart's add interval sheet draws its Add.
+// - A step that cannot move (1 lot, or the most) takes text 3 at full strength, where it faded to
+//   40% (2.65:1 in Live light, 3.50:1 in Live dark); a live step is in the text colour, as on the
+//   option chain's leg sheet, where Input draws its glyphs in text 2. The steps keep their − and +
+//   characters (20 (600)), where Input draws 16 dp minus and plus glyphs, so no word changes; each
+//   stays a 44 dp target inside the box's 1 dp edge, so the box is 46 high, where Input's is 44,
+//   and every box and cell grows with the OS font.
+// - No bids and No offers take the warning colour itself, the text tone the ticket draws no
+//   counterpart for; they were the on-warning colour, which v3 makes the on-fill white (Live light)
+//   or near-black (Live dark), the sheet's own ground: 1:1, unreadable.
+// - Each price type, product and step stays a 44 dp target: the Segmented's 2 dp inset runs inside
+//   the target, not around it. The price type's and the product's words keep 4 dp in, not the
+//   Segmented's 11, and a way's 8, so MARKET and "Sell near · Buy far" still fit one line on a
+//   360 dp phone at font 1.3. A way's segment is at least 52 dp high (56 with the track), where the
+//   Segmented is 44, for its two lines. The segments are drawn here with the Segmented's metrics:
+//   src/ui/Segmented takes no presses.
+// - The legs' sides are drawn here with the solid Tag's metrics, not src/ui/Tag, so the side's
+//   testID stays on its word (the e2e contract and the tests read its colour), and it is at least
+//   20 dp high, not exactly, so it grows with the OS font up to 1.3 instead of clipping.
+// - The bid and ask cells keep 8 dp in (7 inside the 1 dp line), not the Button's 15, so a bid
+//   with its size keeps its room beside the leg's name on a 360 dp phone; their figures are mono 12,
+//   where the Button's word is 14, for the same reason. A moving price still flashes its own cell
+//   (ARB-L11): the move's colour at 18% under the figure, which keeps the text colour (G20).
+// - The limit price's field is the box itself (the sheet reads its place to bring it into view
+//   above the keyboard), so its focus is the accent edge alone, without Input's 2 dp ring outside it.
+// - The words stay the app's, as written: the leg's name and Lots keep Field's calm label, not its
+//   micro label, which sets the words in capitals.
+// - Paper sets Mona Sans and Geist Mono, which the app does not bundle: the system face and the
+//   platform mono stand in.
 import { type Href, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -49,12 +130,175 @@ import type { BasketSpec } from '~/market/orders/basket'
 import { useViewOnly } from '~/market/tradeAccess'
 import type { Side } from '~/market/types'
 import { BottomSheet } from '~/ui/BottomSheet'
-import { Button } from '~/ui/Button'
 import { fmtPrice, fmtQty, fmtSigned } from '~/ui/format'
 import { Text } from '~/ui/Text'
-import { useTheme } from '~/ui/theme'
+import { type Scheme, useTheme } from '~/ui/theme'
 import { useKeyboardPad } from '~/ui/useKeyboardPad'
 import { MAX_SCALE } from './SpreadRow'
+
+/** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
+const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/** The trade sheet's colours for one look: literal copies of the spec's values. */
+export type TradeSheetLook = {
+  /**
+   * MobileSheet's and the ticket's ground, kept for reference: the shared BottomSheet draws its own
+   * (the surface), and every bare word on the sheet is checked against both.
+   */
+  overlay: string
+  /** The shared sheet's ground; a chosen segment's plate. */
+  surface: string
+  /** The nets' box. */
+  canvas: string
+  /**
+   * The Segmented tracks; the lots and price boxes; the bid and ask cells; a disabled Review's
+   * plate.
+   */
+  raised: string
+  /**
+   * The rules (under the chips, over each leg, over the footer); a chosen segment's edge; the bid
+   * and ask cells' edge; the lines behind the steps; the nets' box edge; a disabled Review's edge.
+   */
+  line: string
+  /** The lots and price boxes' edge. */
+  edge: string
+  /**
+   * The title; a chosen segment's word; Lots, a leg's name, a live step, what is typed, a bid or
+   * ask; the net; Use live prices.
+   */
+  text: string
+  /** The expiry note; a segment's word at rest; a way's legs; a leg's contract; what your prices make. */
+  text2: string
+  /**
+   * The exchange and months; a dead step; the placeholders; a leg's quantity; a disabled Review's
+   * word.
+   */
+  text3: string
+  /** The lots and price boxes' edge while one has focus. */
+  accent: string
+  /** Review's plate. */
+  ink: string
+  /** Review's word. */
+  onInk: string
+  /** A rising bid's or ask's flash. */
+  profit: string
+  /** A falling bid's or ask's flash; a refusal. */
+  loss: string
+  /** The BUY tag's fill; Buy in a way's legs. */
+  buy: string
+  /** The SELL tag's fill; Sell in a way's legs. */
+  sell: string
+  /** The words on the BUY and SELL tags. */
+  onFill: string
+  /** An empty side of the book: No bids, No offers. */
+  warning: string
+}
+
+// Read from the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), page "Pa3 Order and
+// GTT": board "Order ticket / Live light" (a6U4; ticket a6U7.f, head a6U7.j, status chips a6U7.r,
+// edit a6U7.u, its micro label a6U7.b, product Segmented a6U7.w, price Input a6U7.E.f, LTP a6U7.I,
+// margin a6U7.J, Review a6U7.Q) and "Order ticket / Live dark" (a6TZ; the same layers under a6U2),
+// with the components MobileSheet (CaE6), Segmented (Ca1I), Input (Ca1E), Field (Ca1O), Tag (CaT),
+// Button (CaS) and LegQuote (Ca73) in each look's tones.
+const TRADE_SHEET_LIGHT: TradeSheetLook = {
+  overlay: '#ffffff',
+  surface: '#ffffff',
+  canvas: '#f5f5f5',
+  raised: '#f6f6f6',
+  line: '#e3e3e3',
+  edge: '#808080',
+  text: '#0f0f0f',
+  text2: '#525252',
+  text3: '#6e6e6e',
+  accent: '#c003a0',
+  ink: '#0f0f0f',
+  onInk: '#fcfcfc',
+  profit: '#007a34',
+  loss: '#cd1622',
+  buy: '#1957d2',
+  sell: '#c14900',
+  onFill: '#ffffff',
+  warning: '#976200',
+}
+
+const TRADE_SHEET_DARK: TradeSheetLook = {
+  overlay: '#171717',
+  surface: '#0a0a0a',
+  canvas: '#040404',
+  raised: '#131313',
+  line: '#1e1e1e',
+  edge: '#636363',
+  text: '#f3f3f3',
+  text2: '#ababab',
+  text3: '#828282',
+  accent: '#f94ad3',
+  ink: '#f3f3f3',
+  onInk: '#0a0a0a',
+  profit: '#3ddf7d',
+  loss: '#ff5e5e',
+  buy: '#5ea1ff',
+  sell: '#fe973b',
+  onFill: '#0a0a0a',
+  warning: '#f9c635',
+}
+
+/** The trade sheet's colours for one look (Live light or Live dark). */
+export function tradeSheetLook(scheme: Scheme): TradeSheetLook {
+  return scheme === 'dark' ? TRADE_SHEET_DARK : TRADE_SHEET_LIGHT
+}
+
+/** A plate, its edge and its word. */
+export type Ink = { plate: string; edge: string; ink: string }
+
+/**
+ * A segment (a way, a price type, a product). The Segmented's on the surface: the chosen one lifted
+ * onto the surface inside the line, its word in the text colour; the others bare on the raised
+ * track, in text 2. Never a trade colour: green and red mean profit and loss, blue and orange the
+ * sides.
+ */
+export function segmentInk(look: TradeSheetLook, on: boolean): Ink {
+  return on
+    ? { plate: look.surface, edge: look.line, ink: look.text }
+    : { plate: 'transparent', edge: 'transparent', ink: look.text2 }
+}
+
+/** A side's own colour, for its word in a way's legs: buy blue, sell orange. */
+export const sideInk = (side: Side, look: TradeSheetLook): string =>
+  side === 'BUY' ? look.buy : look.sell
+
+/** A leg's side, the solid Tag: the on-fill word on the buy blue or the sell orange. */
+export function actionInk(side: Side, look: TradeSheetLook): Ink {
+  return { plate: sideInk(side, look), edge: 'transparent', ink: look.onFill }
+}
+
+/** A bid's or ask's words: the text colour, or the warning colour for No bids and No offers. */
+export function quoteInk(priced: boolean, look: TradeSheetLook): string {
+  return priced ? look.text : look.warning
+}
+
+/** A step's character: the text colour while it moves the lots, text 3 when it cannot. */
+export function stepInk(enabled: boolean, look: TradeSheetLook): string {
+  return enabled ? look.text : look.text3
+}
+
+/** A box's edge: the accent while it has focus, else the edge. */
+export function boxEdge(focused: boolean, look: TradeSheetLook): string {
+  return focused ? look.accent : look.edge
+}
+
+/**
+ * Review spread. The board's primary button: the on-ink word on the ink. Disabled (see the
+ * departure above): the raised plate inside the line, its word in text 3, each at full strength.
+ */
+export function reviewInk(enabled: boolean, look: TradeSheetLook): Ink {
+  return enabled
+    ? { plate: look.ink, edge: 'transparent', ink: look.onInk }
+    : { plate: look.raised, edge: look.line, ink: look.text3 }
+}
+
+function useLook(): TradeSheetLook {
+  return tradeSheetLook(useTheme().scheme)
+}
 
 /** One snap, nearly the whole screen: the form and its pinned action (ARB-T1). */
 const SNAP = [0.92] as const
@@ -177,7 +421,7 @@ export function TradeSheet(p: {
   const { pair, row } = p
   const s = useServices()
   const router = useRouter()
-  const { c } = useTheme()
+  const look = useLook()
   const viewOnly = useViewOnly()
   const [step, setStep] = useState<'form' | 'review'>('form')
   const [dir, setDir] = useState<Direction>(row?.direction ?? 'SHORT_SPREAD')
@@ -195,6 +439,8 @@ export function TradeSheet(p: {
   const sendingNow = useRef(false)
   /** An outcome other than "show the review again" landed: Done closes the sheet. */
   const [done, setDone] = useState(false)
+  /** The lots box has focus: its edge takes the accent. */
+  const [lotsFocused, setLotsFocused] = useState(false)
 
   // The sheet holds its own legs, as a leg sheet does: the list's holds go as it scrolls.
   const { realtime, store } = s
@@ -326,6 +572,8 @@ export function TradeSheet(p: {
     setSpec(built)
     setStep('review')
   }
+  const canReview = !(issue !== null || viewOnly)
+  const go = reviewInk(canReview, look)
 
   if (step === 'review' && spec) {
     return (
@@ -396,42 +644,72 @@ export function TradeSheet(p: {
         }}
         onClose={close}
         header={
-          <View style={styles.head}>
-            <View style={styles.chips}>
+          <View>
+            <View style={styles.head}>
+              <Text
+                testID="arb-trade-title"
+                variant="heading"
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_SCALE}
+                style={[styles.title, { color: look.text }]}
+              >
+                {title}
+              </Text>
+              <Text
+                testID="arb-trade-sub"
+                maxFontSizeMultiplier={MAX_SCALE}
+                style={[styles.sub, { color: look.text3 }]}
+              >
+                {`${pair.exchange} · ${dayMonth(pair.near.expiry)} → ${dayMonth(pair.far.expiry)}`}
+              </Text>
+              {note ? (
+                <Text
+                  testID="arb-expiry-note"
+                  variant="caption"
+                  maxFontSizeMultiplier={MAX_SCALE}
+                  style={[styles.note, { color: look.text2 }]}
+                >
+                  {note}
+                </Text>
+              ) : null}
+            </View>
+            <View style={[styles.chips, { borderBottomColor: look.line }]}>
               <ModeChips />
             </View>
-            <Text
-              testID="arb-trade-title"
-              variant="heading"
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_SCALE}
-            >
-              {title}
-            </Text>
-            <Text testID="arb-trade-sub" tone="muted" maxFontSizeMultiplier={MAX_SCALE}>
-              {`${pair.exchange} · ${dayMonth(pair.near.expiry)} → ${dayMonth(pair.far.expiry)}`}
-            </Text>
-            {note ? (
-              <Text testID="arb-expiry-note" variant="caption" tone="muted">
-                {note}
-              </Text>
-            ) : null}
           </View>
         }
         footer={
-          <View style={[styles.footer, { borderColor: c.border }]}>
+          <View style={[styles.footer, { borderTopColor: look.line }]}>
             <ViewOnlyNote />
             {issue !== null ? (
-              <Text testID="arb-issue" tone="loss" style={styles.issue}>
+              <Text
+                testID="arb-issue"
+                tone="loss"
+                maxFontSizeMultiplier={MAX_SCALE}
+                style={[styles.issue, { color: look.loss }]}
+              >
                 {issue}
               </Text>
             ) : null}
-            <Button
+            <Pressable
               testID="arb-review"
-              title="Review spread"
-              disabled={issue !== null || viewOnly}
-              onPress={review}
-            />
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canReview, busy: false }}
+              disabled={!canReview}
+              onPress={() => {
+                if (!canReview) return
+                tapLight()
+                review()
+              }}
+              style={[styles.review, { backgroundColor: go.plate, borderColor: go.edge }]}
+            >
+              <Text
+                maxFontSizeMultiplier={MAX_SCALE}
+                style={[styles.reviewText, { color: go.ink }]}
+              >
+                Review spread
+              </Text>
+            </Pressable>
           </View>
         }
       >
@@ -457,12 +735,20 @@ export function TradeSheet(p: {
             />
           </View>
           <View style={styles.lotsRow}>
-            <Text tone="muted">Lots</Text>
-            <View style={styles.stepper}>
+            <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.label, { color: look.text }]}>
+              Lots
+            </Text>
+            <View
+              style={[
+                styles.stepper,
+                { backgroundColor: look.raised, borderColor: boxEdge(lotsFocused, look) },
+              ]}
+            >
               <StepButton
                 testID="arb-lots-dec"
                 label="−"
                 hint="One lot less"
+                edge="right"
                 disabled={!(lots > 1)}
                 onPress={() => stepLots(-1)}
               />
@@ -471,16 +757,19 @@ export function TradeSheet(p: {
                 accessibilityLabel="Lots"
                 value={lotsText}
                 onChangeText={setLotsText}
+                onFocus={() => setLotsFocused(true)}
+                onBlur={() => setLotsFocused(false)}
                 keyboardType="number-pad"
                 selectTextOnFocus
                 maxLength={3}
                 maxFontSizeMultiplier={MAX_SCALE}
-                style={[styles.lotsInput, { color: c.foreground, borderColor: c.border }]}
+                style={[styles.lotsInput, { color: look.text }]}
               />
               <StepButton
                 testID="arb-lots-inc"
                 label="+"
                 hint="One lot more"
+                edge="left"
                 disabled={lots >= MAX_LOTS}
                 onPress={() => stepLots(1)}
               />
@@ -507,21 +796,28 @@ export function TradeSheet(p: {
             {...legProps}
           />
           <View style={styles.nets}>
-            <Text testID="arb-net" variant="mono" maxFontSizeMultiplier={MAX_SCALE}>
-              {credit === undefined
-                ? 'Net -- per unit'
-                : `Net ${fmtSigned(credit)} per unit · ${fmtPrice(pct)}% of near mid`}
-            </Text>
-            {mine !== undefined ? (
+            <View style={[styles.netBox, { backgroundColor: look.canvas, borderColor: look.line }]}>
               <Text
-                testID="arb-net-mine"
+                testID="arb-net"
                 variant="mono"
-                tone="muted"
                 maxFontSizeMultiplier={MAX_SCALE}
+                style={[styles.net, { color: look.text }]}
               >
-                {`At your prices ${fmtSigned(mine)}`}
+                {credit === undefined
+                  ? 'Net -- per unit'
+                  : `Net ${fmtSigned(credit)} per unit · ${fmtPrice(pct)}% of near mid`}
               </Text>
-            ) : null}
+              {mine !== undefined ? (
+                <Text
+                  testID="arb-net-mine"
+                  variant="mono"
+                  maxFontSizeMultiplier={MAX_SCALE}
+                  style={[styles.netMine, { color: look.text2 }]}
+                >
+                  {`At your prices ${fmtSigned(mine)}`}
+                </Text>
+              ) : null}
+            </View>
             {pricetype === 'LIMIT' ? (
               <Pressable
                 testID="arb-prices-live"
@@ -533,7 +829,12 @@ export function TradeSheet(p: {
                 }}
                 style={styles.link}
               >
-                <Text style={[styles.linkText, { color: c.primary }]}>Use live prices</Text>
+                <Text
+                  maxFontSizeMultiplier={MAX_SCALE}
+                  style={[styles.linkText, { color: look.text, textDecorationColor: look.text }]}
+                >
+                  Use live prices
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -545,20 +846,22 @@ export function TradeSheet(p: {
 
 /** The two ways to trade the spread, each saying which leg it buys and which it sells (ARB-T4). */
 function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
-  const { c, trade } = useTheme()
+  const look = useLook()
   const ways: { dir: Direction; id: string; name: string; near: Side; far: Side }[] = [
     { dir: 'SHORT_SPREAD', id: 'arb-dir-short', name: 'Short spread', near: 'BUY', far: 'SELL' },
     { dir: 'LONG_SPREAD', id: 'arb-dir-long', name: 'Long spread', near: 'SELL', far: 'BUY' },
   ]
   const word = (s: Side) => (s === 'BUY' ? 'Buy' : 'Sell')
-  const tone = (s: Side) => ({
-    color: s === 'BUY' ? trade.buy : trade.sell,
-    fontWeight: '700' as const,
-  })
+  const tone = (s: Side) => ({ color: sideInk(s, look), fontWeight: '600' as const })
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Direction" style={styles.ways}>
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Direction"
+      style={[styles.ways, { backgroundColor: look.raised }]}
+    >
       {ways.map((w) => {
         const on = w.dir === p.dir
+        const ink = segmentInk(look, on)
         return (
           <Pressable
             key={w.id}
@@ -567,17 +870,12 @@ function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
             accessibilityState={{ checked: on }}
             accessibilityLabel={`${w.name}: ${word(w.near)} near, ${word(w.far)} far`}
             onPress={() => p.onChange(w.dir)}
-            style={[
-              styles.way,
-              on
-                ? { borderWidth: 2, borderColor: c.foreground, backgroundColor: c.muted }
-                : { borderWidth: StyleSheet.hairlineWidth, borderColor: c.border },
-            ]}
+            style={[styles.way, { backgroundColor: ink.plate, borderColor: ink.edge }]}
           >
-            <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.wayName}>
+            <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.wayName, { color: ink.ink }]}>
               {w.name}
             </Text>
-            <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.waySub}>
+            <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.waySub, { color: look.text2 }]}>
               <Text style={tone(w.near)}>{word(w.near)}</Text>
               {' near · '}
               <Text style={tone(w.far)}>{word(w.far)}</Text>
@@ -590,46 +888,57 @@ function DirectionSwitch(p: { dir: Direction; onChange(d: Direction): void }) {
   )
 }
 
-/** One choice of two, side by side; the chosen one bordered, never filled green or red. */
+/**
+ * One choice of two, side by side: a Segmented track with the chosen one lifted onto the surface,
+ * never filled green or red. Each is a 44 dp target; the track's 2 dp inset runs inside it.
+ */
 function Choice(p: {
   items: { id: string; label: string; on: boolean }[]
   onPick(id: string): void
 }) {
-  const { c } = useTheme()
+  const look = useLook()
   return (
-    <View style={[styles.choice, { borderColor: c.border }]}>
-      {p.items.map((it) => (
-        <Pressable
-          key={it.id}
-          testID={it.id}
-          accessibilityRole="button"
-          accessibilityState={{ selected: it.on }}
-          onPress={() => p.onPick(it.id)}
-          style={[
-            styles.choiceItem,
-            it.on && { backgroundColor: c.muted, borderColor: c.foreground, borderWidth: 2 },
-          ]}
-        >
-          <Text
-            maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.choiceText, { color: it.on ? c.foreground : c.mutedForeground }]}
+    <View style={[styles.choice, { backgroundColor: look.raised }]}>
+      {p.items.map((it) => {
+        const ink = segmentInk(look, it.on)
+        return (
+          <Pressable
+            key={it.id}
+            testID={it.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected: it.on }}
+            onPress={() => p.onPick(it.id)}
+            style={styles.choiceItem}
           >
-            {it.label}
-          </Text>
-        </Pressable>
-      ))}
+            <View
+              style={[styles.choicePlate, { backgroundColor: ink.plate, borderColor: ink.edge }]}
+            >
+              <Text
+                maxFontSizeMultiplier={MAX_SCALE}
+                numberOfLines={1}
+                style={[styles.choiceText, { color: ink.ink }]}
+              >
+                {it.label}
+              </Text>
+            </View>
+          </Pressable>
+        )
+      })}
     </View>
   )
 }
 
+/** A step inside the lots box: a 44 dp target behind a 1 dp line on the lots' side. */
 function StepButton(p: {
   testID: string
   label: string
   hint: string
+  /** The side the line between it and the lots is drawn on. */
+  edge: 'left' | 'right'
   disabled: boolean
   onPress(): void
 }) {
-  const { c } = useTheme()
+  const look = useLook()
   return (
     <Pressable
       testID={p.testID}
@@ -638,9 +947,18 @@ function StepButton(p: {
       accessibilityState={{ disabled: p.disabled }}
       disabled={p.disabled}
       onPress={p.onPress}
-      style={[styles.step, { borderColor: c.border }, p.disabled && styles.off]}
+      style={[
+        styles.step,
+        p.edge === 'left' ? styles.stepLeft : styles.stepRight,
+        { borderColor: look.line },
+      ]}
     >
-      <Text style={styles.stepText}>{p.label}</Text>
+      <Text
+        maxFontSizeMultiplier={MAX_SCALE}
+        style={[styles.stepText, { color: stepInk(!p.disabled, look) }]}
+      >
+        {p.label}
+      </Text>
     </Pressable>
   )
 }
@@ -664,9 +982,15 @@ function LegBlock(p: {
   /** Where the leg sits in the form and its price in the leg, as they lay out (ARB-T1). */
   onPlace(which: 'near' | 'far', at: LegPlace): void
 }) {
-  const { c, trade, status } = useTheme()
+  const look = useLook()
+  const [focused, setFocused] = useState(false)
   const { which, leg } = p
   const ids = LEG_IDS[which]
+  const tag = actionInk(p.action, look)
+  // the field goes at MARKET, and a field that goes with the focus may never hear its blur
+  useEffect(() => {
+    if (p.pricetype !== 'LIMIT') setFocused(false)
+  }, [p.pricetype])
   const bid = top(p.tick, p.row, 'buy')
   const ask = top(p.tick, p.row, 'sell')
   const flash = {
@@ -684,38 +1008,29 @@ function LegBlock(p: {
     <View
       testID={ids.leg}
       onLayout={(e) => p.onPlace(which, { legY: e.nativeEvent.layout.y })}
-      style={[styles.leg, { borderColor: c.border }]}
+      style={[styles.leg, { borderTopColor: look.line }]}
     >
       <View style={styles.legTop}>
         <View style={styles.legLeft}>
           <View style={styles.legHead}>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: p.action === 'BUY' ? trade.buy : trade.sell },
-              ]}
-            >
+            <View style={[styles.tag, { backgroundColor: tag.plate, borderColor: tag.edge }]}>
               <Text
                 testID={ids.action}
                 maxFontSizeMultiplier={MAX_SCALE}
-                style={[
-                  styles.pillText,
-                  { color: p.action === 'BUY' ? trade.onBuy : trade.onSell },
-                ]}
+                style={[styles.tagText, { color: tag.ink }]}
               >
                 {p.action}
               </Text>
             </View>
-            <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.legName}>
+            <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.label, { color: look.text }]}>
               {`${which === 'near' ? 'Near' : 'Far'} · ${dayMonth(leg.expiry)}`}
             </Text>
           </View>
           <Text
-            tone="muted"
             numberOfLines={1}
             ellipsizeMode="middle"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={styles.symbol}
+            style={[styles.symbol, { color: look.text2 }]}
           >
             {leg.symbol}
           </Text>
@@ -734,14 +1049,14 @@ function LegBlock(p: {
               accessibilityHint={`Uses it as the ${which} leg's limit`}
               disabled={q.price === undefined}
               onPress={() => p.onPick(which, q.price)}
-              style={[styles.quoteCell, { borderColor: c.border }]}
+              style={[styles.quoteCell, { backgroundColor: look.raised, borderColor: look.line }]}
             >
               <View style={[styles.quoteBox, flash[k] !== null && { backgroundColor: flash[k] }]}>
                 <Text
                   testID={ids[k]}
                   variant="mono"
                   maxFontSizeMultiplier={MAX_SCALE}
-                  style={[styles.quote, q.price === undefined && { color: status.onWarning }]}
+                  style={[styles.quote, { color: quoteInk(q.price !== undefined, look) }]}
                 >
                   {side(q, word, none)}
                 </Text>
@@ -751,9 +1066,8 @@ function LegBlock(p: {
           <Text
             testID={ids.qty}
             variant="mono"
-            tone="muted"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.quote, styles.qty]}
+            style={[styles.quote, styles.qty, { color: look.text3 }]}
           >
             {`${qty} (${whole ? p.lots : '--'} × ${lot > 0 ? fmtQty(lot) : '--'})`}
           </Text>
@@ -765,8 +1079,14 @@ function LegBlock(p: {
           accessibilityLabel={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
           value={p.price}
           onChangeText={p.onPrice}
-          onFocus={() => p.onFocusPrice(which)}
-          onBlur={() => p.onBlurPrice(which)}
+          onFocus={() => {
+            setFocused(true)
+            p.onFocusPrice(which)
+          }}
+          onBlur={() => {
+            setFocused(false)
+            p.onBlurPrice(which)
+          }}
           onLayout={(e) =>
             p.onPlace(which, {
               fieldY: e.nativeEvent.layout.y,
@@ -774,11 +1094,18 @@ function LegBlock(p: {
             })
           }
           placeholder={`${which === 'near' ? 'Near' : 'Far'} leg limit price`}
-          placeholderTextColor={c.mutedForeground}
+          placeholderTextColor={look.text3}
           keyboardType="decimal-pad"
           selectTextOnFocus
           maxFontSizeMultiplier={MAX_SCALE}
-          style={[styles.priceInput, { color: c.foreground, borderColor: c.border }]}
+          style={[
+            styles.priceInput,
+            {
+              color: look.text,
+              backgroundColor: look.raised,
+              borderColor: boxEdge(focused, look),
+            },
+          ]}
         />
       ) : null}
     </View>
@@ -791,7 +1118,7 @@ function LegBlock(p: {
  * None under reduced motion, and none when a price first shows or goes.
  */
 function useFlash(key: string, price: number | undefined, reduceMotion: boolean): string | null {
-  const { trade } = useTheme()
+  const trade = useLook()
   const last = useRef({ key, price })
   /** When the flash on show ends. */
   const until = useRef(0)
@@ -819,91 +1146,171 @@ function useFlash(key: string, price: number | undefined, reduceMotion: boolean)
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: 16, paddingBottom: 8, gap: 2 },
-  chips: { paddingBottom: 6 },
-  form: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
+  // the ticket's head, 16 dp in: the title over its caption, 2 dp apart (the shared sheet's handle
+  // sits over it)
+  head: { paddingHorizontal: 16, gap: 2 },
+  // MobileSheet's title
+  title: { fontSize: 18, lineHeight: 28, fontWeight: '600' },
+  // the ticket's caption
+  sub: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  note: { fontSize: 12, lineHeight: 16 },
+  // the ticket's status chips: 8 dp over, 12 under, 16 in, over a 1 dp rule
+  chips: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, borderBottomWidth: 1 },
+  // the ticket's edit stage: 16 dp in, 16 between its parts
+  form: { padding: 16, gap: 16 },
+  // MobileSheet's footer: 12 by 16 under a 1 dp rule, 8 between its parts
   footer: {
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 12,
-    gap: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    gap: 8,
+    borderTopWidth: 1,
   },
-  issue: { fontSize: 12 },
-  ways: { flexDirection: 'row', gap: 8 },
-  way: { flex: 1, minHeight: 56, borderRadius: 8, padding: 8, justifyContent: 'center' },
-  wayName: { fontSize: 15, fontWeight: '600' },
-  waySub: { fontSize: 12 },
+  // the ticket's issue line
+  issue: { fontSize: 14, lineHeight: 20 },
+  // Button (primary): the app's 48 dp, radius 6, 15 dp in inside a 1 dp edge
+  review: {
+    minHeight: 48,
+    borderRadius: 6,
+    borderWidth: 1,
+    paddingHorizontal: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  // a Segmented track, radius 6, 2 dp in; a way's segment is at least 52 dp for its two lines
+  ways: { flexDirection: 'row', padding: 2, borderRadius: 6 },
+  way: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 52,
+    borderRadius: 4,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    justifyContent: 'center',
+  },
+  wayName: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  waySub: { fontSize: 12, lineHeight: 16 },
   pairs: { flexDirection: 'row', gap: 8 },
+  // Segmented at 44: radius 6, 2 dp in; the inset runs inside each 44 dp target
   choice: {
     flex: 1,
     flexDirection: 'row',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    minHeight: 44,
+    paddingHorizontal: 2,
+    borderRadius: 6,
+  },
+  choiceItem: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 2 },
+  choicePlate: {
+    flex: 1,
+    paddingHorizontal: 4,
+    borderRadius: 4,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  choiceText: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  lotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  // Field's calm label
+  label: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  // Input at 44 with its steppers: one box inside a 1 dp edge, radius 6
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderWidth: 1,
+    borderRadius: 6,
     overflow: 'hidden',
   },
-  choiceItem: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-  },
-  choiceText: { fontSize: 13, fontWeight: '600' },
-  lotsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  step: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  // a 44 dp step behind a 1 dp line on the lots' side
+  step: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  stepLeft: { borderLeftWidth: 1 },
+  stepRight: { borderRightWidth: 1 },
   stepText: { fontSize: 20, fontWeight: '600' },
-  off: { opacity: 0.4 },
   lotsInput: {
     minWidth: 64,
     minHeight: 44,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
     textAlign: 'center',
-    fontSize: 15,
+    fontFamily: MONO_FONT,
+    fontSize: 14,
+    lineHeight: 20,
     fontVariant: ['tabular-nums'],
   },
-  leg: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 8 },
+  // a leg under a 1 dp rule, 12 dp below it, 8 between its rows
+  leg: { borderTopWidth: 1, paddingTop: 12, gap: 8 },
   legTop: { flexDirection: 'row', gap: 12 },
   legLeft: { flex: 1, minWidth: 0, gap: 4 },
   legHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pill: { borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  pillText: { fontSize: 12, fontWeight: '700' },
-  legName: { fontSize: 15, fontWeight: '600' },
-  symbol: { fontSize: 12 },
+  // Tag (solid): at least 20 high, 6 dp in, radius 4, a 1 dp edge
+  tag: {
+    minHeight: 20,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagText: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  // LegQuote's symbol line
+  symbol: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16, fontWeight: '500' },
   legRight: { alignItems: 'flex-end', gap: 4 },
-  quote: { fontSize: 13 },
-  // a bordered 44 dp cell the column's width, its text at the right
+  quote: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  // a secondary Button 44 dp high the column's width, its text at the right, 7 dp in
   quoteCell: {
     alignSelf: 'stretch',
     minHeight: 44,
     alignItems: 'flex-end',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   // the flash's tint reaches just past the text, as on the option chain's prices
   quoteBox: { borderRadius: 4, paddingHorizontal: 4, marginHorizontal: -4 },
-  // in line with the cells' text above it
+  // in line with the cells' text above it (7 dp in and the 1 dp line)
   qty: { paddingRight: 8 },
+  // Input at 44, number kind: a 1 dp edge, radius 6, 11 dp in, the price mono at the right
   priceInput: {
     minHeight: 44,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    fontSize: 15,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 0,
+    textAlign: 'right',
+    fontFamily: MONO_FONT,
+    fontSize: 14,
+    lineHeight: 20,
     fontVariant: ['tabular-nums'],
   },
   nets: { gap: 4 },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  linkText: { fontWeight: '600' },
+  // the ticket's margin box: radius 6, a 1 dp line, 10 by 12 dp in, 2 between its lines
+  netBox: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+    gap: 2,
+  },
+  net: { fontFamily: MONO_FONT, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  netMine: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
+  // Button (link): 4 dp in, set back by as much so its word lines up with the form
+  link: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 4,
+    marginHorizontal: -4,
+  },
+  linkText: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '500',
+    textDecorationLine: 'underline',
+  },
 })

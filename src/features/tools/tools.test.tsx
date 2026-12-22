@@ -623,7 +623,7 @@ describe('the Tools tab', () => {
     expect(text('tool-tile-note-PORTFOLIO-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SIP-BACKTESTER')).toBe('Needs OpenAlgo 2.0.1.8')
     expect(text('tool-tile-note-SECTOR-ROTATION')).toBe('Needs OpenAlgo 2.0.3.0')
-    // the open ones show their line, the title and initials in the web colour
+    // the open ones show their line, the title and initials (on the raised mark: ToolTile.look.test)
     expect(screen.queryByTestId('tool-tile-note-MAXPAIN')).toBeNull()
     const maxpain = within(screen.getByTestId('tool-tile-MAXPAIN'))
     expect(maxpain.getByText('Max Pain')).toBeTruthy()
