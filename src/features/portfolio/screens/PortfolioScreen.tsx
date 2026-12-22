@@ -17,8 +17,9 @@
 // holdings the five figures two to a line, each its caption over a 16 mono figure (value and
 // investment in the text colour, the rest green, red or flat).
 // Departures: the captions' 90% width cannot be drawn in React Native; Geist Mono is not bundled,
-// so the platform mono stands in; and the open count shows "0 open" when nothing is open (the
-// board drops the count with More), as it is the book's own figure.
+// so the platform mono stands in; the total shrinks to stay one line when a large figure would not
+// fit beside More; and the open count shows "0 open" when nothing is open (the board drops the
+// count with More), as it is the book's own figure.
 import { type Href, useRouter } from 'expo-router'
 import { type ReactElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native'
@@ -103,6 +104,12 @@ const MORE: IconName = { ios: 'ellipsis', android: 'more_horiz' }
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+/**
+ * The least the total shrinks to, so a crore-sized figure stays one line beside More at 360 dp and
+ * the OS font scale 1.3 (a hundred-crore one needs 0.63) and still reads (18 dp at 1.0).
+ */
+const TOTAL_MIN_SCALE = 0.6
 
 /** The Portfolio tab's colours for one look: literal copies of the board's values. */
 export type PortfolioLook = {
@@ -310,6 +317,9 @@ export function PortfolioScreen() {
               </Text>
               <Text
                 testID="pf-total-pnl"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={TOTAL_MIN_SCALE}
                 style={[styles.total, { color: signedInk(totalPnl, look) }]}
               >
                 {positions.data === undefined ? '--' : fmtSignedRupee(totalPnl)}
@@ -613,7 +623,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.72,
     textTransform: 'uppercase',
   },
-  // the total: 30 in the mono face, medium, tracked -0.02 em
+  // the total: 30 in the mono face, medium, tracked -0.02 em; one line, shrunk to fit when it must
   total: {
     fontFamily: MONO_FONT,
     fontSize: 30,

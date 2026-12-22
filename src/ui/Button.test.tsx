@@ -109,18 +109,14 @@ describe.each(['light', 'dark'] as const)('Button in the %s look', (scheme) => {
       expect(screen.getByText('Go')).toHaveStyle({ color: fg })
     })
 
-    test('disabled: dark dims the fill to a quarter and the label to muted; light keeps half opacity', async () => {
+    test('disabled: both looks dim the fill to 12% and the label to muted, with no half opacity', async () => {
       await render(<Button title="Off" variant={variant} disabled onPress={() => {}} testID="b" />)
-      if (scheme === 'dark') {
-        // a secondary keeps its own grey fill; the others take the quarter alpha (0x40)
-        const dimFill = variant === 'secondary' ? bg : `${bg}40`
-        expect(flat('b')).toMatchObject({ backgroundColor: dimFill })
-        expect(flat('b').opacity).toBeUndefined()
-        expect(screen.getByText('Off')).toHaveStyle({ color: look.muted })
-      } else {
-        expect(flat('b')).toMatchObject({ backgroundColor: bg, opacity: 0.5 })
-        expect(screen.getByText('Off')).toHaveStyle({ color: fg })
-      }
+      // a secondary keeps its own grey fill; the others take the 12% alpha (0x1f)
+      const dimFill = variant === 'secondary' ? bg : `${bg}1f`
+      expect(flat('b')).toMatchObject({ backgroundColor: dimFill })
+      expect(flat('b').opacity).toBeUndefined()
+      expect(screen.getByText('Off')).toHaveStyle({ color: look.muted })
+      expect(screen.getByText('Off')).not.toHaveStyle({ color: fg })
       expect(screen.getByTestId('b')).toBeDisabled()
     })
 
@@ -168,5 +164,14 @@ test('the dark look pins the literal Paper values', async () => {
 test('the dark disabled buy pins its dimmed literal fill', async () => {
   mockedTheme.mockReturnValue(buildTheme('dark'))
   await render(<Button title="Buy" variant="buy" disabled onPress={() => {}} testID="b" />)
-  expect(flat('b').backgroundColor).toBe('#5ea1ff40')
+  expect(flat('b').backgroundColor).toBe('#5ea1ff1f')
+  expect(screen.getByText('Buy')).toHaveStyle({ color: '#828282' })
+})
+
+test('the light disabled buy pins its dimmed literal fill', async () => {
+  mockedTheme.mockReturnValue(buildTheme('light'))
+  await render(<Button title="Buy" variant="buy" disabled onPress={() => {}} testID="b" />)
+  expect(flat('b').backgroundColor).toBe('#1957d21f')
+  expect(flat('b').opacity).toBeUndefined()
+  expect(screen.getByText('Buy')).toHaveStyle({ color: '#6e6e6e' })
 })

@@ -15,13 +15,17 @@
 // ground 8 dp below the canvas, rounded 12 at the top; a 4 dp rule in the order's side colour (buy
 // blue, sell orange) and the grabber head it; the side and the symbol in mono 18 over the
 // exchange, product and order id; a row over a hairline holds the title and the mode; then the
-// form, 16 dp apart: the type as a track with the chosen segment lifted, the quantity (or lots,
+// form, 16 dp apart: the type as a track with the chosen segment marked, the quantity (or lots,
 // with its units) and the price side by side and the trigger under them, each a raised field with
 // an edge, the LTP, what stops the change in the loss colour, and Modify order in the side colour.
 // Departures: the mode stays the app's ModeBadge (LIVE in the danger colours, shared with the
 // ticket's review), not the board's ink plate; the head has no close button (the sheet closes by
 // its swipe and Done, as before); fields keep a 44 dp least height rather than a fixed 44, so a
-// large font scale is not clipped; the board's gesture bar is the system's own.
+// large font scale is not clipped; the board's gesture bar is the system's own, and so is the
+// grabber on iOS (the route's sheetGrabberVisible), where its room stays empty; the chosen type
+// takes the shared segmented look (src/ui/Segmented), the v3 rule for a selected choice, where the
+// board lifts it onto a lighter segment inside a line that read 1.08:1 (light) and 1.28:1 (dark)
+// on the track, so MARKET and LIMIT barely differed.
 import { useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -76,7 +80,9 @@ import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
+import { segmentInk } from '~/ui/Segmented'
 import { Skeleton } from '~/ui/Skeleton'
+import { drawsOwnGrabber } from '~/ui/sheetGrabber'
 import { Text } from '~/ui/Text'
 import { toast } from '~/ui/Toast'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -99,14 +105,11 @@ export type ModifySheetLook = {
   edge: string
   /** A field's ground. */
   raised: string
-  /** The type track's ground. */
+  /** The type track's ground (the chosen type is the shared segmented look, src/ui/Segmented). */
   track: string
-  /** The chosen type's ground and its edge. */
-  lifted: string
-  liftedEdge: string
-  /** The symbol, the title, field values and the chosen type. */
+  /** The symbol, the title and field values. */
   text: string
-  /** The other types and the LTP. */
+  /** The LTP. */
   text2: string
   /** The head's caption, the field labels, the ₹ prefix and the lots' units. */
   text3: string
@@ -119,12 +122,11 @@ export type ModifySheetLook = {
 
 // Read from the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), page "Order and GTT":
 // board "Order ticket / Live light" (a6U4; sheet a6U7.f on a6U7, rule a6U7.g, grabber a6U7.i, head
-// a6U7.j, title row a6U7.r, type track a6U7.x with its chosen segment, field a6U7.B.f, LTP a6U7.I)
+// a6U7.j, title row a6U7.r, type track a6U7.x, field a6U7.B.f, LTP a6U7.I)
 // and "Order ticket / Live dark" (a6TZ; the same layers under a6U2), the lots' units and the full
 // width trigger from "Order ticket / Live dark / SELL futures, view only" (a6U9; a6UC.C, a6UC.a[5]),
 // and the issue line from "GTT ticket / Live dark / Price outside the triggers" (a6UY; a6V1.G).
-// The dark track drops to the surface with the chosen type on pressed and a strong edge; the light
-// one keeps a white segment on the raised track.
+// The dark track drops to the surface; the light one stays raised.
 const MODIFY_LIGHT: ModifySheetLook = {
   canvas: '#f5f5f5',
   sheet: '#ffffff',
@@ -133,8 +135,6 @@ const MODIFY_LIGHT: ModifySheetLook = {
   edge: '#808080',
   raised: '#f6f6f6',
   track: '#f6f6f6',
-  lifted: '#ffffff',
-  liftedEdge: '#e3e3e3',
   text: '#0f0f0f',
   text2: '#525252',
   text3: '#6e6e6e',
@@ -151,8 +151,6 @@ const MODIFY_DARK: ModifySheetLook = {
   edge: '#636363',
   raised: '#131313',
   track: '#0a0a0a',
-  lifted: '#242424',
-  liftedEdge: '#3d3d3d',
   text: '#f3f3f3',
   text2: '#ababab',
   text3: '#828282',
@@ -204,7 +202,10 @@ export function ModifySheet({ orderid, preset, source }: { orderid: string } & S
   )
 }
 
-/** The top of the sheet: the side's 4 dp rule once the order is known, then the grabber. */
+/**
+ * The top of the sheet: the side's 4 dp rule once the order is known, then the grabber (off
+ * iOS; iOS draws its own).
+ */
 function SheetTop({ side }: { side?: Side }) {
   const look = useLook()
   return (
@@ -215,8 +216,14 @@ function SheetTop({ side }: { side?: Side }) {
           style={[styles.rule, { backgroundColor: side === 'BUY' ? look.buy : look.sell }]}
         />
       ) : null}
+      {/* The grabber's room stays on iOS, which draws the sheet's own grabber (drawsOwnGrabber). */}
       <View style={styles.grabber}>
-        <View style={[styles.grabberBar, { backgroundColor: look.lineStrong }]} />
+        {drawsOwnGrabber() ? (
+          <View
+            testID="modify-grabber"
+            style={[styles.grabberBar, { backgroundColor: look.lineStrong }]}
+          />
+        ) : null}
       </View>
     </View>
   )
@@ -740,12 +747,14 @@ function V3Input({
 type Choice = { id: string; label: string; on: boolean; onPress: () => void }
 
 /**
- * One choice of a few as the board's track: the chosen segment lifted onto its own ground with an
- * edge. A screen reader hears a radio group named by `label`, each choice a radio, checked when
- * chosen. Each choice is the track's 44 dp less its 2 dp inset: 40 dp, as before.
+ * One choice of a few as the board's track: the chosen segment in the shared segmented look, the
+ * others bare on the track. A screen reader hears a radio group named by `label`, each choice a
+ * radio, checked when chosen. Each choice is the track's 44 dp less its 2 dp inset: 40 dp, as
+ * before.
  */
 function Track({ label, items }: { label: string; items: Choice[] }) {
-  const look = useLook()
+  const { scheme } = useTheme()
+  const look = modifySheetLook(scheme)
   return (
     <V3Field label={label}>
       <View
@@ -753,28 +762,29 @@ function Track({ label, items }: { label: string; items: Choice[] }) {
         accessibilityLabel={label}
         style={[styles.track, { backgroundColor: look.track }]}
       >
-        {items.map((s) => (
-          <Pressable
-            key={s.id}
-            testID={s.id}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: s.on, checked: s.on }}
-            onPress={s.onPress}
-            style={[
-              styles.segment,
-              {
-                backgroundColor: s.on ? look.lifted : 'transparent',
-                borderColor: s.on ? look.liftedEdge : 'transparent',
-              },
-            ]}
-          >
-            <Text
-              style={[styles.mono, styles.segmentText, { color: s.on ? look.text : look.text2 }]}
+        {items.map((s) => {
+          const ink = segmentInk(scheme, s.on)
+          return (
+            <Pressable
+              key={s.id}
+              testID={s.id}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: s.on, checked: s.on }}
+              onPress={s.onPress}
+              style={[styles.segment, { backgroundColor: ink.fill, borderColor: ink.edge }]}
             >
-              {s.label}
-            </Text>
-          </Pressable>
-        ))}
+              <Text
+                style={[
+                  styles.mono,
+                  styles.segmentText,
+                  { color: ink.text, fontWeight: ink.weight },
+                ]}
+              >
+                {s.label}
+              </Text>
+            </Pressable>
+          )
+        })}
       </View>
     </V3Field>
   )
@@ -885,7 +895,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1, paddingTop: 8 },
   sheet: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
   rule: { height: 4 },
-  grabber: { alignItems: 'center', paddingTop: 6 },
+  // 6 over the 4 dp bar, kept when the system draws the grabber.
+  grabber: { height: 10, alignItems: 'center', paddingTop: 6 },
   grabberBar: { width: 36, height: 4, borderRadius: 2 },
   // Paper head: 16 in, 4 then 6 from the grabber (no close button, so 16 on the right too).
   head: { paddingHorizontal: 16, paddingTop: 10, gap: 2 },
@@ -928,7 +939,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
   },
-  segmentText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  segmentText: { fontSize: 14, lineHeight: 20 },
   pair: { flexDirection: 'row', gap: 12 },
   half: { flex: 1, minWidth: 0 },
   // Paper field: 44 high, radius 6, 1 dp edge, 11 in, the value at the right.

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react-native'
-import { StyleSheet } from 'react-native'
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native'
+import { Dimensions, StyleSheet } from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { profileStorage } from '~/core/config/storage'
 import type { Api } from '~/core/http/api'
@@ -19,6 +19,7 @@ import * as depthSupport from '~/market/instruments/depthSupport'
 import { chartHref, ticketHref } from '~/market/links'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { segmentedLook } from '~/ui/Segmented'
 import { buildTheme } from '~/ui/theme'
 import { memoryKV } from '../../../test/helpers/memoryKV'
 import DepthRoute from '../../app/(app)/depth/[key]'
@@ -271,6 +272,34 @@ describe('levels switch', () => {
     expect(screen.getByTestId('depth-levels-20')).toBeTruthy()
     expect(screen.queryByText(FIVE_ONLY)).toBeNull()
     expect(bids()).toHaveLength(20)
+  })
+
+  // The board's lifted segment read 1.28:1 on the dark track: 5 and 20 barely differed.
+  test('the chosen level is unmistakable: the shared segmented look, the other bare', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5) })
+    const { chosen, other } = segmentedLook('dark')
+    const expectInk = (n: number, on: boolean) => {
+      const id = `depth-levels-${n}`
+      const target = screen.getByTestId(id)
+      const segment = (target as unknown as { children: { props: { style: unknown } }[] })
+        .children[0]
+      const ink = on ? chosen : other
+      expect([id, target.props.accessibilityState]).toEqual([id, { selected: on }])
+      expect([id, StyleSheet.flatten(segment?.props.style as never)]).toMatchObject([
+        id,
+        { backgroundColor: ink.fill, borderColor: ink.edge },
+      ])
+      expect([
+        id,
+        StyleSheet.flatten(within(target).getByText(String(n)).props.style),
+      ]).toMatchObject([id, { color: ink.text, fontWeight: ink.weight }])
+    }
+    expectInk(5, true)
+    expectInk(20, false)
+    await fireEvent.press(screen.getByTestId('depth-levels-20'))
+    expectInk(20, true)
+    expectInk(5, false)
   })
 
   test('a broker with 5 levels only: no switch and no note', async () => {
@@ -781,6 +810,141 @@ describe('header', () => {
     expect(screen.queryByTestId('stale-note')).toBeNull()
     await act(async () => h.store.setStale(true))
     expect(screen.getByTestId('stale-note')).toHaveTextContent(/Last updated \d\d:\d\d:\d\d/)
+  })
+})
+
+// On a 360 dp phone at the OS font scale 1.3 (review 2026-12-21). RNTL lays nothing out, so a
+// text's width is reckoned from its glyphs' advances, measured 2026-12-21 (CoreText on macOS for
+// SF and Menlo, and Roboto and Noto Sans Mono from their TTFs), at the widest of them:
+// - the system face's tabular digits: a digit 0.624 em (SF Text; Roboto 0.561), a comma or a
+//   point 0.291 em; at 500, 0.639 and 0.310 (SF);
+// - the mono face (Menlo on iOS, monospace on Android): 0.602 em a character (Menlo; Noto Sans
+//   Mono and Droid Sans Mono 0.600);
+// - a caption: SF's whole word in ems (Roboto's is narrower): 12 sp caps at 500 tracked 0.06 em,
+//   or "Total buy qty" (the wider total) at 400.
+describe('on a 360 dp phone at font scale 1.3', () => {
+  const SCALE = 1.3
+  /** The page's width inside its 16 dp gutters. */
+  const BODY = 360 - 32
+  beforeEach(() => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation(() => ({ width: 360, height: 740, scale: 3, fontScale: SCALE }))
+  })
+  type Box = { width?: number; minWidth?: number; height?: number; minHeight?: number }
+  type Host = { type: string; props: Record<string, unknown>; parent: Host | null }
+  const styleOf = (n: unknown) =>
+    (StyleSheet.flatten((n as Host).props.style as never) ?? {}) as Record<string, unknown>
+  const size = (n: unknown) => {
+    const st = styleOf(n) as Box
+    return { width: st.width ?? st.minWidth ?? 0, height: st.height ?? st.minHeight ?? 0 }
+  }
+  /** The nearest View holding `n`. */
+  const viewAbove = (n: unknown) => {
+    let p = (n as Host).parent
+    while (p && p.type !== 'View') p = p.parent
+    if (!p) throw new Error('in no View')
+    return p
+  }
+  const tabular = (s: string, digit: number, mark: number) =>
+    [...s].reduce((n, ch) => n + (/[0-9]/.test(ch) ? digit : mark), 0)
+  const CAPTION_EMS: Record<string, number> = {
+    Open: 3.023,
+    High: 2.792,
+    Low: 2.464,
+    'Prev close': 6.797,
+    Volume: 4.599,
+    OI: 1.183,
+    'Avg price': 5.798,
+    'Last qty': 5.388,
+    'Last trade': 6.787,
+    'Lower circuit': 8.691,
+    'Upper circuit': 8.451,
+  }
+
+  // A hit slop reaches only as far as its parent's bounds, so each level is a 44 dp target of
+  // its own, inside a parent as tall (the v3 board's 28 dp segment sat in a 32 dp track with a hit
+  // slop past the track's edge; 0.5.1: 36 dp).
+  test('each level of the switch is a 44 dp target of its own, inside a parent as tall', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5) })
+    for (const id of ['depth-levels-5', 'depth-levels-20']) {
+      const target = screen.getByTestId(id)
+      const own = size(target)
+      expect([id, own.width >= 44, own.height >= 44]).toEqual([id, true, true])
+      expect([id, size(viewAbove(target)).height >= own.height]).toEqual([id, true])
+    }
+    // the board's look inside: the selected level's 28 dp segment, in the shared segmented look
+    const on = (screen.getByTestId('depth-levels-5') as unknown as { children: unknown[] })
+      .children[0]
+    expect(styleOf(on)).toMatchObject({
+      height: 28,
+      borderRadius: 4,
+      borderWidth: 1,
+      backgroundColor: '#401035',
+      borderColor: '#f94ad3',
+    })
+  })
+
+  test("the day's totals keep apart: each takes half the row and wraps its figure under its label", async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({ depth: book(5), totalBuyQty: 1234567890, totalSellQty: 987654321 })
+    const buy = screen.getByTestId('depth-total-buy')
+    expect(buy).toHaveTextContent('1,23,45,67,890')
+    const row = viewAbove(viewAbove(buy))
+    expect(styleOf(row)).toMatchObject({ flexDirection: 'row' })
+    const gap = styleOf(row).gap as number
+    expect(gap).toBeGreaterThanOrEqual(8)
+    const half = (BODY - gap) / 2
+    for (const [id, label] of [
+      ['depth-total-buy', 'Total buy qty'],
+      ['depth-total-sell', 'Total sell qty'],
+    ] as const) {
+      const value = screen.getByTestId(id)
+      const total = viewAbove(value)
+      expect(styleOf(total)).toMatchObject({ flex: 1, flexDirection: 'row', flexWrap: 'wrap' })
+      const v = styleOf(value)
+      expect(v).toMatchObject({ fontSize: 13, fontWeight: '500', marginLeft: 'auto' })
+      const valueWidth =
+        tabular(String((value.props as { children: unknown }).children), 0.639, 0.31) * 13 * SCALE
+      // "Total buy qty" is the wider label: 6.211 em at 12 sp
+      const labelWidth = 6.211 * 12 * SCALE
+      expect([label, labelWidth <= half, valueWidth <= half]).toEqual([label, true, true])
+    }
+  })
+
+  test('each quote figure and its label keep one line in their cell, two cells a row', async () => {
+    const h = await open('NSE', 'RELIANCE')
+    await h.tick({
+      ltp: 99999.95,
+      open: 99999.95,
+      high: 99999.95,
+      low: 99999.95,
+      close: 99999.95,
+      volume: 1234567890,
+      avgPrice: 99999.95,
+      lastQty: 12500000,
+      ltt: Date.UTC(2026, 11, 21, 9, 59, 59),
+      lowerCircuit: 89999.95,
+      upperCircuit: 109999.95,
+      depth: book(5),
+    })
+    const ids = ['open', 'high', 'low', 'prev-close', 'volume', 'avg', 'ltq', 'ltt', 'lc', 'uc']
+    for (const id of ids) {
+      const value = screen.getByTestId(`depth-${id}`)
+      const text = String((value.props as { children: unknown }).children)
+      const cell = viewAbove(value)
+      const width = size(cell).width
+      // the cell's caption over its figure
+      const label = (cell as unknown as { children: Host[] }).children[0] as Host
+      const caption = String(label.props.children)
+      expect(Object.keys(CAPTION_EMS)).toContain(caption)
+      expect(styleOf(value)).toMatchObject({ fontSize: 14 })
+      const valueWidth = 0.602 * text.length * 14 * SCALE
+      const labelWidth = (CAPTION_EMS[caption] as number) * 12 * SCALE
+      expect([id, text, valueWidth <= width, labelWidth <= width]).toEqual([id, text, true, true])
+      expect(2 * width).toBeLessThanOrEqual(BODY)
+    }
   })
 })
 

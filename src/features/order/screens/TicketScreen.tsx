@@ -52,6 +52,7 @@ import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Skeleton } from '~/ui/Skeleton'
+import { drawsOwnGrabber } from '~/ui/sheetGrabber'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
@@ -131,8 +132,8 @@ export function TicketScreen({ params }: { params: TicketParams }) {
 
 /**
  * The head of the v3 ticket: a 4 px rule in the side's colour (none for a ticket that cannot
- * trade), the grabber, the side and the symbol with the name and exchange under them, and the
- * close button.
+ * trade), the grabber (off iOS; iOS draws its own), the side and the symbol with the name and
+ * exchange under them, and the close button.
  */
 function OrderHead(p: {
   side?: Side
@@ -150,8 +151,11 @@ function OrderHead(p: {
       {sideColor ? (
         <View testID="ticket-head-rule" style={[styles.rule, { backgroundColor: sideColor }]} />
       ) : null}
+      {/* The grabber's room stays on iOS, which draws the sheet's own grabber (drawsOwnGrabber). */}
       <View style={styles.grabber}>
-        <View style={[styles.bar, { backgroundColor: v.lineStrong }]} />
+        {drawsOwnGrabber() ? (
+          <View testID="ticket-grabber" style={[styles.bar, { backgroundColor: v.lineStrong }]} />
+        ) : null}
       </View>
       <View testID="ticket-head" style={styles.head}>
         <View style={styles.headText}>
@@ -551,7 +555,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1, paddingTop: 8 },
   sheet: { flex: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: 'hidden' },
   rule: { height: 4 },
-  grabber: { alignItems: 'center', paddingTop: 6 },
+  // 6 over the 4 dp bar, kept when the system draws the grabber.
+  grabber: { height: 10, alignItems: 'center', paddingTop: 6 },
   bar: { width: 36, height: 4, borderRadius: 2 },
   head: {
     flexDirection: 'row',

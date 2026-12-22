@@ -4,13 +4,19 @@
 // phone is view only (its screen says why).
 // The v3 look is the board "Market depth" (Paper file "OpenAlgo Mobile v3", page "Instrument and
 // depth"): the level switch sits in a raised track with a bordered selected segment, the totals
-// sit on one row under the ladder, buy is blue and sell is orange.
+// sit on one row under the ladder, buy is blue and sell is orange. Departures: each level of the
+// switch is a 44 dp target around its 28 dp segment, so the switch's row is 44 high where the
+// board's track is 32; a total too long for its half wraps its figure under its label; the chosen
+// level takes the shared segmented look (src/ui/Segmented), the v3 rule for a selected choice,
+// where the board lifts it onto a lighter segment inside a line that read 1.08:1 (light) and
+// 1.28:1 (dark) on the track.
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { DepthLevels } from '~/core/realtime/protocol'
 import { useViewOnly } from '~/market/tradeAccess'
 import type { TicketParams } from '~/market/types'
 import { ErrorState } from '~/ui/ErrorState'
 import { fmtQty } from '~/ui/format'
+import { segmentInk } from '~/ui/Segmented'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -23,12 +29,11 @@ import { Ladder } from './Ladder'
 // "/ Live dark" a6X1, levels frame a6X4.r). The ladder's price colours come from the v3 trade
 // palette, which holds the same buy and sell values.
 export type DepthPanelLook = {
-  /** The level track's ground: raised in Live light, the surface in Live dark. */
+  /**
+   * The level track's ground: raised in Live light, the surface in Live dark. The chosen level on
+   * it is the shared segmented look (src/ui/Segmented).
+   */
   switchBg: string
-  /** The selected level segment's ground and its hairline. */
-  segOn: string
-  segOnBorder: string
-  text: string
   text2: string
   text3: string
   buy: string
@@ -37,9 +42,6 @@ export type DepthPanelLook = {
 
 const PANEL_LIGHT: DepthPanelLook = {
   switchBg: '#f6f6f6',
-  segOn: '#ffffff',
-  segOnBorder: '#e3e3e3',
-  text: '#0f0f0f',
   text2: '#525252',
   text3: '#6e6e6e',
   buy: '#1957d2',
@@ -48,9 +50,6 @@ const PANEL_LIGHT: DepthPanelLook = {
 
 const PANEL_DARK: DepthPanelLook = {
   switchBg: '#0a0a0a',
-  segOn: '#242424',
-  segOnBorder: '#3d3d3d',
-  text: '#f3f3f3',
   text2: '#ababab',
   text3: '#828282',
   buy: '#5ea1ff',
@@ -157,12 +156,16 @@ function LevelSwitch(p: {
   look: DepthPanelLook
 }) {
   const { look } = p
+  const { scheme } = useTheme()
   return (
     <View style={styles.switchRow}>
       <Text style={[styles.switchLabel, { color: look.text3 }]}>Levels</Text>
-      <View style={[styles.switch, { backgroundColor: look.switchBg }]}>
+      <View style={styles.switch}>
+        {/* the board's raised track, drawn behind the targets */}
+        <View pointerEvents="none" style={[styles.track, { backgroundColor: look.switchBg }]} />
         {p.choices.map((n) => {
           const on = n === p.value
+          const ink = segmentInk(scheme, on)
           return (
             <Pressable
               key={n}
@@ -170,20 +173,14 @@ function LevelSwitch(p: {
               accessibilityRole="button"
               accessibilityLabel={`${n} levels`}
               accessibilityState={{ selected: on }}
-              // the 28 dp segment grows to a 44 dp target with its hit slop
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               onPress={() => p.onChange(n)}
-              style={[
-                styles.segment,
-                {
-                  backgroundColor: on ? look.segOn : 'transparent',
-                  borderColor: on ? look.segOnBorder : 'transparent',
-                },
-              ]}
+              style={styles.target}
             >
-              <Text style={[styles.segmentText, { color: on ? look.text : look.text2 }]}>
-                {String(n)}
-              </Text>
+              <View style={[styles.segment, { backgroundColor: ink.fill, borderColor: ink.edge }]}>
+                <Text style={[styles.segmentText, { color: ink.text, fontWeight: ink.weight }]}>
+                  {String(n)}
+                </Text>
+              </View>
             </Pressable>
           )
         })}
@@ -195,14 +192,19 @@ function LevelSwitch(p: {
 const styles = StyleSheet.create({
   panel: { gap: 8 },
   totals: { flexDirection: 'row', gap: 12, paddingTop: 8 },
+  // a half each, the label and its figure on one line where they fit: else the figure wraps under
+  // the label, still at the right, so the two halves never run into each other (at 360 dp and font
+  // 1.3 a half is 158 dp, "Total buy qty" 97 and a 1,23,45,67,890 total 129)
   total: {
     flex: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     justifyContent: 'space-between',
+    columnGap: 8,
   },
   totalLabel: { fontSize: 12, lineHeight: 16 },
-  totalValue: { fontSize: 13, lineHeight: 20, fontWeight: '500' },
+  totalValue: { fontSize: 13, lineHeight: 20, fontWeight: '500', marginLeft: 'auto' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // the caps label of the board: 12 sp, medium, 0.06em tracking
   switchLabel: {
@@ -212,16 +214,19 @@ const styles = StyleSheet.create({
     letterSpacing: 0.72,
     textTransform: 'uppercase',
   },
-  // the raised track: 32 dp tall with 2 dp of padding around its segments
+  // 44 dp tall, so each level's whole 44 dp target lies inside it: a hit slop past a parent's
+  // bounds takes no touch (the board's 28 dp segments in a 32 dp track reached 44 only so)
   switch: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
-    height: 32,
-    padding: 2,
-    borderRadius: 6,
+    height: 44,
+    paddingHorizontal: 2,
   },
+  // the raised track: 32 dp tall, centred on the targets, 2 dp around its segments
+  track: { position: 'absolute', left: 0, right: 0, top: 6, bottom: 6, borderRadius: 6 },
+  // a level's target: 44 dp each way, its 28 dp segment across it
+  target: { minWidth: 44, height: 44, justifyContent: 'center' },
   segment: {
-    minWidth: 40,
     height: 28,
     paddingHorizontal: 11,
     alignItems: 'center',
@@ -229,5 +234,5 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
   },
-  segmentText: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  segmentText: { fontSize: 12, lineHeight: 16 },
 })

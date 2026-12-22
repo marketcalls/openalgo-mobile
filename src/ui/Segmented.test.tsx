@@ -4,7 +4,8 @@ import { Segmented, type SegmentedProps } from './Segmented'
 
 // Literal values from the Paper file "OpenAlgo Mobile v3" (component Ca1I, Segmented), pinned on
 // purpose: a token change must show up as a failing test, not pass silently. Translucent values are
-// the Paper's colour-mix percentages as #rrggbbaa: side edge at 40% is 66 in hex.
+// the Paper's colour-mix percentages as #rrggbbaa: side edge at 40% is 66 in hex. The selected
+// neutral segment is the shared segmented look (Segmented.look.test.ts), not the Paper's lift.
 const LIVE_LIGHT = {
   raised: '#f6f6f6',
   surface: '#ffffff',
@@ -14,6 +15,7 @@ const LIVE_LIGHT = {
   text: '#0f0f0f',
   text2: '#525252',
   accent: '#c003a0',
+  accentSoft: '#ffe6f7',
   buy: '#1957d2',
   sell: '#c14900',
   buySoft: '#e4efff',
@@ -31,6 +33,7 @@ const LIVE_DARK = {
   text: '#f3f3f3',
   text2: '#ababab',
   accent: '#f94ad3',
+  accentSoft: '#401035',
   buy: '#5ea1ff',
   sell: '#fe973b',
   buySoft: '#0e2648',
@@ -54,38 +57,40 @@ async function renderSegmented(props: Partial<SegmentedProps> = {}) {
 }
 
 describe('Segmented: Live light', () => {
-  it('default: raised track, surface selected segment with line edge, text and text2 labels', async () => {
+  it('default: raised track, the selected segment accent soft inside the accent with an accent label at 600, the others text2 at 500', async () => {
     const { root, seg, label } = await renderSegmented({ theme: 'light' })
     expect(root.backgroundColor).toBe(LIVE_LIGHT.raised)
     expect(root.height).toBe(28)
     expect(root.padding).toBe(2)
     expect(root.borderRadius).toBe(6)
     expect(root.opacity).toBe(1)
-    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.surface)
-    expect(seg(0).borderColor).toBe(LIVE_LIGHT.line)
-    expect(label(0).color).toBe(LIVE_LIGHT.text)
+    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.accentSoft)
+    expect(seg(0).borderColor).toBe(LIVE_LIGHT.accent)
+    expect(label(0).color).toBe(LIVE_LIGHT.accent)
+    expect(label(0).fontWeight).toBe('600')
     expect(seg(1).backgroundColor).toBe('transparent')
     expect(seg(1).borderColor).toBe('transparent')
     expect(label(1).color).toBe(LIVE_LIGHT.text2)
+    expect(label(1).fontWeight).toBe('500')
   })
 
-  it('canvas: surface track, selected segment raised', async () => {
+  it('canvas: surface track, the selected segment accent soft', async () => {
     const { root, seg } = await renderSegmented({ theme: 'light', ground: 'canvas' })
     expect(root.backgroundColor).toBe(LIVE_LIGHT.surface)
-    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.raised)
+    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.accentSoft)
   })
 
   it('onCanvas behaves as ground canvas', async () => {
     const { root, seg } = await renderSegmented({ theme: 'light', onCanvas: true })
     expect(root.backgroundColor).toBe(LIVE_LIGHT.surface)
-    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.raised)
+    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.accentSoft)
   })
 
-  it('overlay: the selected segment stays white on the raised track', async () => {
+  it('overlay: raised track, the selected segment accent soft inside the accent', async () => {
     const { root, seg } = await renderSegmented({ theme: 'light', ground: 'overlay' })
     expect(root.backgroundColor).toBe(LIVE_LIGHT.raised)
-    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.surface)
-    expect(seg(0).borderColor).toBe(LIVE_LIGHT.line)
+    expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.accentSoft)
+    expect(seg(0).borderColor).toBe(LIVE_LIGHT.accent)
   })
 
   it('tone buy: selected segment takes buy soft ground, buy text and a 40% buy edge', async () => {
@@ -93,6 +98,7 @@ describe('Segmented: Live light', () => {
     expect(seg(0).backgroundColor).toBe(LIVE_LIGHT.buySoft)
     expect(seg(0).borderColor).toBe(LIVE_LIGHT.buyEdge)
     expect(label(0).color).toBe(LIVE_LIGHT.buy)
+    expect(label(0).fontWeight).toBe('600')
   })
 
   it('tone sell: selected segment takes sell soft ground, sell text and a 40% sell edge', async () => {
@@ -116,32 +122,34 @@ describe('Segmented: Live light', () => {
 
   it('tone sides: a selected option past the second stays neutral', async () => {
     const { seg, label } = await renderSegmented({ theme: 'light', tone: 'sides', selected: 2 })
-    expect(seg(2).backgroundColor).toBe(LIVE_LIGHT.surface)
-    expect(label(2).color).toBe(LIVE_LIGHT.text)
+    expect(seg(2).backgroundColor).toBe(LIVE_LIGHT.accentSoft)
+    expect(label(2).color).toBe(LIVE_LIGHT.accent)
   })
 })
 
 describe('Segmented: Live dark', () => {
-  it('default: raised track, surface selected segment with line edge', async () => {
+  it('default: raised track, the selected segment accent soft inside the accent with an accent label at 600', async () => {
     const { root, seg, label } = await renderSegmented({ theme: 'dark' })
     expect(root.backgroundColor).toBe(LIVE_DARK.raised)
-    expect(seg(0).backgroundColor).toBe(LIVE_DARK.surface)
-    expect(seg(0).borderColor).toBe(LIVE_DARK.line)
-    expect(label(0).color).toBe(LIVE_DARK.text)
+    expect(seg(0).backgroundColor).toBe(LIVE_DARK.accentSoft)
+    expect(seg(0).borderColor).toBe(LIVE_DARK.accent)
+    expect(label(0).color).toBe(LIVE_DARK.accent)
+    expect(label(0).fontWeight).toBe('600')
     expect(label(1).color).toBe(LIVE_DARK.text2)
+    expect(label(1).fontWeight).toBe('500')
   })
 
-  it('overlay: track drops to surface, selected segment lifts to pressed with a lineStrong edge', async () => {
+  it('overlay: track drops to surface, the selected segment accent soft inside the accent', async () => {
     const { root, seg } = await renderSegmented({ theme: 'dark', ground: 'overlay' })
     expect(root.backgroundColor).toBe(LIVE_DARK.surface)
-    expect(seg(0).backgroundColor).toBe(LIVE_DARK.pressed)
-    expect(seg(0).borderColor).toBe(LIVE_DARK.lineStrong)
+    expect(seg(0).backgroundColor).toBe(LIVE_DARK.accentSoft)
+    expect(seg(0).borderColor).toBe(LIVE_DARK.accent)
   })
 
-  it('canvas: surface track, selected segment raised', async () => {
+  it('canvas: surface track, the selected segment accent soft', async () => {
     const { root, seg } = await renderSegmented({ theme: 'dark', ground: 'canvas' })
     expect(root.backgroundColor).toBe(LIVE_DARK.surface)
-    expect(seg(0).backgroundColor).toBe(LIVE_DARK.raised)
+    expect(seg(0).backgroundColor).toBe(LIVE_DARK.accentSoft)
   })
 
   it('tone buy: buy soft ground and buy text', async () => {
@@ -175,7 +183,9 @@ describe('Segmented: sizes', () => {
       expect(seg(0).borderRadius).toBe(4)
       expect(label(0).fontSize).toBe(fontSize)
       expect(label(0).lineHeight).toBe(lineHeight)
-      expect(label(0).fontWeight).toBe('500')
+      // the selected label at 600, the others at 500
+      expect(label(0).fontWeight).toBe('600')
+      expect(label(1).fontWeight).toBe('500')
     },
   )
 })

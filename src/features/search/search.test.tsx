@@ -783,7 +783,10 @@ describe('SearchScreen', () => {
         minHeight: 60,
       })
       expect(within(row).getByText('NIFTY')).toHaveStyle({ color: L.text })
-      expect(within(row).getByText('NIFTY 50 · NSE_INDEX')).toHaveStyle({ color: L.text3 })
+      // the line under it in text 3: the name, then the exchange, drawn apart so only the name is cut
+      expect(row).toHaveTextContent(/NIFTY 50 · NSE_INDEX/)
+      expect(within(row).getByText('NIFTY 50')).toHaveStyle({ color: L.text3 })
+      expect(within(row).getByText('· NSE_INDEX')).toHaveStyle({ color: L.text3 })
       // the Quote only tag reads in text 2; the toggle is a 44 square hit area
       expect(within(row).getByText('Quote only')).toHaveStyle({ color: L.text2 })
       expect(screen.getByTestId('search-toggle-NSE_INDEX-NIFTY')).toHaveStyle({

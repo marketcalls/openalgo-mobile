@@ -99,7 +99,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     justifyContent: 'center',
     alignItems: 'center',
-    height: 20,
+    // the board's 20 at least; at a larger OS font scale the tag grows with its label, never cuts it
+    minHeight: 20,
     paddingHorizontal: 6,
     borderRadius: 4,
     borderWidth: 1,

@@ -3,7 +3,7 @@
 // different fields, so each figure shows only when the quote carries it; an index trades nothing
 // of its own, so it shows no volume, average or last trade. It reads the quote the sheet's one
 // subscription brings (ruling 31).
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { istClock } from '~/core/realtime/marketHours'
 import { type Quote, quoteKey } from '~/core/realtime/protocol'
 import { useFeedStale, useQuote } from '~/core/realtime/useQuote'
@@ -23,6 +23,14 @@ const QUOTE_LIGHT = { line: '#e3e3e3', label: '#6e6e6e', value: '#0f0f0f' } as c
 export function quoteLook(scheme: Scheme) {
   return scheme === 'dark' ? QUOTE_DARK : QUOTE_LIGHT
 }
+
+/**
+ * A figure's cell: the board's 126 dp, wider at a larger OS font so the widest label (LOWER CIRCUIT,
+ * 104 dp at 1.0) and figure (a 14-character volume or OI, 1,23,45,67,890: 104 dp at 1.0) keep one
+ * line, as the depth page's do (the same 120 dp a scale). At 360 dp and font 1.3 a cell is 156 dp,
+ * two to a row; the board's 126 held neither the label (136 dp) nor the volume (135).
+ */
+const cellWidth = (fontScale: number) => Math.max(126, Math.ceil(120 * fontScale))
 
 type Figure = { id: string; label: string; value: string }
 
@@ -65,13 +73,14 @@ export function QuoteDetails({ exchange, symbol }: { exchange: string; symbol: s
   const active = useScreenActive()
   const q = useQuote(quoteKey(exchange, symbol), active)
   const stale = useFeedStale()
+  const cell = { width: cellWidth(useWindowDimensions().fontScale) }
   return (
     <View
       testID="inst-quote-details"
       style={[styles.grid, { borderTopColor: v.line, opacity: stale ? 0.5 : 1 }]}
     >
       {figures(q, usesLots(exchange), !isQuoteOnly(exchange)).map((f) => (
-        <View key={f.id} style={styles.cell}>
+        <View key={f.id} style={[styles.cell, cell]}>
           <Text style={[styles.label, { color: v.label }]}>{f.label}</Text>
           <Text testID={`inst-q-${f.id}`} style={[styles.value, { color: v.value }]}>
             {f.value}
@@ -82,8 +91,8 @@ export function QuoteDetails({ exchange, symbol }: { exchange: string; symbol: s
   )
 }
 
-// The board's layout: a hairline above, three figures to a row at 126px, 12px between rows; a label
-// in the 12px caption (uppercase, 0.06em, medium) over its figure in 14px mono.
+// The board's layout: a hairline above, three figures to a row at 126px (cellWidth), 12px between
+// rows; a label in the 12px caption (uppercase, 0.06em, medium) over its figure in 14px mono.
 const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
@@ -92,7 +101,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingTop: 12,
   },
-  cell: { width: 126, flexShrink: 0, gap: 2 },
+  cell: { flexShrink: 0, gap: 2 },
   label: {
     fontSize: 12,
     lineHeight: 16,

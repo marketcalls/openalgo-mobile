@@ -1,6 +1,14 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native'
-import { Alert, type AlertButton, BackHandler, Linking, Pressable, StyleSheet } from 'react-native'
+import {
+  Alert,
+  type AlertButton,
+  BackHandler,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+} from 'react-native'
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import OrdersTab from '~/app/(app)/(tabs)/orders'
 import ModifyOrderRoute from '~/app/(app)/order/[id]/modify'
@@ -27,6 +35,7 @@ import { CHECKING } from '~/market/orders/outcome'
 import { CONFIRM_FAILED, liveSurpriseText } from '~/market/orders/submit'
 import { VIEW_ONLY_REASON } from '~/market/tradeAccess'
 import { TradingProvider } from '~/market/trading'
+import { segmentedLook } from '~/ui/Segmented'
 import { ToastHost } from '~/ui/Toast'
 import funds from '../../../test/fixtures/openalgo-docs/funds.json'
 import symbolNse from '../../../test/fixtures/openalgo-docs/symbol-nse.json'
@@ -1148,14 +1157,59 @@ describe('modify', () => {
     expect(flat('modify-head-side')).toMatchObject({ color: look.buy, fontSize: 18 })
     expect(screen.getByTestId('modify-price').props.accessibilityLabel).toBe('Price')
     expect(flat('modify-price')).toMatchObject({ color: look.text, fontSize: 14 })
+    // the chosen type in the shared segmented look, unmistakable beside the bare ones
+    const { chosen, other } = segmentedLook('dark')
+    const word = (id: string, label: string) =>
+      StyleSheet.flatten(within(screen.getByTestId(id)).getByText(label).props.style)
     expect(flat('modify-type-LIMIT')).toMatchObject({
-      backgroundColor: look.lifted,
-      borderColor: look.liftedEdge,
+      backgroundColor: chosen.fill,
+      borderColor: chosen.edge,
       minHeight: 40,
+    })
+    expect(word('modify-type-LIMIT', 'LIMIT')).toMatchObject({
+      color: chosen.text,
+      fontWeight: '600',
+    })
+    expect(flat('modify-type-MARKET')).toMatchObject({
+      backgroundColor: other.fill,
+      borderColor: other.edge,
+      minHeight: 40,
+    })
+    expect(word('modify-type-MARKET', 'MARKET')).toMatchObject({
+      color: other.text,
+      fontWeight: '500',
     })
     expect(flat('modify-ltp')).toMatchObject({ color: look.text2 })
     expect(disabled('modify-confirm')).toBe(false)
     expect(flat('modify-confirm')).toMatchObject({ backgroundColor: look.buy, minHeight: 48 })
+  })
+
+  // The route asks for the system's grabber (sheetGrabberVisible, src/app/(app)/_layout.tsx),
+  // which only iOS draws: the sheet's own bar shows only on Android, so iOS never shows two.
+  test.each([
+    ['ios', false],
+    ['android', true],
+  ] as const)("%s: the sheet's own grabber only where the system draws none", async (os, own) => {
+    jest.replaceProperty(Platform, 'OS', os)
+    await setup()
+    await show(['orders'])
+    await openModify('A1')
+    expect(screen.getByTestId('modify-head-rule')).toBeTruthy()
+    // any grabber-sized bar, testID or not
+    const bars = screen.container.queryAll((n) => {
+      const s = StyleSheet.flatten(n.props.style) ?? {}
+      return s.width === 36 && s.height === 4
+    })
+    expect(bars).toHaveLength(own ? 1 : 0)
+    if (!own) {
+      expect(screen.queryByTestId('modify-grabber')).toBeNull()
+      return
+    }
+    expect(StyleSheet.flatten(screen.getByTestId('modify-grabber').props.style)).toMatchObject({
+      width: 36,
+      height: 4,
+      backgroundColor: modifySheetLook('dark').lineStrong,
+    })
   })
 
   test('a view-only phone (a modify link from the chart): Modify order is disabled, with the reason', async () => {

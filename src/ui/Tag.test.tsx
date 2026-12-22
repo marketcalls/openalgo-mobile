@@ -242,7 +242,9 @@ describe('Tag: every variant and ground combination', () => {
     ),
   )('renders $theme $tone $variant on $ground', async ({ theme, tone, variant, ground }) => {
     const { box, label } = await renderTag({ label: 'X', theme, tone, variant, ground })
-    expect(box.height).toBe(20)
+    // at least the board's 20, never capped: at a larger OS font scale the tag grows with its label
+    expect(box.minHeight).toBe(20)
+    expect(box.height).toBeUndefined()
     expect(box.paddingHorizontal).toBe(6)
     expect(box.borderRadius).toBe(4)
     expect(box.flexShrink).toBe(0)
@@ -252,6 +254,28 @@ describe('Tag: every variant and ground combination', () => {
     expect(typeof box.backgroundColor).toBe('string')
     expect(typeof label.color).toBe('string')
   })
+})
+
+// The label is never clipped (review 2026-12-21: a fixed 20 high box held the 16 line and its 1 px
+// edges at 1.0, 18 in all, but at the OS font scale 1.3 the line is 20.8 and the label, 22.8 with
+// the edges, was cut). RNTL lays nothing out, so the box is reckoned from its style: the label's
+// line at the scale and the edge above and below.
+describe.each([1, 1.3])('Tag at the OS font scale %s', (scale) => {
+  it.each(VARIANTS)(
+    '%s: the box holds its whole label, and is the board 20 high at 1.0',
+    async (variant) => {
+      const { box, label } = await renderTag({ label: 'NSE', theme: 'light', variant })
+      // the label's line at the scale, and the edge above and below: 18 at 1.0, 22.8 at 1.3
+      const content = (label.lineHeight as number) * scale + 2 * (box.borderWidth as number)
+      // no fixed or capped height clips the label: the box takes the larger of its least and its label
+      expect(box.height).toBeUndefined()
+      expect(box.maxHeight).toBeUndefined()
+      expect(box.minHeight).toBe(20)
+      const drawn = Math.max(box.minHeight as number, content)
+      // at 1.0 the label fits the board's 20, so the tag keeps the board's height; at 1.3 it grows
+      expect(drawn).toBeCloseTo(scale === 1 ? 20 : 22.8, 5)
+    },
+  )
 })
 
 describe('Tag: mono and sans', () => {

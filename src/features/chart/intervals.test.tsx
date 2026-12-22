@@ -1,6 +1,10 @@
 // The interval sheet and the phone's stars (0.3.0 design 8.6).
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native'
-import { AddIntervalSheet, COUNT_HINT } from './components/AddIntervalSheet'
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react-native'
+import { StyleSheet, TextInput } from 'react-native'
+import { usePrefs } from '~/core/config/prefs'
+import { segmentedLook } from '~/ui/Segmented'
+import { ThemeProvider } from '~/ui/theme'
+import { AddIntervalSheet, addIntervalSheetLook, COUNT_HINT } from './components/AddIntervalSheet'
 import { IntervalSheet } from './components/IntervalSheet'
 import { useIntervalStars } from './hooks/useIntervalStars'
 
@@ -138,4 +142,113 @@ test("the add dialog: a whole number and a unit make the web's code; a number it
   expect(onClose).toHaveBeenCalledTimes(1)
   await r.rerender(<AddIntervalSheet seconds onAdd={onAdd} onClose={onClose} />)
   expect(screen.getByText('Sec')).toBeTruthy()
+})
+
+// The Segmented's white lift read 1.08:1 on the raised track in Live light: Min and Hour barely
+// differed.
+test.each(['light', 'dark'] as const)(
+  'the add dialog, Live %s: the chosen unit is unmistakable: the shared segmented look, the others bare',
+  async (scheme) => {
+    const before = usePrefs.getState().theme
+    usePrefs.setState({ theme: scheme })
+    try {
+      await render(
+        <ThemeProvider>
+          <AddIntervalSheet seconds onAdd={jest.fn()} onClose={jest.fn()} />
+        </ThemeProvider>,
+      )
+      const { chosen, other } = segmentedLook(scheme)
+      const expectInk = (unit: string, word: string, on: boolean) => {
+        const target = screen.getByTestId(unit)
+        const plate = (target as unknown as { children: { props: { style: unknown } }[] })
+          .children[0]
+        const ink = on ? chosen : other
+        expect([unit, target.props.accessibilityState]).toEqual([
+          unit,
+          { selected: on, checked: on },
+        ])
+        expect([unit, StyleSheet.flatten(plate?.props.style as never)]).toMatchObject([
+          unit,
+          { backgroundColor: ink.fill, borderColor: ink.edge },
+        ])
+        expect([
+          unit,
+          StyleSheet.flatten(within(target).getByText(word).props.style),
+        ]).toMatchObject([unit, { color: ink.text, fontWeight: ink.weight }])
+      }
+      expectInk('minutes', 'Min', true)
+      expectInk('hours', 'Hour', false)
+      expectInk('seconds', 'Sec', false)
+      await fireEvent.press(screen.getByTestId('hours'))
+      expectInk('hours', 'Hour', true)
+      expectInk('minutes', 'Min', false)
+    } finally {
+      usePrefs.setState({ theme: before })
+    }
+  },
+)
+
+// At 0.5.1 a number the dialog refuses was said in the loss red; the redesign drew it in text 2,
+// so an error no longer looked like one.
+test.each([
+  ['light', '#cd1622'],
+  ['dark', '#ff5e5e'],
+] as const)(
+  'the add dialog, Live %s: a number it refuses says why in the loss red (%s); the interval it makes stays quiet',
+  async (scheme, loss) => {
+    const before = usePrefs.getState().theme
+    usePrefs.setState({ theme: scheme })
+    try {
+      await render(
+        <ThemeProvider>
+          <AddIntervalSheet seconds={false} onAdd={jest.fn()} onClose={jest.fn()} />
+        </ThemeProvider>,
+      )
+      const { text2 } = addIntervalSheetLook(scheme)
+      const preview = () => screen.getByTestId('interval-add-preview')
+      const colour = () => StyleSheet.flatten(preview().props.style).color
+      expect(colour()).toBe(text2)
+      await fireEvent.changeText(screen.getByTestId('interval-add-count'), '0')
+      expect(preview().props.children).toBe(COUNT_HINT)
+      expect(colour()).toBe(loss)
+      await fireEvent.changeText(screen.getByTestId('interval-add-count'), '7')
+      expect(preview().props.children).toBe('7 minutes')
+      expect(colour()).toBe(text2)
+    } finally {
+      usePrefs.setState({ theme: before })
+    }
+  },
+)
+
+// The number's digits sit on a 20 dp line inside its 44 dp box, and only that line took a touch:
+// the whole box takes it, and puts the keyboard on the number.
+test('the add dialog: the whole Number box, at least 44 dp tall at the font scale 1.0 and 1.3, takes a touch and focuses the number', async () => {
+  const proto = (TextInput as unknown as { prototype: { focus(): void } }).prototype
+  const focus = jest.spyOn(proto, 'focus')
+  try {
+    await render(<AddIntervalSheet seconds onAdd={jest.fn()} onClose={jest.fn()} />)
+    const field = screen.getByTestId('interval-add-count-field')
+    const input = screen.getByTestId('interval-add-count')
+    // the box holds the number, and the box is the target
+    expect(within(field).getByTestId('interval-add-count')).toBe(input)
+    const box = StyleSheet.flatten(field.props.style)
+    const line = StyleSheet.flatten(input.props.style).lineHeight as number
+    for (const scale of [1, 1.3]) {
+      const height = Math.max(
+        box.minHeight as number,
+        line * scale + 2 * (box.borderWidth as number),
+      )
+      expect([scale, height >= 44]).toEqual([scale, true])
+    }
+    // a screen reader still finds the number field itself, named Number, and no second stop
+    expect(field.props.accessible).toBe(false)
+    expect(input.props.accessibilityLabel).toBe('Number')
+    focus.mockClear()
+    await fireEvent.press(field)
+    expect(
+      focus.mock.contexts.map((c) => (c as { props: { testID?: string } }).props.testID),
+    ).toEqual(['interval-add-count'])
+  } finally {
+    focus.mockRestore()
+  }
 })

@@ -3,17 +3,43 @@ import { type Scheme, useTheme, withAlpha } from './theme'
 import { tokens } from './v3-tokens'
 
 // Paper "Segmented" (component Ca1I, OpenAlgo Mobile v3). Display only: the Paper has no press
-// behaviour, so the segments take no callbacks here.
+// behaviour, so the segments take no callbacks here. The chosen segment takes the shared look below
+// (segmentedLook), as every segmented choice in the app does, not the Paper's lift.
 
 export type SegmentedTone = 'neutral' | 'buy' | 'sell' | 'sides'
 
 /**
- * The ground the control sits on. surface: raised track, selected segment surface (the spec default).
- * canvas: surface track, selected raised. overlay (dialogs, sheets, popovers): the selected segment is
- * always lighter than its track. In Live dark the track drops to surface and the selected segment lifts
- * to pressed with a lineStrong edge; Live light keeps the white segment on the raised track.
+ * The ground the control sits on, which sets the track. surface: raised track (the spec default).
+ * canvas: surface track. overlay (dialogs, sheets, popovers): in Live dark the track drops to the
+ * surface; Live light keeps the raised track. The selected segment is the same on every ground.
  */
 export type SegmentedGround = 'surface' | 'canvas' | 'overlay'
+
+/** A segment's ground, its edge, its word and the word's weight. */
+export type SegmentInk = { fill: string; edge: string; text: string; weight: '500' | '600' }
+
+/**
+ * The chosen and the other segments of a choice of a few: one look for every segmented choice in
+ * the app (the ticket's product and type, the modify sheet's type, the GTT ticket's type, the
+ * custom interval's unit, the depth's levels, and Segmented itself). The chosen one follows the v3
+ * rule for a selected choice (the registry's flagged decision "Selected chips: accent-soft fill,
+ * accent border and text"), its word at 600: the accent edge holds 3:1 on the raised and the
+ * surface tracks (5.17 and 5.58:1 light, 6.15 and 6.55:1 dark), so beside the bare segments, and
+ * the accent word 4.5:1 on the accent soft (4.76:1 light, 5.17:1 dark). The Paper's lift alone, a
+ * lighter segment inside a line, read 1.07 to 1.28:1 on its track. The others stay bare on the
+ * track, their words in text 2 at 500 (7.23:1 or more).
+ */
+export function segmentedLook(scheme: Scheme): { chosen: SegmentInk; other: SegmentInk } {
+  const r = tokens.roles[scheme]
+  return {
+    chosen: { fill: r.accentSoft, edge: r.accent, text: r.accent, weight: '600' },
+    other: { fill: 'transparent', edge: 'transparent', text: r.text2, weight: '500' },
+  }
+}
+
+/** One segment's look: the chosen one's, or the others'. */
+export const segmentInk = (scheme: Scheme, on: boolean): SegmentInk =>
+  segmentedLook(scheme)[on ? 'chosen' : 'other']
 
 export type SegmentedProps = {
   /** Live light or Live dark. Unset, the app's resolved scheme. */
@@ -61,8 +87,6 @@ export function Segmented({
   const g: SegmentedGround = onCanvas ? 'canvas' : ground
   const deep = g === 'overlay' && scheme !== 'light'
   const track = g === 'canvas' || deep ? r.surface : r.raised
-  const lifted = g === 'canvas' ? r.raised : deep ? r.pressed : r.surface
-  const edge = deep ? r.lineStrong : r.line
 
   // The side the selected segment takes, if any.
   const sideOf = (i: number): 'buy' | 'sell' | '' => {
@@ -87,10 +111,11 @@ export function Segmented({
     >
       {options.map((option, i) => {
         const on = i === selected
+        const ink = segmentInk(scheme, on)
         const side = on ? sideOf(i) : ''
         const sideColor = side === 'buy' ? r.buy : side === 'sell' ? r.sell : ''
         const sideSoft = side === 'buy' ? r.buySoft : side === 'sell' ? r.sellSoft : ''
-        const textColor = on ? (side ? sideColor : r.text) : r.text2
+        const textColor = side ? sideColor : ink.text
         return (
           <View
             key={option}
@@ -100,18 +125,17 @@ export function Segmented({
               {
                 flex: stretch ? 1 : undefined,
                 paddingHorizontal: size >= 32 ? 11 : 7,
-                backgroundColor: on ? (side ? sideSoft : lifted) : 'transparent',
-                borderColor: on ? (side ? withAlpha(sideColor, 0.4) : edge) : 'transparent',
+                backgroundColor: side ? sideSoft : ink.fill,
+                borderColor: side ? withAlpha(sideColor, 0.4) : ink.edge,
               },
             ]}
           >
             <Text
               numberOfLines={1}
               style={[
-                styles.label,
                 mono && styles.monoLabel,
                 big ? styles.labelBig : styles.labelSmall,
-                { color: textColor },
+                { color: textColor, fontWeight: ink.weight },
               ]}
             >
               {option}
@@ -146,9 +170,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 4,
     borderWidth: 1,
-  },
-  label: {
-    fontWeight: '500',
   },
   monoLabel: {
     fontFamily: MONO_FONT,

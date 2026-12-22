@@ -13,14 +13,21 @@
 // its parts, has the last price 16 mono (500) and the change 12 mono, both green on a day up, red
 // on a day down and the text colour when flat; the mode as a 20 dp plate, radius 4, its word 12
 // mono (500) spaced 0.06 em (LIVE on the ink fill, ANALYZE in the accent on the accent soft plate
-// inside a dashed accent edge); and One-tap as a 20 dp tag, radius 4, 12 (500) in the warning
-// colour on the warning soft plate. Departures, each to keep what the line already promised:
+// inside a dashed accent edge; LIVE is red here, see below); and One-tap as a 20 dp tag, radius
+// 4, 12 (500) in the warning colour on the warning soft plate. Departures, each to keep what the
+// line already promised:
 // - Back keeps its 44 dp target (the board's is 40), centred where the board's sits, so the rows
 //   keep the board's places.
 // - In Live light the One-tap chip takes the v3 Tag's solid warning form (the on-fill word on the
 //   warning fill, 5.17:1): the board's warning word on its soft plate reads 4.47:1.
 // - The plates are at least 20 dp high rather than exactly 20, so a word grown by the OS font
 //   (to 1.3, ux-bar G9) is not clipped.
+// - LIVE is red, the app's danger tone (src/ui/Badge: the loss fill, its word on-fill), as
+//   StatusBadges, the review and the leg sheet draw it, where the board puts it on the ink fill:
+//   on a screen that places an order in one tap, LIVE reads as it does everywhere else (review
+//   2026-12-21). Its word reads 5.62:1 in Live light and 6.61:1 in Live dark.
+// - A long symbol shrinks to fit and, past the least size it may take, is cut in the middle, never
+//   at its tail: an option's strike and its CE or PE stay in view (review 2026-12-21).
 import type { JSX, ReactNode } from 'react'
 import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
@@ -41,6 +48,11 @@ const MAX_SCALE = OVERLAY_MAX_SCALE
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+/**
+ * The least a long symbol shrinks to (iOS honours it; Android shrinks as far as it must): at the
+ * OS font's 1.3, a 24-letter option symbol in full beside an exchange on a 360 dp phone.
+ */
+const SYMBOL_MIN_SCALE = 0.7
 
 /** The overlay line's colours for one look: literal copies of the board's values. */
 export type ChartOverlayLook = {
@@ -50,12 +62,10 @@ export type ChartOverlayLook = {
   text3: string
   /** The price and change on a day up. */
   profit: string
-  /** The price and change on a day down. */
+  /** The price and change on a day down; the LIVE plate and its edge (see above). */
   loss: string
-  /** The LIVE plate and its edge. */
-  ink: string
   /** LIVE's word. */
-  onInk: string
+  onFill: string
   /** ANALYZE's word and its dashed edge. */
   accent: string
   /** ANALYZE's plate. */
@@ -74,8 +84,7 @@ const CHART_OVERLAY_LIGHT: ChartOverlayLook = {
   text3: '#6e6e6e',
   profit: '#007a34',
   loss: '#cd1622',
-  ink: '#0f0f0f',
-  onInk: '#fcfcfc',
+  onFill: '#ffffff',
   accent: '#c003a0',
   accentSoft: '#ffe6f7',
   // the Tag's solid warning form: the board's soft one (#976200 on #fbeec9) reads 4.47:1
@@ -88,8 +97,7 @@ const CHART_OVERLAY_DARK: ChartOverlayLook = {
   text3: '#828282',
   profit: '#3ddf7d',
   loss: '#ff5e5e',
-  ink: '#f3f3f3',
-  onInk: '#0a0a0a',
+  onFill: '#0a0a0a',
   accent: '#f94ad3',
   accentSoft: '#401035',
   oneTapPlate: '#3a2c01',
@@ -106,13 +114,16 @@ export function changeInk(sign: number, look: ChartOverlayLook): string {
   return sign > 0 ? look.profit : sign < 0 ? look.loss : look.text
 }
 
-/** The mode plate's colours: LIVE on the ink fill, ANALYZE on the accent soft plate. */
+/**
+ * The mode plate's colours: LIVE red (the loss fill, its word on-fill: the Badge's danger tone, as
+ * StatusBadges draws LIVE), ANALYZE on the accent soft plate.
+ */
 export function modePlate(
   mode: 'live' | 'analyze',
   look: ChartOverlayLook,
 ): { plate: string; edge: string; edgeStyle: 'solid' | 'dashed'; ink: string } {
   return mode === 'live'
-    ? { plate: look.ink, edge: look.ink, edgeStyle: 'solid', ink: look.onInk }
+    ? { plate: look.loss, edge: look.loss, edgeStyle: 'solid', ink: look.onFill }
     : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
 }
 
@@ -154,6 +165,9 @@ export function ChartOverlay(p: {
           <Text
             testID="chart-overlay-symbol"
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={SYMBOL_MIN_SCALE}
+            ellipsizeMode="middle"
             maxFontSizeMultiplier={MAX_SCALE}
             style={[styles.symbol, { color: look.text }]}
           >

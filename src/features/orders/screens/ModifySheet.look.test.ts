@@ -1,3 +1,4 @@
+import { segmentedLook } from '~/ui/Segmented'
 import { tokens } from '~/ui/v3-tokens'
 import { modifySheetLook } from './ModifySheet'
 
@@ -37,8 +38,18 @@ describe('the modify sheet stays readable', () => {
     'Live %s: the types reach 4.5:1 on the track, the chosen one on its own ground',
     (scheme) => {
       const look = modifySheetLook(scheme)
+      const { chosen, other } = segmentedLook(scheme)
       expect(contrast(look.text2, look.track)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(look.text, look.lifted)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(other.text, look.track)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(chosen.text, chosen.fill)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
+
+  test.each(['light', 'dark'] as const)(
+    "Live %s: the chosen type's edge reaches 3:1 on the track, so beside the bare types (WCAG 1.4.11)",
+    (scheme) => {
+      const look = modifySheetLook(scheme)
+      expect(contrast(segmentedLook(scheme).chosen.edge, look.track)).toBeGreaterThanOrEqual(3)
     },
   )
 })
@@ -59,8 +70,6 @@ describe('the v3 modify sheet look', () => {
       edge: '#636363',
       raised: '#131313',
       track: '#0a0a0a',
-      lifted: '#242424',
-      liftedEdge: '#3d3d3d',
       text: '#f3f3f3',
       text2: '#ababab',
       text3: '#828282',
@@ -79,8 +88,6 @@ describe('the v3 modify sheet look', () => {
       edge: '#808080',
       raised: '#f6f6f6',
       track: '#f6f6f6',
-      lifted: '#ffffff',
-      liftedEdge: '#e3e3e3',
       text: '#0f0f0f',
       text2: '#525252',
       text3: '#6e6e6e',
@@ -102,10 +109,9 @@ describe('the v3 modify sheet look', () => {
         lineStrong: r.lineStrong,
         edge: r.edge,
         raised: r.raised,
-        // on the overlay the dark track drops to the surface and the chosen type lifts to pressed
+        // on the overlay the dark track drops to the surface; the chosen type is the shared
+        // segmented look (src/ui/Segmented)
         track: dark ? r.surface : r.raised,
-        lifted: dark ? r.pressed : r.surface,
-        liftedEdge: dark ? r.lineStrong : r.line,
         text: r.text,
         text2: r.text2,
         text3: r.text3,
