@@ -60,10 +60,14 @@
 // - Refresh's glyph is the text colour while it can refresh, where the board draws it in text 2:
 //   beside the held glyph in text 3, text 2 read only 1.53:1 (light) and 1.67:1 (dark) apart from
 //   it; the text colour is 3.76:1 and 3.46:1 apart (review 2026-12-22).
-// - The header row keeps its title whole on a 360 dp phone at the OS font's 1.0 and 1.3 beside
-//   either plate and each feed's tag (review 2026-12-22: at 1.3 beside ANALYZE the title was cut):
-//   the plate's and the tags' words grow with the OS font only to 1.15, and where the row is still
-//   too narrow its words shrink as headerFit says, the title first, none under 12 dp.
+// - The header row keeps its title whole on a 360 and a 320 dp phone at the OS font's 1.0, 1.3 and
+//   2.0 beside either plate and each feed's tag (review 2026-12-22: at 1.3 beside ANALYZE the title
+//   was cut, and at 320 dp it was cut with every word at its floor): the plate's and the tags'
+//   words grow with the OS font only to 1.15, and where the row is still too narrow its words
+//   shrink as headerFit says, the title first, none under 12 dp. Where even that would not hold
+//   the widest feed's tag ("Feed: connecting"), as on a 320 dp phone beside a plate, the feed's tag
+//   takes a line of its own under the row, 16 dp in as the status line, whichever the feed, so the
+//   header never moves as the feed changes.
 // - The glyphs are the platform's (SF Symbols, Material Symbols) standing in for the kit's Lucide
 //   "chevron-left", "refresh-cw" and "triangle-alert"; Paper sets Mona Sans and Geist Mono, which
 //   the app does not bundle: the system face and the platform mono stand in.
@@ -101,6 +105,7 @@ import type { ArbPair } from '~/market/arbitrage/universe'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
 import { Button } from '~/ui/Button'
 import { EmptyState } from '~/ui/EmptyState'
+import { drawnScale } from '~/ui/fitText'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -146,7 +151,8 @@ const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 // The header row's measures (the board's): Back and Refresh 44 dp squares, 6 dp between the parts
 // and 4 at the end; the plate and the tags 6 dp at the sides inside a 1 dp edge, the plate's word
-// spaced 0.06 em of its 12; the title 18 sp, the plate's and the tags' words 12.
+// spaced 0.06 em of its 12 (Android scales the spacing by the full OS font scale, past the word's
+// own bound; iOS does not scale it); the title 18 sp, the plate's and the tags' words 12.
 const ICON_BUTTON = 44
 const HEAD_GAP = 6
 const HEAD_END = 4
@@ -297,16 +303,25 @@ export const refreshInk = (ready: boolean, look: ArbitrageScreenLook): string =>
 
 /** The feed tag's words (connOf's), one per state of the feed. */
 type FeedLabel = keyof typeof FEED_EMS
-/** The header row's type sizes (sp, before the OS font scale): the title's; the plate's and the tag's words'. */
-export type HeaderFit = { title: number; tag: number }
+/** The widest feed tag's word, in ems: the row keeps a place for it, whichever the feed. */
+const WIDEST_FEED_EM = Math.max(...Object.values(FEED_EMS))
+/**
+ * The header row's type sizes (sp, before the OS font scale): the title's; the plate's and, in the
+ * row, the feed tag's words'. `tagUnder`: the feed's tag is on a line of its own under the row, at
+ * the board's 12.
+ */
+export type HeaderFit = { title: number; tag: number; tagUnder: boolean }
 
 /**
  * The sizes that keep the header row's words whole in `width` dp at the OS font scale: the board's
  * 18 and 12 where they fit, grown by the OS font (the title to 1.3, the plate's and the tag's words
  * to 1.15). Else the title shrinks to 16 dp, then the plate's and the tag's words to the board's 12
- * dp, then the title to 12 dp, never smaller than they (ArbitrageScreen.fit.test.tsx). React Native
- * draws no smaller text to fit on its own (it ignores minimumFontScale), so the sizes are reckoned
- * here from the words' widths, a little over the wider of SF and Roboto.
+ * dp, then the title to 12 dp, never smaller than they (ArbitrageScreen.fit.test.tsx). Where the
+ * row would not hold the widest feed's tag even so, the feed's tag goes on a line of its own under
+ * it, whichever the feed (so the header never moves as the feed changes), and the row sizes its
+ * title and plate alone. React Native draws no smaller text to fit on its own (it ignores
+ * minimumFontScale), so the sizes are reckoned here from the words' widths, a little over the
+ * wider of SF and Roboto.
  */
 export function headerFit(
   width: number,
@@ -314,27 +329,31 @@ export function headerFit(
   mode: 'live' | 'analyze' | 'unknown',
   feed: FeedLabel,
 ): HeaderFit {
-  const titleScale = Math.min(fontScale, MAX_SCALE)
-  const tagScale = Math.min(fontScale, TAG_MAX_SCALE)
+  const titleScale = drawnScale(fontScale, MAX_SCALE)
+  const tagScale = drawnScale(fontScale, TAG_MAX_SCALE)
   const plate = mode === 'unknown' ? null : MODE_LABEL[mode]
-  const parts = plate === null ? 4 : 5
-  const fixed = 2 * ICON_BUTTON + (parts - 1) * HEAD_GAP + HEAD_END
   const chip = (words: number) => words + 2 * (CHIP_PAD + CHIP_EDGE)
-  const fits = (title: number, tag: number) =>
-    fixed +
-      TITLE_EM * title * titleScale +
-      (plate === null ? 0 : chip(plate.length * (MONO_EM * tag + MODE_TRACKING) * tagScale)) +
-      chip(FEED_EMS[feed] * tag * tagScale) <=
-    width
-  let title = TITLE_SIZE
-  let tag = TAG_SIZE
+  // the plate's spacing grows with the full OS font scale, as Android draws it
+  const plateWidth = (tag: number) =>
+    plate === null ? 0 : chip(plate.length * (MONO_EM * tag * tagScale + MODE_TRACKING * fontScale))
+  /** Whether the row holds the title and the plate at these sizes, and a feed tag `feedEm` wide. */
+  const fits = (feedEm: number | null) => (title: number, tag: number) => {
+    const parts = 3 + (plate === null ? 0 : 1) + (feedEm === null ? 0 : 1)
+    const fixed = 2 * ICON_BUTTON + (parts - 1) * HEAD_GAP + HEAD_END
+    const feedWidth = feedEm === null ? 0 : chip(feedEm * tag * tagScale)
+    return fixed + TITLE_EM * title * titleScale + plateWidth(tag) + feedWidth <= width
+  }
   const titleLeast = TITLE_LEAST / titleScale
   const tagLeast = TAG_SIZE / tagScale
   const titleFloor = TAG_SIZE / titleScale
-  while (!fits(title, tag) && title > titleLeast) title = Math.max(titleLeast, title - STEP)
-  while (!fits(title, tag) && tag > tagLeast) tag = Math.max(tagLeast, tag - STEP)
-  while (!fits(title, tag) && title > titleFloor) title = Math.max(titleFloor, title - STEP)
-  return { title, tag }
+  const tagUnder = !fits(WIDEST_FEED_EM)(titleFloor, tagLeast)
+  const row = fits(tagUnder ? null : FEED_EMS[feed])
+  let title = TITLE_SIZE
+  let tag = TAG_SIZE
+  while (!row(title, tag) && title > titleLeast) title = Math.max(titleLeast, title - STEP)
+  while (!row(title, tag) && tag > tagLeast) tag = Math.max(tagLeast, tag - STEP)
+  while (!row(title, tag) && title > titleFloor) title = Math.max(titleFloor, title - STEP)
+  return { title, tag, tagUnder }
 }
 
 type Sheet = { kind: 'filters' } | { kind: 'trade'; id: string }
@@ -719,7 +738,10 @@ export function ArbitrageScreen(): JSX.Element {
   )
 }
 
-/** The header's row: Back, the title, the mode plate, the feed's tag and Refresh. */
+/**
+ * The header's row: Back, the title, the mode plate, the feed's tag and Refresh; or, where the row
+ * cannot hold the feed's tag (headerFit), the row without it and the tag on a line under it.
+ */
 export function ArbHeaderRow(p: {
   look: ArbitrageScreenLook
   mode: 'live' | 'analyze' | 'unknown'
@@ -732,40 +754,61 @@ export function ArbHeaderRow(p: {
   const conn = connOf(p.feed)
   const { width, fontScale } = useWindowDimensions()
   const fit = headerFit(width, fontScale, mode, conn.label)
+  const tag = (
+    <HeaderTag
+      testID="arb-conn"
+      label={conn.label}
+      tone={conn.tone}
+      look={look}
+      size={fit.tagUnder ? undefined : fit.tag}
+    />
+  )
   return (
-    <View testID="arb-header-row" style={styles.headRow}>
-      <Pressable
-        testID="arb-back"
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        onPress={p.onBack}
-        style={styles.iconButton}
-      >
-        <Icon testID="arb-back-icon" name={BACK} size={22} color={look.text} />
-      </Pressable>
-      <Text
-        accessibilityRole="header"
-        numberOfLines={1}
-        maxFontSizeMultiplier={MAX_SCALE}
-        style={[styles.title, { color: look.text, fontSize: fit.title }]}
-      >
-        Arbitrage
-      </Text>
-      {mode === 'unknown' ? null : (
-        <ModePlate mode={mode} look={look} testID="arb-mode" size={fit.tag} />
-      )}
-      <HeaderTag testID="arb-conn" label={conn.label} tone={conn.tone} look={look} size={fit.tag} />
-      <Pressable
-        testID="arb-refresh"
-        accessibilityRole="button"
-        accessibilityLabel="Refresh prices"
-        disabled={!ready}
-        onPress={p.onRefresh}
-        style={styles.iconButton}
-      >
-        <Icon testID="arb-refresh-icon" name={REFRESH} size={18} color={refreshInk(ready, look)} />
-      </Pressable>
-    </View>
+    <>
+      <View testID="arb-header-row" style={styles.headRow}>
+        <Pressable
+          testID="arb-back"
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={p.onBack}
+          style={styles.iconButton}
+        >
+          <Icon testID="arb-back-icon" name={BACK} size={22} color={look.text} />
+        </Pressable>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          maxFontSizeMultiplier={MAX_SCALE}
+          style={[styles.title, { color: look.text, fontSize: fit.title }]}
+        >
+          Arbitrage
+        </Text>
+        {mode === 'unknown' ? null : (
+          <ModePlate mode={mode} look={look} testID="arb-mode" size={fit.tag} />
+        )}
+        {fit.tagUnder ? null : tag}
+        <Pressable
+          testID="arb-refresh"
+          accessibilityRole="button"
+          accessibilityLabel="Refresh prices"
+          disabled={!ready}
+          onPress={p.onRefresh}
+          style={styles.iconButton}
+        >
+          <Icon
+            testID="arb-refresh-icon"
+            name={REFRESH}
+            size={18}
+            color={refreshInk(ready, look)}
+          />
+        </Pressable>
+      </View>
+      {fit.tagUnder ? (
+        <View testID="arb-conn-line" style={styles.connLine}>
+          {tag}
+        </View>
+      ) : null}
+    </>
   )
 }
 
@@ -968,6 +1011,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   tagLabel: { fontSize: TAG_SIZE, lineHeight: 16, fontWeight: '500' },
+  // the feed's tag on its own line under the row: 16 dp in, as the status line under it
+  connLine: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 4 },
   // the board's status line: 24 high (it grows with the OS font), 16 dp in, 12 between its parts
   statusRow: {
     flexDirection: 'row',
