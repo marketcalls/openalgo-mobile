@@ -41,9 +41,11 @@
 // - The side and the symbol are one line of text, the side in its colour, a space, then the symbol,
 //   rather than two boxes 8 dp apart: the mono space stands in for the gap, and the line still reads
 //   as the order ("SELL NIFTY…") to a screen reader. The head is the one place the review shows the
-//   contract, so the line is never cut at its end: it shrinks to fit the head's width, to 0.75 of
-//   the board's 18 at the least (reckoned here: React Native ignores minimumFontScale), and a line
-//   still too long is cut in the middle, so the side, the strike and CE or PE stay (headSize).
+//   contract, so the line is never cut: as the order ticket's symbol, it shrinks to fit the head's
+//   width, never under 13 dp drawn (reckoned here: React Native ignores minimumFontScale), and a
+//   line still too long takes a second line (heldHeadFit). Review 2026-12-22: held at 0.75 of the
+//   board's 18 and cut in the middle past it, a long option lost a digit of its expiry on a 320 dp
+//   phone at the OS font's 1.3.
 // - The result card has no tick and no "Order placed": the sheet shows an outcome being checked or
 //   not known, and keeps its own words.
 // - The buttons keep the shared Button's 48 dp target, where the board draws 44.
@@ -106,6 +108,7 @@ import { useBrokerBlocked } from '~/market/session'
 import { useTrading } from '~/market/trading'
 import type { Side } from '~/market/types'
 import { Button } from '~/ui/Button'
+import { drawnScale, fitMonoWhole } from '~/ui/fitText'
 import { SHEET_PAD, Sheet } from '~/ui/Sheet'
 import { Skeleton } from '~/ui/Skeleton'
 import { Text } from '~/ui/Text'
@@ -187,32 +190,36 @@ export function HeldRule({ side }: { side: Side }) {
   )
 }
 
-/** The head's type size, the board's mono 18 (sp, before the OS font scale). */
+/** The head's side and symbol: the board's mono 18 on a 28 line. */
 const HEAD_SIZE = 18
-/** The least the head shrinks to, as a share of HEAD_SIZE: past it the line is cut in the middle. */
-export const HEAD_LEAST = 0.75
+const HEAD_LINE = 28
 /**
- * The mono face's advance, in em: a little over Menlo's 0.602 (regular and bold, CoreText) and
- * Android's monospace, Droid Sans Mono, 0.600 by its metrics, so a line reckoned to fit does.
+ * The least the head is drawn at, in dp, as the order ticket's symbol: shrunk to fit down to here,
+ * and past it on a second line, never cut.
  */
-const MONO_EM = 0.61
+const HEAD_LEAST_DP = 13
 
 /**
- * The head's type size (sp, before the OS font scale) that shows `line` whole in `room` dp at the
- * OS `fontScale`: the board's 18 where it fits, else smaller, to HEAD_LEAST of it at the least;
- * React Native ignores minimumFontScale, so the size is reckoned here from the glyphs' advance. A
- * line still too long is cut in the middle (HeldHead), never at its end. In quarter points, down.
+ * The head's line `${side} ${symbol}` in `room` dp at the OS font scale `fontScale`: 18 when it
+ * fits, else as large as fits, never under 13 dp drawn; one that does not fit at 13 dp takes a
+ * second line (see fitMonoWhole). The size and line height are in sp, as the style takes them.
  */
-export function headSize(line: string, room: number, fontScale: number): number {
-  const whole = room / (line.length * MONO_EM * fontScale)
-  const size = Math.min(HEAD_SIZE, Math.max(HEAD_SIZE * HEAD_LEAST, whole))
-  return Math.floor(size * 4) / 4
+export function heldHeadFit(side: Side, symbol: string, room: number, fontScale: number) {
+  const scale = drawnScale(fontScale)
+  return fitMonoWhole({
+    text: `${side} ${symbol}`,
+    room,
+    base: HEAD_SIZE,
+    line: HEAD_LINE,
+    floor: HEAD_LEAST_DP / scale,
+    scale,
+  })
 }
 
 /**
  * The order's head: the side in its colour and the symbol, over the caption (`meta`), or a
- * skeleton while the contract is being read (`meta` null). The line is sized to the head's width
- * (headSize): the sheet's, the window less its padding, until the head is laid out.
+ * skeleton while the contract is being read (`meta` null). The line shows whole, sized to the
+ * head's width (heldHeadFit): the sheet's, the window less its padding, until the head is laid out.
  */
 export function HeldHead({
   side,
@@ -227,19 +234,15 @@ export function HeldHead({
   const look = heldOrderLook(scheme)
   const { width, fontScale } = useWindowDimensions()
   const [laid, setLaid] = useState<number | null>(null)
-  const fit = { fontSize: headSize(`${side} ${symbol}`, laid ?? width - 2 * SHEET_PAD, fontScale) }
+  const { size, lineHeight } = heldHeadFit(side, symbol, laid ?? width - 2 * SHEET_PAD, fontScale)
+  const fit = { fontSize: size, lineHeight }
   return (
     <View
       testID="tool-held-head"
       style={styles.head}
       onLayout={(e) => setLaid(e.nativeEvent.layout.width)}
     >
-      <Text
-        testID="tool-held-headline"
-        style={[styles.headline, fit, { color: look.text }]}
-        numberOfLines={1}
-        ellipsizeMode="middle"
-      >
+      <Text testID="tool-held-headline" style={[styles.headline, fit, { color: look.text }]}>
         <Text
           testID="tool-held-side"
           style={[styles.headline, fit, { color: heldSideInk(side, look) }]}
@@ -815,6 +818,7 @@ const styles = StyleSheet.create({
   // the board's review and result: their parts 16 apart
   body: { gap: 16, paddingBottom: 16 },
   head: { flex: 1, minWidth: 0, gap: 2 },
+  // its size and line are heldHeadFit's (18 on 28 when it fits)
   headline: { fontFamily: MONO_FONT, fontSize: 18, lineHeight: 28, fontWeight: '600' },
   meta: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16 },
   result: { gap: 16 },

@@ -2238,14 +2238,20 @@ describe('held order review', () => {
 
   // The head is the one place the review shows the contract (review 2026-12-22: 'SELL <symbol>'
   // was one line cut at its end, beside the mode badge, so on a 360 dp phone a long option lost
-  // its strike and CE or PE). On a 360 dp phone at font scale 1.0 and 1.3, LIVE or ANALYZE, the
-  // head has the sheet's whole width, nothing beside it, and the side and the contract read whole
-  // at no less than 0.75 of the board's 18; a line too long for that is cut in the middle, never
-  // at its end. RNTL lays nothing out, so the line's width is reckoned from the mono face's
-  // advance: 0.602 em (Menlo regular and bold, CoreText; Android's monospace, Droid Sans Mono, is
-  // 0.600 em by its metrics).
-  describe.each([1, 1.3])('at 360 dp and font scale %s', (fontScale) => {
-    const WIDTH = 360
+  // its strike and CE or PE; then it was held at 0.75 of the board's 18 and cut in the middle
+  // past that, so on a 320 dp phone at 1.3 the expiry day lost a digit). On a 360 dp phone at
+  // font scale 1.0 and 1.3 and a 320 dp one at 1.3 and 2.0, LIVE or ANALYZE, the head has the
+  // sheet's whole width, nothing beside it, and the side and the contract read whole, never cut:
+  // never under 13 dp drawn, and past that on a second line (HeldOrderSheet.fit.test.tsx). RNTL
+  // lays nothing out, so the line's width is reckoned from the mono face's advance: 0.602 em
+  // (Menlo regular and bold, CoreText; Android's monospace, Droid Sans Mono, is 0.600 em by its
+  // metrics).
+  describe.each([
+    [360, 1],
+    [360, 1.3],
+    [320, 1.3],
+    [320, 2],
+  ])('at %s dp and font scale %s', (windowWidth, fontScale) => {
     const MONO_EM = 0.602
     type Node = { type: string; props: Record<string, unknown>; parent: Node | null }
     /** A host node's own horizontal insets: its padding, margin and border, left and right. */
@@ -2280,7 +2286,7 @@ describe('held order review', () => {
       async (symbol, mode, word) => {
         jest
           .spyOn(Dimensions, 'get')
-          .mockImplementation(() => ({ width: WIDTH, height: 780, scale: 3, fontScale }))
+          .mockImplementation(() => ({ width: windowWidth, height: 780, scale: 3, fontScale }))
         await setup({ 'POST /api/v1/analyzer': analyzer(mode) })
         await openReady()
         await placeorder({ ...ORDER, symbol })
@@ -2293,7 +2299,7 @@ describe('held order review', () => {
         // from the line up to the sheet's card: nothing sits beside the head, and the room is the
         // window's less every inset on the way
         const line = screen.getByTestId('tool-held-headline') as unknown as Node
-        let room = WIDTH
+        let room = windowWidth
         let n: Node | null = line.parent
         let from: Node = line
         while (n !== null) {
@@ -2310,11 +2316,11 @@ describe('held order review', () => {
           n = n.parent
         }
         expect(n?.props.testID).toBe('sheet-card')
-        expect(room).toBe(WIDTH - 32)
+        expect(room).toBe(windowWidth - 32)
 
-        // one line, cut in the middle if ever, at a size that shows it whole
+        // never cut, and here on one line, at a size that shows it whole and no less than 13 dp
         const props = screen.getByTestId('tool-held-headline').props
-        expect([props.numberOfLines, props.ellipsizeMode]).toEqual([1, 'middle'])
+        expect([props.numberOfLines, props.ellipsizeMode]).toEqual([undefined, undefined])
         const size = (StyleSheet.flatten(props.style) as { fontSize: number }).fontSize
         const sideSize = (
           StyleSheet.flatten(screen.getByTestId('tool-held-side').props.style) as {
@@ -2323,7 +2329,7 @@ describe('held order review', () => {
         ).fontSize
         expect(sideSize).toBe(size)
         expect(size).toBeLessThanOrEqual(18)
-        expect(size).toBeGreaterThanOrEqual(18 * 0.75)
+        expect(size * fontScale).toBeGreaterThanOrEqual(13)
         const width = `SELL ${symbol}`.length * MONO_EM * size * fontScale
         expect([symbol, width <= room]).toEqual([symbol, true])
       },

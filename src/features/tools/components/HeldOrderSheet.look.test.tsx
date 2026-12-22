@@ -113,12 +113,14 @@ describe('the held order sheet stays readable', () => {
     }
   })
 
-  test('the head and the queue line keep to one line; the outcome wraps', async () => {
+  // the side and the contract are never cut: past 13 dp they take a second line
+  // (HeldOrderSheet.fit.test.tsx)
+  test('the caption and the queue line keep to one line; the head and the outcome wrap', async () => {
     await draw('light')
-    for (const id of ['tool-held-headline', 'tool-held-meta', 'tool-held-queue']) {
+    for (const id of ['tool-held-meta', 'tool-held-queue']) {
       expect([id, screen.getByTestId(id).props.numberOfLines]).toEqual([id, 1])
     }
-    for (const id of ['tool-held-result', 'tool-held-result-wait']) {
+    for (const id of ['tool-held-headline', 'tool-held-result', 'tool-held-result-wait']) {
       expect([id, screen.getByTestId(id).props.numberOfLines]).toEqual([id, undefined])
     }
   })
