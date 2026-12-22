@@ -1062,12 +1062,15 @@ describe('Account rows', () => {
     const out = await screen.findByTestId('device-sign-out')
     expect(within(out).getByText('Sign out of this device')).toHaveStyle({ color: c.destructive })
     expect(screen.queryByTestId('device-sign-out-chevron')).toBeNull()
-    // a rule above it as well as below: apart from the lines over it (the v3 MobileSection's
-    // 1 dp rules, see SignInGroup.tsx)
-    expect(StyleSheet.flatten(out.props.style)).toMatchObject({
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-    })
+    // a rule above it as well as below: apart from the lines over it (the v3 boards: the lines'
+    // block has a 1 dp rule beneath, right over the row, and the row is the last of the section's
+    // rows, which end on their own 1 dp rule, see SignInGroup.tsx)
+    const rows = screen.getByTestId('account-signin-rows')
+    const info = screen.getByTestId('account-signin-info')
+    expect(rows.children.at(-2)).toBe(info)
+    expect(rows.children.at(-1)).toBe(out)
+    expect(StyleSheet.flatten(info.props.style)).toMatchObject({ borderBottomWidth: 1 })
+    expect(StyleSheet.flatten(rows.props.style)).toMatchObject({ borderBottomWidth: 1 })
     expect(out).toHaveProp('accessibilityHint', 'Asks before signing out')
     await userEvent.press(out)
     expect(screen).toHavePathname('/account/sign-out')
@@ -1719,8 +1722,12 @@ describe('sign-in group (design 12.1)', () => {
     await renderRouter(ROUTES, { initialUrl: '/' })
     const group = await screen.findByTestId('account-signin')
     expect(group).toHaveTextContent(/^Sign-in/)
-    // its rows sit apart from its lines as every Account group's do: the screen's own 20 px gap
-    expect(StyleSheet.flatten(group.props.style)).toMatchObject({ gap: 20 })
+    // its lines and its row sit together in the section's ruled rows as every Account section's
+    // do (the v3 boards), the micro label 8 dp over them
+    expect(StyleSheet.flatten(group.props.style)).toMatchObject({ gap: 8 })
+    const rows = screen.getByTestId('account-signin-rows')
+    expect(rows).toContainElement(screen.getByTestId('account-signin-info'))
+    expect(rows).toContainElement(screen.getByTestId('device-sign-out'))
     expect(textOf('account-signin-method')).toBe('This device')
     expect(textOf('account-device-name')).toBe("'Pixel 8'")
     expect(textOf('account-device-scopes')).toBe('Permissions: Market data · Account · Trading')

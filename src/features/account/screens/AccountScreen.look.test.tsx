@@ -1,10 +1,12 @@
-import { act, render, screen } from '@testing-library/react-native'
+import { act, render, screen, within } from '@testing-library/react-native'
 import { Platform, StyleSheet } from 'react-native'
 import { usePrefs } from '~/core/config/prefs'
 import type { ServerProfile } from '~/core/config/profile'
 import { useConnection } from '~/core/services/connection'
 import { type Services, ServicesProvider } from '~/core/services/services'
 import { contrastRatio } from '~/ui/contrast'
+import type { IconName } from '~/ui/Icon'
+import { segmentInk } from '~/ui/Segmented'
 import { ThemeProvider } from '~/ui/theme'
 import { tokens } from '~/ui/v3-tokens'
 import {
@@ -12,8 +14,9 @@ import {
   AccountScreen,
   accountLook,
   CHOICE_MIN_HEIGHT,
-  choiceInk,
+  infoId,
   labelId,
+  ROW_DETAIL_MIN_HEIGHT,
   ROW_MIN_HEIGHT,
   TITLE_MIN_HEIGHT,
 } from './AccountScreen'
@@ -30,17 +33,39 @@ const mockUpdate: { current: { version: string } | null } = { current: null }
 jest.mock('../update', () => ({ useStoredUpdate: () => mockUpdate.current }))
 // the Sign-in group pins its own look (SignInGroup.look.test.tsx)
 jest.mock('../components/SignInGroup', () => ({ SignInGroup: () => null }))
-// The icon's tint and size come through to the host View, so the marks' colours can be read.
+// The icon's tint, size and glyph come through to the host View, so the marks can be read.
 jest.mock('expo-symbols', () => {
   const { createElement } = require('react')
   const { View } = require('react-native')
   return {
-    SymbolView: (p: { testID?: string; tintColor?: string; size?: number }) =>
-      createElement(View, { testID: p.testID, tintColor: p.tintColor, size: p.size }),
+    SymbolView: (p: { testID?: string; tintColor?: string; size?: number; name?: unknown }) =>
+      createElement(View, { testID: p.testID, tintColor: p.tintColor, size: p.size, name: p.name }),
   }
 })
 
 const SCHEMES = ['light', 'dark'] as const
+
+// The platform's mono face, as the app's other mono words use it (Paper's Geist Mono is not bundled).
+const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' })
+
+// Each row's leading icon on the boards (MobileListRow's icon names, Lucide), as the platform's
+// glyph: SF Symbols on iOS, Material Symbols on Android. The update check is not on the boards
+// (they draw the Play build): its glyph says an app update.
+const ROW_ICONS: [string, string, IconName][] = [
+  ['link-server', 'server', { ios: 'server.rack', android: 'dns' }],
+  ['row-app-lock', 'lock', { ios: 'lock', android: 'lock' }],
+  ['row-update-check', '(not drawn)', { ios: 'arrow.down.app', android: 'system_update' }],
+  ['link-one-tap', 'zap', { ios: 'bolt', android: 'bolt' }],
+  ['link-diagnostics', 'activity', { ios: 'waveform.path.ecg', android: 'ecg' }],
+  ['link-backup', 'archive', { ios: 'archivebox', android: 'archive' }],
+  ['link-lost-phone', 'smartphone', { ios: 'iphone', android: 'smartphone' }],
+  ['link-help', 'circle-question-mark', { ios: 'questionmark.circle', android: 'help' }],
+  ['link-privacy', 'shield', { ios: 'shield', android: 'shield' }],
+]
+
+/** A host element's flattened style. */
+const styleOf = (n: { props: { style?: unknown } } | null) =>
+  StyleSheet.flatten(n?.props.style as never) ?? {}
 
 const PROFILE = {
   id: 'p0123456789ab',
@@ -109,10 +134,31 @@ describe('the Account tab stays readable', () => {
     (scheme) => {
       const look = accountLook(scheme)
       for (const on of [true, false]) {
-        const ink = choiceInk(look, on)
+        const ink = segmentInk(scheme, on)
         // a bare segment shows the track through it
-        const plate = ink.plate === 'transparent' ? look.raised : ink.plate
-        expect(contrastRatio(ink.ink, plate)).toBeGreaterThanOrEqual(4.5)
+        const plate = ink.fill === 'transparent' ? look.raised : ink.fill
+        expect(contrastRatio(ink.text, plate)).toBeGreaterThanOrEqual(4.5)
+      }
+    },
+  )
+
+  test.each(SCHEMES)(
+    "Live %s: the chosen segment's edge holds 3:1 on the track and on its own plate",
+    (scheme) => {
+      const look = accountLook(scheme)
+      const chosen = segmentInk(scheme, true)
+      // the track is the raised grey; the segment's own plate is the accent soft
+      expect(contrastRatio(chosen.edge, look.raised)).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(chosen.edge, chosen.fill)).toBeGreaterThanOrEqual(3)
+    },
+  )
+
+  test.each(SCHEMES)(
+    "Live %s: a row's icon holds 3:1 on the body and on a pressed row",
+    (scheme) => {
+      const look = accountLook(scheme)
+      for (const ground of [look.surface, look.raised]) {
+        expect(contrastRatio(look.text2, ground)).toBeGreaterThanOrEqual(3)
       }
     },
   )
@@ -120,15 +166,15 @@ describe('the Account tab stays readable', () => {
   test("the title's band is the board's 56 dp at the least; every row and segment a 44 dp target", () => {
     expect(TITLE_MIN_HEIGHT).toBe(56)
     expect(ROW_MIN_HEIGHT).toBeGreaterThanOrEqual(44)
+    expect(ROW_DETAIL_MIN_HEIGHT).toBeGreaterThanOrEqual(44)
     expect(CHOICE_MIN_HEIGHT).toBeGreaterThanOrEqual(44)
   })
 })
 
-// The tab's look, pinned to the components MobileHeader (CaE1), MobileSection (CaE8),
-// MobileListRow (CaE7), Segmented (Ca1I), Field (Ca1O), ToolsBody (CaEM), ActionSheetBody (CaEK)
-// and SetupHelpBody (CaF2) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3),
-// each look's roles of these names: the boards "Account / Live dark" (a6SV) and "Account / Live
-// light" (a6T1) could not be read (see AccountScreen.tsx). If the boards differ, change this too.
+// The tab's look, pinned to the boards "Account / Live dark" (a6SV) and "Account / Live light"
+// (a6T1) of the Paper file "OpenAlgo Mobile v3" (01MAAQHKM6HBVERCW4HKKQRZE3), drawn by
+// AccountBody (CaEL) from MobileSection (CaE8) and MobileListRow (CaE7), with the title band of
+// MobileHeader (CaE1), each look's roles of these names. If the boards differ, change this too.
 describe('the v3 Account look', () => {
   test('Live dark', () => {
     expect(accountLook('dark')).toEqual({
@@ -163,18 +209,20 @@ describe('the v3 Account look', () => {
   })
 
   test.each(SCHEMES)(
-    'Live %s: a chosen segment lifts onto the surface inside the line; the others are bare',
+    "Live %s: a chosen segment takes the app's one selected look (accent soft, accent edge and word, 600); the others are bare",
     (scheme) => {
-      const look = accountLook(scheme)
-      expect(choiceInk(look, true)).toEqual({
-        plate: look.surface,
-        edge: look.line,
-        ink: look.text,
+      const roles = tokens.roles[scheme]
+      expect(segmentInk(scheme, true)).toEqual({
+        fill: roles.accentSoft,
+        edge: roles.accent,
+        text: roles.accent,
+        weight: '600',
       })
-      expect(choiceInk(look, false)).toEqual({
-        plate: 'transparent',
+      expect(segmentInk(scheme, false)).toEqual({
+        fill: 'transparent',
         edge: 'transparent',
-        ink: look.text2,
+        text: roles.text2,
+        weight: '500',
       })
     },
   )
@@ -224,16 +272,30 @@ describe('the Account tab draws the spec', () => {
           color: look.text3,
         })
       }
-      for (const id of ['account-url', 'analyzer-mode', 'broker-status', 'app-name']) {
+      // the boards' faces: the address in mono at 400, the broker's state at 400, the mode and
+      // the app's name at 600, each 16 on a 24 dp line in the text colour
+      expect(flat('account-url')).toMatchObject({
+        fontFamily: MONO,
+        fontSize: 16,
+        lineHeight: 24,
+        fontWeight: '400',
+        color: look.text,
+      })
+      for (const [id, weight] of [
+        ['broker-status', '400'],
+        ['analyzer-mode', '600'],
+        ['app-name', '600'],
+      ] as const) {
         expect([id, flat(id)]).toEqual([
           id,
           expect.objectContaining({
             fontSize: 16,
             lineHeight: 24,
-            fontWeight: '500',
+            fontWeight: weight,
             color: look.text,
           }),
         ])
+        expect([id, flat(id).fontFamily]).toEqual([id, undefined])
       }
       for (const id of [
         'account-version',
@@ -253,22 +315,111 @@ describe('the Account tab draws the spec', () => {
         lineHeight: 24,
         color: look.text,
       })
+      // the Theme and Lock after names are the blocks' body lines, 6 dp over their segments
       for (const id of ['theme-label', 'lock-after-label']) {
         expect(flat(id)).toMatchObject({
-          fontSize: 14,
-          lineHeight: 20,
-          fontWeight: '500',
+          fontSize: 16,
+          lineHeight: 24,
+          fontWeight: '400',
           color: look.text,
         })
       }
+      for (const id of ['theme-choices', 'lock-after-choices']) {
+        expect(flat(id)).toMatchObject({ marginTop: 6 })
+      }
+      // the Semi-Auto note is the mode block's caption
       await act(async () => useConnection.getState().set({ semiAutoSeen: true }))
       expect(flat('analyzer-semi-auto')).toMatchObject({
-        fontSize: 14,
-        lineHeight: 20,
+        fontSize: 12,
+        lineHeight: 16,
         color: look.text2,
       })
+      expect(screen.getByTestId(infoId('mode'))).toContainElement(
+        screen.getByTestId('analyzer-semi-auto'),
+      )
     },
   )
+
+  test.each(SCHEMES)(
+    "Live %s: each section's lines sit in a full-bleed block inside its ruled rows",
+    async (scheme) => {
+      const look = accountLook(scheme)
+      await show(scheme)
+      // every section's rows: full bleed between 1 dp rules in the line colour
+      for (const id of [
+        'account-server-rows',
+        'account-mode-rows',
+        'account-broker-rows',
+        'account-settings-rows',
+        'account-links',
+        'account-about-rows',
+      ]) {
+        expect([id, flat(id)]).toEqual([
+          id,
+          expect.objectContaining({
+            marginHorizontal: -16,
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderTopColor: look.line,
+            borderBottomColor: look.line,
+          }),
+        ])
+      }
+      const blocks: [string, string, string[]][] = [
+        [
+          'server',
+          'account-server-rows',
+          ['account-url', 'account-version', 'account-broker', 'account-feed'],
+        ],
+        ['mode', 'account-mode-rows', ['analyzer-mode', 'analyzer-device']],
+        ['broker', 'account-broker-rows', ['broker-status']],
+        ['theme', 'account-settings-rows', ['theme-label', 'theme-choices']],
+        ['lock-after', 'account-settings-rows', ['lock-after-label', 'lock-after-choices']],
+      ]
+      for (const [key, rows, lines] of blocks) {
+        const block = screen.getByTestId(infoId(key))
+        expect(screen.getByTestId(rows)).toContainElement(block)
+        for (const id of lines) expect(block).toContainElement(screen.getByTestId(id))
+        // 16 at the sides, 14 above and below, the lines 4 apart, a grid rule beneath
+        expect([key, flat(infoId(key))]).toEqual([
+          key,
+          expect.objectContaining({
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            gap: 4,
+            backgroundColor: look.surface,
+            borderBottomWidth: 1,
+            borderBottomColor: look.grid,
+          }),
+        ])
+      }
+      // the server's block heads its rows, over Server settings
+      const serverRows = screen.getByTestId('account-server-rows')
+      expect(serverRows.children[0]).toBe(screen.getByTestId(infoId('server')))
+      // About is the board's About row: the mark and the lines 12 apart, the lines 2 apart, no rule
+      const about = screen.getByTestId(infoId('about'))
+      expect(screen.getByTestId('account-about-rows')).toContainElement(about)
+      expect(flat(infoId('about'))).toMatchObject({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        backgroundColor: look.surface,
+      })
+      expect(flat(infoId('about')).borderBottomWidth ?? 0).toBe(0)
+      expect(styleOf(screen.getByTestId('app-name').parent)).toMatchObject({ gap: 2 })
+      expect(about).toContainElement(screen.getByTestId('app-version'))
+    },
+  )
+
+  test('a logged-out broker: the login button 8 dp under the state, in the block', async () => {
+    await show('dark')
+    await act(async () => useConnection.getState().set({ brokerSession: 'logged_out' }))
+    const button = screen.getByTestId('broker-login')
+    expect(screen.getByTestId(infoId('broker'))).toContainElement(button)
+    expect(styleOf(button.parent)).toMatchObject({ paddingTop: 8 })
+  })
 
   test.each(SCHEMES)(
     'Live %s: the links are full-bleed rows between the rules, ruled off from each other',
@@ -319,26 +470,102 @@ describe('the Account tab draws the spec', () => {
       for (const id of marks) {
         const mark = screen.getByTestId(id, { includeHiddenElements: true })
         expect([id, mark.props.tintColor]).toEqual([id, look.text3])
+        // MobileListRow's trailing mark: 16 dp, centred in a 24 dp lane
+        expect([id, mark.props.size]).toEqual([id, 16])
+        expect([id, styleOf(mark.parent)]).toEqual([
+          id,
+          expect.objectContaining({ minWidth: 24, alignItems: 'center', justifyContent: 'center' }),
+        ])
       }
     },
   )
+
+  test.each(SCHEMES)(
+    'Live %s: every row leads with its 20 dp icon in a 24 dp lane, 12 dp before the title, in text 2',
+    async (scheme) => {
+      const look = accountLook(scheme)
+      await show(scheme)
+      for (const [row, board, name] of ROW_ICONS) {
+        const icon = screen.getByTestId(`icon-${row}`, { includeHiddenElements: true })
+        const lane = icon.parent
+        expect([row, board, icon.props.size, icon.props.tintColor, icon.props.name]).toEqual([
+          row,
+          board,
+          20,
+          look.text2,
+          name,
+        ])
+        expect([row, styleOf(lane)]).toEqual([
+          row,
+          expect.objectContaining({ minWidth: 24, alignItems: 'center', justifyContent: 'center' }),
+        ])
+        // the lane is the row's first part, 12 dp before its title (the row's gap)
+        const host = screen.getByTestId(row)
+        expect([row, host.children[0]]).toEqual([row, lane])
+        expect([row, styleOf(host).gap]).toEqual([row, 12])
+      }
+    },
+  )
+
+  test('on Android the hide-content row leads with its icon too', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    await show('dark')
+    const icon = screen.getByTestId('icon-row-hide-content', { includeHiddenElements: true })
+    expect(icon.props).toMatchObject({
+      size: 20,
+      tintColor: accountLook('dark').text2,
+      name: { ios: 'eye.slash', android: 'visibility_off' },
+    })
+    expect(screen.getByTestId('row-hide-content').children[0]).toBe(icon.parent)
+    expect(styleOf(icon.parent)).toMatchObject({ minWidth: 24 })
+  })
 
   test.each(SCHEMES)(
     'Live %s: the switches sit in rows, and Theme and Lock after are Segmented controls',
     async (scheme) => {
       const look = accountLook(scheme)
       await show(scheme)
-      for (const id of ['row-app-lock', 'row-update-check']) {
+      // full bleed inside the Settings section's ruled rows (which carry the -16), as MobileListRow:
+      // 16 in at the left, 12 at the right, 8 above and below; a row with a line under its title
+      // (the update check's caption) is MobileListRow's 60 dp row with a detail
+      const settings = screen.getByTestId('account-settings-rows')
+      for (const [id, minHeight] of [
+        ['row-app-lock', ROW_MIN_HEIGHT],
+        ['row-update-check', ROW_DETAIL_MIN_HEIGHT],
+      ] as const) {
+        expect(settings).toContainElement(screen.getByTestId(id))
         expect([id, flat(id)]).toEqual([
           id,
           expect.objectContaining({
-            minHeight: ROW_MIN_HEIGHT,
-            marginHorizontal: -16,
+            minHeight,
             paddingLeft: 16,
             paddingRight: 12,
+            paddingVertical: 8,
+            backgroundColor: look.surface,
           }),
         ])
+        expect([id, flat(id).marginHorizontal ?? 0]).toEqual([id, 0])
       }
+      // ruled off from the next by the grid colour; the section's last row has no rule of its own
+      expect(flat('row-app-lock')).toMatchObject({
+        borderBottomWidth: 1,
+        borderBottomColor: look.grid,
+      })
+      expect(flat('row-update-check')).toMatchObject({ borderBottomWidth: 0 })
+      // the update check's caption and a stored update are its lines under the title
+      for (const id of ['update-caption', 'account-update']) {
+        expect(screen.getByTestId('row-update-check')).toContainElement(screen.getByTestId(id))
+      }
+      expect(styleOf(screen.getByTestId('update-caption').parent)).toMatchObject({
+        flex: 1,
+        minWidth: 0,
+        gap: 2,
+      })
+      // the switch in its 44 dp lane
+      expect(styleOf(screen.getByTestId('pref-app-lock').parent)).toMatchObject({
+        minWidth: 44,
+        minHeight: 44,
+      })
       for (const id of ['theme-choices', 'lock-after-choices']) {
         expect(flat(id)).toMatchObject({
           paddingHorizontal: 2,
@@ -348,15 +575,16 @@ describe('the Account tab draws the spec', () => {
       }
       // the theme follows the look; 5 min is the chosen lock
       const chosen = [`theme-${scheme}`, 'lock-after-300000']
-      for (const id of [
-        'theme-system',
-        'theme-dark',
-        'theme-light',
-        'lock-after-60000',
-        'lock-after-300000',
-        'lock-after-900000',
-      ]) {
-        const ink = choiceInk(look, chosen.includes(id))
+      const words: Record<string, string> = {
+        'theme-system': 'System',
+        'theme-dark': 'Dark',
+        'theme-light': 'Light',
+        'lock-after-60000': '1 min',
+        'lock-after-300000': '5 min',
+        'lock-after-900000': '15 min',
+      }
+      for (const [id, word] of Object.entries(words)) {
+        const ink = segmentInk(scheme, chosen.includes(id))
         expect([id, flat(id)]).toEqual([
           id,
           expect.objectContaining({ minHeight: CHOICE_MIN_HEIGHT, paddingVertical: 2 }),
@@ -366,24 +594,63 @@ describe('the Account tab draws the spec', () => {
           expect.objectContaining({
             borderRadius: 4,
             borderWidth: 1,
-            backgroundColor: ink.plate,
+            backgroundColor: ink.fill,
             borderColor: ink.edge,
+          }),
+        ])
+        const label = within(screen.getByTestId(`${id}-plate`)).getByText(word)
+        expect([id, StyleSheet.flatten(label.props.style)]).toEqual([
+          id,
+          expect.objectContaining({
+            fontSize: 14,
+            lineHeight: 20,
+            color: ink.text,
+            fontWeight: ink.weight,
           }),
         ])
       }
     },
   )
 
-  test('on Android the hide-content switch is the same row', async () => {
+  test('on Android the hide-content switch is the same row, the section’s last', async () => {
     jest.replaceProperty(Platform, 'OS', 'android')
     await show('light')
+    const look = accountLook('light')
+    expect(screen.getByTestId('account-settings-rows')).toContainElement(
+      screen.getByTestId('row-hide-content'),
+    )
     expect(flat('row-hide-content')).toMatchObject({
       minHeight: ROW_MIN_HEIGHT,
-      marginHorizontal: -16,
       paddingLeft: 16,
       paddingRight: 12,
+      paddingVertical: 8,
+      borderBottomWidth: 0,
+    })
+    expect(flat('row-hide-content').marginHorizontal ?? 0).toBe(0)
+    // the update check is ruled off from it
+    expect(flat('row-update-check')).toMatchObject({
+      borderBottomWidth: 1,
+      borderBottomColor: look.grid,
     })
     expect(screen.getByTestId('row-hide-content')).toHaveTextContent(ACCOUNT_COPY.hideContent)
+  })
+
+  test('a phone without a passcode says so under the App lock row, as its line', async () => {
+    jest.requireMock('~/core/services/deps').defaultDeps.lock.available = async () => false
+    try {
+      await show('dark')
+      const line = screen.getByTestId('app-lock-unavailable')
+      expect(screen.getByTestId('row-app-lock')).toContainElement(line)
+      expect(StyleSheet.flatten(line.props.style)).toMatchObject({
+        fontSize: 12,
+        lineHeight: 16,
+        color: accountLook('dark').text2,
+      })
+      expect(line).toHaveTextContent(ACCOUNT_COPY.noPasscode)
+      expect(flat('row-app-lock')).toMatchObject({ minHeight: ROW_DETAIL_MIN_HEIGHT })
+    } finally {
+      jest.requireMock('~/core/services/deps').defaultDeps.lock.available = async () => true
+    }
   })
 
   test('the words stay as they were, and the labels in their own case', async () => {
@@ -406,7 +673,10 @@ describe('the Account tab draws the spec', () => {
     expect(words('update-caption')).toBe(ACCOUNT_COPY.updateCaption)
     expect(words('account-update')).toBe('Version 99.0.0 is available')
     expect(screen.getByTestId('row-app-lock')).toHaveTextContent('App lock')
-    expect(screen.getByTestId('row-update-check')).toHaveTextContent(ACCOUNT_COPY.updateCheck)
+    // the row's title, then its lines: the caption and the stored update
+    expect(screen.getByTestId('row-update-check')).toHaveTextContent(
+      `${ACCOUNT_COPY.updateCheck}${ACCOUNT_COPY.updateCaption}Version 99.0.0 is available`,
+    )
     expect(screen.getByTestId('theme-choices')).toHaveTextContent('SystemDarkLight')
     expect(screen.getByTestId('lock-after-choices')).toHaveTextContent('1 min5 min15 min')
     expect(screen.getByTestId('link-server')).toHaveTextContent('Server settings')
