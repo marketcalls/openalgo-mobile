@@ -256,7 +256,10 @@ function Level(p: {
   fit: LadderFit
 }) {
   const { row, side, look, fit } = p
-  if (!row) return <View style={[styles.cell, { paddingHorizontal: fit.pad }]} />
+  // a level, or the empty cell across from one (a side with fewer levels), ruled off alike: with
+  // no colour of its own the rule would draw React Native's default black
+  const cell = [styles.cell, { paddingHorizontal: fit.pad, borderBottomColor: look.grid }]
+  if (!row) return <View testID={`depth-empty-${side}-${p.index}`} style={cell} />
   // a bid's price is buy blue and an offer's is sell orange (the v3 depth board)
   const colour = side === 'bid' ? look.buy : look.sell
   const size = { fontSize: fit.figure }
@@ -273,7 +276,7 @@ function Level(p: {
       accessibilityState={{ disabled: p.disabled }}
       disabled={p.disabled}
       onPress={() => p.onLevel(side, row.price)}
-      style={[styles.cell, { paddingHorizontal: fit.pad, borderBottomColor: look.grid }]}
+      style={cell}
     >
       <DepthBar side={side} share={row.share} testID={`depth-bar-${side}-${p.index}`} look={look} />
       <Text
