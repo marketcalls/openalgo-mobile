@@ -6,6 +6,16 @@ import { Dimensions, StyleSheet } from 'react-native'
 import { ChartBar, type ChartBarProps, chartBarLook } from './components/ChartBar'
 import { ORDER_COOLDOWN_MS } from './model/bar'
 
+// The icon's tint comes through to the host View, so a compact control's colour can be read.
+jest.mock('expo-symbols', () => {
+  const { createElement } = require('react')
+  const { View } = require('react-native')
+  return {
+    SymbolView: (p: { testID?: string; tintColor?: string }) =>
+      createElement(View, { testID: p.testID, tintColor: p.tintColor }),
+  }
+})
+
 let onTrade: jest.Mock
 let onIndicators: jest.Mock
 const props = (o: Partial<ChartBarProps> = {}): ChartBarProps => ({
@@ -254,7 +264,14 @@ test('until the page is ready, Indicators is disabled and BUY and SELL are absen
   expect(onIndicators).toHaveBeenCalledTimes(1)
 })
 
-test("until the page is ready, Draw's and Indicators' words are text 3 at 400; then text 2 at 500", async () => {
+/** A control's plate colour: the view its word or icon sits on. */
+const plateOf = (name: string) => {
+  const plate = screen.getByRole('button', { name }).children[0]
+  if (typeof plate !== 'object') throw new Error(`${name} has no plate`)
+  return StyleSheet.flatten(plate.props.style).backgroundColor
+}
+
+test("until the page is ready, Draw's and Indicators' words are the edge grey at 400 on the raised plate; then text 2 at 500 on none", async () => {
   // 412 dp at font 1.0: the words show (the app's default look is Live dark)
   windowOf(412, 1)
   const look = chartBarLook('dark')
@@ -262,10 +279,47 @@ test("until the page is ready, Draw's and Indicators' words are text 3 at 400; t
     StyleSheet.flatten(within(screen.getByRole('button', { name })).getByText(name).props.style)
   await render(<ChartBar {...props({ ready: false, onDraw: jest.fn() })} />)
   for (const name of ['Draw', 'Indicators']) {
-    expect([name, word(name)]).toMatchObject([name, { color: look.text3, fontWeight: '400' }])
+    expect([name, word(name)]).toMatchObject([name, { color: look.edge, fontWeight: '400' }])
+    expect([name, plateOf(name)]).toEqual([name, look.raised])
   }
   await screen.rerender(<ChartBar {...props({ ready: true, onDraw: jest.fn() })} />)
   for (const name of ['Draw', 'Indicators']) {
     expect([name, word(name)]).toMatchObject([name, { color: look.text2, fontWeight: '500' }])
+    expect([name, plateOf(name)]).toEqual([name, 'transparent'])
   }
+})
+
+test("until the page is ready, Draw's and Indicators' icons are the edge grey on the raised plate; then text 2 on none", async () => {
+  // 360 dp: the icons show, each with its name
+  const tint = (name: string) =>
+    screen
+      .getByRole('button', { name })
+      .queryAll((n) => typeof n.props.tintColor === 'string')
+      .map((n) => n.props.tintColor)
+  const look = chartBarLook('dark')
+  await render(<ChartBar {...props({ ready: false, onDraw: jest.fn() })} />)
+  for (const name of ['Draw', 'Indicators']) {
+    expect([name, tint(name)]).toEqual([name, [look.edge]])
+    expect([name, plateOf(name)]).toEqual([name, look.raised])
+  }
+  await screen.rerender(<ChartBar {...props({ ready: true, onDraw: jest.fn() })} />)
+  for (const name of ['Draw', 'Indicators']) {
+    expect([name, tint(name)]).toEqual([name, [look.text2]])
+    expect([name, plateOf(name)]).toEqual([name, 'transparent'])
+  }
+})
+
+test('with the tools out while the page rebuilds, Draw looks disabled and a screen reader still hears it selected', async () => {
+  windowOf(412, 1)
+  const look = chartBarLook('dark')
+  const draw = () => screen.getByRole('button', { name: 'Draw' })
+  await render(<ChartBar {...props({ ready: false, drawing: true, onDraw: jest.fn() })} />)
+  expect(draw().props.accessibilityState).toEqual({ disabled: true, selected: true })
+  expect(StyleSheet.flatten(within(draw()).getByText('Draw').props.style).color).toBe(look.edge)
+  expect(plateOf('Draw')).toBe(look.raised)
+  // ready: the accent on its plate again
+  await screen.rerender(<ChartBar {...props({ ready: true, drawing: true, onDraw: jest.fn() })} />)
+  expect(draw().props.accessibilityState).toEqual({ disabled: false, selected: true })
+  expect(StyleSheet.flatten(within(draw()).getByText('Draw').props.style).color).toBe(look.accent)
+  expect(plateOf('Draw')).toBe(look.accentSoft)
 })

@@ -22,8 +22,10 @@
 // - The divider keeps 4 dp either side on top of the 2 dp gap (the board has the gap only), so a
 //   tap meant for Indicators does not land on BUY (anti-goal 1).
 // - The board draws no disabled control. Before the page is ready a control's word or icon takes
-//   the quieter text 3 at full strength (text 2 on Draw's plate if the tools are out), where 0.3.0
-//   faded the whole control to 40%, which took its word under 4.5:1; a word also drops to 400.
+//   the edge grey at full strength on the raised plate (the chart sheets' disabled plate), tools
+//   out or not, and a word drops to 400. 0.3.0 faded the whole control to 40%; text 3, held to
+//   4.5:1, sat too near the live text 2 and read as live. A disabled word keeps 3:1, the app's rule
+//   for a disabled button's label (WCAG 1.4.3 exempts an inactive control).
 import { type JSX, useRef } from 'react'
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { intervalLabel } from '~/market/chart/intervalSheet'
@@ -51,14 +53,16 @@ const MORE: IconName = { ios: 'ellipsis', android: 'more_horiz' }
 export type ChartBarLook = {
   /** The bar's ground. */
   overlay: string
+  /** A disabled control's plate (Draw and Indicators before the page is ready). */
+  raised: string
   /** The bar's 1 dp edge and the divider. */
   line: string
+  /** A disabled control's word or icon, on the raised plate. */
+  edge: string
   /** The symbol. */
   text: string
   /** The interval; Draw, Indicators and More, as words or icons. */
   text2: string
-  /** A disabled control's word or icon (Draw and Indicators before the page is ready). */
-  text3: string
   /** Draw's word or icon while the drawing tools are out. */
   accent: string
   /** Draw's plate while the drawing tools are out. */
@@ -77,10 +81,11 @@ export type ChartBarLook = {
 // "Chart / Live dark" (a6TJ; bar a6TQ), with the MobileChartBar component's tones (CaE9).
 const CHART_BAR_LIGHT: ChartBarLook = {
   overlay: '#ffffff',
+  raised: '#f6f6f6',
   line: '#e3e3e3',
+  edge: '#808080',
   text: '#0f0f0f',
   text2: '#525252',
-  text3: '#6e6e6e',
   accent: '#c003a0',
   accentSoft: '#ffe6f7',
   buy: '#1957d2',
@@ -91,10 +96,11 @@ const CHART_BAR_LIGHT: ChartBarLook = {
 
 const CHART_BAR_DARK: ChartBarLook = {
   overlay: '#171717',
+  raised: '#131313',
   line: '#1e1e1e',
+  edge: '#636363',
   text: '#f3f3f3',
   text2: '#ababab',
-  text3: '#828282',
   accent: '#f94ad3',
   accentSoft: '#401035',
   buy: '#5ea1ff',
@@ -110,23 +116,24 @@ export function chartBarLook(scheme: Scheme): ChartBarLook {
 
 /**
  * Draw's, Indicators' or More's plate and ink. The board's: text 2 on no plate, or the accent on
- * the accent soft plate while selected. Disabled (see the departure above): text 3 on no plate, or
- * text 2 on the accent soft plate while selected, each at full strength.
+ * the accent soft plate while selected. Disabled (see the departure above): the edge grey on the
+ * raised plate at full strength, selected or not, since the accent on its plate says the tools are
+ * out and live (a screen reader still hears a disabled Draw selected). It reaches 3.65:1 (light)
+ * and 3.09:1 (dark) on the plate, 1.98:1 and 2.62:1 from the live text 2; on the bare bar the edge
+ * grey is 2.98:1 in dark, under 3:1, and no quieter palette grey keeps 3:1 there.
  */
 export function controlInk(
   look: ChartBarLook,
   state: { selected: boolean; disabled: boolean },
 ): { plate: string; ink: string } {
-  if (state.selected) {
-    return { plate: look.accentSoft, ink: state.disabled ? look.text2 : look.accent }
-  }
-  return { plate: 'transparent', ink: state.disabled ? look.text3 : look.text2 }
+  if (state.disabled) return { plate: look.raised, ink: look.edge }
+  if (state.selected) return { plate: look.accentSoft, ink: look.accent }
+  return { plate: 'transparent', ink: look.text2 }
 }
 
 /**
- * Draw's, Indicators' or More's word weight: the board's 500, or 400 while disabled. Text 3 alone
- * sits only 1.53:1 (light) or 1.67:1 (dark) from the live text 2, and it is the quietest grey that
- * keeps the word at 4.5:1 on the bar, so the lighter word is the disabled control's second cue.
+ * Draw's, Indicators' or More's word weight: the board's 500, or 400 while disabled, the disabled
+ * control's second cue after its colour.
  */
 export function controlWeight(state: { disabled: boolean }): '400' | '500' {
   return state.disabled ? '400' : '500'
