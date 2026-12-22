@@ -3,12 +3,13 @@
 // outside over its neutral bar, the LTP over its change inside. Greeks view: the two Greeks picked,
 // the first outside. A row reads only its own legs' ticks, so a tick re-renders this row alone; it
 // prices them at the chain's shared forward and years. The spot marker sits between the strikes
-// around the live spot; the money is on the raised ground, never green or red.
+// around the live spot; the money is on a warm fill, never green or red.
 // The v3 look is the ladder of the component "OptionChainBody" (CaEU) on the boards "Option chain /
 // Live dark" and "Option chain / Live light", with "Option chain / Live dark / Greeks" for the
 // Greeks view (Paper file "OpenAlgo Mobile v3", page "PaN Option chain"). A row sits on the surface
 // ground, the screen's row height (the board's 52 at the default font size) over a 1 dp rule in the
-// grid colour; an in-the-money half (a call below the spot, a put above it) is on the raised ground.
+// grid colour; an in-the-money half (a call below the spot, a put above it) is on a fill of its own
+// (see below).
 // Each half is two cells 8 dp in from their sides, the outer cell's figure at the screen's edge and
 // the inner one's by the strike. Every figure is in the mono face: the OI 12 (16 line) in text 2
 // over its bar (3 high, 2 round, at least 4 long, in the strong line colour, as long as the leg's
@@ -20,22 +21,30 @@
 // - The ATM strike is marked as the v3 OptionChainTable component (Ca7M) marks it and the v3 brief
 //   asks ("ATM row marked with the accent"): its cell on accent soft inside a 1 dp accent edge
 //   (review 2026-12-21: with the 0.5.1 ATM band gone the ATM row did not stand out). The edge is
-//   3:1 or more against every ground around it (Live light 5.58 on the surface, 5.17 on the raised
-//   ground, 4.90 on the rule, 4.76 on its fill; Live dark 6.55, 6.15, 6.10, 5.17), and the strike
-//   keeps 4.5:1 on its fill (light 16.35, dark 14.09).
-// - The money keeps the board's raised ground, 1.08:1 on the surface in Live light and 1.07:1 in
-//   Live dark: a flat change and a missing Greek sit on it in text 3, so no fill of any colour
-//   lifts it to 1.25:1 and keeps them at 4.5:1 (the most is 1.13:1 light, 1.14:1 dark).
+//   3:1 or more against every ground around it (Live light 5.58 on the surface, 4.83 on the
+//   in-the-money fill, 4.90 on the rule, 4.76 on its fill; Live dark 6.55, 4.51, 6.10, 5.17), and
+//   the strike keeps 4.5:1 on its fill (light 16.35, dark 14.09).
+// - The money is on the warning soft role's warm fill, where the board has the raised grey, which
+//   read 1.08:1 off the surface in Live light and 1.07:1 in Live dark, so the in-the-money halves
+//   did not show (review 2026-12-22; 0.5.1's amber tint read 1.22:1 in dark). The fill reads
+//   1.16:1 in Live light and 1.45:1 in Live dark, and every figure on it 4.5:1 or more: the text
+//   colour 16.59 and 12.28, text 2 6.76 and 5.94, the change up 4.74 and 7.82, down 4.87 and 4.55.
 // - The largest OI each side stays bold (700, ux OC-5), where the board sets every OI at 400.
-// - A flat change (none, or 0.00%) is in text 3, where the board draws every change green or red.
+// - A flat change (none, or 0.00%) is in text 3, where the board draws every change green or red;
+//   on an in-the-money half it is in text 2, as text 3 reads under 4.5:1 on the warm fill (light
+//   4.41, dark 3.55).
 // - A missing Greek ("–") is in text 3, as the v3 OptionChainTable component (Ca7M) draws a
-//   missing value; the board draws none missing.
+//   missing value, and in text 2 on an in-the-money half for the same reason; the board draws
+//   none missing.
 // - A late feed's LTP (ux OC-7) takes text 2 at full strength, not 50% opacity, so it keeps 4.5:1
 //   on every ground it can sit on (text 3 falls under it on the flash).
 // - The tick flash (G14, the theme's neutral flash; the board draws none) lies under the LTP alone,
 //   4 dp beyond it each side and 2 round, as the OptionChainTable component flashes a value, never
 //   under the change: green or red on the flash over an in-the-money half falls under 4.5:1 (Live
-//   light green 4.31 and red 4.42, Live dark red 4.28).
+//   light green 4.03 and red 4.14, Live dark red 3.01). Under a late LTP on an in-the-money half
+//   the flash is the text colour at 8% (the theme's own flash in Live light), where the theme's
+//   14% in Live dark leaves text 2 at 3.92:1 on the warm fill: it reads 4.74 there (5.75 in
+//   light), and a live LTP 8.12 on the theme's flash (14.10 in light).
 // - The bar's length is its share of the cell's inner width (68 dp on the board's 412 dp screen)
 //   rather than of a fixed 64 dp, so on a 360 dp phone the bars keep their proportions and none
 //   outruns its cell.
@@ -52,7 +61,7 @@ import { type ChainPricing, mergeLeg, priceRow } from '~/market/options/live'
 import type { ChainLeg } from '~/market/options/schemas'
 import { fmtOi, fmtPct, fmtPrice, fmtStrike, signOf } from '~/ui/format'
 import { Text } from '~/ui/Text'
-import { type Scheme, useTheme } from '~/ui/theme'
+import { type Scheme, useTheme, withAlpha } from '~/ui/theme'
 import {
   type ChainView,
   changePct,
@@ -76,6 +85,8 @@ export const FLASH_MS = 400
 export const CELL_INSET = 8
 /** How far the flash reaches beyond the LTP at each side (the OptionChainTable component's 4). */
 const FLASH_PAD = 4
+/** The flash under a late LTP on an in-the-money half: the text colour at the theme's light 8%. */
+const LATE_MONEY_FLASH = 0.08
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
@@ -91,17 +102,17 @@ export function cellAlign(side: Side, place: 'outer' | 'inner'): 'left' | 'right
 export type StrikeRowLook = {
   /** A row's ground, under an out-of-the-money half and the strike. */
   surface: string
-  /** An in-the-money half's ground. */
-  raised: string
+  /** An in-the-money half's ground: the warm fill (see above). */
+  warningSoft: string
   /** The rule under each row. */
   grid: string
   /** The OI bar. */
   lineStrong: string
   /** The LTP, a Greek and the strike. */
   text: string
-  /** The OI; a late feed's LTP. */
+  /** The OI; a late feed's LTP; a flat change and a missing Greek in the money. */
   text2: string
-  /** A flat change; a missing Greek. */
+  /** A flat change; a missing Greek (out of the money). */
   text3: string
   /** The change on a day up. */
   profit: string
@@ -117,10 +128,11 @@ export type StrikeRowLook = {
 
 // Read from the Paper file "OpenAlgo Mobile v3": board "Option chain / Live light" (a6Y8; ladder
 // a6YB.H, rows a6YB.J, spot marker a6YB.N) and "Option chain / Live dark" (a6Y3; ladder a6Y6.H, rows
-// a6Y6.J, spot marker a6Y6.N), and the Greeks board (a6YI; ladder a6YL.H).
+// a6Y6.J, spot marker a6Y6.N), and the Greeks board (a6YI; ladder a6YL.H); the money's warm fill
+// from the palette's warning soft role (Foundations), where the boards have the raised grey.
 const STRIKE_ROW_LIGHT: StrikeRowLook = {
   surface: '#ffffff',
-  raised: '#f6f6f6',
+  warningSoft: '#fbeec9',
   grid: '#f0f0f0',
   lineStrong: '#cacaca',
   text: '#0f0f0f',
@@ -135,7 +147,7 @@ const STRIKE_ROW_LIGHT: StrikeRowLook = {
 
 const STRIKE_ROW_DARK: StrikeRowLook = {
   surface: '#0a0a0a',
-  raised: '#131313',
+  warningSoft: '#3a2c01',
   grid: '#141414',
   lineStrong: '#3d3d3d',
   text: '#f3f3f3',
@@ -153,9 +165,14 @@ export function strikeRowLook(scheme: Scheme): StrikeRowLook {
   return scheme === 'dark' ? STRIKE_ROW_DARK : STRIKE_ROW_LIGHT
 }
 
-/** A half's ground: raised in the money, else the row's surface shows through. */
+/** A half's ground: the warm fill in the money, else the row's surface shows through. */
 export function halfGround(itm: boolean, look: StrikeRowLook): string {
-  return itm ? look.raised : 'transparent'
+  return itm ? look.warningSoft : 'transparent'
+}
+
+/** A flat change's and a missing Greek's colour: text 3, text 2 on the in-the-money warm fill. */
+export function quietInk(itm: boolean, look: StrikeRowLook): string {
+  return itm ? look.text2 : look.text3
 }
 
 /** The ATM strike's edge, in dp (the v3 OptionChainTable component's 1). */
@@ -176,9 +193,17 @@ export function ltpInk(late: boolean, look: StrikeRowLook): string {
   return late ? look.text2 : look.text
 }
 
-/** The change's colour: green up, red down, text 3 when flat or unknown. */
-export function legChangeInk(sign: number, look: StrikeRowLook): string {
-  return sign > 0 ? look.profit : sign < 0 ? look.loss : look.text3
+/**
+ * The flash under the LTP: the theme's, but under a late LTP on an in-the-money half the text
+ * colour at 8%, so text 2 keeps 4.5:1 on it over the warm fill (the theme's flash in Live light).
+ */
+export function ltpFlash(flash: string, late: boolean, itm: boolean, look: StrikeRowLook): string {
+  return late && itm ? withAlpha(look.text, LATE_MONEY_FLASH) : flash
+}
+
+/** The change's colour: green up, red down, when flat or unknown quiet (text 3, or 2 in the money). */
+export function legChangeInk(sign: number, look: StrikeRowLook, itm: boolean): string {
+  return sign > 0 ? look.profit : sign < 0 ? look.loss : quietInk(itm, look)
 }
 
 /** Each side's testIDs, spelt out so e2e/README.md's templates find them in src (e2e-ids test). */
@@ -204,7 +229,7 @@ export type StrikeRowProps = {
   onLeg(strike: number, side: Side): void
 }
 
-type CellProps = StrikeRowProps & { side: Side; id: string; look: StrikeRowLook }
+type CellProps = StrikeRowProps & { side: Side; id: string; look: StrikeRowLook; itm: boolean }
 
 export const StrikeRow = memo(function StrikeRow(p: StrikeRowProps) {
   const { store } = useServices()
@@ -250,7 +275,7 @@ export const StrikeRow = memo(function StrikeRow(p: StrikeRowProps) {
   )
 })
 
-function LegCells(p: CellProps & { leg: ChainLeg | null; itm: boolean }) {
+function LegCells(p: CellProps & { leg: ChainLeg | null }) {
   const { side, leg, id, look } = p
   if (!leg) return <View style={styles.side} />
   const strike = p.item.row.strike
@@ -264,7 +289,7 @@ function LegCells(p: CellProps & { leg: ChainLeg | null; itm: boolean }) {
               <Num
                 size={13}
                 lineHeight={20}
-                color={v === undefined ? look.text3 : look.text}
+                color={v === undefined ? quietInk(p.itm, look) : look.text}
                 align={cellAlign(side, i === 0 ? 'outer' : 'inner')}
               >
                 {v === undefined ? '–' : fmtPrice(v, GREEK_DP[g])}
@@ -319,6 +344,7 @@ function LtpCell(p: CellProps & { leg: ChainLeg }) {
   const flash = useFlash(leg.symbol, leg.ltp, p.reduceMotion)
   const pct = changePct(leg.ltp, leg.prev_close)
   const align = cellAlign(p.side, 'inner')
+  const late = p.stale && p.feeding
   return (
     <View style={styles.cell}>
       {/* the flash lies under the LTP alone, never under its change */}
@@ -326,7 +352,7 @@ function LtpCell(p: CellProps & { leg: ChainLeg }) {
         style={[
           styles.flash,
           align === 'left' ? styles.start : styles.end,
-          flash !== null && { backgroundColor: flash },
+          flash !== null && { backgroundColor: ltpFlash(flash, late, p.itm, look) },
         ]}
       >
         <Num
@@ -334,13 +360,13 @@ function LtpCell(p: CellProps & { leg: ChainLeg }) {
           size={14}
           lineHeight={20}
           weight="500"
-          color={ltpInk(p.stale && p.feeding, look)}
+          color={ltpInk(late, look)}
           align={align}
         >
           {leg.ltpMissing ? '--' : fmtPrice(leg.ltp)}
         </Num>
       </View>
-      <Num size={12} lineHeight={16} color={legChangeInk(signOf(pct), look)} align={align}>
+      <Num size={12} lineHeight={16} color={legChangeInk(signOf(pct), look, p.itm)} align={align}>
         {fmtPct(pct)}
       </Num>
     </View>

@@ -1,5 +1,6 @@
 import { contrastRatio } from '~/ui/contrast'
 import { tokens } from '~/ui/v3-tokens'
+import { halfGround, strikeRowLook } from '../components/StrikeRow'
 import { optionChainScreenLook } from './OptionChainScreen'
 
 describe('the chain screen stays readable', () => {
@@ -26,7 +27,8 @@ describe('the chain screen stays readable', () => {
     (scheme) => {
       const look = optionChainScreenLook(scheme)
       const roles = tokens.roles[scheme]
-      for (const ground of [look.surface, roles.raised]) {
+      // the row's surface, the raised ground, and the in-the-money halves' warm fill
+      for (const ground of [look.surface, roles.raised, halfGround(true, strikeRowLook(scheme))]) {
         expect(contrastRatio(look.ink, ground)).toBeGreaterThanOrEqual(3)
       }
     },
