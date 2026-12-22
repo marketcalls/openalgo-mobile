@@ -32,6 +32,7 @@ import { type GttIssue, type GttTicketState, gttProduct } from '~/market/gtt/tic
 import type { InstrumentMeta } from '~/market/instruments/meta'
 import { fmtTick } from '~/market/instruments/tick'
 import { Button } from '~/ui/Button'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { fmtQty } from '~/ui/format'
 import { segmentInk } from '~/ui/Segmented'
 import { Text } from '~/ui/Text'
@@ -230,7 +231,13 @@ function Choices({
 }
 
 /** A box in the board's input look: raised, an edge hairline, the value in mono at the right. */
-function V3Input({ label, prefix, ...p }: TextInputProps & { label: string; prefix?: string }) {
+function V3Input({
+  label,
+  prefix,
+  onFocus,
+  ...p
+}: TextInputProps & { label: string; prefix?: string }) {
+  const cursor = useCursorAtEnd(p.value, onFocus)
   const { scheme } = useTheme()
   const v = gttTicketLook(scheme)
   return (
@@ -245,6 +252,8 @@ function V3Input({ label, prefix, ...p }: TextInputProps & { label: string; pref
         <TextInput
           accessibilityLabel={label}
           {...p}
+          ref={cursor.ref}
+          onFocus={cursor.onFocus}
           placeholderTextColor={v.text3}
           style={[styles.inputText, { color: v.text }]}
         />

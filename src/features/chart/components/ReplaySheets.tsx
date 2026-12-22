@@ -51,6 +51,7 @@ import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { tapLight } from '~/core/platform/haptics'
 import { REPLAY_SPEEDS } from '~/dom/bridge/protocol'
 import { BottomSheet } from '~/ui/BottomSheet'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
 import { type Scheme, useTheme } from '~/ui/theme'
@@ -294,6 +295,7 @@ export function ReplayJumpSheet(p: {
   const [day, setDay] = useState<Day | null>(p.current === null ? null : start)
   const [hhmm, setHhmm] = useState('15:30')
   const [focused, setFocused] = useState(false)
+  const cursor = useCursorAtEnd(hhmm, () => setFocused(true))
   const inRange = (x: Day) => dayKey(x) >= dayKey(first) && dayKey(x) <= dayKey(last)
   const lead = (new Date(Date.UTC(month.y, month.m, 1)).getUTCDay() + 6) % 7
   const days = new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate()
@@ -415,7 +417,8 @@ export function ReplayJumpSheet(p: {
                 keyboardType="numbers-and-punctuation"
                 maxLength={5}
                 placeholderTextColor={look.text3}
-                onFocus={() => setFocused(true)}
+                ref={cursor.ref}
+                onFocus={cursor.onFocus}
                 onBlur={() => setFocused(false)}
                 onChangeText={setHhmm}
                 style={[

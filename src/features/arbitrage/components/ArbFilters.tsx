@@ -58,6 +58,7 @@ import type { ArbFilter } from '~/market/arbitrage/spread'
 import { numberOf } from '~/market/components/OrderFields'
 import { BottomSheet } from '~/ui/BottomSheet'
 import { Button } from '~/ui/Button'
+import { useCursorAtEnd } from '~/ui/cursorAtEnd'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Switch } from '~/ui/Switch'
 import { Text } from '~/ui/Text'
@@ -355,6 +356,7 @@ export function ArbFiltersSheet(p: {
   const look = useLook()
   const [focused, setFocused] = useState(false)
   const f = p.value
+  const minCursor = useCursorAtEnd(f.minText, () => setFocused(true))
   const toggle = () => {
     tapLight()
     p.onChange({ liquid: !f.liquid })
@@ -389,7 +391,8 @@ export function ArbFiltersSheet(p: {
                   accessibilityLabel="Minimum spread %"
                   value={f.minText}
                   onChangeText={(minText) => p.onChange({ minText })}
-                  onFocus={() => setFocused(true)}
+                  ref={minCursor.ref}
+                  onFocus={minCursor.onFocus}
                   onBlur={() => setFocused(false)}
                   placeholder="e.g. 0.5"
                   placeholderTextColor={look.text3}
