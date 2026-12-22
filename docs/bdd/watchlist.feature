@@ -13,7 +13,7 @@ Feature: Watchlist
     Then one list named "Watchlist" shows RELIANCE, TCS, INFY, HDFCBANK, ICICIBANK, SBIN and NIFTY
     And the count reads 7/250
 
-  @MOB-WL-01 @unit:src/market/watchlists/model.test.ts @unit:src/features/watchlist/watchlist.test.tsx
+  @MOB-WL-01 @unit:src/market/watchlists/model.test.ts @unit:src/features/watchlist/watchlist.test.tsx @manual
   Scenario Outline: Watchlist limits
     When the trader tries to <action>
     Then the app says "<message>"

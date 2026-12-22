@@ -67,8 +67,9 @@ On the phone the trader gets:
   broker supports it, the **order book**, **trades**, **positions**, **holdings** and **funds**.
 - **18 tools** in a Tools tab: Option Chain and Arbitrage as native screens, and 16 of OpenAlgo
   web's own tool pages hosted in a WebView, whose figures the phone computes from `/api/v1` data.
-- **Account** pages: server settings, the device's sign-in, theme, app lock, screenshot hiding,
-  one-tap chart trading (off by default), lost phone, sign out, diagnostics, the update check,
+- **Account** pages: server settings, the device's sign-in, theme, app lock, hiding content in
+  screenshots and recent apps (an Android switch, off by default), one-tap chart trading (off by
+  default), lost phone, sign out, diagnostics, the update check,
   backup and restore, help and the privacy policy.
 
 It signs in with **OpenAlgo device sign-in only**: the phone shows a short code, the trader
@@ -148,10 +149,10 @@ typed set of functions; and docs must not claim more than is true.
 | **Tunnel user** | Reaches a home server through a tunnel that carries only the web port | A working app in polling mode, with prices every few seconds | `MOB-CN-02`, `MOB-CN-03` |
 | **Options trader** | Trades index and stock options and futures | Option chain with Greeks, the 16 analytics pages, Strategy Builder baskets, Arbitrage spreads, lots and freeze-quantity splits | `MOB-OC`, `MOB-TL`, `MOB-AR`, `MOB-OT-04` |
 | **Chart trader** | Trades from the chart | A full-screen chart that opens on the latest candles, the web's chart setup, order lines, a price menu, and optional one-tap trading | `MOB-CH`, `MOB-CS`, `MOB-SAFE-09` |
-| **Portfolio investor** | Holds delivery positions and checks them on the go | Holdings with day P&L, funds, Portfolio and SIP backtesters, Portfolio Analyzer, Sector Rotation | `MOB-PF`, `MOB-TL-04` |
+| **Portfolio investor** | Holds delivery positions and checks them on the go | Holdings with day P&L, funds, Portfolio and SIP backtesters, Portfolio Analyzer, Sector Rotation | `MOB-PF`, `MOB-TL-01`, `MOB-TL-04` |
 | **Watcher** | Signs the phone in without Trading, to watch only | A phone that shows everything and disables every order control with the reason | `MOB-SAFE-10` |
 | **Server admin** | Owns the OpenAlgo server, may be the same person | Device sign-in off until they turn it on, Connected devices to sign a phone out, OpenAlgo Desktop recognised | `MOB-ON-10`, `MOB-ON-11`, `MOB-AC-10` |
-| **New ANALYZE user** | Learning in OpenAlgo's sandbox (Analyze) mode | Every review showing ANALYZE, a sandbox mark on results, no live risk notice | `MOB-SAFE-02`, `MOB-SAFE-05` |
+| **New ANALYZE user** | Learning in OpenAlgo's sandbox (Analyze) mode | Every review showing ANALYZE, a sandbox mark on results, no live risk notice | `MOB-SAFE-01`, `MOB-SAFE-03`, `MOB-SAFE-04` |
 
 ---
 
@@ -247,9 +248,9 @@ approval page's address to type, and a countdown ("Code expires in 9:12").
 server's interval (at least 1 s); `slow_down` adds 5 s and a 429 doubles it, each capped at 60 s;
 the code's lifetime ends the loop as expired; a ban stops it; Cancel stops it at once.
 
-**After approval**: the app checks the broker with the new token; it refuses an approval without
-Market data or Account; it tests the live feed with the access token; then it saves the profile,
-and the tokens last (`saveOnboarding`, `src/features/onboarding/flow.ts`).
+**After approval**: the app refuses (and revokes) an approval without Market data or Account; it
+checks the broker with the new token; it tests the live feed with the access token; then it saves
+the profile, and the tokens last (`saveOnboarding`, `src/features/onboarding/flow.ts`).
 
 **Device name**: the phone's model, in ASCII letters, digits, space and `-_.()'`, at most 40
 characters, else "OpenAlgo Mobile" (`src/core/auth/deviceName.ts`).
@@ -301,8 +302,8 @@ OpenAlgo has a server-wide mode: **LIVE**, where orders go to the broker, and **
 - A signed-in device **never switches the mode**. Account says "On a signed-in device, switch
   LIVE and ANALYZE on the OpenAlgo web." (`analyzer-device`).
 - Every order write reads the mode again and sends only if it matches the mode the trader
-  reviewed (`MOB-SAFE-03`). A reply that shows the server was LIVE after an ANALYZE review raises
-  a danger notice (`MOB-SAFE-04`).
+  reviewed (`MOB-SAFE-02`). A reply that shows the server was LIVE after an ANALYZE review raises
+  a danger notice (`MOB-SAFE-03`).
 - **Semi-Auto**: when the account uses Semi-Auto orders, a placed order is queued for approval in
   the web Action Center. The app says "Queued for approval in the web Action Center", shows the
   standing banner "Orders need approval in the web Action Center" and offers "Open Action Center"
@@ -328,6 +329,15 @@ is web.
   (`src/core/capabilities/gates.ts`), `DESKTOP_GTT_GATES` (`src/market/gtt/support.ts`) and the
   exchange floors (`src/market/instruments/exchanges.ts`). A Desktop version is always named as
   Desktop's ("Needs OpenAlgo Desktop 1.0.0"), never as a bare web version.
+- **The backtesters on Desktop**: the 0.6.0 release notes say Desktop does not have the Portfolio
+  and SIP Backtesters. The app does not assume it: Portfolio Backtester, SIP Backtester and
+  Portfolio Analyzer open only where the server is seen to serve both `portfolio/backtest` and
+  `sip/backtest` (its `swagger.json` list, else keyless probes), and only when nothing shows
+  either way does the Desktop floor of 1.0.0 apply (section 4.9). A Desktop that is seen to lack
+  either endpoint would show the three tiles as "Needs OpenAlgo Desktop 1.0.0", the tap saying
+  what is missing; one that serves no `swagger.json` and whose probes settle nothing would open
+  them (`src/features/tools/tools.test.tsx`, "the Tools tab on OpenAlgo Desktop"). No Desktop can
+  sign in at 0.6.0, so neither case can show yet.
 
 ### 4.7 Addresses, http and https
 
@@ -872,8 +882,9 @@ serious first. None can be dismissed.
 - The device's sign-in turned off, no longer offered or refused on the server (`banner-device-off`):
   the reason with "Try again"; the tokens are kept and requests fail fast meanwhile.
 - Polling: "Live feed unavailable: prices refresh every few seconds" with "Setup help".
-- A logged-out broker: its own banner with "Log in" (opens `{origin}/login`) and a re-check; the
-  app re-checks the broker every 60 s and the banner goes by itself once it is logged in.
+- A logged-out broker: its own banner with "Log in to your broker" (opens `{origin}/login`) and
+  "Check again"; the app re-checks the broker every 60 s and the banner goes by itself once it is
+  logged in.
 - Semi-Auto once seen: "Orders need approval in the web Action Center", which opens the web Action
   Center.
 - A healthy connection shows no banner.
@@ -916,8 +927,9 @@ shared rate limits stay with their strategies. It never retries anything itself.
   lanes for orders.
 - A 429 closes a gate on that endpoint (a back-off from 2 s); an order or smart order on a gated
   endpoint is refused at once (RateLimited) and nothing is sent; a read waits for the gate.
-- Either form of IP ban is IpBanned, then silence for 10 s, and halts the scheduler; a logged-out
-  broker is BrokerLoggedOut, and the sign-in stays.
+- Either form of IP ban is IpBanned and halts the scheduler and the feed: nothing more is sent
+  until the trader taps "Try again" (the compat test watches 10 s of silence); a logged-out broker
+  is BrokerLoggedOut, and the sign-in stays.
 - The HTTP client sends the token only in the Authorization header, never in a URL, logs only the
   endpoint id, status and time, and gives an order timeout as MaybePlaced with exactly one send.
 
@@ -987,7 +999,8 @@ BUY or SELL of their own.
 - A stale feed dims the row.
 - A focus reads one `multiquotes`, holdings and positions, then nothing more on the live feed; a
   refocus within 60 s reads only `multiquotes`.
-- A symbol the server refuses (an expired contract) is marked and never seeded again that IST day.
+- A symbol the server refuses (an expired contract) is marked "Expired or unknown" and not seeded
+  again until a new IST day, or until the broker session turns active again.
 
 **Sources.** `src/features/watchlist/components/WatchRow.tsx`, `src/features/watchlist/api.ts`
 (`useSeedQuotes`), `src/features/watchlist/rows.ts`.
@@ -1182,8 +1195,9 @@ Feature file: `docs/bdd/instrument-sheet.feature`. Route: `src/app/(app)/instrum
 #### MOB-IS-01 Header and actions
 
 **Statement.** A draggable sheet shows the symbol, exchange, last price and change, the mode
-plate and View only where it applies, a watchlist toggle, and one row of actions: Chart, Create
-GTT and Depth, with Option chain where the instrument has options.
+plate and View only where it applies, a watchlist toggle, and one row of actions: Chart, Option
+chain where the instrument has options, Create GTT where the server serves GTT for the broker in
+this mode (`MOB-GT-01`), and Depth.
 
 **Acceptance.**
 - The actions sit on one row, never wrapped, each an equal share.
@@ -1216,10 +1230,11 @@ while the broker is logged out"); `e2e/watchlist-kite.yaml`.
 
 #### MOB-IS-03 What the account holds
 
-**Statement.** The sheet says what is held: "You hold {qty} at {avg}" and "Position {qty}
-{product} at {avg}", each with its P&L at the live price in the colour of its sign.
+**Statement.** The sheet says what is held: "You hold {qty} @ {avg}" and "Position {qty}
+{product} @ {avg}", each with its P&L at the live price in the colour of its sign.
 
-**Acceptance.** Nothing held shows no line.
+**Acceptance.** Nothing held shows no line; without an average the line ends at the quantity (or
+the product).
 
 **Sources.** `src/features/instrument/components/HeldLine.tsx`.
 
@@ -1303,7 +1318,8 @@ builds them.
 - A star adds or removes a favourite; stars last for one profile and one chart-storage epoch.
 - Custom intervals sit in their group with a remove button (never on the one on screen); the add
   dialog takes a whole number and a unit, its Number box at least 44 dp tall at font 1.0 and 1.3.
-- The default interval is the saved one, else 5m, else the first minute interval, else D.
+- The default interval is the saved one while the server still offers it, else 5m, else the first
+  minute interval, else the first interval offered, else D.
 
 **Sources.** `src/features/chart/components/IntervalSheet.tsx`,
 `src/features/chart/components/AddIntervalSheet.tsx`, `src/dom/chart/customIntervals.ts`,
@@ -1357,15 +1373,18 @@ for a tradeable and LTP for an index, on one socket"); `test/compat/chart.test.t
 
 #### MOB-CH-06 More
 
-**Statement.** More holds the chart types, Settings, Objects and Go to date, Market depth when the
-chart came from depth or asks for it, Bar replay, and the chart setup line.
+**Statement.** More holds the chart types, Settings, Objects and Go to date, Bar replay once the
+page is ready, Market depth for any instrument with a book (not an index), and last the chart
+setup line where chart sync applies.
 
 **Acceptance.**
 - A chart type posts and closes More; the mark follows the page.
 - Settings, Objects and Go to date close More, then open their panels.
 - Market depth opens depth, or goes back to the depth the chart was opened from.
+- With chart sync off there is no setup row (`MOB-CS-04`).
 
-**Sources.** `src/features/chart/components/ChartMoreSheet.tsx`.
+**Sources.** `src/features/chart/components/ChartMoreSheet.tsx`, `src/features/chart/model/bar.ts`
+(`showsDepth`).
 
 **Tests.** `src/features/chart/more.test.tsx`; `src/features/chart/screen.test.tsx` ("the bar");
 `e2e/chart-controls.yaml` (More's chart type).
@@ -1601,9 +1620,9 @@ on blur"); `test/compat/optionChainLive.test.ts`.
 
 #### MOB-OC-04 A leg
 
-**Statement.** Tapping a strike's CE or PE opens a leg sheet with BUY and SELL, Chart and Depth;
-BUY opens a LIMIT ticket at the ask (SELL at the bid, the LTP when the book is empty) for the lot
-size in units.
+**Statement.** Tapping a strike's CE or PE opens a leg sheet with a lots stepper (1 lot to start),
+BUY and SELL, Chart and Depth; BUY opens a LIMIT ticket at the ask (SELL at the bid, the LTP when
+that side of the book is empty, and no price when nothing is priced) for those lots, in units.
 
 **Acceptance.** A view-only phone shows the reason and disables BUY and SELL.
 
@@ -1677,7 +1696,8 @@ Feature file: `docs/bdd/order-ticket.feature`. Routes: `src/app/(app)/order/`. S
 
 **Statement.** The order ticket has two steps, edit and review. Edit takes the side, product,
 type (LIMIT, MARKET, SL, SL-M), quantity (or lots), price and trigger price as the type needs; the
-head carries the side in its colour (BUY blue, SELL orange) and the mode plate.
+head carries the side in its colour (a 4 dp rule and the side's word, BUY blue, SELL orange), with
+the header's chips, the mode plate among them, under it.
 
 **Acceptance.**
 - A link with no type opens on LIMIT at the last price on the tick; with no price yet, review waits
@@ -1751,6 +1771,7 @@ the rest, at most 100 orders.
 - The edit step shows the split note; the review says "Sent as {n} orders: ...".
 - More than 100 orders: "This needs {n} orders; OpenAlgo splits into 100 at most. Reduce the
   quantity." and nothing goes.
+- A server known to lack `splitorder`: "Above the freeze limit of {n}. Reduce the quantity."
 - A split timeout reconciles each child against the order book.
 
 **Sources.** `src/market/orders/ticket.ts` (`planOrder`), `src/features/order/components/SplitResult.tsx`.
@@ -1760,7 +1781,8 @@ the rest, at most 100 orders.
 #### MOB-OT-05 Status unknown
 
 **Statement.** When the reply does not say whether the order was taken (no reply, a timeout, a
-502), the app reads the order book to find out and never sends again.
+502, a 500 from the server itself, or a success without an order id), the app reads the order book
+to find out and never sends again.
 
 **Acceptance.**
 - "Not in the order book yet. The server may still be sending it, so check the order book before
@@ -1782,10 +1804,14 @@ shows as a toast and no other ticket sends until it is known.
 
 **Acceptance.**
 - "The order is being sent. Wait for its outcome." while held; "Your order is still being sent. Its
-  outcome will show here." on the next ticket.
+  outcome will show here." as the toast when the sheet goes anyway; the next ticket's review says
+  "An earlier order's outcome isn't known yet. This one can be sent once it is." and its confirm
+  waits.
 - An outcome only the toast carried shows at the next review, once.
 
-**Sources.** `src/market/orders/useHoldSheet.ts`, `src/features/order/screens/TicketScreen.tsx`.
+**Sources.** `src/market/orders/useHoldSheet.ts`, `src/market/orders/useConfirmedReview.ts`,
+`src/features/order/screens/TicketScreen.tsx` (`STILL_SENDING`),
+`src/features/order/components/ReviewStep.tsx` (`OTHER_OUT`).
 
 **Tests.** `src/features/order/ticket.test.tsx` ("the sheet while the order is out").
 
@@ -1823,7 +1849,7 @@ and one-tap. The shared path is `submitOrderAction` (`src/market/orders/submit.t
 | A basket (Strategy Builder, Arbitrage) | The basket review with the mode plate (`MOB-OT-07`) |
 | An order a tool page asks for | The held order review, native, with the mode plate (`MOB-TL-05`) |
 | Modify an order | The modify sheet's confirm, with the mode plate |
-| Cancel, Cancel all, Close a position, Close all | A native confirm titled "LIVE · ..." or "ANALYZE · ..." with the mode read just before |
+| Cancel, Cancel all, Cancel a GTT, Close a position, Close all | A native confirm titled "LIVE · ..." or "ANALYZE · ..." with the mode read just before |
 | A chart BUY or SELL with one-tap trading on | **No review**: one MARKET order at once (`MOB-SAFE-09`). Off by default; turning it on asks first |
 
 #### MOB-SAFE-01 The mode plate shows the server's mode
@@ -1853,7 +1879,8 @@ review badge).
 if it matches the mode the trader confirmed.
 
 **Acceptance.**
-- A different mode sends nothing; the review (or confirm) shows again with the new mode.
+- A different mode sends nothing: a review shows again with the new mode; after a native confirm
+  the app says "The server is now in {MODE} mode. Nothing was sent."
 - A mode that cannot be read in time sends nothing.
 - A tab's write on a row read in the other mode asks nothing and reads the books again.
 
@@ -1874,6 +1901,8 @@ says so in the danger tone with an error haptic, never as a success.
 - The line names the write and "in LIVE mode. The server switched to LIVE after your review."
   (for example "This order was placed in LIVE mode. ...").
 - The next review reads the mode again.
+- A reply that names no mode (a Semi-Auto queue, a success without an id) proves nothing and raises
+  no notice; a success without an id is checked against the books (`MOB-OT-05`).
 
 **Sources.** `src/market/orders/submit.ts` (`SENT_LIVE`), `src/market/orders/result.ts`.
 
@@ -1940,7 +1969,10 @@ confirmLiveWrites from an older install is dropped on read and never written bac
 an order or GTT ticket or a modify sheet; it opens the instrument sheet or the watchlist instead.
 
 **Acceptance.** `/order/new`, `/order/{id}/modify`, `/gtt/new` and `/gtt/{id}/modify` from outside
-are rewritten; links from a chart page are guarded the same way.
+are refused with the toast "Orders can't be opened from a link" and open the instrument the link
+names (when its exchange and symbol are real ones) or the watchlist; a link that hides an order
+route in another form (an encoded, wrapped or `/chart/../order/new` path) is refused the same way.
+Inside the app, `router.push` still opens the ticket.
 
 **Sources.** `src/app/+native-intent.tsx`, `src/market/linkGuard.ts`.
 
@@ -1974,8 +2006,9 @@ in the chart's bar each place one MARKET order with the strategy tag `mobile-cha
   commodity (MCX, NCO, NCDEX) and crypto (CRYPTO), each NRML or MIS in lots; defaults CNC (equity)
   or NRML with quantity 1; quantities 1 to 9,999.
 - The mode is read before each one-tap; a tap during the send is ignored.
-- Above the freeze quantity, on an index, with the broker logged out, or with another sheet open,
-  it sends nothing and says why.
+- Above the freeze quantity, on an index, with the broker logged out or the IP banned, while the
+  mode is not known yet, or while another order's outcome is not known yet, it sends nothing and
+  says why.
 - The first LIVE one-tap asks the Live order notice (`MOB-SAFE-04`).
 - A trade intent from the chart page itself never places; only the native bar does. A page with a
   custom JavaScript indicator opens the ticket instead.
@@ -1988,7 +2021,9 @@ in the chart's bar each place one MARKET order with the strategy tag `mobile-cha
 `src/features/account/account.test.tsx` ("one-tap is off by default and turning it on asks with the
 warning", "a view-only phone cannot turn one-tap on ..."); `src/features/chart/screen.test.tsx`
 ("with one-tap on, SELL from the bar places one MARKET order; a page marked custom code opens the
-ticket instead (RF 3)"); `e2e/account-onetap.yaml` (one-tap stays off).
+ticket instead (RF 3)"); `src/core/config/prefs.test.ts` ("defaults"); `e2e/account-onetap.yaml`
+opens the One-tap trading screen and its F&O defaults and switches nothing on (it does not assert
+the switch's state or the confirm).
 
 #### MOB-SAFE-10 View only
 
@@ -1997,9 +2032,11 @@ control is disabled with the reason "View only: this phone was signed in without
 again with Trading ticked to trade.", and the header shows "View only".
 
 **Acceptance.**
-- Disabled with the reason: the sheet's BUY, SELL and Create GTT; the ticket's Review; Modify,
-  Cancel and Cancel all; Close, Add and Close all; Sell and Add on holdings; the option chain leg;
-  Arbitrage's Review spread; Review GTT; the one-tap switch.
+- Disabled with the reason: the sheet's BUY, SELL and Create GTT; the ticket's Review; the depth
+  ladder's levels; Modify, Cancel and Cancel all, and the modify sheet's Modify order; the GTT
+  segment's Create GTT, Modify and Cancel; Close, Add and Close all; Sell and Add on holdings; the
+  option chain leg; Arbitrage's Review spread; the basket review's Place; Review GTT; the one-tap
+  switch.
 - No order request is sent at all; a phone that may trade shows no reason.
 
 **Sources.** `src/market/tradeAccess.ts` (`VIEW_ONLY_REASON`), `src/core/auth/scopes.ts`.
@@ -2015,21 +2052,35 @@ request at all"); `src/features/instrument/instrument.test.tsx`; `src/features/o
 **Statement.** An order the broker accepted and then rejected is said in the danger tone, also for
 one-tap.
 
-**Sources.** `src/market/orders/placedStatus.ts`, `src/market/books/eventWatch.ts`.
+**Acceptance.** After "Order placed" the app follows the order id in the order book (after 1.5,
+3 and 6 s, and at once on its order event); a rejection plays the error haptic and says "Rejected
+by the broker. See the order book for the reason.": on the ticket's result in the loss colour beside
+the error mark, on one-tap's chart line in the danger tone after what the order was.
 
-**Tests.** `src/features/chart/intents.test.tsx` ("a placed one-tap order the broker then rejects is
-said in danger, never left as placed"); `src/market/books/eventWatch.test.ts`.
+**Sources.** `src/market/orders/placedStatus.ts` (`followPlaced`, `PLACED_REJECTED`),
+`src/features/order/components/ResultView.tsx`, `src/features/chart/hooks/useOneTap.ts`.
+
+**Tests.** `src/features/order/ticket.test.tsx` ("after "Order placed" the book says what became of
+it: a broker rejection in danger", "an order event for the placed order reads its status at once");
+`src/features/order/components/ResultView.mark.test.tsx`; `src/features/chart/intents.test.tsx` ("a
+placed one-tap order the broker then rejects is said in danger, never left as placed").
 
 #### MOB-SAFE-12 Semi-Auto
 
-**Statement.** When the account uses Semi-Auto orders, a queued reply says "Order queued in the web
-Action Center" with "Open Action Center"; a refusal shows the server's reason with the same link; a
-standing banner then says "Orders need approval in the web Action Center".
+**Statement.** When the account uses Semi-Auto orders, a queued order, basket or GTT shows "Queued
+for approval in the web Action Center" with "Open Action Center" (the toast, once its sheet has
+gone, says "Order queued in the web Action Center", "Basket queued in the web Action Center" or
+"GTT queued in the web Action Center"). A write the server refuses for Semi-Auto shows the
+server's reason: with its own "Open Action Center" link on Orders, Portfolio, the chart, the modify
+sheet, the GTT form and the basket review, and as the error on the order ticket's edit step. Once
+Semi-Auto has been seen, a standing banner on Orders, Portfolio and the chart says "Orders need
+approval in the web Action Center", with "Open Action Center".
 
 **Acceptance.** Never retried; Account shows "Mode switching is off because this account uses
 Semi-Auto orders. Change the mode on the web."
 
-**Sources.** `src/market/components/SessionBanners.tsx`, `src/market/orders/result.ts`,
+**Sources.** `src/market/components/SessionBanners.tsx` (`QUEUED_COPY`, `SEMI_AUTO_COPY`),
+`src/features/order/components/ResultView.tsx`, `src/market/orders/result.ts`,
 `src/features/account/screens/AccountScreen.tsx`.
 
 **Tests.** `src/features/order/ticket.test.tsx` ("Semi-Auto"); `src/features/orders/orders.test.tsx`
@@ -2039,11 +2090,17 @@ Semi-Auto orders. Change the mode on the web."
 #### MOB-SAFE-13 Rate-limited and blocked writes fail fast
 
 **Statement.** A write on an endpoint the server has rate-limited is refused at once with nothing
-sent; while the IP is banned, the sign-in is off or the broker is logged out, no write goes.
+sent; while the IP is banned or the sign-in has ended, the scheduler refuses every request, writes
+included. While the broker is logged out nothing halts the scheduler: the order controls are
+disabled (`useBrokerBlocked`) and one-tap sends nothing, so no write goes.
 
-**Sources.** `src/core/http/scheduler.ts`, `src/core/services/services.tsx`.
+**Sources.** `src/core/http/scheduler.ts`, `src/core/services/services.tsx`,
+`src/market/session.tsx` (`useBrokerBlocked`).
 
-**Tests.** `src/core/http/scheduler.test.ts`; `src/core/services/services.test.ts`.
+**Tests.** `src/core/http/scheduler.test.ts`; `src/core/services/services.test.ts`;
+`src/features/instrument/instrument.test.tsx` ("BUY and SELL are disabled while the broker is
+logged out"); `src/features/chart/intents.test.tsx` ("one-tap while the broker is logged out sends
+nothing and says why").
 
 ### 5.12 GTT (`MOB-GT`)
 
@@ -2127,9 +2184,12 @@ trade book.
   closed; a hidden screen reads nothing.
 - While the broker is logged out the rows are dimmed under the stale note and no order book call is
   made.
+- The book also opens as its own screen (`/orderbook`, a tool page's or a basket's "View in order
+  book"), on the linked segment, with one mode badge and its own broker banner.
 
-**Sources.** `src/features/orders/screens/OrdersScreen.tsx`, `src/market/books/queries.ts`,
-`src/market/books/policy.ts`.
+**Sources.** `src/features/orders/screens/OrdersScreen.tsx`,
+`src/features/orders/screens/OrderBookScreen.tsx`, `src/app/(app)/orderbook.tsx`,
+`src/market/books/queries.ts`, `src/market/books/policy.ts`.
 
 **Tests.** `src/features/orders/orders.test.tsx` ("the books", "logged out", "order events");
 `src/market/books/queries.test.tsx`; `src/market/books/policy.test.ts`.
@@ -2185,7 +2245,8 @@ total; a row opens its sheet with Add, Close and Chart.
 #### MOB-PF-02 Close one and close all
 
 **Statement.** Close sends one smart order at market for the row's product, behind a mode-titled
-confirm that names the position; Close all names the count.
+confirm that names the position; Close all, in the positions summary's More sheet, is the server's
+square-off of every open position, behind a confirm that names the count.
 
 **Acceptance.**
 - Refused while an exit is working (`MOB-SAFE-08`).
@@ -2204,7 +2265,9 @@ confirm that names the position; Close all names the count.
 **Statement.** Holdings shows the statistics and each holding with P&L and P&L % at the live price,
 with Sell and Add.
 
-**Acceptance.** A view-only phone disables Sell and Add with the reason; Chart still opens.
+**Acceptance.** A view-only phone disables Sell and Add with the reason; Chart still opens. The
+statistics include the day's P&L, the sum of each holding's quantity times its change on the day,
+shown as "--" until every holding's change is known.
 
 **Sources.** `src/features/portfolio/components/HoldingRow.tsx`.
 
@@ -2319,8 +2382,9 @@ kept on this phone and goes into Backup."
 
 **Statement.** A tool page's `placeorder` or `basketorder` is held by the gateway and reviewed on a
 native sheet that shows the order as it goes (side, symbol, where it comes from, its terms in lots)
-and the mode plate. Confirm reads the mode again and sends once; every other order write from a page
-answers 501.
+and the mode plate. Confirm reads the mode again and sends once. A smart order, a split or an
+options multi-order from a page answers 501 at once, unsent; any other write (a modify, a cancel,
+a close) is off every page's allowlist and refused with a 403.
 
 **Acceptance.**
 - An unreadable order is answered "This order couldn't be read, so it wasn't sent." and never blocks
@@ -2329,6 +2393,8 @@ answers 501.
   waiting".
 - Leaving with an unconfirmed held order answers it cancelled, never sent.
 - Strategy Builder's Execute opens the basket review (`MOB-OT-07`).
+- After a send, "View in order book" opens the order book as its own screen over the tool
+  (`/orderbook`), so Back returns to the live tool rather than to a second tab bar.
 
 **Sources.** `src/dom/gateway/heldWrites.ts`, `src/features/tools/components/HeldOrderSheet.tsx`.
 
@@ -2488,11 +2554,18 @@ in the background (1, 5 or 15 minutes; 5 by default) it locks again and drops th
 #### MOB-AC-06 Hiding content
 
 **Statement.** On Android, "Hide content in screenshots and recent apps" (off by default) turns on
-FLAG_SECURE; on iOS the app always blurs its app-switcher snapshot.
+FLAG_SECURE for the whole app, which blocks screenshots and screen recording and blanks the
+recent-apps preview; on iOS, where the row is not shown, the app always blurs its app-switcher
+snapshot. Nothing else hides content: no screen sets FLAG_SECURE on its own (`useSecureScreen` is
+not used), so with the switch off Android shows the app in screenshots and in recent apps.
 
-**Acceptance.** A native failure is logged, not thrown.
+**Acceptance.**
+- The switch is applied at start and whenever it changes; off is the default.
+- A native failure is logged, not thrown.
 
-**Sources.** `src/core/platform/privacy.ts`, `src/core/config/prefs.ts` (`hideContentAndroid`).
+**Sources.** `src/core/platform/privacy.ts` (`applyPrivacy`), `src/app/_layout.tsx`,
+`src/core/config/prefs.ts` (`hideContentAndroid`), `src/features/account/screens/AccountScreen.tsx`
+(`row-hide-content`, Android only).
 
 **Tests.** `src/core/platform/privacy.test.ts`.
 
@@ -2596,10 +2669,13 @@ time.
 
 #### MOB-AC-13 Help & about and the privacy policy
 
-**Statement.** Help & about starts with a contents list, then the setup help and the Before you start
-lines; Privacy policy opens https://openalgo.in/privacy in the browser, in both builds.
+**Statement.** Help & about starts with a contents list, then "Using the app" (five short answers:
+how this phone signs in, what View only means, LIVE or ANALYZE, how to open a chart, where orders
+go), then the setup help and, under About, the Before you start lines; Privacy policy opens
+https://openalgo.in/privacy in the browser, in both builds.
 
-**Sources.** `src/app/(app)/help.tsx`, `src/core/config/constants.ts` (`PRIVACY_POLICY_URL`).
+**Sources.** `src/app/(app)/help.tsx`, `src/features/account/components/UsingTheApp.tsx`
+(`USING_THE_APP`), `src/core/config/constants.ts` (`PRIVACY_POLICY_URL`).
 
 **Tests.** `src/features/account/account.test.tsx` ("Help & about", "a browser that will not open the
 privacy policy is logged, not thrown").
@@ -2707,7 +2783,7 @@ and no server address (`MOB-BK-01`).
 **Sources.** `app.config.ts`, `plugins/withNoBackup.js`, `src/features/backup/format.ts`.
 
 **Tests.** `test/app.config.test.ts` ("Android: no backup, cleartext allowed (the URL rule is enforced
-in app code)"); `src/features/backup/format.test.ts`.
+in app code)", "Android: no app data in backups or device transfer"); `src/features/backup/format.test.ts`.
 
 #### MOB-NFR-SEC-05 Transport rules
 
@@ -2739,7 +2815,8 @@ CSP in force is not shown; a dev build shows it"); `e2e/tools-maxpain.yaml` (`to
 
 **Statement.** The Android build blocks the storage, media-images and system-alert-window
 permissions; CI scans the git history and the exported bundles with gitleaks and fails on any 64-hex
-run in the Hermes bundles; the pre-commit hook refuses the local test key files.
+run in the exported bundles; the pre-commit hook refuses a staged `.env.test.local` and any staged
+file that holds the local test API key.
 
 **Sources.** `app.config.ts` (`blockedPermissions`), `.github/workflows/ci.yml`,
 `scripts/check-bundle-keys.mjs`, `scripts/check-staged.mjs`.
@@ -2750,8 +2827,9 @@ steps themselves run in CI's `checks` job.
 
 #### MOB-NFR-SEC-08 Screens can be hidden
 
-**Statement.** Screenshot and recents hiding on Android, and the app-switcher blur on iOS
-(`MOB-AC-06`); the app lock with a fail-closed clock (`MOB-AC-05`).
+**Statement.** Screenshot and recents hiding on Android when the trader turns it on (off by
+default), and the app-switcher blur on iOS (`MOB-AC-06`); the app lock with a fail-closed clock
+(`MOB-AC-05`).
 
 **Tests.** `src/core/platform/privacy.test.ts`; `src/core/credentials/lock.test.ts`.
 
@@ -2793,7 +2871,7 @@ and the chart, market depth, a tool's held order, the Portfolio total and Arbitr
 header also at the largest font size. A long option symbol shrinks and then wraps; the chart's bottom
 bar cuts a symbol in the middle, keeping an option's CE or PE and its strike whole or not at all.
 
-**Tests.** 19 `*.fit.test.tsx` files (for example `src/features/chart/components/ChartBar.fit.test.tsx`,
+**Tests.** 19 `*.fit.test.*` files (for example `src/features/chart/components/ChartBar.fit.test.tsx`,
 `src/features/depth/components/Ladder.fit.test.tsx`, `src/features/tools/components/HeldOrderSheet.fit.test.tsx`);
 the CI e2e pass at 360 dp, dark, font scale 1.3 (`e2e/README.md`).
 
@@ -2860,9 +2938,11 @@ chart pan 30 fps or more.
 
 #### MOB-NFR-PERF-03 The chart opens and stays quick
 
-**Statement.** A chart makes about 8 calls at load and about 4 a minute after; a chart hidden behind
-the ticket polls no quotes and makes no history call until focus; a chart source still pending after
-3 s is sent as its fallback.
+**Statement.** The phase 1 design budgets a chart at about 8 calls at load and about 4 a minute
+after (section 12); on a live feed with order events a steady chart reads the order book every 30 s
+(4 reads in 120 s) and positions only after an order change; a chart hidden behind the ticket polls
+no quotes and makes no history call until focus; a chart source still pending after 3 s is sent as
+its fallback.
 
 **Tests.** `src/features/chart/screen.test.tsx` ("hidden behind the ticket: no quotes poll and no
 history call until focus", "a source still pending after 3 s is sent as its fallback", "steady state,
@@ -2870,9 +2950,10 @@ history call until focus", "a source still pending after 3 s is sent as its fall
 
 #### MOB-NFR-PERF-04 Request budgets
 
-**Statement.** About 5 requests a second across the app; no steady REST calls on a live watchlist;
-about 1 a second while polling; at most 500 live symbols; nothing polled while hidden
-(`MOB-CN-03`, `MOB-CN-07`).
+**Statement.** About 5 requests a second across the app; no steady REST calls on a live watchlist
+(its one `multiquotes` seed is the only call in 10 s); at most about 1 a second for the visible
+screen while polling (a home-rate watchlist makes at most 6 calls in 10 s); at most 500 live
+symbols; nothing polled while hidden (`MOB-CN-03`, `MOB-CN-07`).
 
 **Tests.** `test/compat/budgets.test.ts`; `src/core/realtime/polling.test.ts`;
 `src/core/http/scheduler.test.ts`.
@@ -3013,8 +3094,9 @@ tests, script tests, compat tests, import boundaries, the theme tokens and front
 the pinned web, the chart runtime files, Expo dependency versions and Expo doctor, the bundle export
 and DOM export check, bundle budgets, and gitleaks on the history and on the exported bundles plus the
 bundle key scan. The builds wait for it: `android` (the APK and the Play AAB), `ios-simulator`,
-`ios-ipa-unsigned` (not on pull requests) and `e2e-android` (not on pull requests). A `golden` job
-regenerates the tool goldens from the pinned server when `openalgo.ref` changes.
+`ios-device` (the unsigned IPA, not on pull requests) and `e2e-android` (not on pull requests). A
+`golden` job regenerates the tool goldens from the pinned server when a pull request changes
+`openalgo.ref`.
 
 **Sources.** `.github/workflows/ci.yml`, `README.md` (Checks; CI and artifacts).
 
@@ -3069,7 +3151,7 @@ From `docs/releases/v0.6.0.md`, confirmed against the code where it can be:
 | Strategies saved on OpenAlgo web do not appear in Strategy Portfolio | `PORTFOLIO_NOTE` |
 | No Action Center: Semi-Auto orders are approved on the web | `MOB-SAFE-12` |
 | Vol Surface opens as a heatmap on a phone; Map \| 3D shows 3D where the WebView supports it | `src/dom/tools/volSurfacePlot.test.ts` |
-| Portfolio Backtester and SIP Backtester need OpenAlgo web; the release notes say OpenAlgo Desktop does not have them | Gated on the endpoint and version (`MOB-TL-01`) |
+| Portfolio Backtester and SIP Backtester need OpenAlgo web; the release notes say OpenAlgo Desktop does not have them | Not hard-coded: the tiles are gated on the server serving `portfolio/backtest` and `sip/backtest`, then on the version, Desktop's floor being 1.0.0 (section 4.6, `MOB-TL-01`) |
 | OI Profile and Straddle PnL are on OpenAlgo web only | Not in `TOOL_BUILD` |
 | Custom JavaScript chart indicators stay on the web ("not supported on this phone yet") | `MOB-CS-05` |
 | No push notifications | Not built |
@@ -3129,7 +3211,7 @@ From `docs/releases/v0.6.0.md`, confirmed against the code where it can be:
 | Chart sync | The phone reading the chart setup made on OpenAlgo web `/trading`, one way |
 | Epoch | The chart storage generation; a new web setup starts a new epoch and drops the phone's changes |
 | DOM component | An Expo component that runs web code (the chart, a tool page) in a WebView |
-| Strategy tag | The `strategy` field the app sends: `mobile`, `mobile-chart`, `calendar_arbitrage` |
+| Strategy tag | The `strategy` field the app sends: `mobile`, `mobile-chart`, `calendar_arbitrage`; a tool page's basket keeps the strategy name the page gives it |
 | dp | Android's density-independent pixel |
 | IST | India Standard Time, the app's clock for sessions and dates |
 
@@ -3154,10 +3236,14 @@ Sources: `docs/releases/v0.2.0.md` to `v0.6.0.md`, the git tags.
 Where the design documents, the release notes and the code differ, or something could not be
 confirmed:
 
-1. **Minimum version.** `app.config.ts` `extra.minServerVersion` is `'2.0.3.0'`, used only by tests;
-   the app's `MIN_SERVER_VERSION` is `'2.0.3.7'`, and neither is a floor: discovery decides
-   (section 4.2). The phase 1 design's floor (OpenAlgo 2.0.3.0 or later, with an API key) is
-   superseded by the device-only design.
+1. **Minimum version.** `app.config.ts` sets `extra.minServerVersion` to `'2.0.3.0'`, but no app
+   code reads it (`src/core/platform/distribution.ts` reads only `extra.distribution`;
+   `test/app.config.test.ts` pins the value and other tests copy it into fixtures). What the app
+   uses is `MIN_SERVER_VERSION`, `'2.0.3.7'` (`src/core/config/constants.ts`): the version its
+   update copy names, and, when discovery is absent, the line between `/device-off` ("missing")
+   and `/update`. Neither turns a server away
+   whose discovery says device sign-in is on (section 4.2). The phase 1 design's floor (OpenAlgo
+   2.0.3.0 or later, with an API key) is superseded by the device-only design.
 2. **API key sign-in.** The phase 1 design (sections 1 to 3) builds on the API key; since 0.2.0 the
    app signs in with device sign-in only.
 3. **Hermes budget.** The phase 1 design's 4.34 MB Hermes budget is superseded by 7,500,000 bytes
@@ -3165,16 +3251,20 @@ confirmed:
 4. **Device performance bars** (cold start 3.5 s and the frame rates) are design targets measured by
    hand; no automated test enforces them.
 5. **OpenAlgo Desktop and the backtesters.** The 0.6.0 notes say Desktop does not have the Portfolio
-   and SIP Backtesters; the code gates them on the endpoint and on Desktop floors of 1.0.0. Desktop
-   cannot sign in at 0.6.0, so this cannot show yet.
-6. **Play listing state.** `docs/play/README.md` says "The listing is not published" (written on
-   4 December); the root `README.md` says 0.5.1 went live on Google Play on 8 December 2026 and that
-   0.6.0 is on GitHub Releases.
+   and SIP Backtesters. The code hard-codes nothing about Desktop here: the two backtesters and
+   Portfolio Analyzer open only where `portfolio/backtest` and `sip/backtest` are seen to be served,
+   and fall back to Desktop's version floor of 1.0.0 only when nothing is seen (section 4.6).
+   Desktop cannot sign in at 0.6.0, so this cannot show yet.
+6. **Play listing state.** The app has been live on Google Play since 4 December 2026 (0.4.0), and
+   0.5.1 since 8 December; 0.6.0 is on GitHub Releases (root `README.md`, `docs/play/README.md`).
 7. **No `v0.6.0` tag** in the repository at the time of writing; 0.6.0 is the merge commit `6d5749a`.
 8. **Search tab label.** The README lists "Commodities"; the app's tab label is "Commodity"
    (`CATEGORY_LABEL`).
-9. **`useSecureScreen`** (`src/core/platform/useSecureScreen.ts`) is exported but no screen uses it;
-   the screen hiding that ships is the global Android switch and the iOS blur.
+9. **`useSecureScreen`** (`src/core/platform/useSecureScreen.ts`) is exported but no screen uses it.
+   What hides content is `applyPrivacy` (`src/core/platform/privacy.ts`, applied from
+   `src/app/_layout.tsx`): on Android the Account switch, off by default, which sets FLAG_SECURE for
+   the whole app; on iOS the app-switcher blur, always on. With the switch off, Android screenshots,
+   screen recordings and the recent-apps preview show the app as it is (`MOB-AC-06`).
 10. **Portrait only** is set in `app.config.ts` but no test pins it.
 11. **A review before every order** is true of new orders, GTT, baskets and tool orders; modify uses
     the modify sheet's confirm, cancel and close use a mode-titled native confirm, and one-tap (opt-in)
@@ -3216,13 +3306,16 @@ confirmed:
 
 Requirements with no automated test: `MOB-NFR-PERF-02`, `MOB-NFR-MKT-03`, `MOB-DIST-03`, `MOB-DIST-05`.
 
-The BDD specification in [`bdd/`](bdd/README.md) holds 213 scenarios in 19 feature files: 53 carry
-an `@e2e` tag, 205 an `@unit` tag, 4 a `@script` tag and 7 a `@manual` tag (a scenario can carry
+The BDD specification in [`bdd/`](bdd/README.md) holds 214 scenarios in 19 feature files: 51 carry
+an `@e2e` tag, 206 an `@unit` tag, 4 a `@script` tag and 8 a `@manual` tag (a scenario can carry
 several). Each of the 21 Maestro flows in `e2e/` is named by at least one scenario.
 
-The test base behind 0.6.0, for scale: 363 Jest test files under `src/` and `test/` (the 0.6.0 notes
-count over 7,400 tests in 347 suites), among them 70 `*.look.test.*` files that pin each screen's
-colours in both themes, 19 `*.fit.test.*` files that fit screens at 360 dp (most also 320 dp) with
-large text, and 64 files that check text contrast; the script tests under `scripts/` and
-`dev/mock-server/`; and the 21 Maestro flows, run again at 360 dp, dark, font scale 1.3 for the
+The test base behind 0.6.0, for scale: 363 Jest test files under `src/` and `test/`. `npm test` runs
+348 suites: 345 of those files (all but the 17 under `test/compat/`, which `npm run test:compat`
+runs, and the one under `test/real/`, for `npm run real-server-check`) and 3 under `plugins/`. The
+0.6.0 notes' count ("Over 7,400 unit and component tests in 347 suites") was made before
+`test/no-select-on-focus.test.ts` was added for the typing fix. Among the 363 are 70
+`*.look.test.*` files that pin each screen's colours in both themes, 19 `*.fit.test.*` files that
+fit screens at 360 dp (most also 320 dp) with large text, and 64 files that check text contrast;
+the script tests under `scripts/` and `dev/`; and the 21 Maestro flows, run again at 360 dp, dark, font scale 1.3 for the
 screens `e2e/README.md` names.

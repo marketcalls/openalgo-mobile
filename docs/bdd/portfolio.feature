@@ -42,7 +42,7 @@ Feature: Positions, holdings and funds
 
   @MOB-PF-03 @MOB-SAFE-10 @unit:src/features/portfolio/portfolio.test.tsx
   Scenario: A view-only phone on Portfolio
-    Given the device was signed in without Trading
+    Given the phone is signed in again without Trading ticked
     Then Close, Add, Close all and Sell are disabled, each with the reason
     And a holding's Chart still opens
 

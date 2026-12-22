@@ -87,7 +87,7 @@ Feature: Tools
     When a tool page sends a placeorder
     Then the gateway holds it and a native sheet shows the order with the mode plate
     And confirm reads the mode again and sends once
-    And an order write other than placeorder or basketorder is answered 501
+    And a smart order, a split or an options multi-order is answered 501 and never sent
 
   @MOB-TL-05 @unit:src/features/tools/tools.test.tsx
   Scenario: Leaving with a held order never sends it

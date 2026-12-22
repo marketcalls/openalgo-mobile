@@ -1,16 +1,17 @@
 @area:instrument-sheet
 Feature: Instrument sheet
-  A draggable sheet for any symbol, with BUY and SELL, Chart, Create GTT, Depth, the option chain
-  where it has one, inline market depth and the quote details.
+  A draggable sheet for any symbol, with BUY and SELL, Chart, the option chain where it has one,
+  Create GTT where the server serves GTT, Depth, inline market depth and the quote details.
 
   Background:
     Given the phone is signed in with Trading on the live feed
 
   @MOB-IS-01 @e2e:watchlist-kite.yaml @unit:src/features/instrument/instrument.test.tsx
   Scenario: The sheet for a stock
+    Given the server serves GTT for the broker in this mode
     When the trader opens RELIANCE from the watchlist
     Then the sheet shows the symbol, the exchange, the last price and the change in its colour
-    And one row of actions holds Chart, Create GTT and Depth, never wrapped
+    And one row of actions holds Chart, the Option chain when the stock lists options, Create GTT and Depth, never wrapped
     And BUY and SELL are pinned in the footer
 
   @MOB-IS-01 @unit:src/features/instrument/instrument.test.tsx

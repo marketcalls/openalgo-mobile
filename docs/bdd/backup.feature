@@ -43,7 +43,7 @@ Feature: Backup and restore
     Then the lists from the file are added, a clashing name is renamed, and no confirm is asked
     And the 50-list limit holds, with the count left out named
 
-  @MOB-BK-02 @unit:src/features/backup/format.test.ts
+  @MOB-BK-02 @unit:src/features/backup/format.test.ts @unit:src/features/backup/backup.test.tsx
   Scenario Outline: Files that are not restored
     When the trader picks <file>
     Then the app <says>

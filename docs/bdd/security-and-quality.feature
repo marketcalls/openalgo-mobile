@@ -14,6 +14,7 @@ Feature: Security, privacy, accessibility and release quality
     When the app calls any endpoint
     Then it sends the device token as a Bearer credential
     And no request carries an API key
+    And Account shows no "API key" text and no way to enter one
 
   @MOB-NFR-SEC-03 @unit:src/core/log/logger.test.ts
   Scenario Outline: The log masks credentials
@@ -35,7 +36,7 @@ Feature: Security, privacy, accessibility and release quality
     Then the Android build has backups off
     And the data extraction rules keep every file, database and setting out of cloud backup and device transfer
 
-  @MOB-NFR-SEC-05 @unit:src/core/config/urlRules.test.ts @unit:src/core/auth/discovery.test.ts
+  @MOB-NFR-SEC-05 @unit:src/core/config/urlRules.test.ts @unit:src/core/auth/discovery.test.ts @unit:src/features/onboarding/screens/screens.test.tsx
   Scenario Outline: Transport rules
     When the server or its live feed is <address>
     Then the app <does>
@@ -48,17 +49,18 @@ Feature: Security, privacy, accessibility and release quality
       | a ws:// feed on a public host                   | refuses it and opens no socket                    |
       | a discovery URL on another origin               | refuses the discovery as pointing elsewhere       |
 
-  @MOB-NFR-SEC-08 @unit:src/core/platform/privacy.test.ts @unit:src/core/credentials/lock.test.ts
+  @MOB-NFR-SEC-08 @unit:src/core/platform/privacy.test.ts
   Scenario: The app switcher never shows the app on iOS
     Given the phone runs iOS
     When the app goes to the app switcher
     Then its snapshot is blurred
 
   @MOB-NFR-SEC-06 @unit:src/features/tools/tools.test.tsx @unit:src/dom/gateway/tools.test.ts @script:scripts/patch-dom-webview.test.mjs
-  Scenario: A tool page with no Content Security Policy is not shown
+  Scenario: Web content is contained
     Given a release build
-    When a tool page reports no Content Security Policy in force
-    Then the page is not shown
+    Then the chart's and the tool pages' WebViews cancel every navigation off their own bundle
+    And a tool page reaches only its allowlisted routes, never Remote MCP, OAuth or discovery
+    And a tool page that reports no Content Security Policy in force is not shown
 
   @MOB-NFR-SEC-07 @unit:test/app.config.test.ts @script:scripts/check-bundle-keys.test.mjs @manual
   Scenario: The build blocks needless permissions and is scanned for secrets
@@ -138,7 +140,7 @@ Feature: Security, privacy, accessibility and release quality
     When CI runs the e2e flows at any hour, an NFO session closed included
     Then their assertions hold, whatever the swipe's landing
 
-  @MOB-NFR-REL-04 @unit:src/features/chart/screen.test.tsx @unit:src/features/tools/tools.test.tsx
+  @MOB-NFR-REL-04 @unit:src/features/chart/screen.test.tsx
   Scenario: A page that failed while hidden loads again in front
     Given a chart's first load failed while it was hidden
     When the chart comes to the front

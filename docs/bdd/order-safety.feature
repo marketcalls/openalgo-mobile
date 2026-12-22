@@ -6,7 +6,7 @@ Feature: Order safety
   How each write is confirmed before anything is sent:
     - a new order, a GTT, a basket and a tool's order: a review screen with the LIVE or ANALYZE plate;
     - modify: the modify sheet's confirm, with the plate;
-    - cancel, cancel all, close one and close all: a native confirm titled "LIVE · ..." or "ANALYZE · ...";
+    - cancel, cancel all, a GTT cancel, close one and close all: a native confirm titled "LIVE · ..." or "ANALYZE · ...";
     - a chart BUY or SELL with one-tap trading on: no review. One-tap is off until the trader turns it on.
 
   Background:
@@ -103,6 +103,7 @@ Feature: Order safety
   Scenario Outline: Orders cannot be opened from a link
     When a link from outside the app opens <route>
     Then the app opens the instrument sheet or the watchlist instead
+    And it says "Orders can't be opened from a link"
     And no ticket opens
 
     Examples:
@@ -119,7 +120,7 @@ Feature: Order safety
     Then no confirm is shown and nothing is sent
     And the line names the working order
 
-  @MOB-SAFE-09 @e2e:account-onetap.yaml @unit:src/features/account/account.test.tsx @unit:src/core/config/prefs.test.ts
+  @MOB-SAFE-09 @unit:src/features/account/account.test.tsx @unit:src/core/config/prefs.test.ts
   Scenario: One-tap trading is off until the trader turns it on
     Given a fresh install
     When the trader opens Account
@@ -144,12 +145,13 @@ Feature: Order safety
       | condition                                  |
       | the quantity is above the freeze quantity  |
       | the chart is an index                      |
-      | the broker is logged out                   |
+      | the broker session has ended               |
       | the mode is not known yet                  |
+      | another order's outcome is not known yet   |
 
   @MOB-SAFE-10 @unit:test/compat/deviceSignIn.test.ts @unit:src/features/orders/orders.test.tsx @unit:src/features/portfolio/portfolio.test.tsx
   Scenario: A view-only phone sends no order at all
-    Given the device was signed in without Trading
+    Given the phone is signed in again without Trading ticked
     Then every order control shows "View only: this phone was signed in without Trading. Sign in again with Trading ticked to trade."
     And no order request is sent from any screen
 
@@ -163,6 +165,6 @@ Feature: Order safety
   Scenario: Semi-Auto orders wait for the web Action Center
     Given the account uses Semi-Auto orders
     When the trader places an order
-    Then the result says it is queued in the web Action Center with "Open Action Center"
+    Then the result says "Queued for approval in the web Action Center" with "Open Action Center"
     And the Orders tab shows "Orders need approval in the web Action Center"
     And nothing is retried

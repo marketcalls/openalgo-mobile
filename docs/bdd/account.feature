@@ -31,7 +31,7 @@ Feature: Account
       | Dark   | the dark theme                               |
       | Light  | the light theme                              |
 
-  @MOB-AC-05 @unit:src/core/credentials/lock.test.ts @unit:src/ui/LockOverlay.test.tsx
+  @MOB-AC-05 @unit:src/core/credentials/lock.test.ts
   Scenario Outline: App lock after time in the background
     Given app lock is on with Lock after set to 5 min
     When the app comes back after <away> in the background
@@ -48,7 +48,7 @@ Feature: Account
     When the phone's clock is set back while the app is in the background
     Then the app locks
 
-  @MOB-AC-05 @unit:src/core/credentials/lock.test.ts @unit:src/ui/LockOverlay.test.tsx
+  @MOB-AC-05 @unit:src/core/credentials/lock.test.ts @unit:src/ui/LockOverlay.test.tsx @unit:src/features/account/screens/AccountScreen.look.test.tsx
   Scenario: A phone with no passcode
     Given the phone has no passcode or biometrics
     Then the app opens with no prompt
@@ -57,7 +57,9 @@ Feature: Account
   @MOB-AC-06 @unit:src/core/platform/privacy.test.ts
   Scenario: Hide content on Android
     Given the phone runs Android
-    When the trader turns on "Hide content in screenshots and recent apps"
+    And "Hide content in screenshots and recent apps" is off, as it is by default
+    Then screenshots and the recent-apps preview show the app
+    When the trader turns it on
     Then screenshots and the recent-apps preview are blocked
 
   @MOB-AC-07 @MOB-SAFE-09 @e2e:account-onetap.yaml @unit:src/features/account/account.test.tsx
@@ -110,9 +112,15 @@ Feature: Account
 
     Examples:
       | build  | behaviour                                                                                         |
-      | GitHub | once a day it sends one anonymous GET for the latest release and shows "Version x is available" with View and Dismiss when newer |
+      | GitHub | once a day it sends one anonymous GET for the latest release and shows "Version {x} is available" with View and Dismiss when newer |
       | GitHub | "Check for app updates" turned off sends nothing                                                  |
       | Play   | it never asks GitHub, and Account has no update switch                                            |
+
+  @MOB-AC-13 @unit:src/features/account/account.test.tsx
+  Scenario: Help & about answers a new trader's first questions
+    When the trader opens Help & about
+    Then it shows a contents list, then "Using the app" with its five questions and answers
+    And then the setup help, and the Before you start lines under About
 
   @MOB-AC-13 @unit:src/features/account/account.test.tsx
   Scenario: Privacy policy

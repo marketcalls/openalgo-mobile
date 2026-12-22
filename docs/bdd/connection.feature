@@ -36,7 +36,7 @@ Feature: Connection, live data and status
     Then it reconnects after 1, 2, 4, 8 and 16 s and then every 30 s
     And it never hands off to polling
 
-  @MOB-CN-03 @e2e:onboarding-polling.yaml @e2e:tools-polling.yaml @unit:src/core/realtime/polling.test.ts
+  @MOB-CN-03 @e2e:onboarding-polling.yaml @unit:src/core/realtime/polling.test.ts @unit:src/features/optionchain/optionchain.test.tsx @unit:src/features/portfolio/portfolio.test.tsx
   Scenario Outline: Polling rates
     Given the profile is in polling mode on a <network> address
     When <screen> is in front during market hours
@@ -80,7 +80,7 @@ Feature: Connection, live data and status
     Examples:
       | condition                         | shows                                                                       |
       | the profile is in polling mode    | says "Live feed unavailable: prices refresh every few seconds" with Setup help |
-      | the broker is logged out          | offers Log in, which opens the server's login page                          |
+      | the broker is logged out          | offers "Log in to your broker", which opens the server's login page        |
       | Semi-Auto has been seen           | says "Orders need approval in the web Action Center"                        |
       | the connection is healthy         | is not there                                                                |
 

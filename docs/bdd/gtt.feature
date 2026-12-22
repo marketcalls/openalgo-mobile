@@ -5,7 +5,6 @@ Feature: GTT
 
   Background:
     Given the phone is signed in with Trading
-    And the server serves GTT for this broker in this mode
 
   @MOB-GT-01 @unit:src/market/gtt/support.test.ts @unit:src/features/instrument/instrument.test.tsx
   Scenario Outline: Where Create GTT is offered
@@ -22,6 +21,7 @@ Feature: GTT
   @MOB-GT-02 @e2e:gtt-analyzer.yaml @unit:src/features/gtt/gtt.test.tsx
   Scenario: A SELL GTT reviewed in ANALYZE, listed, then cancelled
     Given the server is in ANALYZE mode
+    And the server serves GTT for this broker in this mode
     When the trader creates a SELL GTT from the instrument sheet
     Then the GTT review shows the ANALYZE plate
     When the trader confirms
@@ -32,12 +32,14 @@ Feature: GTT
 
   @MOB-GT-02 @unit:src/features/gtt/gtt.test.tsx @unit:src/market/gtt/ticket.test.ts
   Scenario: An OCO GTT checks its four fields
+    Given the server serves GTT for this broker in this mode
     When the trader picks OCO
     Then the form asks for the stop-loss trigger and limit and the target trigger and limit
     And triggers out of order show a mistake under the target
 
   @MOB-GT-02 @unit:src/market/gtt/ticket.test.ts
   Scenario Outline: The product a GTT goes with
+    Given the server serves GTT for this broker in this mode
     When the trader creates a GTT on <exchange>
     Then it is sent as <product>
 
@@ -48,13 +50,15 @@ Feature: GTT
 
   @MOB-GT-02 @unit:src/features/gtt/gtt.test.tsx
   Scenario: A trigger crossed during the review is not sent
-    Given a GTT is on its review
+    Given the server serves GTT for this broker in this mode
+    And a GTT is on its review
     When the last price crosses the trigger
     Then nothing is sent
     And the ticket says "The price moved since the review. The GTT was not sent."
 
   @MOB-GT-03 @unit:src/features/gtt/gtt.test.tsx
   Scenario: Only an active GTT can be modified
-    Given a GTT that already fired
+    Given the server serves GTT for this broker in this mode
+    And a GTT that already fired
     When the trader tries to modify it
     Then the app says "Only an active GTT can be modified."

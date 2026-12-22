@@ -45,7 +45,7 @@ Feature: Option chain
   Scenario: BUY an ATM call through the review
     Given the server is in ANALYZE mode
     When the trader taps the ATM call and BUY on its leg sheet
-    Then the order ticket opens on LIMIT at the ask for the lot size in units
+    Then the order ticket opens on LIMIT at the ask for one lot, in units
     When the trader reviews and places it
     Then the review shows ANALYZE and the order is placed
     And Done returns to the chain

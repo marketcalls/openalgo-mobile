@@ -28,7 +28,7 @@ Feature: Order ticket and review
 
   @MOB-OT-01 @unit:src/features/order/ticket.test.tsx
   Scenario: A logged-out broker disables Review
-    Given the broker session is logged out
+    Given the broker session has ended
     When the trader opens a ticket
     Then the broker banner shows and Review is disabled
 

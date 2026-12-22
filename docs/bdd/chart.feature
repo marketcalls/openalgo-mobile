@@ -88,7 +88,8 @@ Feature: Chart
   Scenario: More holds the chart types and panels
     When the trader opens More and picks Heikin Ashi
     Then the chart type changes and More marks Heikin Ashi
-    And More offers Settings, Objects, Go to date and the chart setup line
+    And More offers Settings, Objects, Go to date, Bar replay and Market depth
+    And the chart setup line is More's last row where chart sync applies
 
   @MOB-CH-07 @unit:src/features/chart/replay.test.tsx @unit:src/dom/chart/chart.test.ts
   Scenario: Bar replay
@@ -106,7 +107,7 @@ Feature: Chart
     Then the review shows ANALYZE and the order is placed
     And Done returns to the chart
 
-  @MOB-CH-08 @e2e:chart-controls.yaml @unit:src/features/chart/intents.test.tsx
+  @MOB-CH-08 @e2e:chart-controls.yaml @unit:src/features/chart/intents.test.tsx @unit:src/market/chart/priceActions.test.ts
   Scenario Outline: The long-press price menu
     Given RELIANCE's last price is <ltp>
     When the trader long-presses the chart at 1,410.00

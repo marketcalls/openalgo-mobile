@@ -88,7 +88,7 @@ Feature: Onboarding and device sign-in
       | an IP ban               | stops polling with the ban message and does not retry                            |
       | no answer               | says "Can't reach the server. Still trying…" and keeps polling                   |
 
-  @MOB-ON-08 @unit:src/features/onboarding/screens/screens.test.tsx @unit:test/compat/deviceSignIn.test.ts
+  @MOB-ON-08 @unit:src/features/onboarding/screens/screens.test.tsx @unit:src/features/onboarding/copy.test.ts
   Scenario: An approval without Market data or Account is revoked and never saved
     Given the trader approved the code with Account left out
     When the app checks the approval
@@ -96,7 +96,7 @@ Feature: Onboarding and device sign-in
     And it says the phone needs Market data and Account to work
     And no profile or token is saved
 
-  @MOB-ON-08 @MOB-SAFE-10 @e2e:onboarding-live.yaml @unit:src/features/onboarding/screens/screens.test.tsx
+  @MOB-ON-08 @MOB-SAFE-10 @unit:src/features/onboarding/screens/screens.test.tsx
   Scenario: An approval without Trading makes a view-only phone
     Given the trader approved Market data and Account but not Trading
     When the app checks the approval
@@ -152,7 +152,7 @@ Feature: Onboarding and device sign-in
     Then the app shows "Update OpenAlgo to 2.0.3.7 or later"
     And it names the server's version and the native and Docker update steps
 
-  @MOB-ON-13 @e2e:device-signedout.yaml @unit:src/core/services/services.device.test.ts @unit:test/compat/deviceSignIn.test.ts
+  @MOB-ON-13 @e2e:device-signedout.yaml @unit:src/features/onboarding/screens/screens.test.tsx @unit:src/core/services/services.device.test.ts @unit:test/compat/deviceSignIn.test.ts
   Scenario: A sign-out on the web reaches the phone
     Given the phone is signed in and on the live feed
     When the device is signed out on OpenAlgo web's Connected devices page
@@ -162,7 +162,7 @@ Feature: Onboarding and device sign-in
     When the trader taps "Sign in again"
     Then the device code screen shows a new code
 
-  @MOB-ON-14 @unit:src/features/onboarding/screens/screens.test.tsx @unit:src/features/onboarding/screens/SetupHelpScreen.test.tsx
+  @MOB-ON-14 @unit:src/features/onboarding/screens/screens.test.tsx @unit:src/features/onboarding/copy.test.ts
   Scenario: Setup help explains each kind of install
     When the trader opens Setup help
     Then it shows how VPS, Docker, native, tunnel and OpenAlgo Desktop installs are reached
