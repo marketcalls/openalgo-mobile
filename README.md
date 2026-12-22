@@ -498,6 +498,12 @@ app reads the generated `tokens.ts`: a new ref changes the tool pages, not the a
 Renovate (`renovate.json`) proposes weekly dependency updates, grouping `expo`, `expo-*`
 and `react-native*`, and pins GitHub Actions to digests.
 
+## Openflare Technologies Ecosystem
+
+This project is part of the **Openflare Technologies Ecosystem**, created by **Rajandran R** and developed and maintained by **Openflare Technologies**.
+
+Website: [openflare.in](https://openflare.in)
+
 ## License
 
 [AGPL-3.0](LICENSE). The app reuses OpenAlgo web frontend code, which is AGPL-3.0, so this
