@@ -27,14 +27,24 @@
 //   on a screen that places an order in one tap, LIVE reads as it does everywhere else (review
 //   2026-12-21). Its word reads 5.62:1 in Live light and 6.61:1 in Live dark.
 // - A long symbol shrinks to fit and, past the least size it may take, is cut in the middle, never
-//   at its tail: an option's strike and its CE or PE stay in view (review 2026-12-21).
-import type { JSX, ReactNode } from 'react'
-import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native'
+//   at its tail: an option's strike and its CE or PE stay in view (review 2026-12-21). The line
+//   reckons the size itself (overlaySymbolSize): React Native 0.88's layout never reads
+//   minimumFontScale, so adjustsFontSizeToFit had no floor and never cut (review 2026-12-22).
+import { type JSX, type ReactNode, useState } from 'react'
+import {
+  type LayoutChangeEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useLiveQuote } from '~/core/realtime/useLive'
 import type { Inst } from '~/dom/bridge/protocol'
 import { isQuoteOnly } from '~/market/instruments/exchanges'
 import { MODE_LABEL } from '~/market/orders/confirmWrite'
 import type { Product } from '~/market/types'
+import { drawnScale, fitMonoSize, monoWidth } from '~/ui/fitText'
 import { fmtPct, fmtPrice, fmtSigned, signOf } from '~/ui/format'
 import { Icon, type IconName } from '~/ui/Icon'
 import { Text } from '~/ui/Text'
@@ -48,11 +58,17 @@ const MAX_SCALE = OVERLAY_MAX_SCALE
 
 /** The mono face: Paper sets Geist Mono, which the app does not bundle, so the platform mono stands in. */
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
+/** The symbol's size (sp) and the exchange's after it, 8 dp on (the board's 4 and its own 4). */
+const SYMBOL_SIZE = 16
+const EXCHANGE_SIZE = 12
+const EXCHANGE_GAP = 8
 /**
- * The least a long symbol shrinks to (iOS honours it; Android shrinks as far as it must): at the
- * OS font's 1.3, a 24-letter option symbol in full beside an exchange on a 360 dp phone.
+ * The least a long symbol shrinks to: 0.7 of its size (at the OS font's 1.3, a 24-letter option
+ * symbol in full beside an exchange on a 360 dp phone), and never under 12 dp drawn, the
+ * exchange's own size at 1.0. Past it the symbol is cut in the middle.
  */
 const SYMBOL_MIN_SCALE = 0.7
+const SYMBOL_LEAST_DP = 12
 
 /** The overlay line's colours for one look: literal copies of the board's values. */
 export type ChartOverlayLook = {
@@ -127,6 +143,28 @@ export function modePlate(
     : { plate: look.accentSoft, edge: look.accent, edgeStyle: 'dashed', ink: look.accent }
 }
 
+/**
+ * The symbol's size, in sp as the style takes it, on a head row `headWidth` dp wide (Back's column
+ * and the exchange included) at the OS font scale `fontScale`: 16 when it fits beside the
+ * exchange, else as large as fits, never under its floor (see SYMBOL_MIN_SCALE).
+ */
+export function overlaySymbolSize(
+  symbol: string,
+  exchange: string,
+  headWidth: number,
+  fontScale: number,
+): number {
+  const scale = drawnScale(fontScale, MAX_SCALE)
+  const room = headWidth - HEAD_INDENT - EXCHANGE_GAP - monoWidth(exchange, EXCHANGE_SIZE * scale)
+  return fitMonoSize({
+    text: symbol,
+    room,
+    base: SYMBOL_SIZE,
+    floor: Math.max(SYMBOL_SIZE * SYMBOL_MIN_SCALE, SYMBOL_LEAST_DP / scale),
+    scale,
+  })
+}
+
 export function ChartOverlay(p: {
   inst: Inst
   /** The live quote and the chips; off for an expired or unknown contract. */
@@ -147,6 +185,16 @@ export function ChartOverlay(p: {
   const onLayout = onHeight
     ? (e: LayoutChangeEvent) => onHeight(e.nativeEvent.layout.height)
     : undefined
+  // the head row's width once laid out; before, the window's less the line's own insets (the
+  // chart spans the window)
+  const win = useWindowDimensions()
+  const [headWidth, setHeadWidth] = useState<number | null>(null)
+  const symbolSize = overlaySymbolSize(
+    symbol,
+    exchange,
+    headWidth ?? win.width - WRAP_RIGHT - INSET,
+    win.fontScale,
+  )
   return (
     <View testID="chart-overlay" pointerEvents="box-none" onLayout={onLayout} style={styles.wrap}>
       {/* at the first row's start; the info drawn over it takes no touch, so Back still does */}
@@ -161,15 +209,17 @@ export function ChartOverlay(p: {
         <Icon name={BACK} size={22} color={look.text} />
       </Pressable>
       <View testID="chart-overlay-info" pointerEvents="none" style={styles.info}>
-        <View style={styles.head}>
+        <View
+          testID="chart-overlay-head"
+          onLayout={(e) => setHeadWidth(e.nativeEvent.layout.width)}
+          style={styles.head}
+        >
           <Text
             testID="chart-overlay-symbol"
             numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={SYMBOL_MIN_SCALE}
             ellipsizeMode="middle"
             maxFontSizeMultiplier={MAX_SCALE}
-            style={[styles.symbol, { color: look.text }]}
+            style={[styles.symbol, { color: look.text, fontSize: symbolSize }]}
           >
             {symbol}
           </Text>
@@ -267,6 +317,10 @@ function OneTapChip(p: { label: string; look: ChartOverlayLook; testID: string }
 const BACK_SIZE = 44
 /** The board's line starts 4 dp in; Back's 44 dp target sits 2 dp out so it centres on the board's 40. */
 const INSET = 2
+/** The page's own controls at the right, which the line leaves clear. */
+const WRAP_RIGHT = 56
+/** The head row's start before the symbol: Back's column. */
+const HEAD_INDENT = BACK_SIZE + INSET
 
 const styles = StyleSheet.create({
   // the board's line: as wide as the chart less 56 dp at the right (the page's own controls)
@@ -274,7 +328,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    right: 56,
+    right: WRAP_RIGHT,
     paddingLeft: INSET,
     paddingTop: INSET,
   },
@@ -292,7 +346,7 @@ const styles = StyleSheet.create({
   // the first row beside Back: the symbol 48 dp in (4 + 40 + 4 on the board), centred on Back
   head: {
     minHeight: BACK_SIZE,
-    paddingLeft: BACK_SIZE + INSET,
+    paddingLeft: HEAD_INDENT,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -305,15 +359,21 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingLeft: 14,
   },
+  // its size is overlaySymbolSize's (16 when it fits); the line stays 24 high as it shrinks
   symbol: {
     fontFamily: MONO_FONT,
-    fontSize: 16,
+    fontSize: SYMBOL_SIZE,
     lineHeight: 24,
     fontWeight: '600',
     flexShrink: 1,
   },
   // the board's 4 dp gap and the exchange's own 4 dp
-  exchange: { fontFamily: MONO_FONT, fontSize: 12, lineHeight: 16, paddingLeft: 8 },
+  exchange: {
+    fontFamily: MONO_FONT,
+    fontSize: EXCHANGE_SIZE,
+    lineHeight: 16,
+    paddingLeft: EXCHANGE_GAP,
+  },
   ltp: {
     fontFamily: MONO_FONT,
     fontSize: 16,
