@@ -15,7 +15,7 @@
 //   (Ladder.fit.test.tsx: DEEP and WIDE).
 // - A head is never larger beside its figures than the board draws it (12 over 13).
 // Both sides share one fit, so the columns line up across the ladder; the Ladder fits the widest
-// figures it has seen for the instrument at its level count (widen), so a tick never resizes it.
+// figures it has seen for the instrument at its level count (widen), so a tick never narrows it; a wider figure can still widen a column.
 
 /** The board's sizes (sp): the figures 13, the heads 12, tracked 0.06 em. */
 export const FIGURE_SIZE = 13

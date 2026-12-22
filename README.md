@@ -86,7 +86,7 @@ Key page): signed-in devices use it on the server and never see it.
   (`src/ui/v3-tokens.ts`). BUY is blue and SELL orange wherever a side is shown; profit is green
   and loss red, the chart's candles included; LIVE is red and ANALYZE takes the accent colour.
 - **Watchlist**: list tabs, a Search & add bar with the list's count, sort (as added,
-  A–Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
+  A to Z, % change, LTP, exchange), groups inside a list, and plain rows with a holdings marker. The
   index strip above it collapses.
 - **Instrument sheet**: a draggable sheet with BUY and SELL, View chart, Option chain, Create GTT,
   inline market depth and the quote details.
@@ -180,11 +180,11 @@ Key page): signed-in devices use it on the server and never see it.
     cutting it. A tool's held order does the same with its head, the side and the symbol as one
     line (`heldHeadFit`), never under 13 dp drawn.
   - The chart's bottom bar shrinks its symbol beside the interval, down to 11 dp, and past that
-    cuts it in the middle, never at its end. An option is cut by the bar (`barSymbolText`,
-    `src/features/chart/model/bar.ts`): its CE or PE first, then its strike whole or none of it,
+    cuts it, never at its end. The bar cuts an option itself (`barSymbolText`,
+    `src/features/chart/model/bar.ts`), keeping its CE or PE first, then its strike whole or none of it,
     then as much of its start as fits, so a call and its put never look alike wherever any of it
     shows; any other symbol takes Android's even middle cut. The bar names the symbol whole to a
-    screen reader, as in 0.5.1. On 360 dp it still cuts an 8-letter symbol, and on 320 dp it has
+    screen reader, as in 0.5.1. Beside BUY and SELL, on 360 dp it still cuts an 8-letter symbol, and on 320 dp it has
     room only for "…", as 0.5.1 had.
   - Arbitrage's trade sheet moves a leg's bid and ask under its head when the head or the contract
     would not fit beside them (`legsStack`), and there the contract wraps rather than being cut.
@@ -192,8 +192,8 @@ Key page): signed-in devices use it on the server and never see it.
     widens its mids into the underlying's spare room, or, where it has none, shrinks them, never
     under 12 dp drawn, and past that gives them a second line. The header puts the "Feed: …" tag
     on its own line under the row (`arb-conn-line`) where the row cannot hold the widest feed tag
-    beside the title and the plate (320 dp with a LIVE or ANALYZE plate, 360 dp at font 2.0 with
-    ANALYZE); the choice ignores the feed's state, so the header does not move as the feed
+    beside the title and the plate (320 dp with a LIVE or ANALYZE plate; 360 dp with ANALYZE at a font
+    scale over about 1.45, so Android's 1.5, 1.8 and 2.0); the choice ignores the feed's state, so the header does not move as the feed
     changes.
   - React Native on Android rounds a text's size up to whole pixels (`TextAttributeProps.kt`: 12
     sp is drawn at 32 px, not 31.5, at a 2.625 density), so a zone sized exactly to its glyphs can
